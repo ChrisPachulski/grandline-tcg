@@ -29,8 +29,14 @@ Settings (start screen, "Settings"; saved to `~/Library/Application Support/dev.
 | Card images folder | `~/grandline-game/assets/cards` (`<card number>.jpg`) | `GRANDLINE_CARDS` |
 
 Saving restarts the engine with the new paths and reloads the screen (a game in progress is dropped). A face missing from
-the folder is drawn as a plain card with its name and number. The folder now holds the ST-01 and ST-02 faces and
-`DON.jpg`, copied from the art library.
+the folder is drawn as a plain card with its name and number. The folder holds every card's face and, in `thumbs/`,
+a 300-wide copy for grids (`cards://localhost/thumbs/<card number>.jpg`): `~/anaconda3/bin/python3 tools/import_faces.py`
+(from the project folder) makes both from the art library named in `tools/faces_source.txt` or `GRANDLINE_ART`, and
+keeps files already made. Only the ST-01 and ST-02 faces and `DON.jpg` are in git.
+
+The player's saved decks are one JSON file beside the settings (`decks.json`; `GRANDLINE_DECKS` names another). The
+browser bridge keeps its own under its temporary folder (`--decks FILE` names another), so each bridge run starts
+with none.
 
 Scripted run (used for proof (c)): `GL_AUTOPLAY=2 GL_OUT=/abs/dir GL_SEED=7 .../Grandline.app/Contents/MacOS/grandline`
 starts a game, clicks one of the offered controls at random (dispatching the same click events the mouse makes)

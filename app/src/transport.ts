@@ -1,6 +1,7 @@
 // How the screens reach the engine: the Tauri shell (a child process the shell owns) or, in an
 // ordinary browser, the development bridge (a WebSocket to serve.py's stdio). Both carry the engine's
-// JSON lines unchanged; the shell or bridge also serves card faces and holds the settings.
+// JSON lines unchanged; the shell or bridge also serves card faces and thumbnails, holds the settings and
+// keeps the player's saved decks (a JSON text whose shape the screens own).
 import { Channel, convertFileSrc, invoke } from "@tauri-apps/api/core";
 
 export interface Settings {
@@ -15,7 +16,10 @@ export interface Transport {
   open(onLine: (line: string) => void, onClose: (why: string) => void): Promise<void>;
   send(line: string): void;
   cardUrl(file: string): string;
+  thumbUrl(file: string): string;  // the 300-wide copy of a face, for grids
   cardFiles(): Promise<string[]>;  // the file names in the card image folder
+  loadDecks(): Promise<string>;    // the saved decks as JSON text ("[]" when none)
+  saveDecks(text: string): Promise<void>;
   settings(): Promise<Settings>;
   saveSettings(s: Settings): Promise<void>;
   quit(): Promise<void>;
@@ -45,8 +49,17 @@ class ShellTransport implements Transport {
   cardUrl(file: string): string {
     return convertFileSrc(file, "cards");
   }
+  thumbUrl(file: string): string {
+    return convertFileSrc("thumbs/" + file, "cards");
+  }
   cardFiles(): Promise<string[]> {
     return invoke<string[]>("card_files");
+  }
+  loadDecks(): Promise<string> {
+    return invoke<string>("decks_load");
+  }
+  async saveDecks(text: string): Promise<void> {
+    await invoke("decks_save", { text });
   }
   settings(): Promise<Settings> {
     return invoke<Settings>("settings_get");
@@ -82,9 +95,19 @@ class BridgeTransport implements Transport {
   cardUrl(file: string): string {
     return new URL("/cards/" + encodeURIComponent(file), location.href).href;
   }
+  thumbUrl(file: string): string {
+    return new URL("/cards/thumbs/" + encodeURIComponent(file), location.href).href;
+  }
   async cardFiles(): Promise<string[]> {
     const r = await fetch(new URL("/cards/", location.href));
     return (await r.json()) as string[];
+  }
+  async loadDecks(): Promise<string> {
+    return (await fetch(new URL("/decks", location.href))).text();
+  }
+  async saveDecks(text: string): Promise<void> {
+    const r = await fetch(new URL("/decks", location.href), { method: "PUT", body: text });
+    if (!r.ok) throw new Error("the bridge did not save the decks: " + (await r.text()));
   }
   async settings(): Promise<Settings> {
     const r = await fetch(new URL("/settings", location.href));

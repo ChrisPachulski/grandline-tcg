@@ -1,9 +1,10 @@
 // Development and test bridge: lets the same screens run in an ordinary browser. Serves the built app
-// (dist/), the card image folder at /cards/, the settings at /settings, and a WebSocket at /engine that
-// starts one serve.py per connection and relays its JSON lines both ways (one line per message).
-// Usage: node bridge/bridge.ts [--port 1430] [--python PATH] [--engine PATH] [--cards DIR] [--dist DIR]
+// (dist/), the card image folder at /cards/ (thumbnails at /cards/thumbs/), the settings at /settings, the
+// saved decks at /decks (GET and PUT, one JSON text), and a WebSocket at /engine that starts one serve.py
+// per connection and relays its JSON lines both ways (one line per message).
+// Usage: node bridge/bridge.ts [--port 1430] [--python PATH] [--engine PATH] [--cards DIR] [--dist DIR] [--decks FILE]
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
-import { createReadStream, existsSync, mkdirSync, openSync, readdirSync, rmSync, statSync } from "node:fs";
+import { createReadStream, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, extname, join, normalize, resolve, sep } from "node:path";
@@ -27,6 +28,8 @@ const DIST = arg("dist", join(APP, "dist"));
 // One folder per port for the engines' stderr, removed when the bridge stops.
 const LOGS = join(tmpdir(), `grandline-bridge-${PORT}`);
 mkdirSync(LOGS, { recursive: true });
+// Saved decks live with the logs unless --decks names a file, so each bridge run starts with none.
+const DECKS = arg("decks", process.env.GRANDLINE_DECKS ?? join(LOGS, "decks.json"));
 let served = 0;
 
 const TYPES: Record<string, string> = {
@@ -52,6 +55,28 @@ const server = createServer((req, res) => {
   if (url.pathname === "/cards/") {
     const names = existsSync(SETTINGS.cards) ? readdirSync(SETTINGS.cards).filter((n) => /\.(jpg|png)$/i.test(n)) : [];
     res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(names));
+    return;
+  }
+  if (url.pathname === "/decks" && req.method === "PUT") {
+    let body = "";
+    req.on("data", (d: Buffer) => { body += d.toString("utf8"); });
+    req.on("end", () => {
+      try {
+        JSON.parse(body);
+        writeFileSync(DECKS, body);
+        res.writeHead(204).end();
+      } catch (e) {
+        res.writeHead(400, { "content-type": "text/plain" }).end("decks are not JSON: " + String(e));
+      }
+    });
+    return;
+  }
+  if (url.pathname === "/decks") {
+    res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }).end(existsSync(DECKS) ? readFileSync(DECKS, "utf8") : "[]");
+    return;
+  }
+  if (url.pathname.startsWith("/cards/thumbs/")) {
+    sendFile(join(SETTINGS.cards, "thumbs", basename(decodeURIComponent(url.pathname.slice(14)))), res);
     return;
   }
   if (url.pathname.startsWith("/cards/")) {

@@ -8,3 +8,5 @@ __pycache__/
 app/shots/**/*.png
 implementation-notes.md
 trial/SPEC.md
+assets/cards/*
+tools/faces_source.txt

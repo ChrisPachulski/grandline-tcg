@@ -204,6 +204,35 @@ fn save_out(cfg: State<'_, RunConfig>, name: String, text: Option<String>, png: 
     Ok(path.to_string_lossy().into_owned())
 }
 
+// The player's saved decks: one JSON file beside the settings (GRANDLINE_DECKS names another, for scripted
+// runs). The page owns its shape; the shell only keeps the text, and refuses text that is not JSON.
+fn decks_path(shell: &Shell) -> PathBuf {
+    let beside = shell.settings_path.parent().map(|d| d.join("decks.json")).unwrap_or_else(|| PathBuf::from("decks.json"));
+    PathBuf::from(env_or("GRANDLINE_DECKS", beside))
+}
+
+#[tauri::command]
+fn decks_load(shell: State<'_, Shell>) -> Result<String, String> {
+    match std::fs::read_to_string(decks_path(&shell)) {
+        Ok(text) => Ok(text),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok("[]".into()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+#[tauri::command]
+fn decks_save(shell: State<'_, Shell>, text: String) -> Result<(), String> {
+    serde_json::from_str::<serde_json::Value>(&text).map_err(|e| format!("decks are not JSON: {e}"))?;
+    let path = decks_path(&shell);
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    // Written beside the file and renamed over it, so a crash never leaves half a file.
+    let part = path.with_extension("json.part");
+    std::fs::write(&part, text).map_err(|e| e.to_string())?;
+    std::fs::rename(&part, &path).map_err(|e| e.to_string())
+}
+
 // Stops the engine so the next attach (the page reloads) starts it with the saved settings.
 #[tauri::command]
 fn engine_restart(shell: State<'_, Shell>) {
@@ -257,11 +286,13 @@ fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-// cards://localhost/<card number>.jpg -> the file in the card image folder, or 404 (the page then
-// draws a named placeholder).
+// cards://localhost/<card number>.jpg -> the file in the card image folder, and
+// cards://localhost/thumbs/<card number>.jpg -> its small copy in the folder's thumbs/; 404 otherwise (the
+// page then draws a named placeholder).
 fn card_response(app: &AppHandle, path: &str) -> tauri::http::Response<Vec<u8>> {
     let name = percent_decode(path.trim_start_matches('/'));
-    let safe = !name.is_empty() && !name.contains('/') && !name.contains('\\') && !name.contains("..");
+    let leaf = name.strip_prefix("thumbs/").unwrap_or(&name);
+    let safe = !leaf.is_empty() && !leaf.contains('/') && !leaf.contains('\\') && !leaf.contains("..");
     let dir = app.state::<Shell>().settings.lock().map(|s| s.cards.clone()).unwrap_or_default();
     let file = Path::new(&dir).join(&name);
     let builder = tauri::http::Response::builder().header("Access-Control-Allow-Origin", "*");
@@ -305,7 +336,8 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            engine_attach, engine_send, settings_get, settings_set, run_config, save_out, fit_viewport, card_files, engine_restart, app_quit
+            engine_attach, engine_send, settings_get, settings_set, run_config, save_out, fit_viewport, card_files, engine_restart, app_quit,
+            decks_load, decks_save
         ])
         .build(tauri::generate_context!())
         .expect("error while building Grandline");

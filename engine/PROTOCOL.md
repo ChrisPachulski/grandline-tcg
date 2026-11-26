@@ -27,6 +27,7 @@ Error codes (the message is for people, the code is for programs):
 | `no_game` | the `game` named is not running |
 | `game_over` | an `act` or `try` after the game ended |
 | `not_your_decision` | the seat is not the one deciding now |
+| `illegal_deck` | `start` with `check_decks` and a deck that breaks a deck rule (the message lists every reason) |
 | `stale_decision` | `decision` was sent and is not the current decision number |
 | `bad_choice` | `choice` is not one of the listed numbers |
 | `illegal_choice` | an `answer` the rules do not allow now |
@@ -185,12 +186,46 @@ has the engine's ability id (the `effect` of an `activate_effect` choice) and it
 }
 ```
 
+### card_list
+Every card the engine knows, for a collection or a deck builder: the printed record of `cards` without the
+abilities, plus `banned` (on the official banned list) and `copy_limit` (4, or null for a card whose own text
+allows any number). About 2 MB in one line; ask once. One card of the 2,969 shown:
+```json
+{"id":30,"op":"card_list"}
+{"id":30,"ok":true,"result":{"cards":[{"number":"OP01-075","name":"Pacifista","category":"character","colors":["Blue"],"cost":4,"power":5000,"counter":null,"life":null,"attributes":["Special"],"types":["Biological Weapon","Navy"],"effect":"Under the rules of this game, you may have any number of this card in your deck.\n[Blocker] (After your opponent declares an attack, you may rest this card to make it the new target of the attack.)","trigger":null,"keywords":["Blocker"],"rarity":"C","set":"OP-01","banned":false,"copy_limit":null}]}}
+```
+
+### check_deck
+Whether a deck may be played, by the deck rules of the Comprehensive Rules (5-1-2) and the banned list. `deck` is a
+deck id or `{"leader": number or null, "cards": [number or [number, copies], ...]}`; a deck still being built may
+have no Leader. `legal` is true only when `problems` is empty. `don`: the size of the DON!! deck this Leader plays
+with. Each problem has a `code` for programs, a `message` for people and the card numbers it is about.
+
+| code | rule |
+|---|---|
+| `leader` | exactly 1 Leader card (5-1-2) |
+| `size` | exactly 50 cards (5-1-2) |
+| `category` | only Character, Event and Stage cards (5-1-2-1) |
+| `color` | only cards of a colour on the Leader (5-1-2-2) |
+| `copies` | no more than 4 of one card number (5-1-2-3), unless the card's own text allows any number (5-1-2-4) |
+| `leader_rule` | the Leader's own deck rule (5-1-2-4): a cost limit, a category's cost limit, or one type only |
+| `unknown_rule` | the Leader has a deck rule the check cannot read (none in the current card data) |
+| `banned` | the card is on the official banned list |
+
+```json
+{"id":31,"op":"check_deck","deck":"ST-01"}
+{"id":31,"ok":true,"result":{"legal":true,"leader":"ST01-001","size":50,"needs":50,"don":10,"problems":[]}}
+{"id":32,"op":"check_deck","deck":{"leader":"ST02-001","cards":[["ST01-002",6],["ST02-004",4]]}}
+{"id":32,"ok":true,"result":{"legal":false,"leader":"ST02-001","size":10,"needs":50,"don":10,"problems":[{"code":"size","message":"The deck has 10 cards. It needs exactly 50.","cards":[]},{"code":"color","message":"Not a colour of the Leader (Green).","cards":["ST01-002"]},{"code":"copies","message":"More than 4 copies of one card number.","cards":["ST01-002"]}]}}
+```
+
 ### start
 `decks`: two decks, each a deck id or `{"leader": number, "cards": [number or [number, copies], ...]}` (default
 `["ST-01", "ST-02"]`). `seats`: `["human"|"ai", "human"|"ai"]` (default `["human", "ai"]`). `seed`: an integer
 (default: drawn at random and returned). `first`: `1`, `2` or `null` (default `1`; `null`: a rolled seat gets a
-`first_player` decision). `allow_truth`: `true` only for tests (see `truth`). Decks are not checked against deck
-building rules (colours, copies, 50 cards); only the Leader and card categories are.
+`first_player` decision). `allow_truth`: `true` only for tests (see `truth`). `check_decks`: `true` refuses a deck
+that `check_deck` would not call legal (error `illegal_deck`); without it only the Leader and the card categories
+are checked, which the tests use to play decks built to reach one effect.
 ```json
 {"id":4,"op":"start","decks":["ST-01","ST-02"],"seats":["human","ai"],"seed":7}
 {"id":4,"ok":true,"result":{"game":"g1","seed":7,"seats":["human","ai"],"first_seat":1,"seq":1}}
@@ -998,7 +1033,6 @@ Captured examples (`card_moved:hidden` and `cards_looked_at:theirs` are the same
 
 - Saving, loading or replaying a game from a file; undo; concede; rematch; time limits.
 - Two clients on separate processes or machines: one process serves both seats, with no authentication.
-- Deck building rules (colour, copies, deck size) at `start`.
 - Which effect caused a move or a K.O. (`card_moved` has a `reason`, not the causing card).
 - The words of an option the card prints inline ("K.O. or rest", "the top or bottom"), or of a second choice inside
   one ability: `mode_texts` is null there and a client can only number the options.

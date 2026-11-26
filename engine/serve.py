@@ -12,9 +12,11 @@ import contextlib
 import io
 import json
 import random
+import re
 import sys
 import time
 import traceback
+from collections import Counter
 from pathlib import Path
 
 ENGINE_DIR = Path(__file__).resolve().parent
@@ -44,8 +46,18 @@ SKIPPED_EVENTS = ("start_of_turn", "start_of_main", "end_phase", "battles")  # t
 CARD_FIELDS = ("name", "category", "colors", "cost", "power", "counter", "life", "attributes", "types", "effect",
                "trigger", "keywords", "rarity", "set")
 ERROR_CODES = ("bad_json", "bad_request", "unknown_op", "no_game", "game_over", "not_your_decision",
-               "stale_decision", "bad_choice", "illegal_choice", "not_ai_seat", "truth_not_allowed", "internal")
-BULLETS = ("\u2022", "- ")                                                    # how a card prints the options of a choice
+               "stale_decision", "bad_choice", "illegal_choice", "illegal_deck", "not_ai_seat", "truth_not_allowed",
+               "internal")
+DECK_SIZE = 50                                                                # CR 5-1-2
+COPY_LIMIT = 4                                                                # CR 5-1-2-3
+DECK_CATEGORIES = ("character", "event", "stage")                             # CR 5-1-2-1
+ANY_NUMBER = "you may have any number of this card in your deck"              # a card's own deck rule (CR 5-1-2-4)
+COST_RULE = re.compile(r"you cannot include (cards|Events) with a cost of (\d+) or more in your deck")
+TYPE_RULE = re.compile(r"you can only include \{([^}]+)\} type cards in your deck")
+DECK_RULE = re.compile(r"you (?:cannot|can only) include [^.\n]*? in your deck")  # any Leader deck rule, read or not
+BANNED = frozenset(c["number"] for c in json.loads(core.CARD_FILE.read_text(encoding="utf-8"))
+                   if c.get("banned_note"))                                   # the official banned list (card data)
+BULLETS = ("\u2022", "- ")                                                    # how a card lists a choice's options
 
 
 ###############
@@ -440,8 +452,9 @@ def events_since(g: dict, viewer: int, since: int) -> list[dict]:
 ###############
 
 
-def deck_of(spec: object) -> tuple[list[str], str]:
-    """(card numbers, leader) from a deck id or {"leader": number, "cards": [number or [number, copies]]}."""
+def deck_of(spec: object, need_leader: bool = True) -> tuple[list[str], str | None]:
+    """(card numbers, leader) from a deck id or {"leader": number, "cards": [number or [number, copies]]}; a deck
+    still being built may have no Leader when need_leader is False."""
     if isinstance(spec, str):
         if spec not in core.DECKS:
             fail("bad_request", f"unknown deck {spec!r}; known: {sorted(core.DECKS)}")
@@ -449,16 +462,64 @@ def deck_of(spec: object) -> tuple[list[str], str]:
     if not isinstance(spec, dict) or not isinstance(spec.get("cards"), list):
         fail("bad_request", "a deck is a deck id or {\"leader\": number, \"cards\": [...]}")
     cards = [n for c in spec["cards"] for n in ([c[0]] * int(c[1]) if isinstance(c, list) else [c])]
-    unknown = sorted({n for n in cards + [spec.get("leader")] if n not in core.CARDS})
+    leader = spec.get("leader")
+    unknown = sorted({str(n) for n in cards + ([leader] if leader or need_leader else []) if n not in core.CARDS})
     if unknown:
         fail("bad_request", f"unknown card numbers {unknown[:10]}")
-    return cards, spec["leader"]
+    return cards, leader
 
 
 def deck_numbers(deck_id: str) -> list[str]:
     """The distinct card numbers of a known deck, its Leader included."""
     deck, leader = core.deck_list(deck_id)
     return sorted(set(deck + [leader]))
+
+
+def leader_deck_rules(leader: str) -> list[dict]:
+    """A Leader's own deck rules (CR 5-1-2-4) as {"words", "bad"}: bad(card record) says the card may not go in.
+    A rule the check cannot read has bad None, so a deck under it is never called legal."""
+    text = core.CARDS[leader].get("effect") or ""
+    cost = [{"words": m.group(0), "bad": lambda r, only=m.group(1), least=int(m.group(2)):
+             (only == "cards" or r["category"] == "event") and (r["cost"] or 0) >= least}
+            for m in COST_RULE.finditer(text)]
+    kind = [{"words": m.group(0), "bad": lambda r, t=m.group(1): t not in r["types"]} for m in TYPE_RULE.finditer(text)]
+    read = {r["words"] for r in cost + kind}
+    return cost + kind + [{"words": w, "bad": None} for w in DECK_RULE.findall(text) if w not in read]
+
+
+def deck_problems(leader: str | None, cards: list[str]) -> list[dict]:
+    """Why a deck may not be played: the deck rules of CR 5-1-2 and the banned list. Empty for a legal deck."""
+    lead = core.CARDS.get(leader) if leader else None
+    is_leader = lead is not None and lead["category"] == "leader"
+    recs, counts = {n: core.CARDS[n] for n in set(cards)}, Counter(cards)
+    rules = leader_deck_rules(leader) if is_leader else []
+    # CR 5-1-2-2: no card but a Leader has two colours, so "of a colour on the Leader" is a shared colour
+    off_colour = sorted(n for n, r in recs.items() if is_leader and not set(r["colors"]) & set(lead["colors"]))
+    found = [("leader", "" if is_leader else f"{leader} is not a Leader card." if leader else "Choose a Leader.",
+              [leader] if leader and not is_leader else []),
+             ("size", "" if len(cards) == DECK_SIZE
+              else f"The deck has {len(cards)} cards. It needs exactly {DECK_SIZE}.", []),
+             ("category", "Only Character, Event and Stage cards go in the deck.",
+              sorted(n for n, r in recs.items() if r["category"] not in DECK_CATEGORIES)),
+             ("color", f"Not a colour of the Leader ({', '.join(lead['colors'])})." if is_leader else "", off_colour),
+             ("copies", f"More than {COPY_LIMIT} copies of one card number.",
+              sorted(n for n, k in counts.items() if k > COPY_LIMIT and ANY_NUMBER not in (recs[n]["effect"] or ""))),
+             ("banned", "Banned cards may not be played.", sorted((set(cards) | {leader}) & BANNED)),
+             *[("leader_rule", f"The Leader's rule: {r['words']}.", sorted(n for n, c in recs.items() if r["bad"](c)))
+               for r in rules if r["bad"]],
+             *[("unknown_rule", f"The Leader has a deck rule this check cannot read: {r['words']}.", [leader])
+               for r in rules if not r["bad"]]]
+    return [{"code": code, "message": words, "cards": nums} for code, words, nums in found
+            if words and (nums or code in ("leader", "size"))]
+
+
+def check_deck(req: dict) -> dict:
+    """Whether a deck may be played, and every reason it may not (a deck still being built may have no Leader)."""
+    cards, leader = deck_of(req.get("deck"), need_leader=False)
+    problems = deck_problems(leader, cards)
+    known = leader in core.CARDS and core.CARDS[leader]["category"] == "leader"
+    return {"legal": not problems, "leader": leader, "size": len(cards), "needs": DECK_SIZE,
+            "don": core.leader_rules(leader)["don_deck_size"] if known else core.DON_DECK_SIZE, "problems": problems}
 
 
 def seat_of(req: dict) -> int:
@@ -480,6 +541,11 @@ def start(server: dict, req: dict) -> dict:
     if not isinstance(seed, int) or first not in (1, 2, None):
         fail("bad_request", "seed is an integer; first is 1, 2 or null")
     (deck_a, lead_a), (deck_b, lead_b) = deck_of(decks[0]), deck_of(decks[1])
+    broken = [(i + 1, p) for i, (deck, lead) in enumerate(((deck_a, lead_a), (deck_b, lead_b)))
+              for p in (deck_problems(lead, deck) if req.get("check_decks") else [])]
+    if broken:
+        fail("illegal_deck", " ".join(
+            f"Deck {i}: {p['message']}" + (f" ({', '.join(p['cards'][:6])})" if p["cards"] else "") for i, p in broken))
     try:
         state = game.new_game(deck_a, deck_b, lead_a, lead_b, seed, first)
     except ValueError as err:
@@ -609,6 +675,12 @@ def dispatch(server: dict, req: dict) -> dict:
         if not isinstance(nums, list) or not all(n in core.CARDS for n in nums):
             fail("bad_request", "cards needs numbers (known card numbers) or deck (a deck id)")
         return {"cards": [card_info(n) for n in nums]}
+    if op == "card_list":
+        return {"cards": [{"number": n, **{k: rec.get(k) for k in CARD_FIELDS}, "banned": n in BANNED,
+                           "copy_limit": None if ANY_NUMBER in (rec.get("effect") or "") else COPY_LIMIT}
+                          for n, rec in sorted(core.CARDS.items()) if n != core.DON]}
+    if op == "check_deck":
+        return check_deck(req)
     if op == "start":
         return start(server, req)
     if op == "end":
@@ -723,6 +795,31 @@ assert AI_RUN["game_over"] and AI_OVER["kind"] == "game_over" and AI_OVER["resul
 assert ask(CHECK, {"id": 18, "op": "truth", "game": AI_GAME})["error"]["code"] == "truth_not_allowed"
 CARDS_ST01 = ask(CHECK, {"id": 19, "op": "cards", "deck": "ST-01"})["result"]["cards"]
 assert len(CARDS_ST01) == 17 and all(c["name"] for c in CARDS_ST01)
+ALL_CARDS = ask(CHECK, {"id": 20, "op": "card_list"})["result"]["cards"]
+assert len(ALL_CARDS) == HELLO["result"]["cards"] and sum(c["banned"] for c in ALL_CARDS) == len(BANNED) > 0
+assert [c["number"] for c in ALL_CARDS if c["copy_limit"] is None][:1] == ["OP01-075"], "any-number cards"
+ST01 = core.DECKS["ST-01"]
+DECK_CHECKS = {
+    "legal": {"deck": "ST-01"},
+    "size": {"deck": {"leader": ST01["leader"], "cards": ST01["cards"][:-1]}},
+    "leader": {"deck": {"leader": None, "cards": ST01["cards"]}},
+    "color": {"deck": {"leader": "ST02-001", "cards": ST01["cards"]}},
+    "copies": {"deck": {"leader": ST01["leader"], "cards": [["ST01-002", 6], *ST01["cards"][2:], ["ST01-003", 2]]}},
+    "any": {"deck": {"leader": "OP01-060", "cards": [["OP01-075", 50]]}},
+    "banned": {"deck": {"leader": ST01["leader"], "cards": [["OP02-024", 2], *ST01["cards"][:-1]]}},
+    "leader_rule": {"deck": {"leader": "OP12-001", "cards": ST01["cards"]}},
+    "category": {"deck": {"leader": ST01["leader"], "cards": [["ST01-001", 2], *ST01["cards"][:-1]]}},
+}
+CHECKED = {k: ask(CHECK, {"id": 21, "op": "check_deck", **v})["result"] for k, v in DECK_CHECKS.items()}
+CODES = {k: sorted(p["code"] for p in v["problems"]) for k, v in CHECKED.items()}
+assert CHECKED["legal"]["legal"] and CHECKED["legal"]["size"] == 50 and CHECKED["legal"]["don"] == 10, CHECKED["legal"]
+assert CODES == {"legal": [], "size": ["size"], "leader": ["leader"], "color": ["color"], "copies": ["copies"],
+                 "any": [], "banned": ["banned"], "leader_rule": ["leader_rule"], "category": ["category"]}, CODES
+assert CHECKED["leader_rule"]["problems"][0]["cards"] == ["ST01-012"], CHECKED["leader_rule"]
+assert not [n for n in (c["number"] for c in ALL_CARDS if c["category"] == "leader")
+            if any(r["bad"] is None for r in leader_deck_rules(n))], "a Leader deck rule the check cannot read"
+assert ask(CHECK, {"id": 22, "op": "start", "decks": [DECK_CHECKS["size"]["deck"], "ST-02"], "check_decks": True}
+           )["error"]["code"] == "illegal_deck"
 MODES = [mode_texts("OP06-093#1", 2), mode_texts("ST07-010#1", 2), mode_texts("OP05-096#2", 2), mode_texts(None, 2)]
 assert MODES[0] and MODES[0][0] == "Your opponent trashes 1 card from their hand." and len(MODES[0]) == 2, MODES
 assert MODES[1] and MODES[1][0].startswith("Trash 1 card") and MODES[2] is None and MODES[3] is None, MODES
