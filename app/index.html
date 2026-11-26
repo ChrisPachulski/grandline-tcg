@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Grandline</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="stage">
+      <div id="canvas-host"></div>
+      <section id="notice" class="sheet" aria-live="polite">
+        <h2 id="heading">Grandline</h2>
+        <div class="answer"><p id="hint"></p><div id="buttons"></div></div>
+      </section>
+      <aside id="column" class="sheet">
+        <section id="plate" aria-label="Turn">
+          <span id="whose"></span>
+          <div class="board-line"><span id="turn">Setup</span><span id="phase"></span></div>
+          <div id="phase-rope" aria-hidden="true"><i data-phase="refresh"></i><i data-phase="draw"></i><i data-phase="don"></i><i data-phase="main"></i><i data-phase="end"></i></div>
+        </section>
+        <section id="choice" hidden><p id="text"></p><div id="tray" hidden></div></section>
+        <div id="reading">
+          <ol id="log" aria-label="Log"></ol>
+          <div id="reveal" class="pane" hidden><h3 id="reveal-title"></h3><div class="grid"></div></div>
+          <div id="pile" class="pane" hidden><div class="head"><h3 id="pile-title"></h3><button type="button" id="pile-close" class="small">Close</button></div><div class="grid"></div></div>
+          <div id="inspector" class="pane" hidden></div>
+        </div>
+        <footer id="column-foot"><span id="seed"></span><button type="button" id="leave" class="small">Leave game</button></footer>
+      </aside>
+      <div id="start" class="cover">
+        <div class="plate sheet">
+          <h1>Grandline</h1>
+          <div class="matchup">
+            <div class="seat"><img id="seat-you" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" alt="Monkey.D.Luffy" /><span class="leader">Monkey.D.Luffy</span><span class="deck">You, with starter deck ST-01</span></div>
+            <span class="against">against</span>
+            <div class="seat"><img id="seat-ai" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" alt="Eustass&quot;Captain&quot;Kid" /><span class="leader">Eustass"Captain"Kid</span><span class="deck">The AI, with starter deck ST-02</span></div>
+          </div>
+          <div class="options">
+            <label>Seed <input id="seed-input" inputmode="numeric" placeholder="Random" size="10" /></label>
+            <label>Who goes first <select id="first"><option value="roll">Roll for it</option><option value="me">You</option><option value="ai">The AI</option></select></label>
+            <label>AI <select id="level"><option value="full">Full</option><option value="fast">Fast</option></select></label>
+          </div>
+          <div class="actions">
+            <button type="button" class="quit">Quit</button>
+            <button type="button" id="start-game" class="primary">Start the duel</button>
+          </div>
+          <p id="engine-status">Loading...</p>
+          <details>
+            <summary>Settings</summary>
+            <form id="settings">
+              <label>Python <input name="python" /></label>
+              <label>Engine (serve.py) <input name="engine" /></label>
+              <label>Card images folder <input name="cards" /></label>
+              <button type="submit">Save</button>
+            </form>
+          </details>
+        </div>
+      </div>
+      <div id="over" class="cover" hidden>
+        <div class="poster">
+          <div class="window"><img id="over-face" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" alt="" /></div>
+          <div class="name" id="over-name"></div>
+          <div class="stamp" id="over-title"></div>
+        </div>
+        <p id="over-detail"></p>
+        <div class="actions">
+          <button type="button" id="back">Back to start</button>
+          <button type="button" class="quit">Quit</button>
+          <button type="button" id="rematch" class="primary">Rematch</button>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

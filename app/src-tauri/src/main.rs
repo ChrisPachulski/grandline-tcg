@@ -1,0 +1,317 @@
+// Grandline shell: one window, the rules engine as a child process (serve.py over JSON lines), its lines
+// relayed to the web view on a channel and back with a command, card faces served from the card image
+// folder on the cards:// scheme, settings kept as JSON in the app's config folder. The engine is
+// stopped when the app quits (stdin closed, then killed if it lingers).
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use serde::{Deserialize, Serialize};
+use std::fs::File;
+use std::io::{BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use tauri::ipc::Channel;
+use tauri::{AppHandle, Manager, RunEvent, State};
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+struct Settings {
+    python: String,
+    engine: String,
+    cards: String,
+    #[serde(default)]
+    editable: bool,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+enum ShellMsg {
+    Line { line: String },
+    Exit { code: Option<i32>, log: String },
+}
+
+// Scripted runs (README "Driving the app"): GL_AUTOPLAY=<turns> plays that many turns through the
+// screen's own controls, GL_OUT=<dir> is where the report and picture go, then the app quits.
+#[derive(Serialize, Clone)]
+struct RunConfig {
+    autoplay: Option<u32>,
+    out: Option<String>,
+    seed: Option<u64>,
+}
+
+type Sink = Arc<Mutex<Option<Channel<ShellMsg>>>>;
+
+#[derive(Default)]
+struct Engine {
+    child: Arc<Mutex<Option<Child>>>,
+    stdin: Option<ChildStdin>,
+    sink: Sink,
+}
+
+struct Shell {
+    engine: Mutex<Engine>,
+    settings: Mutex<Settings>,
+    settings_path: PathBuf,
+    log_path: PathBuf,
+}
+
+fn env_or(name: &str, fallback: PathBuf) -> String {
+    std::env::var(name).ok().filter(|v| !v.is_empty()).unwrap_or_else(|| fallback.to_string_lossy().into_owned())
+}
+
+// Defaults built from the home folder; the saved file overrides them, the environment overrides both.
+fn load_settings(home: &Path, path: &Path) -> Settings {
+    let project = home.join("grandline-game");
+    let mut s = Settings {
+        python: home.join("anaconda3").join("bin").join("python3").to_string_lossy().into_owned(),
+        engine: project.join("engine").join("serve.py").to_string_lossy().into_owned(),
+        cards: project.join("assets").join("cards").to_string_lossy().into_owned(),
+        editable: true,
+    };
+    if let Ok(text) = std::fs::read_to_string(path) {
+        if let Ok(saved) = serde_json::from_str::<Settings>(&text) {
+            s = Settings { editable: true, ..saved };
+        }
+    }
+    s.python = env_or("GRANDLINE_PYTHON", PathBuf::from(&s.python));
+    s.engine = env_or("GRANDLINE_ENGINE", PathBuf::from(&s.engine));
+    s.cards = env_or("GRANDLINE_CARDS", PathBuf::from(&s.cards));
+    s
+}
+
+fn spawn_engine(shell: &Shell, engine: &mut Engine) -> Result<(), String> {
+    let settings = shell.settings.lock().map_err(|e| e.to_string())?.clone();
+    if let Some(dir) = shell.log_path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    let log = File::create(&shell.log_path).map_err(|e| e.to_string())?;
+    let mut child = Command::new(&settings.python)
+        .arg(&settings.engine)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::from(log))
+        .spawn()
+        .map_err(|e| format!("could not start {} {}: {e}", settings.python, settings.engine))?;
+    let stdout = child.stdout.take().ok_or("the engine has no stdout")?;
+    engine.stdin = child.stdin.take();
+    *engine.child.lock().map_err(|e| e.to_string())? = Some(child);
+    let sink = engine.sink.clone();
+    let child_ref = engine.child.clone();
+    let log_name = shell.log_path.to_string_lossy().into_owned();
+    std::thread::spawn(move || {
+        for line in BufReader::new(stdout).lines() {
+            let Ok(line) = line else { break };
+            if let Ok(guard) = sink.lock() {
+                if let Some(ch) = guard.as_ref() {
+                    let _ = ch.send(ShellMsg::Line { line });
+                }
+            }
+        }
+        // stdout closed: the engine ended (quit, or a crash the log explains).
+        let code = child_ref.lock().ok().and_then(|mut c| c.as_mut().and_then(|c| c.wait().ok())).and_then(|s| s.code());
+        if let Ok(guard) = sink.lock() {
+            if let Some(ch) = guard.as_ref() {
+                let _ = ch.send(ShellMsg::Exit { code, log: log_name });
+            }
+        }
+    });
+    Ok(())
+}
+
+// Closing stdin ends serve.py with exit code 0; one that does not end within 2 s is killed.
+fn stop_engine(shell: &Shell) {
+    let Ok(mut engine) = shell.engine.lock() else { return };
+    if let Ok(mut sink) = engine.sink.lock() {
+        *sink = None;
+    }
+    drop(engine.stdin.take());
+    let child = engine.child.clone();
+    let Ok(mut guard) = child.lock() else { return };
+    if let Some(c) = guard.as_mut() {
+        let start = Instant::now();
+        loop {
+            match c.try_wait() {
+                Ok(Some(_)) => break,
+                Ok(None) if start.elapsed() < Duration::from_secs(2) => std::thread::sleep(Duration::from_millis(20)),
+                _ => {
+                    let _ = c.kill();
+                    let _ = c.wait();
+                    break;
+                }
+            }
+        }
+    }
+    *guard = None;
+}
+
+#[tauri::command]
+fn engine_attach(shell: State<'_, Shell>, on_msg: Channel<ShellMsg>) -> Result<(), String> {
+    let mut engine = shell.engine.lock().map_err(|e| e.to_string())?;
+    *engine.sink.lock().map_err(|e| e.to_string())? = Some(on_msg);
+    // A page reload keeps the running engine; one that has ended (a crash the log explains) is started again.
+    let running = engine.child.lock().map_err(|e| e.to_string())?.as_mut().is_some_and(|c| matches!(c.try_wait(), Ok(None)));
+    if !running {
+        spawn_engine(&shell, &mut engine)?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn engine_send(shell: State<'_, Shell>, line: String) -> Result<(), String> {
+    let mut engine = shell.engine.lock().map_err(|e| e.to_string())?;
+    let stdin = engine.stdin.as_mut().ok_or("the engine is not running")?;
+    let one = line.replace('\n', " ");
+    stdin.write_all(one.as_bytes()).and_then(|_| stdin.write_all(b"\n")).and_then(|_| stdin.flush()).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn settings_get(shell: State<'_, Shell>) -> Result<Settings, String> {
+    Ok(shell.settings.lock().map_err(|e| e.to_string())?.clone())
+}
+
+#[tauri::command]
+fn settings_set(shell: State<'_, Shell>, settings: Settings) -> Result<(), String> {
+    if let Some(dir) = shell.settings_path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    let text = serde_json::to_string_pretty(&settings).map_err(|e| e.to_string())?;
+    std::fs::write(&shell.settings_path, text).map_err(|e| e.to_string())?;
+    *shell.settings.lock().map_err(|e| e.to_string())? = Settings { editable: true, ..settings };
+    Ok(())
+}
+
+#[tauri::command]
+fn run_config(cfg: State<'_, RunConfig>) -> RunConfig {
+    cfg.inner().clone()
+}
+
+// Writes a scripted run's report (text) or picture (a PNG data URL) into GL_OUT.
+#[tauri::command]
+fn save_out(cfg: State<'_, RunConfig>, name: String, text: Option<String>, png: Option<String>) -> Result<String, String> {
+    use base64::Engine as _;
+    let dir = PathBuf::from(cfg.out.as_deref().ok_or("no GL_OUT")?);
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let file = Path::new(&name).file_name().ok_or("bad name")?.to_owned();
+    let path = dir.join(file);
+    let bytes = match (text, png) {
+        (Some(t), _) => t.into_bytes(),
+        (None, Some(p)) => base64::engine::general_purpose::STANDARD
+            .decode(p.trim_start_matches("data:image/png;base64,"))
+            .map_err(|e| e.to_string())?,
+        _ => return Err("nothing to save".into()),
+    };
+    std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
+// Stops the engine so the next attach (the page reloads) starts it with the saved settings.
+#[tauri::command]
+fn engine_restart(shell: State<'_, Shell>) {
+    stop_engine(&shell);
+}
+
+// The file names in the card image folder (the page draws a placeholder for a face not listed).
+#[tauri::command]
+fn card_files(shell: State<'_, Shell>) -> Result<Vec<String>, String> {
+    let dir = shell.settings.lock().map_err(|e| e.to_string())?.cards.clone();
+    let Ok(entries) = std::fs::read_dir(&dir) else { return Ok(Vec::new()) };
+    Ok(entries
+        .filter_map(|e| e.ok())
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|n| n.ends_with(".jpg") || n.ends_with(".png"))
+        .collect())
+}
+
+// Grows or shrinks the window so the page's viewport is w x h points (on macOS 26 the configured size
+// leaves the web view about 32 points short).
+#[tauri::command]
+fn fit_viewport(window: tauri::WebviewWindow, w: f64, h: f64, seen_w: f64, seen_h: f64) -> Result<(), String> {
+    let scale = window.scale_factor().map_err(|e| e.to_string())?;
+    let inner = window.inner_size().map_err(|e| e.to_string())?.to_logical::<f64>(scale);
+    window
+        .set_size(tauri::LogicalSize::new(inner.width + (w - seen_w), inner.height + (h - seen_h)))
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn app_quit(app: AppHandle) {
+    stop_engine(&app.state::<Shell>());
+    app.exit(0);
+}
+
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+                out.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+// cards://localhost/<card number>.jpg -> the file in the card image folder, or 404 (the page then
+// draws a named placeholder).
+fn card_response(app: &AppHandle, path: &str) -> tauri::http::Response<Vec<u8>> {
+    let name = percent_decode(path.trim_start_matches('/'));
+    let safe = !name.is_empty() && !name.contains('/') && !name.contains('\\') && !name.contains("..");
+    let dir = app.state::<Shell>().settings.lock().map(|s| s.cards.clone()).unwrap_or_default();
+    let file = Path::new(&dir).join(&name);
+    let builder = tauri::http::Response::builder().header("Access-Control-Allow-Origin", "*");
+    match (safe, std::fs::read(&file)) {
+        (true, Ok(bytes)) => {
+            let kind = if name.ends_with(".png") { "image/png" } else { "image/jpeg" };
+            builder.status(200).header("Content-Type", kind).body(bytes)
+        }
+        _ => builder.status(404).header("Content-Type", "text/plain").body(b"no such card picture".to_vec()),
+    }
+    .unwrap_or_else(|_| tauri::http::Response::new(Vec::new()))
+}
+
+fn main() {
+    let autoplay = std::env::var("GL_AUTOPLAY").ok().and_then(|v| v.parse::<u32>().ok());
+    let out = std::env::var("GL_OUT").ok().filter(|s| !s.is_empty());
+    let seed = std::env::var("GL_SEED").ok().and_then(|v| v.parse::<u64>().ok());
+    let app = tauri::Builder::default()
+        .plugin(tauri_plugin_macos_fps::init())
+        .register_asynchronous_uri_scheme_protocol("cards", |ctx, request, responder| {
+            let app = ctx.app_handle().clone();
+            let path = request.uri().path().to_string();
+            std::thread::spawn(move || responder.respond(card_response(&app, &path)));
+        })
+        .setup(move |app| {
+            let home = app.path().home_dir()?;
+            let settings_path = app.path().app_config_dir()?.join("settings.json");
+            let log_path = app.path().app_log_dir()?.join("engine.log");
+            let settings = load_settings(&home, &settings_path);
+            app.manage(Shell { engine: Mutex::new(Engine::default()), settings: Mutex::new(settings), settings_path, log_path });
+            app.manage(RunConfig { autoplay, out: out.clone(), seed });
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.set_size(tauri::LogicalSize::new(1440.0, 900.0));
+                let _ = w.center();
+                // A scripted run keeps its window above others: WebKit stops animation frames for a covered window.
+                if autoplay.is_some() {
+                    let _ = w.set_always_on_top(true);
+                    let _ = w.set_focus();
+                }
+            }
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            engine_attach, engine_send, settings_get, settings_set, run_config, save_out, fit_viewport, card_files, engine_restart, app_quit
+        ])
+        .build(tauri::generate_context!())
+        .expect("error while building Grandline");
+    app.run(|handle, event| {
+        if let RunEvent::Exit = event {
+            stop_engine(&handle.state::<Shell>());
+        }
+    });
+}

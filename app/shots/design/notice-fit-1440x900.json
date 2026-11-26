@@ -1,0 +1,109 @@
+{
+ "decisions": 343,
+ "worst": {
+  "You won the": {
+   "over": 0,
+   "heading": "You won the roll: go first or second?"
+  },
+  "Keep this opening": {
+   "over": 0,
+   "heading": "Keep this opening hand, or redraw it once?"
+  },
+  "Your Main Phase": {
+   "over": 0,
+   "heading": "Your Main Phase"
+  },
+  "EustassCaptainKid attacks MonkeyDLuffy": {
+   "over": 0,
+   "heading": "Eustass\"Captain\"Kid attacks Monkey.D.Luffy: counter?"
+  },
+  "A Trigger from": {
+   "over": 0,
+   "heading": "A [Trigger] from your Life: use it?"
+  },
+  "Choose the target": {
+   "over": 0,
+   "heading": "Choose the target (up to 1)"
+  },
+  "Top or bottom": {
+   "over": 0,
+   "heading": "Top or bottom"
+  },
+  "Give  DON": {
+   "over": 0,
+   "heading": "Give 1 DON!!: to which card?"
+  },
+  "Koby attacks MonkeyDLuffy": {
+   "over": 0,
+   "heading": "Koby attacks Monkey.D.Luffy: counter?"
+  },
+  "Counter with Nami": {
+   "over": 0,
+   "heading": "Counter with Nami: which card gets it?"
+  },
+  "Order them for": {
+   "over": 0,
+   "heading": "Order them for the bottom of the deck"
+  },
+  "Counter with Perona": {
+   "over": 0,
+   "heading": "Counter with Perona: which card gets it?"
+  },
+  "Choose what to": {
+   "over": 0,
+   "heading": "Choose what to K.O. (up to 1)"
+  },
+  "Use this effect": {
+   "over": 0,
+   "heading": "Use this effect?"
+  },
+  "Ms All Sunday": {
+   "over": 0,
+   "heading": "Ms. All Sunday: what will it do?"
+  },
+  "Whose cards ": {
+   "over": 0,
+   "heading": "Whose cards? (1)"
+  },
+  "How many to": {
+   "over": 0,
+   "heading": "How many to look at? (0 to 1)"
+  },
+  "MonkeyDLuffy what will": {
+   "over": 0,
+   "heading": "Monkey.D.Luffy: what will it do?"
+  },
+  "MonkeyDLuffy attacks choose": {
+   "over": 0,
+   "heading": "Monkey.D.Luffy attacks: choose the target"
+  },
+  "Choose who gets": {
+   "over": 0,
+   "heading": "Choose who gets the DON!! (up to 1)"
+  },
+  "EustassCaptainKid attacks Ms": {
+   "over": 0,
+   "heading": "Eustass\"Captain\"Kid attacks Ms. All Sunday: counter?"
+  },
+  "Counter with Ms": {
+   "over": 0,
+   "heading": "Counter with Ms. All Sunday: which card gets it?"
+  },
+  "Heat attacks MonkeyDLuffy": {
+   "over": 0,
+   "heading": "Heat attacks Monkey.D.Luffy: counter?"
+  },
+  "Counter with Shirley": {
+   "over": 0,
+   "heading": "Counter with Shirley: which card gets it?"
+  },
+  "Perona what will": {
+   "over": 0,
+   "heading": "Perona: what will it do?"
+  },
+  "Perona attacks choose": {
+   "over": 0,
+   "heading": "Perona attacks: choose the target"
+  }
+ }
+}
