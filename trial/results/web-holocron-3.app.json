@@ -1,0 +1,37 @@
+{
+  "candidate": "web",
+  "renderer": "PixiJS 8.23.0 webgpu (adapter apple apple) in WKWebView (Tauri 2), antialias on, resolution = devicePixelRatio",
+  "display_hz": 120,
+  "window_px": [
+    2880,
+    1800
+  ],
+  "scale": 2,
+  "first_frame_ms": 593.1,
+  "phases": {
+    "idle": {
+      "frames": 599,
+      "p50_ms": 8,
+      "p95_ms": 9,
+      "p99_ms": 10,
+      "max_ms": 10,
+      "over_budget": 0
+    },
+    "interact": {
+      "frames": 1198,
+      "p50_ms": 8,
+      "p95_ms": 9,
+      "p99_ms": 10,
+      "max_ms": 14,
+      "over_budget": 1
+    },
+    "stress": {
+      "frames": 758,
+      "p50_ms": 20,
+      "p95_ms": 26,
+      "p99_ms": 38,
+      "max_ms": 44,
+      "over_budget": 713
+    }
+  }
+}

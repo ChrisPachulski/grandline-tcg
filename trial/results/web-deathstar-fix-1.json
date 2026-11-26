@@ -1,0 +1,58 @@
+{
+ "candidate": "web",
+ "label": "deathstar-fix-1",
+ "app": {
+  "candidate": "web",
+  "renderer": "PixiJS 8.23.0 webgpu (adapter amd amd) in WKWebView (Tauri 2), no MSAA (padded card edges, SmoothGraphics), resolution = devicePixelRatio",
+  "display_hz": 60,
+  "window_px": [
+   2880,
+   1800
+  ],
+  "scale": 2,
+  "first_frame_ms": 2206.4,
+  "phases": {
+   "idle": {
+    "frames": 284,
+    "p50_ms": 17,
+    "p95_ms": 18,
+    "p99_ms": 19,
+    "max_ms": 203,
+    "over_budget": 2
+   },
+   "interact": {
+    "frames": 600,
+    "p50_ms": 17,
+    "p95_ms": 18,
+    "p99_ms": 19,
+    "max_ms": 21,
+    "over_budget": 0
+   },
+   "stress": {
+    "frames": 901,
+    "p50_ms": 17,
+    "p95_ms": 18,
+    "p99_ms": 18,
+    "max_ms": 19,
+    "over_budget": 0
+   }
+  }
+ },
+ "bundle_mb": 7.2,
+ "outside": {
+  "idle": {
+   "cpu_percent": 20.8,
+   "peak_mb": 399.1
+  },
+  "interact": {
+   "cpu_percent": 20.0,
+   "peak_mb": 389.4
+  },
+  "stress": {
+   "cpu_percent": 17.6,
+   "peak_mb": 399.9
+  }
+ },
+ "samples": 52,
+ "ran_s": 31.8
+}

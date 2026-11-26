@@ -1,0 +1,66 @@
+{
+ "candidate": "bevy",
+ "label": "holocron-1",
+ "app": {
+  "candidate": "bevy",
+  "renderer": "Bevy 0.20.1 2D sprite renderer on wgpu (Metal), Fifo vsync, MSAA 4x, reactive desktop-app loop",
+  "display_hz": 120,
+  "window_px": [
+   2880,
+   1800
+  ],
+  "scale": 2,
+  "first_frame_ms": 1369.9,
+  "phases": {
+   "idle": {
+    "frames": 0,
+    "p50_ms": null,
+    "p95_ms": null,
+    "p99_ms": null,
+    "max_ms": null,
+    "over_budget": 0
+   },
+   "interact": {
+    "frames": 9200,
+    "p50_ms": 0.601,
+    "p95_ms": 0.866,
+    "p99_ms": 1.193,
+    "max_ms": 6.104,
+    "over_budget": 0
+   },
+   "stress": {
+    "frames": 25990,
+    "p50_ms": 0.551,
+    "p95_ms": 0.785,
+    "p99_ms": 0.885,
+    "max_ms": 2.276,
+    "over_budget": 0
+   }
+  },
+  "notes": {
+   "frame_source": "render thread timestamp right after wgpu surface present (Bevy render_system), one per presented frame",
+   "interval_rule": "an interval counts when the frame before it asked for a next frame; gaps where the reactive loop sleeps on purpose are not frames",
+   "display_hz_measured": true,
+   "presents_total": 35880,
+   "window_occluded_seen": true,
+   "vsync_effective": false
+  }
+ },
+ "bundle_mb": 49.3,
+ "outside": {
+  "idle": {
+   "cpu_percent": 4.4,
+   "peak_mb": 408.8
+  },
+  "interact": {
+   "cpu_percent": 213.8,
+   "peak_mb": 313.8
+  },
+  "stress": {
+   "cpu_percent": 332.7,
+   "peak_mb": 309.9
+  }
+ },
+ "samples": 56,
+ "ran_s": 31.3
+}

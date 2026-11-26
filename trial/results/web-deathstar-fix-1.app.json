@@ -1,0 +1,37 @@
+{
+  "candidate": "web",
+  "renderer": "PixiJS 8.23.0 webgpu (adapter amd amd) in WKWebView (Tauri 2), no MSAA (padded card edges, SmoothGraphics), resolution = devicePixelRatio",
+  "display_hz": 60,
+  "window_px": [
+    2880,
+    1800
+  ],
+  "scale": 2,
+  "first_frame_ms": 2206.4,
+  "phases": {
+    "idle": {
+      "frames": 284,
+      "p50_ms": 17,
+      "p95_ms": 18,
+      "p99_ms": 19,
+      "max_ms": 203,
+      "over_budget": 2
+    },
+    "interact": {
+      "frames": 600,
+      "p50_ms": 17,
+      "p95_ms": 18,
+      "p99_ms": 19,
+      "max_ms": 21,
+      "over_budget": 0
+    },
+    "stress": {
+      "frames": 901,
+      "p50_ms": 17,
+      "p95_ms": 18,
+      "p99_ms": 18,
+      "max_ms": 19,
+      "over_budget": 0
+    }
+  }
+}
