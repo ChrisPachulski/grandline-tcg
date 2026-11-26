@@ -30,16 +30,19 @@ export class Animator {
   }
 
   // Plays the events, then settles the table on the final view.
-  async play(events: GameEvent[], final: View, turnNow: { turn: number; phase: string; seat: Seat }): Promise<void> {
+  // alive: false once the duel these events belong to was left; the rest is dropped, nothing more is drawn or logged.
+  async play(events: GameEvent[], final: View, turnNow: { turn: number; phase: string; seat: Seat }, alive: () => boolean = () => true): Promise<void> {
     this.skipping = false;
     const targets = new Map<string, Target>();
     for (const e of events) {
+      if (!alive()) return;
       const line = eventWords(e, this.names);
       if (line) this.log(line, e.kind === "turn_started" ? "turn" : e.kind === "game_over" ? "over" : "");
       await this.one(e, final, targets, turnNow);
     }
     await this.wait(60);
     this.reveal(null);
+    if (!alive()) return;
     await this.table.settle(final, this.skipping ? 0 : 200);
     this.skipping = false;
   }

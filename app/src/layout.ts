@@ -169,6 +169,42 @@ export function areaAnchor(side: Side, area: Area): Point {
 
 export const sideOf = (seat: Seat | null | undefined, me: Seat): Side => (seat === me ? "you" : "opp");
 
+// ---- the screens outside the duel (front, play, decks, deck builder, collection, settings) -------------
+// One shell for all of them, in the duel's design points and scaled by the same fit: the nameboard across
+// the head (16 from each edge, 56 tall), then the body 16 under it. A screen with cards has a sailcloth
+// column at the left and, right of it, a head row (40) and the card grid 12 under that. The grid's card is
+// the duel's (112 x 157) with a 30-point foot strip 6 under the face, 12 apart in a row and 10 between rows.
+// The grid takes as many columns as fit beside a column of at least 280 and the column takes the rest, so
+// both edges sit exactly on the margins at every window size.
+export const SHELL = { board: 56, head: 40, headGap: 12, minColumn: 280, footGap: 6, foot: 30, colGap: GUTTER, rowGap: ROW_GAP } as const;
+export const GRID_CELL = { w: CARD.w, h: CARD.h + SHELL.footGap + SHELL.foot } as const;  // 112 x 193
+export interface ShellBoxes {
+  W: number; H: number;
+  board: Box;   // the nameboard
+  body: Box;    // everything under it
+  column: Box;  // the sailcloth column, left
+  head: Box;    // the head row over the grid
+  grid: Box;    // the grid's cards (scroll box)
+  cols: number;
+}
+// Boxes here are top-left based (x, y is the top-left corner), unlike the duel's centred boxes.
+export function shellBoxes(W: number = G.W, H: number = G.H): ShellBoxes {
+  const cols = Math.max(1, Math.floor((W - 3 * MARGIN - SHELL.minColumn + GUTTER) / (CARD.w + GUTTER)));
+  const gridW = cols * (CARD.w + GUTTER) - GUTTER;
+  const columnW = W - 3 * MARGIN - gridW;
+  const bodyY = MARGIN + SHELL.board + MARGIN;
+  const bodyH = H - bodyY - MARGIN;
+  const gx = MARGIN + columnW + MARGIN;
+  return {
+    W, H, cols,
+    board: { x: MARGIN, y: MARGIN, w: W - 2 * MARGIN, h: SHELL.board },
+    body: { x: MARGIN, y: bodyY, w: W - 2 * MARGIN, h: bodyH },
+    column: { x: MARGIN, y: bodyY, w: columnW, h: bodyH },
+    head: { x: gx, y: bodyY, w: gridW, h: SHELL.head },
+    grid: { x: gx, y: bodyY + SHELL.head + SHELL.headGap, w: gridW, h: bodyH - SHELL.head - SHELL.headGap },
+  };
+}
+
 // The zones of one seat: where each sits and the size of what it holds, and where its tag hangs (inside the
 // foot of its cell, over the cards). The table outlines an empty zone and hangs the tags.
 export type ZoneKey = "life" | "char0" | "char1" | "char2" | "char3" | "char4" | "deck" | "don_deck" | "cost" | "leader" | "stage" | "trash" | "hand";

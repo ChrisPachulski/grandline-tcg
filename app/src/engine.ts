@@ -2,7 +2,7 @@
 // reply per request), replies matched by id, failures raised as EngineError with the protocol's code.
 import {
   parseEnvelope,
-  type ActReq, type AiLevel, type Answer, type DeckRef, type ErrorCode, type Op, type RequestOf, type Results,
+  type ActReq, type AiLevel, type Answer, type DeckRef, type DraftSpec, type ErrorCode, type Op, type RequestOf, type Results,
   type Seat, type SeatKind,
 } from "./protocol";
 import type { Transport } from "./transport";
@@ -74,7 +74,9 @@ export class Engine {
   hello() { return this.request<"hello">({ op: "hello" }); }
   decks() { return this.request<"decks">({ op: "decks" }); }
   cards(numbers: string[]) { return this.request<"cards">({ op: "cards", numbers }); }
-  start(o: { decks: [DeckRef, DeckRef]; seats: [SeatKind, SeatKind]; seed?: number; first?: Seat | null }) {
+  cardList() { return this.request<"card_list">({ op: "card_list" }); }
+  checkDeck(deck: string | DraftSpec) { return this.request<"check_deck">({ op: "check_deck", deck }); }
+  start(o: { decks: [DeckRef, DeckRef]; seats: [SeatKind, SeatKind]; seed?: number; first?: Seat | null; check_decks?: boolean }) {
     return this.request<"start">({ op: "start", ...o });
   }
   view(game: string, seat: Seat) { return this.request<"view">({ op: "view", game, seat }); }

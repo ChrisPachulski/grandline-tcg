@@ -16,7 +16,8 @@ import { Names, PHASE_WORDS, resultWords } from "./words";
 export const ME: Seat = 1;
 export const AI_SEAT: Seat = 2;
 
-export interface GameOptions { decks: [DeckRef, DeckRef]; seed: number | null; first: Seat | null; level: AiLevel }
+// checkDecks: the engine refuses a deck check_deck would not call legal (always, except test decks).
+export interface GameOptions { decks: [DeckRef, DeckRef]; seed: number | null; first: Seat | null; level: AiLevel; checkDecks: boolean }
 export type ScreenState = "booting" | "start" | "animating" | "thinking" | "deciding" | "over" | "closed";
 
 export interface Stats {
@@ -41,6 +42,7 @@ export class Game {
   seed = 0;
   private lastSeq = 0;
   private leave: (() => void) | null = null;
+  private gen = 0;  // the duel running now; work left over from a duel that was left checks it and stops
   private now = { turn: 0, phase: "Setup", seat: ME as Seat };
   onState: (s: ScreenState) => void = () => {};
 
@@ -68,6 +70,8 @@ export class Game {
 
   // Leaves a running game (its engine game is dropped).
   quitGame(): void {
+    this.gen++;
+    this.animator.skip();
     this.leave?.();
   }
 
@@ -75,13 +79,14 @@ export class Game {
     const left = new Promise<never>((_, reject) => { this.leave = () => reject(new Left()); });
     left.catch(() => {});
     const race = <T>(p: Promise<T>): Promise<T> => Promise.race([p, left]);
+    const gen = ++this.gen;
     this.ui.clearLog();
     this.ui.setPlate(0, "Setup", "");
     this.ui.setSeed("");
     this.presenter.clear();
     this.set("thinking");
     this.ui.waiting("Setting up the table...");
-    const started = await this.engine.start({ decks: o.decks, seats: ["human", "ai"], seed: o.seed ?? undefined, first: o.first });
+    const started = await this.engine.start({ decks: o.decks, seats: ["human", "ai"], seed: o.seed ?? undefined, first: o.first, check_decks: o.checkDecks || undefined });
     this.game = started.game;
     this.seed = started.seed;
     this.lastSeq = 0;
@@ -103,10 +108,10 @@ export class Game {
           this.set("thinking");
           this.ui.waiting("The opponent is thinking...", "waiting_on" in d ? String(d.waiting_on) : "");
           await race(this.engine.ai(started.game, o.level));
-          await race(this.sync(started.game));
+          await race(this.sync(started.game, gen));
           continue;
         }
-        await race(this.sync(started.game));
+        await race(this.sync(started.game, gen));
         const known = asAnswerable(d);
         if (!known) {
           this.stats.unpresentable++;
@@ -211,18 +216,25 @@ export class Game {
     await this.art.ensure(this.engine, nums);
   }
 
-  private async sync(game: string): Promise<void> {
+  // A sync still pending when its duel is left touches nothing afterwards: after every wait it checks that
+  // its duel (gen) is still the one running.
+  private async sync(game: string, gen: number): Promise<void> {
+    const alive = () => gen === this.gen;
     const ev = await this.engine.events(game, ME, this.lastSeq);
+    if (!alive()) return;
     const v = await this.engine.view(game, ME);
+    if (!alive()) return;
     this.lastSeq = ev.seq;
     const known = ev.events.filter(isKnownEvent);
     await this.learn(v, known);
+    if (!alive()) return;
     if (known.length === 0 && this.view && this.view.seq === v.seq) {
       this.view = v;
       return;
     }
     this.set("animating");
-    await this.animator.play(known, v, this.now);
+    await this.animator.play(known, v, this.now, alive);
+    if (!alive()) return;
     this.view = v;
     this.platefromView(v);
   }

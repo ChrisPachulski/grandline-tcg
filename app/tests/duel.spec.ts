@@ -6,6 +6,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { openPlay } from "./harness.ts";
 
 const APP = join(dirname(fileURLToPath(import.meta.url)), "..");
 const ALL_KINDS = ["first_player", "mulligan", "main", "block", "counter", "pick_cards", "order", "top_or_bottom",
@@ -53,6 +54,7 @@ async function playGames(page: Page, seeds: number[], query: string, shotAtTurn:
   page.on("pageerror", (e) => errors.push("pageerror: " + e.message));
   await page.goto("/" + query);
   await page.waitForFunction(() => globalThis.grandline?.engineUp === true, null, { timeout: 90_000 });
+  await openPlay(page);
   let shot = shotAtTurn === null;
   let totalClicks = 0;
   const perGame: { seed: number; clicks: number; result: string }[] = [];

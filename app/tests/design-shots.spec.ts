@@ -5,6 +5,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { engineAsk, openPlay } from "./harness.ts";
 
 const OUT = join(dirname(fileURLToPath(import.meta.url)), "..", "shots", "design");
 const SIZES = [[1440, 900], [1728, 1117], [2560, 1440]] as const;
@@ -63,6 +64,7 @@ for (const [w, h] of SIZES) {
     const audit = async (label: string) => audits.push(check(label, await hook(page, (x) => x.audit())));
     await page.goto("/?speed=0.25&level=fast");
     await page.waitForFunction(() => (globalThis as { grandline?: HookLike }).grandline?.engineUp === true, null, { timeout: 90_000 });
+    await openPlay(page);
     await page.waitForTimeout(400);
     await shot("start");
     await page.fill("#seed-input", "7");
@@ -161,6 +163,7 @@ test("the notice fits every decision kind at 1440x900", async ({ browser }) => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   await page.goto(`/?speed=0.08&level=fast&decks=${encodeURIComponent(JSON.stringify(COVERAGE_DECKS))}`);
   await page.waitForFunction(() => (globalThis as { grandline?: HookLike }).grandline?.engineUp === true, null, { timeout: 90_000 });
+  await openPlay(page);
   const worst: Record<string, { over: number; heading: string }> = {};
   let n = 0;
   for (const seed of [101, 103, 106]) {
@@ -200,6 +203,7 @@ test("a choose one shows its printed options", async ({ browser }) => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   await page.goto(`/?speed=0.08&level=fast&decks=${encodeURIComponent(JSON.stringify(COVERAGE_DECKS))}`);
   await page.waitForFunction(() => (globalThis as { grandline?: HookLike }).grandline?.engineUp === true, null, { timeout: 90_000 });
+  await openPlay(page);
   let words: string[] = [];
   for (const seed of [101, 102, 103, 104, 105, 106, 107, 108]) {
     await page.fill("#seed-input", String(seed));
@@ -230,3 +234,123 @@ test("a choose one shows its printed options", async ({ browser }) => {
   expect(words.every((w) => w.length > 12 && !/^Option \d/.test(w)), "options are in the card's words").toBe(true);
   await page.close();
 });
+
+// ---- the screens outside the duel (front, Play, Decks, the deck builder, the collection) ----------------
+// At each size: a picture of each screen and the geometry audit, read as text: every screen's nameboard,
+// column, head row and grid against the one shell (layout.ts shellBoxes), every visible grid card's size and
+// place on the 124 x 203 pitch, the grid's right edge on the margin, no two regions overlapping, and no text
+// wider than its box or outside the window.
+type ShellAudit = {
+  screen: string; G: { W: number; H: number; fit: number };
+  expect: { W: number; H: number; cols: number; board: R; body: R; column: R; head: R; grid: R };
+  board: R | null; column: R | null; head: R | null; grid: R | null; centre: R | null; right: R | null; doors: R[];
+  cards: (R & { face: R })[]; cut: string[]; ellipsized: number; nodes: number;
+};
+const near = (a: number, b: number) => Math.abs(a - b) <= 0.5;
+const same = (a: R | null, b: R) => !!a && near(a.x, b.x) && near(a.y, b.y) && near(a.w, b.w) && near(a.h, b.h);
+const fmt = (r: R | null) => (r ? `${r.x.toFixed(1)},${r.y.toFixed(1)} ${r.w.toFixed(1)}x${r.h.toFixed(1)}` : "none");
+function checkShell(a: ShellAudit): string[] {
+  const out: string[] = [];
+  const e = a.expect;
+  if (!same(a.board, e.board)) out.push(`nameboard ${fmt(a.board)}, the shell says ${fmt(e.board)}`);
+  const grid = ["collection", "builder", "decks"].includes(a.screen);
+  if ((grid || a.screen === "start") && !same(a.column, e.column)) out.push(`column ${fmt(a.column)}, the shell says ${fmt(e.column)}`);
+  if (grid) {
+    if (!same(a.head, e.head)) out.push(`head row ${fmt(a.head)}, the shell says ${fmt(e.head)}`);
+    const g = a.grid;
+    if (!g || !near(g.x, e.grid.x) || !near(g.y, e.grid.y) || !near(g.h, e.grid.h) || !near(g.w - 12, e.grid.w)) out.push(`grid ${fmt(g)}, the shell says ${fmt(e.grid)} (+12 for the scrollbar in the margin)`);
+    // The grid's viewport stops at the bottom margin, level with the column's foot.
+    if (g && !near(g.y + g.h, a.G.H - 16)) out.push(`the grid's viewport ends at ${(g.y + g.h).toFixed(1)}, not on the bottom margin (${a.G.H - 16})`);
+    if (g && a.column && !near(g.y + g.h, a.column.y + a.column.h)) out.push(`the grid's viewport ends at ${(g.y + g.h).toFixed(1)}, the column at ${(a.column.y + a.column.h).toFixed(1)}`);
+    for (const c of a.cards) {
+      if (!near(c.face.w, 112) || !near(c.face.h, 157) || !near(c.w, 112) || !near(c.h, 193)) out.push(`card ${fmt(c.face)} is not 112 x 157 with a 193 cell`);
+      const col = (c.x - e.grid.x) / 124;
+      if (!near(col, Math.round(col))) out.push(`card at x ${c.x.toFixed(1)} off the 124 pitch`);
+      if (c.x + c.w > a.G.W - 16 + 0.5) out.push(`card at x ${c.x.toFixed(1)} past the right margin`);
+    }
+    if (a.cards.length) {
+      const right = Math.max(...a.cards.map((c) => c.x + c.w));
+      if (a.cards.length >= e.cols && !near(right, a.G.W - 16)) out.push(`the grid's last column ends at ${right.toFixed(1)}, not on the right margin (${a.G.W - 16})`);
+      const first = a.cards.reduce((m, c) => (c.y < m.y || (c.y === m.y && c.x < m.x) ? c : m));
+      if (!near(first.x, e.grid.x) || !near(first.y, e.grid.y)) out.push(`the first card at ${fmt(first)}, not at the grid's corner`);
+    }
+  }
+  if (a.screen === "start") {
+    const right = { x: a.G.W - 16 - e.column.w, y: e.column.y, w: e.column.w, h: e.column.h };
+    if (!same(a.right, right)) out.push(`right column ${fmt(a.right)}, mirror of the left is ${fmt(right)}`);
+    const centre = { x: e.column.x + e.column.w + 16, y: e.column.y, w: a.G.W - 64 - 2 * e.column.w, h: e.column.h };
+    if (!same(a.centre, centre)) out.push(`centre ${fmt(a.centre)}, the shell says ${fmt(centre)}`);
+  }
+  if (a.screen === "home") {
+    for (const d of a.doors) if (d.x < 15.5 || d.x + d.w > a.G.W - 15.5 || d.y < e.body.y - 0.5 || d.y + d.h > e.body.y + e.body.h + 0.5) out.push(`door ${fmt(d)} outside the body`);
+    if (a.doors.length === 3 && !near(a.doors[0].x, 16) || !near(a.doors[2].x + a.doors[2].w, a.G.W - 16)) out.push("the doors do not span margin to margin");
+  }
+  const regions = [a.board, a.column, a.head, a.grid, a.centre, a.right].filter((r): r is R => !!r);
+  for (let i = 0; i < regions.length; i++) for (let j = i + 1; j < regions.length; j++) if (meet(regions[i], regions[j], 0.5)) out.push(`regions overlap: ${fmt(regions[i])} and ${fmt(regions[j])}`);
+  out.push(...a.cut);
+  return out;
+}
+
+for (const [w, h] of SIZES) {
+  test(`screens ${w}x${h}`, async ({ browser }) => {
+    test.setTimeout(5 * 60_000);
+    mkdirSync(OUT, { recursive: true });
+    const page = await browser.newPage({ viewport: { width: w, height: h } });
+    const errors: string[] = [];
+    page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+    const audits: { screen: string; problems: string[]; ellipsized: number; nodes: number; cards: number; boxes: Record<string, string> }[] = [];
+    const look = async (name: string) => {
+      await page.mouse.move(2, 2);
+      await page.waitForTimeout(700);
+      await page.screenshot({ path: join(OUT, `screen-${name}-${w}x${h}.png`) });
+      const a = (await page.evaluate("globalThis.grandline.shellAudit()")) as ShellAudit;
+      audits.push({ screen: name, problems: checkShell(a), ellipsized: a.ellipsized, nodes: a.nodes, cards: a.cards.length,
+        boxes: { board: fmt(a.board), column: fmt(a.column), head: fmt(a.head), grid: fmt(a.grid), centre: fmt(a.centre), right: fmt(a.right) } });
+    };
+    const base = String(test.info().project.use.baseURL);
+    const [presets] = (await engineAsk(base, [{ op: "decks" }])) as [{ decks: { id: string; leader: string; cards: [string, number][] }[] }];
+    const st1 = presets.decks.find((d) => d.id === "ST-01");
+    await page.goto("/?speed=0.25&level=fast");
+    await page.waitForFunction("globalThis.grandline?.catalogReady === true", null, { timeout: 90_000 });
+    await look("home");
+    await page.click("#go-collection");
+    await page.click('#collection-grid .grid-row:not([hidden]) .cell:nth-child(3) .face');
+    await look("collection");
+    await page.keyboard.press("Escape");
+    // A deck by import: ST-01 with two cards swapped for a card of another colour, so the verdict has problems.
+    await page.click("#go-decks");
+    await page.click("#deck-new");
+    await page.click("#deck-import");
+    const lines = ["1x" + (st1?.leader ?? "ST01-001"), ...(st1?.cards ?? []).map(([n, k]) => `${k}x${n}`)];
+    await page.fill("#deck-text", lines.join("\n"));
+    await page.click("#deck-import-use");
+    await page.fill("#deck-name", "Straw Hat starter");
+    await page.click("#deck-save");
+    await page.click("#builder .nameboard .back");
+    await page.click("#deck-new");
+    await page.click("#deck-import");
+    await page.fill("#deck-text", [...lines.slice(0, -2), "4xST02-004", "2xOP01-016"].join("\n"));
+    await page.click("#deck-import-use");
+    await page.fill("#deck-name", "Red and green draft");
+    await page.waitForSelector("#builder-stamp.draft");
+    await look("builder");
+    await page.click("#deck-save");
+    await page.click("#builder .nameboard .back");
+    await look("decks");
+    await page.keyboard.press("Escape");
+    await page.click("#go-play");
+    await page.click('#pick-you .deck-row:has-text("Straw Hat starter")');
+    await page.waitForFunction("!document.querySelector('#start-game').disabled");
+    await look("play");
+    await page.click('#pick-ai .deck-row:has-text("Red and green draft")');
+    await page.waitForSelector("#pick-problems .problem");
+    await look("play-draft");
+    await page.keyboard.press("Escape");
+    await look("home-after");
+    writeFileSync(join(OUT, `audit-screens-${w}x${h}.json`), JSON.stringify({ errors, audits }, null, 1));
+    for (const a of audits) console.log(`${w}x${h} ${a.screen}: ${a.problems.length} problems${a.problems.length ? ": " + a.problems.slice(0, 5).join("; ") : ""} (cards ${a.cards}, nodes ${a.nodes}, ellipsized ${a.ellipsized})`);
+    for (const a of audits) expect(a.problems, `geometry audit, ${a.screen} at ${w}x${h}`).toEqual([]);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+}

@@ -13,6 +13,7 @@ export default defineConfig({
       "/engine": { target: bridge.replace(/^http/, "ws"), ws: true },
       "/cards": bridge,
       "/settings": bridge,
+      "/decks": bridge,
     },
   },
   build: { target: "safari17", outDir: "dist", emptyOutDir: true, sourcemap: false },

@@ -103,7 +103,9 @@ class BridgeTransport implements Transport {
     return (await r.json()) as string[];
   }
   async loadDecks(): Promise<string> {
-    return (await fetch(new URL("/decks", location.href))).text();
+    const r = await fetch(new URL("/decks", location.href));
+    if (!r.ok) throw new Error(`the bridge answered ${r.status}`);
+    return r.text();
   }
   async saveDecks(text: string): Promise<void> {
     const r = await fetch(new URL("/decks", location.href), { method: "PUT", body: text });

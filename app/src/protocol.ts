@@ -18,17 +18,21 @@ export type BattleStep = "attack" | "block" | "counter" | "damage" | OpenString;
 
 export type ErrorCode =
   | "bad_json" | "bad_request" | "unknown_op" | "no_game" | "game_over" | "not_your_decision" | "stale_decision"
-  | "bad_choice" | "illegal_choice" | "not_ai_seat" | "truth_not_allowed" | "internal" | OpenString;
+  | "bad_choice" | "illegal_choice" | "not_ai_seat" | "truth_not_allowed" | "illegal_deck" | "internal" | OpenString;
 
 // ---- requests -------------------------------------------------------------------------------------------
 
 export type DeckEntry = CardNumber | [CardNumber, number];
 export interface DeckSpec { leader: CardNumber; cards: DeckEntry[] }
 export type DeckRef = string | DeckSpec;
+// A deck being built may have no Leader yet (check_deck only).
+export interface DraftSpec { leader: CardNumber | null; cards: DeckEntry[] }
 
 export interface HelloReq { op: "hello" }
 export interface DecksReq { op: "decks" }
 export interface CardsReq { op: "cards"; numbers?: CardNumber[]; deck?: string }
+export interface CardListReq { op: "card_list" }
+export interface CheckDeckReq { op: "check_deck"; deck: string | DraftSpec }
 export interface StartReq {
   op: "start";
   decks?: [DeckRef, DeckRef];
@@ -36,6 +40,7 @@ export interface StartReq {
   seed?: number;
   first?: Seat | null;
   allow_truth?: boolean;
+  check_decks?: boolean;
 }
 export interface ViewReq { op: "view"; game: string; seat: Seat }
 export interface DecisionReq { op: "decision"; game: string; seat: Seat }
@@ -47,7 +52,7 @@ export interface EndReq { op: "end"; game: string }
 export interface TruthReq { op: "truth"; game: string }
 
 export type Request =
-  | HelloReq | DecksReq | CardsReq | StartReq | ViewReq | DecisionReq | ActReq | TryReq | AiReq | EventsReq | EndReq
+  | HelloReq | DecksReq | CardsReq | CardListReq | CheckDeckReq | StartReq | ViewReq | DecisionReq | ActReq | TryReq | AiReq | EventsReq | EndReq
   | TruthReq;
 export type Op = Request["op"];
 
@@ -90,6 +95,12 @@ export interface CardRecord {
   abilities: Ability[];
 }
 export interface Cards { cards: CardRecord[] }
+// card_list: every card, the printed record without abilities, with the banned list and the copy limit
+// (4, or null for a card whose own text allows any number).
+export interface ListedCard extends Omit<CardRecord, "abilities"> { banned: boolean; copy_limit: number | null }
+export interface CardList { cards: ListedCard[] }
+export interface DeckProblem { code: OpenString; message: string; cards: CardNumber[] }
+export interface DeckCheck { legal: boolean; leader: CardNumber | null; size: number; needs: number; don: number; problems: DeckProblem[] }
 
 export interface Started { game: string; seed: number; seats: [SeatKind, SeatKind]; first_seat: Seat | null; seq: number }
 export interface ActResult { decision: number; seq: number; events: WireEvent[] }
@@ -110,6 +121,8 @@ export interface Results {
   hello: Hello;
   decks: Decks;
   cards: Cards;
+  card_list: CardList;
+  check_deck: DeckCheck;
   start: Started;
   view: View;
   decision: WireDecision;

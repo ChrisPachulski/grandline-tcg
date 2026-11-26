@@ -4,22 +4,32 @@ import { Application, ImageSource, Texture } from "pixi.js";
 import { CardArt } from "./cards";
 import { Engine } from "./engine";
 import { AI_SEAT, Game, ME, type GameOptions, type Stats } from "./game";
-import { BASE, G, MARGIN, setViewport } from "./layout";
+import { BASE, G, MARGIN, setViewport, shellBoxes } from "./layout";
 import { COLORS, fontsReady } from "./look";
 import type { DeckRef, Seat } from "./protocol";
 import { Table, type Mark } from "./table";
 import { inShell, makeTransport } from "./transport";
 import { autoplay, type RunConfig } from "./autoplay";
+import { tour, watchPage } from "./tour";
 import { invoke } from "@tauri-apps/api/core";
 import { Ui } from "./ui";
+import { Catalog } from "./catalog";
+import { Checks, Shell } from "./shell";
+import { DeckStore } from "./store";
+import type { Ctx } from "./screens/ctx";
+import { HomeScreen } from "./screens/home";
+import { PlayScreen } from "./screens/play";
+import { DecksScreen } from "./screens/decks";
+import { BuilderScreen } from "./screens/builder";
+import { CollectionScreen } from "./screens/collection";
 
 const params = new URLSearchParams(location.search);
 const DEFAULT_DECKS: [DeckRef, DeckRef] = ["ST-01", "ST-02"];
 
-function decksFromParams(): [DeckRef, DeckRef] {
-  // Test runs may pass other decks (JSON); a person always gets ST-01 against ST-02.
+function decksFromParams(): [DeckRef, DeckRef] | null {
+  // Test runs may pass other decks (JSON), played unchecked; a person plays the decks chosen on Play.
   const raw = params.get("decks");
-  if (!raw) return DEFAULT_DECKS;
+  if (!raw) return null;
   try {
     const v: unknown = JSON.parse(raw);
     if (Array.isArray(v) && v.length === 2) return [v[0] as DeckRef, v[1] as DeckRef];
@@ -39,13 +49,17 @@ async function loadTexture(url: string, repeat = false): Promise<Texture> {
 // the stage is scaled by fit, so no edge is letterboxed and a card is the same number of points everywhere.
 function fitStage(stage: HTMLElement): number {
   setViewport(innerWidth, innerHeight);
+  const s = shellBoxes();
   stage.style.setProperty("--W", G.W + "px");
   stage.style.setProperty("--H", G.H + "px");
+  stage.style.setProperty("--col-w", s.column.w + "px");
+  stage.style.setProperty("--grid-w", s.grid.w + "px");
   stage.style.transform = `scale(${G.fit})`;
   return G.fit;
 }
 
 async function main(): Promise<void> {
+  const watch = inShell() ? watchPage() : null;  // console errors and failed image loads, for a scripted tour
   const transport = makeTransport();
   const art = new CardArt(transport);
   const ui = new Ui(art);
@@ -57,9 +71,38 @@ async function main(): Promise<void> {
   }
   fitStage(ui.stage);
   ui.place();
+
+  // ---- the screens before and after a duel: one shell, Back and Esc the same on every one ----
+  const engine = new Engine(transport);
+  const shell = new Shell();
+  const store = new DeckStore(transport);
+  const ctx: Ctx = {
+    art, engine, transport, store, shell, checks: new Checks(engine),
+    thumb: (n) => transport.thumbUrl(n + ".jpg"),
+    thumbs: { thumb: (n) => (art.hasFace(n) ? transport.thumbUrl(n + ".jpg") : ""), fallback: (n) => art.placeholderUrl(n) },
+    catalog: null, presets: [], engineUp: false, onReady: [],
+  };
+  const playScreen = new PlayScreen(ctx);
+  const testDecks = decksFromParams();
+  playScreen.testDecks = testDecks !== null;
+  const home = new HomeScreen(ctx, () => playScreen.matchup());
+  const builder = new BuilderScreen(ctx);
+  const decksScreen = new DecksScreen(ctx, builder);
+  const collection = new CollectionScreen(ctx);
+  builder.onSaved = (d) => decksScreen.select(d.id);
+  const settingsScreen = { name: "settings" as const, el: document.querySelector<HTMLElement>("#settings-screen") ?? document.body };
+  for (const s of [home, playScreen, decksScreen, builder, collection, settingsScreen]) shell.add(s);
+  shell.add({ name: "duel", el: document.createElement("div") });
+  const say = (text: string) => {
+    ui.status.textContent = text;
+    home.status = text;
+    if (shell.current === "home") home.render();
+  };
   await fontsReady();
   await art.init();
-  ui.dressStart("ST01-001", "ST02-001");
+  await store.load();
+  if (store.problem) say(store.problem);
+  shell.show("home");
 
   const app = new Application();
   await app.init({
@@ -85,32 +128,70 @@ async function main(): Promise<void> {
   addEventListener("resize", () => {
     fitStage(ui.stage);
     ui.place();
+    shell.layout();
     app.renderer.resize(G.W, G.H, devicePixelRatio * G.fit);
     table.relayout();
     ui.inspect(null, null, null);
   });
   // Animation frames drive the table; when the web view stops them (window covered, display asleep) a
   // slow timer keeps motions finishing so the game itself never waits on the screen.
+  // While another screen covers the table nothing is drawn: no frame callback, no slow timer, the canvas
+  // hidden; the loop starts again when the duel comes back.
+  // The slow timer exists only while the duel is up. Every render of the table is counted (the frame loop,
+  // the slow timer, the warm-up) for the test's check that nothing is drawn under another screen.
   let lastFrame = performance.now();
+  let looping = false;
+  let watchdog = 0;
+  let tableRenders = 0;
+  const renderer = app.renderer as unknown as { render: (...a: unknown[]) => unknown };
+  const render = renderer.render.bind(renderer);
+  renderer.render = (...a: unknown[]) => {
+    tableRenders++;
+    return render(...a);
+  };
   const loop = (now: number) => {
+    if (shell.current !== "duel") {
+      looping = false;
+      return;
+    }
     requestAnimationFrame(loop);
     lastFrame = performance.now();
     table.frame(now);
   };
-  requestAnimationFrame(loop);
-  setInterval(() => {
-    const now = performance.now();
-    if (now - lastFrame > 250) table.frame(now);
-  }, 100);
+  const tableLive = (on: boolean) => {
+    host.style.visibility = on ? "visible" : "hidden";
+    if (on && !looping) {
+      looping = true;
+      requestAnimationFrame(loop);
+    }
+    if (on && !watchdog) {
+      watchdog = window.setInterval(() => {
+        const now = performance.now();
+        if (now - lastFrame > 250) table.frame(now);
+      }, 100);
+    }
+    if (!on && watchdog) {
+      clearInterval(watchdog);
+      watchdog = 0;
+    }
+  };
+  shell.onChange = (s) => tableLive(s === "duel");
+  tableLive(shell.current === "duel");
 
   const stats: Stats = { presented: {}, refused: 0, tryRefused: 0, checked: 0, unpresentable: 0, errors: [], games: [] };
-  const engine = new Engine(transport);
   const game = new Game(engine, art, table, ui, stats);
+  const stateLog: { s: string; t: number }[] = [];
+  let leftAt = 0;
+  game.onState = (s) => {
+    stateLog.push({ s, t: performance.now() });
+    if (stateLog.length > 400) stateLog.splice(0, 200);
+  };
   let engineUp = false;
   engine.onClose = (why) => {
     engineUp = false;
+    ctx.engineUp = false;
     game.state = "closed";
-    ui.status.textContent = "The engine stopped: " + why;
+    say("The engine stopped: " + why);
     ui.startButton.disabled = true;
   };
 
@@ -169,14 +250,19 @@ async function main(): Promise<void> {
     if (game.state === "animating") game.animator.skip();
   });
   addEventListener("keydown", (e) => {
-    if (e.key === "Escape") game.presenter.cancel();
+    if (e.key !== "Escape") return;
+    if (shell.current === "duel") game.presenter.cancel();
+    else {
+      e.preventDefault();
+      shell.escape();
+    }
   });
 
   // ---- start, game over, rematch, leave, quit ----
   let lastOptions: GameOptions | null = null;
   const play = async (o: GameOptions) => {
     lastOptions = o;
-    ui.showStart(false);
+    shell.show("duel");
     ui.showOver(null);
     try {
       const result = await game.run(o);
@@ -190,18 +276,20 @@ async function main(): Promise<void> {
         });
       } else if (game.state !== "closed") {
         game.state = "start";
-        ui.showStart(true);
+        shell.show("play");
       }
     } catch (e) {
-      ui.status.textContent = "The game stopped: " + String(e instanceof Error ? e.message : e);
+      say("The game stopped: " + String(e instanceof Error ? e.message : e));
       game.state = "start";
-      ui.showStart(true);
+      shell.show("play");
     }
   };
   ui.startButton.addEventListener("click", () => {
     const v = ui.startValues();
     const first: Seat | null = v.first === "me" ? ME : v.first === "ai" ? AI_SEAT : null;
-    void play({ decks: decksFromParams(), seed: v.seed, first, level: v.level });
+    const decks = testDecks ?? playScreen.decks();
+    if (!decks) return;
+    void play({ decks, seed: v.seed, first, level: v.level, checkDecks: testDecks === null });
   });
   ui.rematchButton.addEventListener("click", () => {
     if (lastOptions) void play({ ...lastOptions, seed: null });
@@ -209,14 +297,17 @@ async function main(): Promise<void> {
   ui.backButton.addEventListener("click", () => {
     ui.showOver(null);
     game.state = "start";
-    ui.showStart(true);
+    shell.show("play");
   });
-  ui.leaveButton.addEventListener("click", () => game.quitGame());
+  ui.leaveButton.addEventListener("click", () => {
+    leftAt = performance.now();
+    game.quitGame();
+  });
   for (const q of ui.quitButtons) {
     q.addEventListener("click", () => {
       game.quitGame();
       game.state = "closed";
-      ui.status.textContent = "Quitting...";
+      say("Quitting...");
       void transport.quit();
     });
   }
@@ -242,25 +333,32 @@ async function main(): Promise<void> {
   form.addEventListener("submit", (e) => {
     e.preventDefault();
     const s = { python: field("python")?.value ?? "", engine: field("engine")?.value ?? "", cards: field("cards")?.value ?? "", editable: true };
+    const note = document.querySelector<HTMLElement>("#settings-note");
     void transport.saveSettings(s).then(async () => {
-      ui.status.textContent = "Saved. Restarting the engine...";
+      if (note) note.textContent = "Saved. Restarting the engine...";
       game.quitGame();
       await invoke("engine_restart");
       location.reload();
-    }).catch((err: unknown) => { ui.status.textContent = "Could not save: " + String(err); });
+    }).catch((err: unknown) => { if (note) note.textContent = "Could not save: " + String(err); });
   });
 
   // ---- the engine ----
+  let warmed = false;
   game.state = "booting";
-  ui.status.textContent = "Starting the rules engine (about 6 seconds)...";
+  say("Starting the rules engine (about 6 seconds)...");
   ui.startButton.disabled = true;
   try {
     await engine.open();
     const hello = await engine.hello();
     engineUp = true;
+    ctx.engineUp = true;
     game.state = "start";
-    ui.status.textContent = `Engine ready: ${hello.engine}, protocol ${hello.protocol}, ${hello.cards} cards.`;
-    ui.startButton.disabled = false;
+    say(`Engine ready: ${hello.engine}, protocol ${hello.protocol}, ${hello.cards} cards.`);
+    // The card list (asked once) and the engine's own decks, for the screens before a duel.
+    const [list, presets] = await Promise.all([engine.cardList(), engine.decks()]);
+    ctx.catalog = new Catalog(list.cards);
+    ctx.presets = presets.decks;
+    shell.ready();
     // Faces of the two decks load and reach the GPU while the start screen is up.
     const numbers = ["DON"];
     for (const deck of ["ST-01", "ST-02"]) {
@@ -270,6 +368,7 @@ async function main(): Promise<void> {
     }
     await art.preload(numbers);
     table.warm(numbers);
+    warmed = true;
   } catch (e) {
     ui.status.textContent = "Could not start the engine: " + String(e instanceof Error ? e.message : e);
   }
@@ -282,6 +381,58 @@ async function main(): Promise<void> {
     stats,
     get generic() { return game.presenter.generic; },
     renderer: app.renderer.name,
+    get screen() { return shell.current; },
+    get tableRenders() { return tableRenders; },
+    get watchdog() { return watchdog !== 0; },
+    get warmed() { return warmed; },
+    get stateLog() { return stateLog; },
+    get leftAt() { return leftAt; },
+    get catalogReady() { return ctx.catalog !== null; },
+    // The shell as placed, in design points, for the screens' geometry audit: the boxes of the nameboard, the
+    // column, the head row and the grid, every visible grid card, and any text cut by its own box.
+    shellAudit() {
+      const s = ui.stage.getBoundingClientRect();
+      const box = (e: Element) => {
+        const r = e.getBoundingClientRect();
+        return { x: (r.left - s.left) / G.fit, y: (r.top - s.top) / G.fit, w: r.width / G.fit, h: r.height / G.fit };
+      };
+      const screen = document.querySelector<HTMLElement>(".screen:not([hidden])");
+      if (!screen) return null;
+      const one = (sel: string) => {
+        const e = screen.querySelector(sel);
+        return e && (e as HTMLElement).offsetParent !== null ? box(e) : null;
+      };
+      const scroller = screen.querySelector(".grid-scroller");
+      const view = scroller ? box(scroller) : null;
+      const cards = [...screen.querySelectorAll(".grid-row:not([hidden]) .cell:not([hidden])")].map((c) => ({ ...box(c), face: box(c.querySelector(".face") ?? c) }))
+        .filter((c) => view && c.y + c.h > view.y && c.y < view.y + view.h);
+      // Text wider than its own box (an ellipsis is a deliberate cut and is counted apart), and anything
+      // outside the window; what sits in a scroll box counts only where the box shows it.
+      const cut: string[] = [];
+      let ellipsized = 0;
+      for (const e of screen.querySelectorAll<HTMLElement>("button, .tag, .name, .facts, .title, .fact, h2, h3, h4, p, label, .count, .size, select, input, .verdict-stamp, li")) {
+        if (e.offsetParent === null) continue;
+        const cs = getComputedStyle(e);
+        const r = box(e);
+        const clip = e.closest(".grid-scroller, .deck-list, .rows, .pane, #collection-view");
+        if (clip) {
+          const c = box(clip);
+          if (r.y + r.h <= c.y || r.y >= c.y + c.h) continue;
+        }
+        const name = `${e.tagName.toLowerCase()}.${e.className}: "${(e.textContent ?? "").slice(0, 40)}"`;
+        if (cs.display !== "inline" && e.scrollWidth > e.clientWidth + 1) {
+          if (cs.textOverflow === "ellipsis") ellipsized++;
+          else cut.push("text wider than its box: " + name);
+        }
+        if (!clip && r.w > 0 && (r.x < -0.5 || r.y < -0.5 || r.x + r.w > G.W + 0.5 || r.y + r.h > G.H + 0.5)) cut.push("outside the window: " + name);
+      }
+      return {
+        screen: screen.id, G: { W: G.W, H: G.H, fit: G.fit }, expect: shellBoxes(),
+        board: one(".nameboard"), column: one(".column"), head: one(".head"), grid: view, centre: one(".centre"), right: one(".column.right"),
+        doors: [...screen.querySelectorAll(".door")].map(box),
+        cards, cut, ellipsized, nodes: document.getElementsByTagName("*").length,
+      };
+    },
     // The composition as placed, in design points, for the design screenshots' geometry audit.
     audit() {
       const rectOf = (sel: string) => {
@@ -333,7 +484,8 @@ async function main(): Promise<void> {
 
   if (inShell() && engineUp) {
     const cfg = await invoke<RunConfig>("run_config");
-    if (cfg.autoplay !== null) await autoplay(cfg, game, ui, app, () => hook.offers());
+    if (cfg.tour && watch) await tour(cfg, watch, game, ui, app, () => hook.offers(), store, transport);
+    else if (cfg.autoplay !== null) await autoplay(cfg, game, ui, app, () => hook.offers());
   }
 }
 

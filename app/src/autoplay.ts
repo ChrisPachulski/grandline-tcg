@@ -6,13 +6,21 @@ import type { Application } from "pixi.js";
 import type { Game } from "./game";
 import type { Ui } from "./ui";
 
-export interface RunConfig { autoplay: number | null; out: string | null; seed: number | null }
+export interface RunConfig { autoplay: number | null; out: string | null; seed: number | null; tour: boolean }
 interface Offer { label: string; x: number; y: number; where: "table" | "panel" }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export async function autoplay(cfg: RunConfig, game: Game, ui: Ui, app: Application, offers: () => Offer[]): Promise<void> {
-  const turns = cfg.autoplay ?? 2;
+  const { report, shot } = await playTurns(cfg, game, ui, app, offers, cfg.autoplay ?? 2);
+  await invoke("save_out", { name: "app-run.json", text: JSON.stringify(report, null, 1) });
+  await invoke("save_out", { name: "app-table.png", png: shot });
+  await invoke("app_quit");
+}
+
+// Starts a game with the decks chosen on Play and clicks offered controls at random until both players have had
+// `turns` turns or the game ends; returns the run's report and a picture of the table.
+export async function playTurns(cfg: RunConfig, game: Game, ui: Ui, app: Application, offers: () => Offer[], turns: number): Promise<{ report: Record<string, unknown>; shot: string }> {
   const clicks: string[] = [];
   const t0 = performance.now();
   let rng = cfg.seed ?? 1;
@@ -72,7 +80,5 @@ export async function autoplay(cfg: RunConfig, game: Game, ui: Ui, app: Applicat
     clicks,
     log,
   };
-  await invoke("save_out", { name: "app-run.json", text: JSON.stringify(report, null, 1) });
-  await invoke("save_out", { name: "app-table.png", png: shot });
-  await invoke("app_quit");
+  return { report, shot };
 }

@@ -1,6 +1,7 @@
 // The DOM half of the screen: the notice (the question, what a click does, the planks, a card's actions) in
 // its fixed place left of your Leader; the reading column (turn board, the choice's text and pick tray,
-// then the log, the inspector, a pile or the revealed cards); the start screen and the game-over poster.
+// then the log, the inspector, a pile or the revealed cards); the game-over poster. The screens before and
+// after a duel (front, Play, Decks, the deck builder, the collection) are in screens/.
 // Every control that answers a decision carries data-offer, so the browser test finds exactly what the
 // screen offers. Both boxes are placed from layout.ts, the one owner of the composition.
 import type { CardArt } from "./cards";
@@ -37,7 +38,6 @@ export class Ui {
   private readonly choice = $<HTMLElement>("#choice");
   private readonly inspector = $<HTMLDivElement>("#inspector");
   private readonly pile = $<HTMLDivElement>("#pile");
-  readonly startScreen = $<HTMLDivElement>("#start");
   readonly overScreen = $<HTMLDivElement>("#over");
   readonly status = $<HTMLParagraphElement>("#engine-status");
   readonly startButton = $<HTMLButtonElement>("#start-game");
@@ -64,12 +64,6 @@ export class Ui {
     Object.assign(this.notice.style, { left: n.x - n.w / 2 + "px", top: n.y - n.h / 2 + "px", width: n.w + "px", height: n.h + "px" });
     Object.assign(this.column.style, { left: G.columnX + "px", top: MARGIN + "px", width: G.columnW + "px", height: G.H - 2 * MARGIN + "px" });
     this.snapLog();
-  }
-
-  // The start screen's two Leaders.
-  dressStart(you: string, ai: string): void {
-    this.setImg($<HTMLImageElement>("#seat-you"), you);
-    this.setImg($<HTMLImageElement>("#seat-ai"), ai);
   }
 
   setPlate(turn: number, phase: string, whose: string): void {
@@ -335,9 +329,6 @@ export class Ui {
     };
   }
 
-  showStart(on: boolean): void {
-    this.startScreen.hidden = !on;
-  }
   showOver(o: OverInfo | null): void {
     this.overScreen.hidden = o === null;
     if (!o) return;

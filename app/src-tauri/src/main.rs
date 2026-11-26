@@ -31,12 +31,14 @@ enum ShellMsg {
 }
 
 // Scripted runs (README "Driving the app"): GL_AUTOPLAY=<turns> plays that many turns through the
-// screen's own controls, GL_OUT=<dir> is where the report and picture go, then the app quits.
+// screen's own controls, GL_TOUR=1 tours the screens outside the duel (src/tour.ts), GL_OUT=<dir> is where
+// the report and picture go, then the app quits.
 #[derive(Serialize, Clone)]
 struct RunConfig {
     autoplay: Option<u32>,
     out: Option<String>,
     seed: Option<u64>,
+    tour: bool,
 }
 
 type Sink = Arc<Mutex<Option<Channel<ShellMsg>>>>;
@@ -310,6 +312,7 @@ fn main() {
     let autoplay = std::env::var("GL_AUTOPLAY").ok().and_then(|v| v.parse::<u32>().ok());
     let out = std::env::var("GL_OUT").ok().filter(|s| !s.is_empty());
     let seed = std::env::var("GL_SEED").ok().and_then(|v| v.parse::<u64>().ok());
+    let tour = std::env::var("GL_TOUR").map(|v| v == "1").unwrap_or(false);
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_macos_fps::init())
         .register_asynchronous_uri_scheme_protocol("cards", |ctx, request, responder| {
@@ -323,12 +326,12 @@ fn main() {
             let log_path = app.path().app_log_dir()?.join("engine.log");
             let settings = load_settings(&home, &settings_path);
             app.manage(Shell { engine: Mutex::new(Engine::default()), settings: Mutex::new(settings), settings_path, log_path });
-            app.manage(RunConfig { autoplay, out: out.clone(), seed });
+            app.manage(RunConfig { autoplay, out: out.clone(), seed, tour });
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.set_size(tauri::LogicalSize::new(1440.0, 900.0));
                 let _ = w.center();
                 // A scripted run keeps its window above others: WebKit stops animation frames for a covered window.
-                if autoplay.is_some() {
+                if autoplay.is_some() || tour {
                     let _ = w.set_always_on_top(true);
                     let _ = w.set_focus();
                 }
