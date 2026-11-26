@@ -59,8 +59,7 @@ def read(lib: Path, rel: Path) -> dict:
 
 
 def chosen(lib: Path, number: str, kind: str | None, clean: dict, kept: dict, ok: dict) -> tuple[str, Path | None]:
-    """(kind, file) of the face the library's card build ships for a card, or, where that is the stamped image, the
-    cleaned face reviewed here (only while its bytes are the ones reviewed)."""
+    """(kind, file) of the face the library ships for a card, or the cleaned face reviewed here over a stamped one."""
     official = [lib / FACES_DIR / f"{number}{k}" for k in KINDS]
     stamped = next((f for f in official if f.is_file()), None)
     picks = {"print-res": PRINT_SCANS.get(number), "clean": (clean.get(number) or {}).get("file"),

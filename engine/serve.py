@@ -453,8 +453,7 @@ def events_since(g: dict, viewer: int, since: int) -> list[dict]:
 
 
 def deck_of(spec: object, need_leader: bool = True) -> tuple[list[str], str | None]:
-    """(card numbers, leader) from a deck id or {"leader": number, "cards": [number or [number, copies]]}; a deck
-    still being built may have no Leader when need_leader is False."""
+    """(card numbers, leader) from a deck id or {"leader", "cards": [number or [number, copies]]}."""
     if isinstance(spec, str):
         if spec not in core.DECKS:
             fail("bad_request", f"unknown deck {spec!r}; known: {sorted(core.DECKS)}")
@@ -476,8 +475,7 @@ def deck_numbers(deck_id: str) -> list[str]:
 
 
 def leader_deck_rules(leader: str) -> list[dict]:
-    """A Leader's own deck rules (CR 5-1-2-4) as {"words", "bad"}: bad(card record) says the card may not go in.
-    A rule the check cannot read has bad None, so a deck under it is never called legal."""
+    """A Leader's own deck rules (CR 5-1-2-4) as {"words", "bad"}; bad is None for a rule the check cannot read."""
     text = core.CARDS[leader].get("effect") or ""
     cost = [{"words": m.group(0), "bad": lambda r, only=m.group(1), least=int(m.group(2)):
              (only == "cards" or r["category"] == "event") and (r["cost"] or 0) >= least}
