@@ -140,6 +140,9 @@ export function handPose(side: Side, i: number, n: number): Pose {
   const step = n > 1 ? Math.min(BACK_STEP, (BACK_FAN_W - BACK_HAND.w) / (n - 1)) : 0;
   return { x: oppHandX() + ((n - 1) / 2 - i) * step, y: G.backsY, rot: 0 };
 }
+// How wide their fan of n backs is (its HAND tag sits just right of it, never over the backs).
+export const oppFanW = (n: number): number =>
+  n > 0 ? (n - 1) * (n > 1 ? Math.min(BACK_STEP, (BACK_FAN_W - BACK_HAND.w) / (n - 1)) : 0) + BACK_HAND.w : 0;
 function oppHandX(): number {
   return 2 * G.cx - (HAND_LEFT() + HAND_W / 2);
 }

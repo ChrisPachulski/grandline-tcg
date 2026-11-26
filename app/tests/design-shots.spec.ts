@@ -1,7 +1,7 @@
 // Design proof screenshots (not part of the regular run): GL_SHOTS=1 npx playwright test design-shots.
 // At each shipped window size: the start screen, the mulligan, the table at rest on your turn, an attack
 // being aimed (targets in brackets), a card inspected, and the game-over poster, into shots/design/.
-import { test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -191,5 +191,42 @@ test("the notice fits every decision kind at 1440x900", async ({ browser }) => {
   const over = Object.values(worst).filter((x) => x.over > 0.5);
   writeFileSync(join(OUT, "notice-fit-1440x900.json"), JSON.stringify({ decisions: n, worst }, null, 1));
   console.log(`notice fit: ${n} decisions, ${Object.keys(worst).length} kinds of question, overflowing: ${over.map((x) => `${x.over.toFixed(0)} at "${x.heading}"`).join("; ") || "none"}`);
+  await page.close();
+});
+
+// A "choose one" shows each option in the card's own words (the engine sends them), never "Option 1".
+test("a choose one shows its printed options", async ({ browser }) => {
+  test.setTimeout(10 * 60_000);
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  await page.goto(`/?speed=0.08&level=fast&decks=${encodeURIComponent(JSON.stringify(COVERAGE_DECKS))}`);
+  await page.waitForFunction(() => (globalThis as { grandline?: HookLike }).grandline?.engineUp === true, null, { timeout: 90_000 });
+  let words: string[] = [];
+  for (const seed of [101, 102, 103, 104, 105, 106, 107, 108]) {
+    await page.fill("#seed-input", String(seed));
+    await page.click("#start-game");
+    let a = (seed * 7919) >>> 0;
+    const rand = () => {
+      a = (a + 0x6d2b79f5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    for (let i = 0; i < 3000 && words.length === 0; i++) {
+      await settle(page);
+      if ((await hook(page, (x) => x.state)) !== "deciding") break;
+      const offers = await hook(page, (x) => x.offers());
+      if (offers.length === 0) { await page.waitForTimeout(25); continue; }
+      words = await page.locator("#tray .item.wide .words").allTextContents();
+      if (words.length > 0) { await page.screenshot({ path: join(OUT, "modes-1440x900.png") }); break; }
+      const o = offers[Math.floor(rand() * offers.length)];
+      await page.mouse.click(o.x, o.y);
+    }
+    if (words.length > 0) break;
+    await page.click("#back", { timeout: 2000 }).catch(() => page.click("#leave", { timeout: 2000 }).catch(() => undefined));
+  }
+  console.log(`choose one: ${JSON.stringify(words)}`);
+  expect(words.length, "a choose one was met").toBeGreaterThan(1);
+  expect(words.every((w) => w.length > 12 && !/^Option \d/.test(w)), "options are in the card's words").toBe(true);
   await page.close();
 });

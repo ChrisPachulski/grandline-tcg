@@ -591,7 +591,7 @@ Option card: `{"id", "number" (null when this seat may not see it), "seat" (owne
 | `order` | order `cards`, or simultaneous effects (purpose `effects`: `effects`, each `{"effect", "ability", "text", "card"}`) | `order` (`order`: card ids, or effect numbers) |
 | `top_or_bottom` | split `cards` between top and bottom; `one_end_for_all`: all go to one end | `top_or_bottom` (`top`, `bottom`: ids, top first) |
 | `pick_number` | a number from `min` to `max` | `pick_number` (`value`) |
-| `pick_modes` | choose `pick` of the `count` options of a "choose one" | `pick_modes` (`modes`: indices from 0) |
+| `pick_modes` | choose `pick` of the `count` options of a "choose one"; `mode_texts`: each option in the card's words, or null when the card does not print them as a list | `pick_modes` (`modes`: indices from 0) |
 | `yes_no` | "you may"; a replacement adds `target` and `process` | `yes`, `no` |
 | `trigger` | use the [Trigger] of the Life card `card` (shown to its owner) | `use_trigger`, `skip_trigger` |
 | `game_over` | `result` | none |
@@ -838,7 +838,8 @@ Captured examples:
     "text": "[On Play] If your opponent has 5 or more cards in their hand, choose one:",
     "source": {"id":148,"number":"OP06-093","seat":1,"zone":"character_area"},
     "count": 2,
-    "pick": 1
+    "pick": 1,
+    "mode_texts": ["Your opponent trashes 1 card from their hand.","Give up to 1 of your opponent's Characters −3 cost during this turn."]
   }
 }
 ```
@@ -999,7 +1000,8 @@ Captured examples (`card_moved:hidden` and `cards_looked_at:theirs` are the same
 - Two clients on separate processes or machines: one process serves both seats, with no authentication.
 - Deck building rules (colour, copies, deck size) at `start`.
 - Which effect caused a move or a K.O. (`card_moved` has a `reason`, not the causing card).
-- The text of each option of a "choose one" (`pick_modes` gives indices; the ability's line is in `text`).
+- The words of an option the card prints inline ("K.O. or rest", "the top or bottom"), or of a second choice inside
+  one ability: `mode_texts` is null there and a client can only number the options.
 - The exact limit behind `set_rule` on a `pick_cards` (the engine checks it; the client only learns one exists).
 - A hand card revealed by an effect shows in the events, not in the view; Life cards a seat looked at stay hidden in
   the view.

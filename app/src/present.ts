@@ -18,6 +18,7 @@ export interface TrayItem {
   key: string;
   number: string | null;                                               // face to show; null: a face-down card
   text?: string;                                                       // an effect or a mode, shown as words
+  wide?: boolean;                                                      // words that need the column's whole width
   tag?: string;                                                        // its place in the answer so far
   on?: boolean;                                                        // chosen
   run?: () => void;                                                    // clicking the item (absent: not clickable now)
@@ -377,12 +378,12 @@ export class Presenter {
       const on = sel.includes(m);
       const can = on || sets.some((s) => s.includes(m) && subset(sel, s));
       const run = can ? () => this.pickModes(this.base(c.heading, c.text, c.hint), on ? sel.filter((x) => x !== m) : [...sel, m]) : undefined;
-      items.push({ key: "m" + m, number: null, text: `Option ${m + 1}`, on, run });
+      items.push({ key: "m" + m, number: null, text: d.mode_texts?.[m] ?? `Option ${m + 1}`, wide: !!d.mode_texts, on, run });
     }
-    c.tray = { title: "The options are in the card's text, in order", items };
+    c.tray = { title: d.mode_texts ? (d.pick === 1 ? "Choose one" : `Choose ${d.pick}`) : "The options are in the card's text, in order", items };
     if (d.source) c.marks.set(ck(d.source.id), "source");
     const match = d.choices.find((ch) => sameSet(ch.modes, sel));
-    if (match) c.buttons.push({ key: "confirm", label: "Confirm", primary: true, run: () => this.choose(match, `Modes ${sel.map((m) => m + 1).join(", ")}`) });
+    if (match) c.buttons.push({ key: "confirm", label: "Confirm", primary: true, run: () => this.choose(match, d.mode_texts ? sel.map((m) => d.mode_texts?.[m] ?? "").join(" / ") : `Modes ${sel.map((m) => m + 1).join(", ")}`) });
     else c.buttons.push({ key: "confirm", label: "Confirm", primary: true, disabled: true, run: () => {} });
     this.show(c);
   }

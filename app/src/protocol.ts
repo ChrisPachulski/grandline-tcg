@@ -230,7 +230,7 @@ export type TopOrBottomDecision = Yours<"top_or_bottom", TopOrBottomChoice> & Ef
   cards: OptionCard[]; one_end_for_all: boolean;
 };
 export type PickNumberDecision = Yours<"pick_number", PickNumberChoice> & EffectContext & { min: number; max: number };
-export type PickModesDecision = Yours<"pick_modes", PickModesChoice> & EffectContext & { count: number; pick: number };
+export type PickModesDecision = Yours<"pick_modes", PickModesChoice> & EffectContext & { count: number; pick: number; mode_texts: string[] | null };
 export type YesNoDecision = Yours<"yes_no", YesNoChoice> & EffectContext & { target?: CardId; process?: string };
 export type TriggerDecision = Yours<"trigger", TriggerChoice> & EffectContext & { card: OptionCard };
 export interface GameOverDecision extends DecisionBase { kind: "game_over"; yours: false; result: GameResult }

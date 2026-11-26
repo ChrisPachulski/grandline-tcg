@@ -185,7 +185,7 @@ export class Ui {
 
   private trayItem(it: TrayItem): HTMLElement {
     const box = document.createElement("div");
-    box.className = "item" + (it.on ? " on" : "") + (it.run ? " can" : "");
+    box.className = "item" + (it.on ? " on" : "") + (it.run ? " can" : "") + (it.wide ? " wide" : "");
     if (it.number || !it.text) {
       const pic = this.picture(it.number);
       const n = it.number;

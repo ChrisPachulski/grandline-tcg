@@ -285,7 +285,7 @@ side still fits its own cell: a cell is as wide as a card is tall) and a pile co
 - back row: the notice (c0 to c2, 495 x 157; on the opponent's side the same place holds their DON!! deck and cost
   area), Leader (c3), Stage (c4), cards resolving (c5), Trash (pile column);
 - outer row: yours holds your DON!! deck and cost area under the notice and your hand under c3 to the pile column;
-  theirs holds their hand as a tight fan of small backs (33 x 46, 13 apart, at most 150 wide) with its count tag,
+  theirs holds their hand as a tight fan of small backs (33 x 46, 13 apart, at most 150 wide) with its count tag just right of the fan (never over the backs),
   at the top-left, in the place that mirrors your hand, so their Leader and Characters lead their half.
 
 **The row arithmetic at 1440 x 900.** Four rows of 157 (628), four gaps of 10 (40) and the seam (20) take 688.

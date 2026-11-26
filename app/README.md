@@ -182,8 +182,9 @@ tauri-plugin-macos-fps 0.1, serde, serde_json, base64. Nothing global.
 - **Motion.** One simple motion per event. A card that moves twice in one batch first flies to the area, not its exact
   slot. Revealed and looked-at cards show in a strip over the table for about a second; no card flips; no sound. WebGPU
   warm-up covers the ST-01 and ST-02 faces only (drawn once under the start screen); first-use hitches were not measured.
-- **Choose one.** `pick_modes` shows "Option 1, Option 2" beside the ability's text: the protocol does not send each
-  option's words (PROTOCOL.md section 8).
+- **Choose one.** `pick_modes` shows each option in the card's own words when the card prints them as a list (26 of
+  the 39 abilities with a choice). Where the card words the choice inline ("K.O. or rest") or holds a second choice,
+  the tray falls back to "Option 1, Option 2" beside the ability's text (PROTOCOL.md section 8).
 - **Inspecting.** By pointing (hover) only: no pinning, no keyboard navigation, no screen-reader work. Trash opens on
   click; face-down Life and decks stay hidden, as the rules say.
 - **Settings.** Edited as text paths (no file picker). The browser bridge takes its paths from its command line. No

@@ -45,6 +45,7 @@ CARD_FIELDS = ("name", "category", "colors", "cost", "power", "counter", "life",
                "trigger", "keywords", "rarity", "set")
 ERROR_CODES = ("bad_json", "bad_request", "unknown_op", "no_game", "game_over", "not_your_decision",
                "stale_decision", "bad_choice", "illegal_choice", "not_ai_seat", "truth_not_allowed", "internal")
+BULLETS = ("\u2022", "- ")                                                    # how a card prints the options of a choice
 
 
 ###############
@@ -97,6 +98,25 @@ def ability_text(ab_id: str | None) -> str:
     lines = text.split("\n")
     line = ab.get("line")
     return lines[line] if isinstance(line, int) and 0 <= line < len(lines) else text
+
+
+def mode_ops(node: object) -> int:
+    """How many 'choose one' steps an ability record holds, nested ones included."""
+    if isinstance(node, dict):
+        return (node.get("op") == "mode") + sum(mode_ops(v) for v in node.values())
+    return sum(mode_ops(v) for v in node) if isinstance(node, list) else 0
+
+
+def mode_texts(ab_id: str | None, count: int) -> list[str] | None:
+    """The printed words of each option of a 'choose one' (None unless the card prints exactly count options)."""
+    ab = core.ABILITY.get(ab_id) if ab_id else None
+    line = ab.get("line") if ab else None
+    if not isinstance(line, int) or mode_ops(ab) != 1:  # a second or nested choice could not be told from the first
+        return None
+    text = core.CARDS.get(ab_id.split("#")[0], {}).get("trigger" if ab.get("source") == "trigger" else "effect") or ""
+    rest = text.split("\n")[line + 1:]
+    end = next((i for i, row in enumerate(rest) if not row.startswith(BULLETS)), len(rest))
+    return [row.lstrip("\u2022- ").strip() for row in rest[:end]] if end == count else None
 
 
 def card_info(num: str) -> dict:
@@ -269,7 +289,7 @@ def frame_details(g: dict, viewer: int, c: dict) -> dict:
     elif kind == "number":
         out.update(min=c["min"], max=c["max"])
     elif kind == "mode":
-        out.update(count=c["count"], pick=c["pick"])
+        out.update(count=c["count"], pick=c["pick"], mode_texts=mode_texts(c.get("ability"), c["count"]))
     elif kind == "yes_no" and c.get("target"):
         out.update(target=option_card(g, viewer, c["target"]), process=c.get("process"))
     elif kind == "trigger":
@@ -703,6 +723,9 @@ assert AI_RUN["game_over"] and AI_OVER["kind"] == "game_over" and AI_OVER["resul
 assert ask(CHECK, {"id": 18, "op": "truth", "game": AI_GAME})["error"]["code"] == "truth_not_allowed"
 CARDS_ST01 = ask(CHECK, {"id": 19, "op": "cards", "deck": "ST-01"})["result"]["cards"]
 assert len(CARDS_ST01) == 17 and all(c["name"] for c in CARDS_ST01)
+MODES = [mode_texts("OP06-093#1", 2), mode_texts("ST07-010#1", 2), mode_texts("OP05-096#2", 2), mode_texts(None, 2)]
+assert MODES[0] and MODES[0][0] == "Your opponent trashes 1 card from their hand." and len(MODES[0]) == 2, MODES
+assert MODES[1] and MODES[1][0].startswith("Trash 1 card") and MODES[2] is None and MODES[3] is None, MODES
 print(f"serve: self-check passed; protocol {PROTOCOL_VERSION}, {HELLO['result']['cards']} cards; seat 1 main "
       f"decision {len(MAIN['choices'])} choices all accepted; {len(EVENTS_1)} events to seat 1 after the mulligans; "
       f"fast AI game over in {AI_RUN['played']} decisions ({AI_RUN['seconds']} s), result {AI_OVER['result']}",

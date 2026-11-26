@@ -11,7 +11,7 @@ import {
 import { PAD, type CardArt } from "./cards";
 import {
   BACK_HAND, CARD, CELL, DON_CARD, G, GRID_W, GUTTER, MARGIN, PILE, charSlot, colLeft, costSlot,
-  deckPos, donDeckPos, handLift, handPose, leaderPos, lifeSlot, resolvingPos, stagePos, trashPos, zones, type Point,
+  deckPos, donDeckPos, handLift, handPose, leaderPos, lifeSlot, oppFanW, resolvingPos, stagePos, trashPos, zones, type Point,
   type Side, type Zone,
 } from "./layout";
 import { COLORS, FONT, TYPE } from "./look";
@@ -496,7 +496,9 @@ export class Table {
         tag.label = `${side}:${z.key}`;
         // Centred on its zone, but kept inside the grid (the DON!! deck sits at the grid's edge).
         const half = tag.width / 2;
-        tag.position.set(Math.round(Math.max(G.x0 + half, Math.min(G.x0 + GRID_W - half, z.x))), Math.round(z.tagY));
+        // Their HAND tag sits just right of the fan, never over the small backs.
+        const x = z.key === "hand" ? z.x + oppFanW(s.hand_count) / 2 + 6 + half : z.x;
+        tag.position.set(Math.round(Math.max(G.x0 + half, Math.min(G.x0 + GRID_W - half, x))), Math.round(z.tagY));
         this.tagLayer.addChild(tag);
       }
     }
