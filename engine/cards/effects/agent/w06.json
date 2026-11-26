@@ -1,0 +1,510 @@
+[
+ {"number": "OP14-064", "name": "Giolla", "text_hash": "1367839ebe14", "status": "agent",
+  "notes": "Both sentences compile alone (don_add rested; K.O. with base_power == 0, the compiler's form for '0 base power'); 'Then,' marks the K.O.",
+  "abilities": [
+   {"id": "OP14-064#1", "source": "effect", "line": 0, "kind": "auto", "timing": "on_ko",
+    "steps": [{"op": "don_add", "n": 1, "up_to": true, "rested": true},
+              {"op": "ko", "target": {"up_to": 1, "side": "opponent", "cat": ["character"], "base_power": ["==", 0]},
+               "seq": "then"}]}],
+  "tests": [
+   {"name": "kod_in_battle_adds_rested_don_and_kos_base_power_0",
+    "setup": {"turn": 4, "active": 2, "phase": "main", "players": {
+     "1": {"leader": "ST01-001", "characters": [{"num": "OP14-064", "as": "giolla", "rested": true}], "don": {"deck": 5}},
+     "2": {"leader": "ST02-001", "characters": [{"num": "EB01-018", "as": "god"}, {"num": "OP15-065", "as": "goro"},
+                                               {"num": "OP01-010", "as": "koma"}]}}},
+    "act": [{"seat": 2, "do": "attack", "card": "god", "target": "giolla"}, {"seat": 1, "do": "number", "value": 1},
+            {"seat": 1, "do": "choose", "pick": ["goro"]}],
+    "expect": [{"in": "1.trash", "has": ["giolla"]}, {"in": "2.trash", "has": ["goro"]},
+               {"in": "2.characters", "has": ["god", "koma"]}, {"don": "1.rested", "eq": 1}, {"don": "1.deck", "eq": 4}]},
+   {"name": "only_base_power_0_is_offered",
+    "setup": {"turn": 4, "active": 2, "phase": "main", "players": {
+     "1": {"leader": "ST01-001", "characters": [{"num": "OP14-064", "as": "giolla", "rested": true}], "don": {"deck": 5}},
+     "2": {"leader": "ST02-001", "characters": [{"num": "EB01-018", "as": "god"}, {"num": "OP15-065", "as": "goro"},
+                                               {"num": "OP01-010", "as": "koma"}]}}},
+    "act": [{"seat": 2, "do": "attack", "card": "god", "target": "giolla"}, {"seat": 1, "do": "number", "value": 0}],
+    "expect": [{"pending": {"seat": 1, "kind": "choose", "min": 0, "max": 1}}, {"offered": ["goro"]},
+               {"not_offered": ["god", "koma"]}, {"don": "1.deck", "eq": 5}]}]},
+
+ {"number": "OP14-079", "name": "Crocodile", "text_hash": "86a22d6d4560", "status": "agent",
+  "notes": "Line 0 as compiled EB04-057 (restrict remove on an all-set). 'by' is read from the restricted card's controller (core.cause_ok gets the card's seat), so 'by your effects' on the opponent's Characters is opponent_effect. Line 1 = compiler.",
+  "abilities": [
+   {"id": "OP14-079#1", "source": "effect", "line": 0, "kind": "permanent",
+    "modifiers": [{"op": "restrict", "what": "remove", "by": "opponent_effect",
+                   "target": {"all": true, "side": "opponent", "cat": ["character"]}}]},
+   {"id": "OP14-079#2", "source": "effect", "line": 1, "kind": "activate", "once_per_turn": true,
+    "cost": [{"op": "ko", "target": {"n": 1, "side": "you", "cat": ["character"], "type_contains": ["Baroque Works"]}}],
+    "steps": [{"op": "cost", "target": {"up_to": 1, "side": "opponent", "cat": ["character"]}, "amount": -10,
+               "until": "this_turn"},
+              {"op": "may", "steps": [{"op": "mill", "n": 2, "side": "you"}], "seq": "then"}]}],
+  "tests": [
+   {"name": "own_effect_cannot_ko_an_opponent_character",
+    "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+     "1": {"leader": "OP14-079", "hand": ["ST02-005"], "don": {"active": 3, "deck": 7}},
+     "2": {"leader": "ST02-001", "characters": [{"num": "OP01-010", "as": "koma", "rested": true}]}}},
+    "act": [{"seat": 1, "do": "play", "card": "ST02-005"}],
+    "expect": [{"in": "2.characters", "has": ["koma"]}, {"in": "2.trash", "count": 0},
+               {"in": "1.characters", "has": ["ST02-005"]}, {"pending": {"seat": 1, "kind": "main"}}]},
+   {"name": "ko_a_baroque_works_character_for_minus_10_cost",
+    "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+     "1": {"leader": "OP14-079", "characters": [{"num": "OP14-083", "as": "wed"}]},
+     "2": {"leader": "ST02-001", "characters": [{"num": "OP01-012", "as": "sai"}]}}},
+    "act": [{"seat": 1, "do": "activate", "card": "OP14-079"}, {"seat": 1, "do": "choose", "pick": ["sai"]},
+            {"seat": 1, "do": "answer", "yes": true}],
+    "expect": [{"cost": "sai", "eq": 0}, {"in": "1.trash", "has": ["wed"]}, {"in": "1.trash", "count": 3},
+               {"in": "1.deck", "count": 8}]}]},
+
+ {"number": "OP14-083", "name": "Ms. Wednesday", "text_hash": "fcc1c8e0d8be", "status": "agent",
+  "notes": "Cost = compiler. '0 cost Characters' is cost == 0 (the compiler's 'with a cost of 0'). No Character prints cost 0, so the test lowers one with the Crocodile Leader first.",
+  "abilities": [
+   {"id": "OP14-083#1", "source": "effect", "line": 0, "kind": "activate", "cost": [{"op": "trash", "target": {"ref": "self"}}],
+    "steps": [{"op": "power", "target": {"up_to": 1, "side": "opponent", "cat": ["character"], "cost": ["==", 0]},
+               "amount": -3000, "until": "this_turn"}]}],
+  "tests": [
+   {"name": "minus_3000_to_a_cost_0_character",
+    "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+     "1": {"leader": "OP14-079", "characters": [{"num": "OP14-094", "as": "mr5"}, {"num": "OP14-083", "as": "wed"}]},
+     "2": {"leader": "ST02-001", "characters": [{"num": "OP01-012", "as": "sai"}]}}},
+    "act": [{"seat": 1, "do": "activate", "card": "OP14-079"}, {"seat": 1, "do": "choose", "pick": ["mr5"]},
+            {"seat": 1, "do": "choose", "pick": ["sai"]}, {"seat": 1, "do": "answer", "yes": false},
+            {"seat": 1, "do": "activate", "card": "wed"}, {"seat": 1, "do": "choose", "pick": ["sai"]}],
+    "expect": [{"power": "sai", "eq": 1000}, {"cost": "sai", "eq": 0}, {"in": "1.trash", "has": ["mr5", "wed"]}]},
+   {"name": "a_cost_2_character_is_not_a_target",
+    "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+     "1": {"leader": "ST01-001", "characters": [{"num": "OP14-083", "as": "wed"}]},
+     "2": {"leader": "ST02-001", "characters": [{"num": "OP01-012", "as": "sai"}]}}},
+    "act": [{"seat": 1, "do": "activate", "card": "wed"}],
+    "expect": [{"power": "sai", "eq": 4000}, {"in": "1.trash", "has": ["wed"]}, {"pending": {"seat": 1, "kind": "main"}}]}]},
+
+ {"number": "OP14-090", "name": "Mr.1(Daz.Bonez)", "text_hash": "2056c48b4d4e", "status": "agent",
+  "notes": "Line 0 as compiled EB02-019 (conditioned permit on self); 'there is a Character' = exists side any (compiler), the two costs OR'd with any. Line 1 = compiler.",
+  "abilities": [
+   {"id": "OP14-090#1", "source": "effect", "line": 0, "kind": "permanent",
+    "conditions": [{"op": "any", "of": [
+     {"op": "exists", "side": "any", "zone": "field", "filter": {"cat": ["character"], "cost": ["==", 0]}, "cmp": ">=", "n": 1},
+     {"op": "exists", "side": "any", "zone": "field", "filter": {"cat": ["character"], "cost": [">=", 8]}, "cmp": ">=", "n": 1}]}],
+    "modifiers": [{"op": "permit", "what": "attack_characters_when_played", "target": {"ref": "self"}}]},
+   {"id": "OP14-090#2", "source": "effect", "line": 1, "kind": "auto", "timing": "on_play",
+    "steps": [{"op": "rest", "target": {"up_to": 1, "side": "opponent", "cat": ["character"], "cost": ["==", 0]}}]}],
+  "tests": [
+   {"name": "attacks_a_character_the_turn_it_is_played",
+    "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+     "1": {"leader": "ST01-001", "characters": [{"num": "OP14-090", "as": "mr1", "played_this_turn": true}]},
+     "2": {"leader": "ST02-001", "characters": [{"num": "EB02-004", "as": "accino"},
+                                               {"num": "OP01-010", "as": "koma", "rested": true}]}}},
+    "act": [{"seat": 1, "do": "attack", "card": "mr1", "target": "koma"}],
+    "expect": [{"in": "2.trash", "has": ["koma"]}, {"rested": "mr1", "eq": true}]},
+   {"name": "cannot_attack_without_a_cost_0_or_8_character",
+    "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+     "1": {"leader": "ST01-001", "characters": [{"num": "OP14-090", "as": "mr1", "played_this_turn": true}]},
+     "2": {"leader": "ST02-001", "characters": [{"num": "OP01-012", "as": "sai"},
+                                               {"num": "OP01-010", "as": "koma", "rested": true}]}}},
+    "act": [],
+    "expect": [{"pending": {"seat": 1, "kind": "main"}}, {"not_offered": ["mr1"]}]}]},
+
+ {"number": "OP14-094", "name": "Mr.5(Gem)", "text_hash": "70008594927d", "status": "agent",
+  "notes": "Blocker = compiler. On Play: the compiler's 'If <cond>, draw 2 cards and trash 1 card from your hand' if-step, with the OR'd exists of OP14-090.",
+  "abilities": [
+   {"id": "OP14-094#1", "source": "effect", "line": 0, "kind": "keyword", "keyword": "Blocker"},
+   {"id": "OP14-094#2", "source": "effect", "line": 1, "kind": "auto", "timing": "on_play",
+    "steps": [{"op": "if", "cond": [{"op": "any", "of": [
+     {"op": "exists", "side": "any", "zone": "field", "filter": {"cat": ["character"], "cost": ["==", 0]}, "cmp": ">=", "n": 1},
+     {"op": "exists", "side": "any", "zone": "field", "filter": {"cat": ["character"], "cost": [">=", 8]}, "cmp": ">=", "n": 1}]}],
+               "then": [{"op": "draw", "n": 2}, {"op": "discard", "side": "you", "n": 1}]}]}],
+  "tests": [
+   {"name": "draws_two_trashes_one_with_a_cost_8_character",
+    "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+     "1": {"leader": "ST01-001", "hand": [{"num": "OP14-094", "as": "mr5"}, {"num": "OP01-012", "as": "h1"}],
+           "don": {"active": 5, "deck": 5}},
+     "2": {"leader": "ST02-001", "characters": [{"num": "EB02-004", "as": "accino"}]}}},
+    "act": [{"seat": 1, "do": "play", "card": "mr5"}, {"seat": 1, "do": "choose", "pick": ["h1"]}],
+    "expect": [{"in": "1.hand", "count": 2}, {"in": "1.trash", "has": ["h1"]}, {"in": "1.deck", "count": 8}]},
+   {"name": "no_draw_without_a_cost_0_or_8_character",
+    "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+     "1": {"leader": "ST01-001", "hand": [{"num": "OP14-094", "as": "mr5"}, {"num": "OP01-012", "as": "h1"}],
+           "don": {"active": 5, "deck": 5}},
+     "2": {"leader": "ST02-001", "characters": [{"num": "OP01-012", "as": "sai"}]}}},
+    "act": [{"seat": 1, "do": "play", "card": "mr5"}],
+    "expect": [{"in": "1.hand", "count": 1}, {"in": "1.deck", "count": 10}, {"pending": {"seat": 1, "kind": "main"}}]}]},
+
+ {"number": "OP14-098", "name": "Crescent Cutlass", "text_hash": "b7b136ce2ee9", "status": "agent",
+  "notes": "Main: the compiled +3 cost sentence (all your type-including Baroque Works Characters, fixed at resolution) under the OR'd exists if-step. Counter line = compiler.",
+  "abilities": [
+   {"id": "OP14-098#1", "source": "effect", "line": 0, "kind": "main",
+    "steps": [{"op": "if", "cond": [{"op": "any", "of": [
+     {"op": "exists", "side": "any", "zone": "field", "filter": {"cat": ["character"], "cost": ["==", 0]}, "cmp": ">=", "n": 1},
+     {"op": "exists", "side": "any", "zone": "field", "filter": {"cat": ["character"], "cost": [">=", 8]}, "cmp": ">=", "n": 1}]}],
+               "then": [{"op": "cost", "target": {"all": true, "side": "you", "cat": ["character"],
+                                                  "type_contains": ["Baroque Works"]},
+                         "amount": 3, "until": "end_of_opponents_next_end_phase"}]}]},
+   {"id": "OP14-098#2", "source": "effect", "line": 1, "kind": "counter",
+    "steps": [{"op": "power", "target": {"ref": "your_leader"}, "amount": 3000, "until": "this_battle"}]}],
+  "tests": [
+   {"name": "baroque_works_gain_3_cost_into_the_opponents_turn",
+    "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+     "1": {"leader": "ST01-001", "hand": ["OP14-098"], "characters": [{"num": "OP14-083", "as": "wed"},
+                                                                      {"num": "OP01-010", "as": "koma"}],
+           "don": {"active": 1, "deck": 9}},
+     "2": {"leader": "ST02-001", "characters": [{"num": "EB02-004", "as": "accino"}]}}},
+    "act": [{"seat": 1, "do": "play", "card": "OP14-098"}, {"seat": 1, "do": "end_turn"}],
+    "expect": [{"pending": {"seat": 2, "kind": "main"}}, {"cost": "wed", "eq": 4}, {"cost": "koma", "eq": 1}]},
+   {"name": "no_cost_change_without_a_cost_0_or_8_character",
+    "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+     "1": {"leader": "ST01-001", "hand": ["OP14-098"], "characters": [{"num": "OP14-083", "as": "wed"}],
+           "don": {"active": 1, "deck": 9}},
+     "2": {"leader": "ST02-001", "characters": [{"num": "OP01-012", "as": "sai"}]}}},
+    "act": [{"seat": 1, "do": "play", "card": "OP14-098"}],
+    "expect": [{"cost": "wed", "eq": 1}, {"in": "1.trash", "has": ["OP14-098"]}]}]},
+
+ {"number": "OP14-104", "name": "Gecko Moria", "text_hash": "803c2a9d865b", "status": "agent",
+  "notes": "On Play: the compiler's 'Select ...' choose (from the trash), then a one-of mode over its 'Play it.' and 'Add it to the top of your Life cards face-up.' clauses. Trigger line = compiler.",
+  "abilities": [
+   {"id": "OP14-104#1", "source": "effect", "line": 0, "kind": "auto", "timing": "on_play",
+    "steps": [{"op": "choose", "target": {"up_to": 1, "types": ["Thriller Bark Pirates"], "cat": ["character"],
+                                          "cost": ["<=", 4], "zone": "trash"}},
+              {"op": "mode", "pick": 1, "options": [
+               [{"op": "play", "target": {"ref": "it"}}],
+               [{"op": "to_life", "pos": "top", "target": {"ref": "it"}, "side": "you", "face_up": true}]]}]},
+   {"id": "OP14-104#2", "source": "trigger", "line": 0, "kind": "trigger",
+    "steps": [{"op": "play", "target": {"up_to": 1, "cat": ["character"], "cost": ["<=", 4]}, "from": "trash"}]}],
+  "tests": [
+   {"name": "plays_a_thriller_bark_character_from_the_trash",
+    "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+     "1": {"leader": "ST01-001", "hand": ["OP14-104"], "trash": [{"num": "OP14-110", "as": "hog"},
+                                                                {"num": "OP01-010", "as": "koma"}],
+           "don": {"active": 8, "deck": 2}},
+     "2": {"leader": "ST02-001"}}},
+    "act": [{"seat": 1, "do": "play", "card": "OP14-104"}, {"seat": 1, "do": "choose", "pick": ["hog"]},
+            {"seat": 1, "do": "mode", "value": 0}],
+    "expect": [{"in": "1.characters", "has": ["OP14-104", "hog"]}, {"in": "1.trash", "lacks": ["hog"]},
+               {"in": "1.life", "count": 0}]},
+   {"name": "adds_it_to_the_top_of_life_instead",
+    "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+     "1": {"leader": "ST01-001", "hand": ["OP14-104"], "trash": [{"num": "OP14-110", "as": "hog"},
+                                                                {"num": "OP01-010", "as": "koma"}],
+           "life": [{"num": "OP01-012", "as": "old_life"}], "don": {"active": 8, "deck": 2}},
+     "2": {"leader": "ST02-001"}}},
+    "act": [{"seat": 1, "do": "play", "card": "OP14-104"}, {"seat": 1, "do": "choose", "pick": ["hog"]},
+            {"seat": 1, "do": "mode", "value": 1}],
+    "expect": [{"in": "1.life", "has": ["hog", "old_life"]}, {"in": "1.life", "count": 2},
+               {"in": "1.characters", "lacks": ["hog"]}, {"in": "1.trash", "has": ["koma"]}]}]},
+
+ {"number": "OP14-110", "name": "Dr. Hogback", "text_hash": "ef8c9f92ee88", "status": "agent",
+  "notes": "On K.O.: the compiler's selector for 'Character card with a cost of 4 or less and a [Trigger] other than [Dr. Hogback]' (has_trigger, not_names), played from the trash. Trigger line = compiler.",
+  "abilities": [
+   {"id": "OP14-110#1", "source": "effect", "line": 0, "kind": "auto", "timing": "on_ko",
+    "steps": [{"op": "play", "target": {"up_to": 1, "cat": ["character"], "cost": ["<=", 4], "has_trigger": true,
+                                        "not_names": ["Dr. Hogback"]}, "from": "trash"}]},
+   {"id": "OP14-110#2", "source": "trigger", "line": 0, "kind": "trigger",
+    "steps": [{"op": "play", "target": {"up_to": 1, "types": ["Thriller Bark Pirates"], "cat": ["character"],
+                                        "cost": ["<=", 4]}, "from": "trash", "rested": true}]}],
+  "tests": [
+   {"name": "kod_plays_a_trigger_character_from_the_trash",
+    "setup": {"turn": 4, "active": 2, "phase": "main", "players": {
+     "1": {"leader": "ST01-001", "characters": [{"num": "OP14-110", "as": "hog", "rested": true}],
+           "trash": [{"num": "OP01-037", "as": "kawa"}, {"num": "OP14-110", "as": "hog2"}, {"num": "OP01-012", "as": "sai"}]},
+     "2": {"leader": "ST02-001", "characters": [{"num": "EB01-018", "as": "god"}]}}},
+    "act": [{"seat": 2, "do": "attack", "card": "god", "target": "hog"}, {"seat": 1, "do": "choose", "pick": ["kawa"]}],
+    "expect": [{"in": "1.characters", "has": ["kawa"]}, {"in": "1.trash", "has": ["hog", "hog2", "sai"]}]},
+   {"name": "only_trigger_characters_not_named_hogback_are_offered",
+    "setup": {"turn": 4, "active": 2, "phase": "main", "players": {
+     "1": {"leader": "ST01-001", "characters": [{"num": "OP14-110", "as": "hog", "rested": true}],
+           "trash": [{"num": "OP01-037", "as": "kawa"}, {"num": "OP14-110", "as": "hog2"}, {"num": "OP01-012", "as": "sai"}]},
+     "2": {"leader": "ST02-001", "characters": [{"num": "EB01-018", "as": "god"}]}}},
+    "act": [{"seat": 2, "do": "attack", "card": "god", "target": "hog"}],
+    "expect": [{"pending": {"seat": 1, "kind": "choose", "min": 0, "max": 1}}, {"offered": ["kawa"]},
+               {"not_offered": ["hog", "hog2", "sai"]}]}]},
+
+ {"number": "OP14-120", "name": "Crocodile", "text_hash": "02147cbc3503", "status": "agent",
+  "notes": "On Play: the compiled restrict sentence, then the compiler's 'Then, if your opponent has ...' if-step with the two costs OR'd (exists side opponent). On K.O. line = compiler.",
+  "abilities": [
+   {"id": "OP14-120#1", "source": "effect", "line": 0, "kind": "auto", "timing": "on_play",
+    "steps": [{"op": "restrict", "what": "attack", "target": {"up_to": 1, "side": "opponent", "cat": ["character"],
+                                                              "cost": ["<=", 9]},
+               "until": "end_of_opponents_next_end_phase"},
+              {"op": "if", "cond": [{"op": "any", "of": [
+               {"op": "exists", "side": "opponent", "zone": "field", "filter": {"cat": ["character"], "cost": ["==", 0]}, "cmp": ">=", "n": 1},
+               {"op": "exists", "side": "opponent", "zone": "field", "filter": {"cat": ["character"], "cost": [">=", 8]}, "cmp": ">=", "n": 1}]}],
+               "then": [{"op": "draw", "n": 1}], "seq": "then"}]},
+   {"id": "OP14-120#2", "source": "effect", "line": 1, "kind": "auto", "timing": "on_ko",
+    "cost": [{"op": "discard", "side": "you", "n": 1}],
+    "steps": [{"op": "play", "target": {"ref": "self"}, "from": "trash"}]}],
+  "tests": [
+   {"name": "cost_8_opponent_cannot_attack_and_crocodile_draws",
+    "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+     "1": {"leader": "ST01-001", "hand": [{"num": "OP14-120", "as": "croc"}], "don": {"active": 8, "deck": 2}},
+     "2": {"leader": "ST02-001", "characters": [{"num": "EB02-004", "as": "accino"}]}}},
+    "act": [{"seat": 1, "do": "play", "card": "croc"}, {"seat": 1, "do": "choose", "pick": ["accino"]},
+            {"seat": 1, "do": "end_turn"}],
+    "expect": [{"in": "1.hand", "count": 1}, {"pending": {"seat": 2, "kind": "main"}}, {"not_offered": ["accino"]}]},
+   {"name": "no_draw_against_a_cost_2_character",
+    "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+     "1": {"leader": "ST01-001", "hand": [{"num": "OP14-120", "as": "croc"}], "don": {"active": 8, "deck": 2}},
+     "2": {"leader": "ST02-001", "characters": [{"num": "OP01-012", "as": "sai"}]}}},
+    "act": [{"seat": 1, "do": "play", "card": "croc"}, {"seat": 1, "do": "choose", "pick": ["sai"]},
+            {"seat": 1, "do": "end_turn"}],
+    "expect": [{"in": "1.hand", "count": 0}, {"pending": {"seat": 2, "kind": "main"}}, {"not_offered": ["sai"]}]}]},
+
+ {"number": "OP15-015", "name": "Higuma", "text_hash": "bf8d6af6b9f2", "status": "agent",
+  "notes": "Both sentences compile alone; the compiled don_give drops the printed 'up to' (template 'give up to N of your opponent's rested DON!! cards'), kept here. 'with a DON!! card given' = don_given >= 1 (compiler).",
+  "abilities": [
+   {"id": "OP15-015#1", "source": "effect", "line": 0, "kind": "auto", "timing": "on_play",
+    "steps": [{"op": "don_give", "n": 1, "up_to": true, "to": {"n": 1, "side": "opponent", "cat": ["character"]},
+               "rested": true, "source_side": "opponent"},
+              {"op": "power", "target": {"up_to": 1, "side": "opponent", "cat": ["character"], "don_given": [">=", 1]},
+               "amount": -1000, "until": "this_turn", "seq": "then"}]}],
+  "tests": [
+   {"name": "gives_an_opponent_rested_don_then_minus_1000",
+    "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+     "1": {"leader": "ST01-001", "hand": ["OP15-015"], "don": {"active": 1, "deck": 9}},
+     "2": {"leader": "ST02-001", "characters": [{"num": "OP01-012", "as": "sai"}, {"num": "OP01-010", "as": "koma"}],
+           "don": {"rested": 1, "deck": 9}}}},
+    "act": [{"seat": 1, "do": "play", "card": "OP15-015"}, {"seat": 1, "do": "choose", "pick": ["sai"]},
+            {"seat": 1, "do": "choose", "pick": ["sai"]}],
+    "expect": [{"don": "2.given:sai", "eq": 1}, {"don": "2.rested", "eq": 0}, {"power": "sai", "eq": 3000},
+               {"power": "koma", "eq": 3000}]},
+   {"name": "no_rested_opponent_don_gives_nothing",
+    "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+     "1": {"leader": "ST01-001", "hand": ["OP15-015"], "don": {"active": 1, "deck": 9}},
+     "2": {"leader": "ST02-001", "characters": [{"num": "OP01-012", "as": "sai"}], "don": {"active": 1, "deck": 9}}}},
+    "act": [{"seat": 1, "do": "play", "card": "OP15-015"}],
+    "expect": [{"don": "2.given:sai", "eq": 0}, {"don": "2.active", "eq": 1}, {"power": "sai", "eq": 4000}]}]},
+
+ {"number": "OP15-023", "name": "Arlong", "text_hash": "b6e634281ffb", "status": "agent",
+  "notes": "Line 0 and the cost = compiler. Effect: 'its owner' is the DON!! card's owner, either player, so a one-of mode: your DON!! to your Leader/Character, or your opponent's to theirs. No state is printed, so no 'rested' key (the compiler's reading of a stateless give).",
+  "abilities": [
+   {"id": "OP15-023#1", "source": "effect", "line": 0, "kind": "auto", "timing": "on_ko",
+    "steps": [{"op": "restrict", "what": "become_active", "by": "refresh", "until": "opponents_next_refresh",
+               "target": {"up_to": 2, "side": "opponent", "rested": true}}]},
+   {"id": "OP15-023#2", "source": "effect", "line": 1, "kind": "activate", "once_per_turn": true,
+    "cost": [{"op": "don_give", "n": 1, "to": {"n": 1, "side": "opponent", "cat": ["character"]}, "rested": true,
+              "source_side": "opponent"}],
+    "steps": [{"op": "mode", "pick": 1, "options": [
+     [{"op": "don_give", "n": 1, "up_to": true, "to": {"n": 1, "side": "you", "cat": ["leader", "character"]}}],
+     [{"op": "don_give", "n": 1, "up_to": true, "to": {"n": 1, "side": "opponent", "cat": ["leader", "character"]},
+       "source_side": "opponent"}]]}]}],
+  "tests": [
+   {"name": "cost_gives_opponent_don_then_own_don_to_the_leader",
+    "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+     "1": {"leader": {"num": "ST01-001", "as": "luffy"}, "characters": [{"num": "OP15-023", "as": "arlong"}],
+           "don": {"active": 1, "deck": 9}},
+     "2": {"leader": "ST02-001", "characters": [{"num": "OP01-012", "as": "sai"}], "don": {"rested": 1, "deck": 9}}}},
+    "act": [{"seat": 1, "do": "activate", "card": "arlong"}, {"seat": 1, "do": "mode", "value": 0},
+            {"seat": 1, "do": "choose", "pick": ["luffy"]}],
+    "expect": [{"don": "2.given:sai", "eq": 1}, {"don": "1.given:luffy", "eq": 1}, {"don": "1.active", "eq": 0}]},
+   {"name": "effect_gives_another_opponent_don_to_their_character",
+    "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+     "1": {"leader": "ST01-001", "characters": [{"num": "OP15-023", "as": "arlong"}]},
+     "2": {"leader": "ST02-001", "characters": [{"num": "OP01-012", "as": "sai"}, {"num": "OP01-010", "as": "koma"}],
+           "don": {"rested": 1, "active": 1, "deck": 8}}}},
+    "act": [{"seat": 1, "do": "activate", "card": "arlong"}, {"seat": 1, "do": "choose", "pick": ["sai"]},
+            {"seat": 1, "do": "mode", "value": 1}, {"seat": 1, "do": "choose", "pick": ["koma"]}],
+    "expect": [{"don": "2.given:sai", "eq": 1}, {"don": "2.given:koma", "eq": 1}, {"don": "2.active", "eq": 0},
+               {"don": "2.rested", "eq": 0}]}]},
+
+ {"number": "OP15-024", "name": "Usopp", "text_hash": "bb2d6a81c1ce", "status": "agent",
+  "notes": "Line 0 as compiled EB03-018 ([Opponent's Turn] restriction plus [Blocker] on self) with by opponent_effect and a by_filter on the effect's source card (Leader or Character, as compiled OP01-024). Line 1 = compiler.",
+  "abilities": [
+   {"id": "OP15-024#1", "source": "effect", "line": 0, "kind": "permanent", "conditions": [{"op": "opponent_turn"}],
+    "modifiers": [{"op": "restrict", "what": "rest", "by": "opponent_effect", "by_filter": {"cat": ["leader", "character"]},
+                   "target": {"ref": "self"}},
+                  {"op": "keyword", "target": {"ref": "self"}, "keyword": "Blocker"}]},
+   {"id": "OP15-024#2", "source": "effect", "line": 1, "kind": "auto", "timing": "on_ko",
+    "steps": [{"op": "rest", "target": {"up_to": 1, "side": "opponent", "cat": ["leader", "character"], "cost": ["<=", 7]}}]}],
+  "tests": [
+   {"name": "opponent_character_effect_cannot_rest_it",
+    "setup": {"turn": 4, "active": 2, "phase": "main", "players": {
+     "1": {"leader": "ST01-001", "characters": [{"num": "OP15-024", "as": "usopp"}, {"num": "OP01-010", "as": "koma"}]},
+     "2": {"leader": "ST02-001", "hand": ["OP01-033"], "don": {"active": 3, "deck": 7}}}},
+    "act": [{"seat": 2, "do": "play", "card": "OP01-033"}, {"seat": 2, "do": "choose", "pick": ["koma"]}],
+    "expect": [{"rested": "usopp", "eq": false}, {"rested": "koma", "eq": true}, {"keyword": "usopp", "eq": "Blocker"}]},
+   {"name": "blocks_in_the_opponents_turn",
+    "setup": {"turn": 4, "active": 2, "phase": "main", "players": {
+     "1": {"leader": {"num": "ST01-001", "as": "luffy"}, "characters": [{"num": "OP15-024", "as": "usopp"}],
+           "life": ["OP01-010"]},
+     "2": {"leader": "ST02-001", "characters": [{"num": "EB01-018", "as": "god"}]}}},
+    "act": [{"seat": 2, "do": "attack", "card": "god", "target": "luffy"}, {"seat": 1, "do": "block", "card": "usopp"},
+            {"seat": 1, "do": "choose", "pick": []}],
+    "expect": [{"in": "1.trash", "has": ["usopp"]}, {"in": "1.life", "count": 1}, {"pending": {"seat": 2, "kind": "main"}}]}]},
+
+ {"number": "OP15-025", "name": "Kuro", "text_hash": "fb307a930428", "status": "agent",
+  "notes": "Blocker = compiler. Give: the compiler's stateless don_give (no 'rested' key) from the opponent's cost area. 'Then, at the end of this turn' is a delayed step (as compiled EB02-015) holding the compiled become_active sentence; its 'rested Character' names no side.",
+  "abilities": [
+   {"id": "OP15-025#1", "source": "effect", "line": 0, "kind": "keyword", "keyword": "Blocker"},
+   {"id": "OP15-025#2", "source": "effect", "line": 1, "kind": "auto", "timing": "on_play",
+    "steps": [{"op": "don_give", "n": 2, "up_to": true, "to": {"n": 1, "side": "opponent", "cat": ["character"]},
+               "source_side": "opponent"},
+              {"op": "delayed", "at": "end_of_this_turn", "steps": [
+               {"op": "restrict", "what": "become_active", "by": "refresh", "until": "opponents_next_refresh",
+                "target": {"up_to": 1, "rested": true, "cat": ["character"], "don_given": [">=", 3]}}], "seq": "then"}]}],
+  "tests": [
+   {"name": "gives_two_then_three_given_stays_rested",
+    "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+     "1": {"leader": "ST01-001", "hand": ["OP15-025"], "don": {"active": 7, "deck": 3}},
+     "2": {"leader": "ST02-001", "characters": [{"num": "OP01-012", "as": "sai", "rested": true, "don": 1}],
+           "don": {"active": 2, "deck": 7}}}},
+    "act": [{"seat": 1, "do": "play", "card": "OP15-025"}, {"seat": 1, "do": "choose", "pick": ["sai"]},
+            {"seat": 1, "do": "number", "value": 2}, {"seat": 1, "do": "end_turn"},
+            {"seat": 1, "do": "choose", "pick": ["sai"]}],
+    "expect": [{"pending": {"seat": 2, "kind": "main"}}, {"rested": "sai", "eq": true}, {"don": "2.given:sai", "eq": 0}]},
+   {"name": "two_given_is_not_enough",
+    "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+     "1": {"leader": "ST01-001", "hand": ["OP15-025"], "don": {"active": 7, "deck": 3}},
+     "2": {"leader": "ST02-001", "characters": [{"num": "OP01-012", "as": "sai", "rested": true}],
+           "don": {"active": 2, "deck": 8}}}},
+    "act": [{"seat": 1, "do": "play", "card": "OP15-025"}, {"seat": 1, "do": "choose", "pick": ["sai"]},
+            {"seat": 1, "do": "number", "value": 2}, {"seat": 1, "do": "end_turn"}],
+    "expect": [{"pending": {"seat": 2, "kind": "main"}}, {"rested": "sai", "eq": false}]}]},
+
+ {"number": "OP15-028", "name": "Meowban Brothers", "text_hash": "83340c500016", "status": "agent",
+  "notes": "The compiler's 'If your Leader has the {X} type, give up to N DON!! cards to ...' if-step, with source_side opponent for 'from your opponent's cost area' (no state printed, no 'rested' key).",
+  "abilities": [
+   {"id": "OP15-028#1", "source": "effect", "line": 0, "kind": "auto", "timing": "on_play",
+    "steps": [{"op": "if", "cond": [{"op": "leader", "types": ["East Blue"]}],
+               "then": [{"op": "don_give", "n": 1, "up_to": true, "to": {"n": 1, "side": "opponent", "cat": ["character"]},
+                         "source_side": "opponent"}]}]}],
+  "tests": [
+   {"name": "east_blue_leader_gives_an_opponent_don",
+    "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+     "1": {"leader": "OP03-022", "hand": ["OP15-028"], "don": {"active": 1, "deck": 9}},
+     "2": {"leader": "ST02-001", "characters": [{"num": "OP01-012", "as": "sai"}], "don": {"active": 1, "deck": 9}}}},
+    "act": [{"seat": 1, "do": "play", "card": "OP15-028"}, {"seat": 1, "do": "choose", "pick": ["sai"]}],
+    "expect": [{"don": "2.given:sai", "eq": 1}, {"don": "2.active", "eq": 0}]},
+   {"name": "other_leader_gives_nothing",
+    "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+     "1": {"leader": "ST01-001", "hand": ["OP15-028"], "don": {"active": 1, "deck": 9}},
+     "2": {"leader": "ST02-001", "characters": [{"num": "OP01-012", "as": "sai"}], "don": {"active": 1, "deck": 9}}}},
+    "act": [{"seat": 1, "do": "play", "card": "OP15-028"}],
+    "expect": [{"don": "2.given:sai", "eq": 0}, {"don": "2.active", "eq": 1}, {"pending": {"seat": 1, "kind": "main"}}]}]},
+
+ {"number": "OP15-031", "name": "Purinpurin", "text_hash": "0a19ceaeee8a", "status": "agent",
+  "notes": "The compiler's choose, then K.O. it if its cost equals its own given DON!!. The engine does not read a selector's 'of' (core NOT_FILTERS), so 'the number of DON!! cards given to it' is an 'any' of matches it {cost == k, don_given == k} for k 0-10 (a card holds at most the 10 DON!! of its owner's deck).",
+  "abilities": [
+   {"id": "OP15-031#1", "source": "effect", "line": 0, "kind": "auto", "timing": "on_play",
+    "steps": [{"op": "choose", "target": {"up_to": 1, "side": "opponent", "rested": true, "cat": ["character"]}},
+              {"op": "if", "cond": [{"op": "any", "of": [
+               {"op": "matches", "ref": "it", "filter": {"cost": ["==", 0], "don_given": ["==", 0]}},
+               {"op": "matches", "ref": "it", "filter": {"cost": ["==", 1], "don_given": ["==", 1]}},
+               {"op": "matches", "ref": "it", "filter": {"cost": ["==", 2], "don_given": ["==", 2]}},
+               {"op": "matches", "ref": "it", "filter": {"cost": ["==", 3], "don_given": ["==", 3]}},
+               {"op": "matches", "ref": "it", "filter": {"cost": ["==", 4], "don_given": ["==", 4]}},
+               {"op": "matches", "ref": "it", "filter": {"cost": ["==", 5], "don_given": ["==", 5]}},
+               {"op": "matches", "ref": "it", "filter": {"cost": ["==", 6], "don_given": ["==", 6]}},
+               {"op": "matches", "ref": "it", "filter": {"cost": ["==", 7], "don_given": ["==", 7]}},
+               {"op": "matches", "ref": "it", "filter": {"cost": ["==", 8], "don_given": ["==", 8]}},
+               {"op": "matches", "ref": "it", "filter": {"cost": ["==", 9], "don_given": ["==", 9]}},
+               {"op": "matches", "ref": "it", "filter": {"cost": ["==", 10], "don_given": ["==", 10]}}]}],
+               "then": [{"op": "ko", "target": {"ref": "it"}}]}]}],
+  "tests": [
+   {"name": "kos_a_cost_2_character_with_2_given",
+    "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+     "1": {"leader": "ST01-001", "hand": ["OP15-031"], "don": {"active": 2, "deck": 8}},
+     "2": {"leader": "ST02-001", "characters": [{"num": "OP01-012", "as": "sai", "rested": true, "don": 2},
+                                               {"num": "OP01-010", "as": "koma", "don": 1}], "don": {"deck": 7}}}},
+    "act": [{"seat": 1, "do": "play", "card": "OP15-031"}, {"seat": 1, "do": "choose", "pick": ["sai"]}],
+    "expect": [{"in": "2.trash", "has": ["sai"]}, {"in": "2.characters", "has": ["koma"]}]},
+   {"name": "stays_when_its_own_given_count_differs",
+    "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+     "1": {"leader": "ST01-001", "hand": ["OP15-031"], "don": {"active": 2, "deck": 8}},
+     "2": {"leader": "ST02-001", "characters": [{"num": "OP01-012", "as": "sai", "rested": true, "don": 1},
+                                               {"num": "OP01-010", "as": "koma", "don": 1}], "don": {"deck": 8}}}},
+    "act": [{"seat": 1, "do": "play", "card": "OP15-031"}, {"seat": 1, "do": "choose", "pick": ["sai"]}],
+    "expect": [{"in": "2.characters", "has": ["sai", "koma"]}, {"in": "2.trash", "count": 0}]}]},
+
+ {"number": "OP15-064", "name": "Kotori", "text_hash": "3d09834ce68b", "status": "agent",
+  "notes": "Cost = compiler. 'If you have [Satori] and [Hotori]' = two of the compiler's 'you have [X]' exists conditions (AND); the rest step = compiler.",
+  "abilities": [
+   {"id": "OP15-064#1", "source": "effect", "line": 0, "kind": "activate",
+    "cost": [{"op": "don_minus", "n": 2}, {"op": "rest", "target": {"ref": "self"}}],
+    "steps": [{"op": "if", "cond": [
+     {"op": "exists", "side": "you", "zone": "field", "filter": {"names": ["Satori"]}, "cmp": ">=", "n": 1},
+     {"op": "exists", "side": "you", "zone": "field", "filter": {"names": ["Hotori"]}, "cmp": ">=", "n": 1}],
+               "then": [{"op": "rest", "target": {"up_to": 1, "side": "opponent", "cat": ["character"], "power": ["<=", 5000]}}]}]}],
+  "tests": [
+   {"name": "rests_a_5000_or_less_character_with_satori_and_hotori",
+    "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+     "1": {"leader": "ST01-001", "characters": [{"num": "OP15-064", "as": "kotori"}, "OP15-066", "OP15-072"],
+           "don": {"active": 2, "deck": 8}},
+     "2": {"leader": "ST02-001", "characters": [{"num": "OP01-010", "as": "koma"}, {"num": "EB01-018", "as": "god"}]}}},
+    "act": [{"seat": 1, "do": "activate", "card": "kotori"}, {"seat": 1, "do": "choose", "pick": ["koma"]}],
+    "expect": [{"rested": "koma", "eq": true}, {"rested": "god", "eq": false}, {"rested": "kotori", "eq": true},
+               {"don": "1.deck", "eq": 10}]},
+   {"name": "nothing_without_hotori",
+    "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+     "1": {"leader": "ST01-001", "characters": [{"num": "OP15-064", "as": "kotori"}, "OP15-066"],
+           "don": {"active": 2, "deck": 8}},
+     "2": {"leader": "ST02-001", "characters": [{"num": "OP01-010", "as": "koma"}]}}},
+    "act": [{"seat": 1, "do": "activate", "card": "kotori"}],
+    "expect": [{"rested": "koma", "eq": false}, {"rested": "kotori", "eq": true}, {"don": "1.deck", "eq": 10},
+               {"pending": {"seat": 1, "kind": "main"}}]}]},
+
+ {"number": "OP15-065", "name": "Goro", "text_hash": "0d90746f4f54", "status": "agent",
+  "notes": "The compiler's reveal plus 'If the revealed card is a card with a cost of 2 or less' (matches revealed); the revealed card stays on top.",
+  "abilities": [
+   {"id": "OP15-065#1", "source": "effect", "line": 0, "kind": "auto", "timing": "on_play",
+    "steps": [{"op": "reveal", "zone": "deck_top", "n": 1, "side": "you"},
+              {"op": "if", "cond": [{"op": "matches", "ref": "revealed", "filter": {"cost": ["<=", 2]}}],
+               "then": [{"op": "don_add", "n": 1, "up_to": true, "rested": true}]}]}],
+  "tests": [
+   {"name": "cost_2_reveal_adds_a_rested_don",
+    "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+     "1": {"leader": "ST01-001", "hand": ["OP15-065"], "deck": [{"num": "OP01-012", "as": "top"}], "deck_filler": 5,
+           "don": {"active": 3, "deck": 7}},
+     "2": {"leader": "ST02-001"}}},
+    "act": [{"seat": 1, "do": "play", "card": "OP15-065"}, {"seat": 1, "do": "number", "value": 1}],
+    "expect": [{"don": "1.rested", "eq": 4}, {"don": "1.deck", "eq": 6}, {"in": "1.deck", "count": 6}]},
+   {"name": "cost_3_reveal_adds_nothing",
+    "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+     "1": {"leader": "ST01-001", "hand": ["OP15-065"], "deck": [{"num": "EB01-025", "as": "top"}], "deck_filler": 5,
+           "don": {"active": 3, "deck": 7}},
+     "2": {"leader": "ST02-001"}}},
+    "act": [{"seat": 1, "do": "play", "card": "OP15-065"}],
+    "expect": [{"don": "1.rested", "eq": 3}, {"don": "1.deck", "eq": 7}, {"pending": {"seat": 1, "kind": "main"}}]}]},
+
+ {"number": "OP15-070", "name": "Fuza", "text_hash": "90a0bec4a1f7", "status": "agent",
+  "notes": "Line 0 = compiler. Line 1: a permanent [Opponent's Turn] base_power 6000 (as compiled EB04-003) over the same target the compiler wrote for line 0 (your [Shura] cards and this Character).",
+  "abilities": [
+   {"id": "OP15-070#1", "source": "effect", "line": 0, "kind": "permanent",
+    "modifiers": [{"op": "keyword", "target": {"all_of": [{"all": true, "side": "you", "names": ["Shura"]}, {"ref": "self"}]},
+                   "keyword": "Unblockable"}]},
+   {"id": "OP15-070#2", "source": "effect", "line": 1, "kind": "permanent", "conditions": [{"op": "opponent_turn"}],
+    "modifiers": [{"op": "base_power", "target": {"all_of": [{"all": true, "side": "you", "names": ["Shura"]}, {"ref": "self"}]},
+                   "n": 6000}]}],
+  "tests": [
+   {"name": "base_power_6000_in_the_opponents_turn",
+    "setup": {"turn": 4, "active": 2, "phase": "main", "players": {
+     "1": {"leader": "ST01-001", "characters": [{"num": "OP15-070", "as": "fuza"}, {"num": "OP15-067", "as": "shura"},
+                                               {"num": "OP01-010", "as": "koma"}]},
+     "2": {"leader": "ST02-001"}}},
+    "act": [],
+    "expect": [{"power": "fuza", "eq": 6000}, {"power": "shura", "eq": 6000}, {"power": "koma", "eq": 3000}]},
+   {"name": "printed_power_in_its_own_turn",
+    "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+     "1": {"leader": "ST01-001", "characters": [{"num": "OP15-070", "as": "fuza"}, {"num": "OP15-067", "as": "shura"}]},
+     "2": {"leader": "ST02-001"}}},
+    "act": [],
+    "expect": [{"power": "fuza", "eq": 4000}, {"power": "shura", "eq": 2000}, {"keyword": "shura", "eq": "Unblockable"}]}]},
+
+ {"number": "OP15-071", "name": "Holly", "text_hash": "320cff52e8e4", "status": "agent",
+  "notes": "Line 0 = compiler. Line 1: a permanent [Opponent's Turn] base_power 6000 (as compiled EB04-003) over the same target the compiler wrote for line 0 (your [Ohm] cards and this Character).",
+  "abilities": [
+   {"id": "OP15-071#1", "source": "effect", "line": 0, "kind": "permanent",
+    "modifiers": [{"op": "keyword", "target": {"all_of": [{"all": true, "side": "you", "names": ["Ohm"]}, {"ref": "self"}]},
+                   "keyword": "Double Attack"}]},
+   {"id": "OP15-071#2", "source": "effect", "line": 1, "kind": "permanent", "conditions": [{"op": "opponent_turn"}],
+    "modifiers": [{"op": "base_power", "target": {"all_of": [{"all": true, "side": "you", "names": ["Ohm"]}, {"ref": "self"}]},
+                   "n": 6000}]}],
+  "tests": [
+   {"name": "base_power_6000_in_the_opponents_turn",
+    "setup": {"turn": 4, "active": 2, "phase": "main", "players": {
+     "1": {"leader": "ST01-001", "characters": [{"num": "OP15-071", "as": "holly"}, {"num": "OP15-061", "as": "ohm"},
+                                               {"num": "OP01-010", "as": "koma"}]},
+     "2": {"leader": "ST02-001"}}},
+    "act": [],
+    "expect": [{"power": "holly", "eq": 6000}, {"power": "ohm", "eq": 6000}, {"power": "koma", "eq": 3000}]},
+   {"name": "printed_power_in_its_own_turn",
+    "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+     "1": {"leader": "ST01-001", "characters": [{"num": "OP15-071", "as": "holly"}, {"num": "OP15-061", "as": "ohm"}]},
+     "2": {"leader": "ST02-001"}}},
+    "act": [],
+    "expect": [{"power": "holly", "eq": 4000}, {"power": "ohm", "eq": 2000}, {"keyword": "ohm", "eq": "Double Attack"}]}]}
+]

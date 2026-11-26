@@ -1,0 +1,354 @@
+[
+{"number": "EB02-023", "name": "Crocodile", "text_hash": "a7e383bc727b", "status": "agent",
+ "notes": "returned_to_hand with event side opponent, a Character filter and by 'your effect'; look 3 then a top/bottom split in any order (pos choose, as EB03-023).",
+ "abilities": [
+  {"id": "EB02-023#1", "source": "effect", "line": 0, "kind": "auto", "timing": "returned_to_hand",
+   "event": {"side": "opponent", "filter": {"cat": ["character"]}, "by": "your effect"},
+   "conditions": [{"op": "your_turn"}], "once_per_turn": true,
+   "steps": [{"op": "look", "zone": "deck_top", "side": "you", "n": 3},
+             {"op": "to_deck", "target": {"ref": "rest"}, "pos": "choose", "order": true}]}],
+ "tests": [
+  {"name": "opponent_character_bounced_by_your_effect_looks_at_three",
+   "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "characters": [{"num": "EB02-023", "as": "croc"}], "hand": [{"num": "P-043", "as": "returner"}],
+          "deck": [{"num": "ST01-003", "as": "d1"}, {"num": "ST01-006", "as": "d2"}, {"num": "OP01-012", "as": "d3"}], "don": {"active": 7}},
+    "2": {"leader": "ST02-001", "characters": [{"num": "ST01-003", "as": "karoo"}]}}},
+   "act": [{"seat": 1, "do": "play", "card": "returner"}, {"seat": 1, "do": "choose", "pick": ["karoo"]}],
+   "expect": [{"in": "2.hand", "has": ["karoo"]}, {"pending": {"seat": 1, "kind": "top_bottom"}}]},
+  {"name": "own_character_bounced_looks_at_nothing",
+   "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "characters": [{"num": "EB02-023", "as": "croc"}, {"num": "ST01-003", "as": "mine"}],
+          "hand": [{"num": "P-043", "as": "returner"}],
+          "deck": [{"num": "ST01-003", "as": "d1"}, {"num": "ST01-006", "as": "d2"}, {"num": "OP01-012", "as": "d3"}], "don": {"active": 7}},
+    "2": {"leader": "ST02-001"}}},
+   "act": [{"seat": 1, "do": "play", "card": "returner"}, {"seat": 1, "do": "choose", "pick": ["mine"]}],
+   "expect": [{"in": "1.hand", "has": ["mine"]}, {"pending": {"seat": 1, "kind": "main"}}]}]},
+
+{"number": "OP02-002", "name": "Monkey.D.Garp", "text_hash": "9cad13a0b684", "status": "agent",
+ "notes": "given_don on a DON!! given to your Leader (this Leader) or Characters; one trigger per DON!! card given.",
+ "abilities": [
+  {"id": "OP02-002#1", "source": "effect", "line": 0, "kind": "auto", "timing": "given_don",
+   "event": {"side": "you", "filter": {"cat": ["leader", "character"]}},
+   "conditions": [{"op": "your_turn"}],
+   "steps": [{"op": "cost", "target": {"up_to": 1, "side": "opponent", "cat": ["character"], "cost": ["<=", 7]}, "amount": -1, "until": "this_turn"}]}],
+ "tests": [
+  {"name": "don_given_to_this_leader_gives_minus_1_cost",
+   "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "OP02-002", "don": {"active": 2}},
+    "2": {"leader": "ST02-001", "characters": [{"num": "ST01-013", "as": "zoro"}]}}},
+   "act": [{"seat": 1, "do": "give_don", "card": "OP02-002"}, {"seat": 1, "do": "choose", "pick": ["zoro"]}],
+   "expect": [{"cost": "zoro", "eq": 2}, {"don": "1.given:OP02-002", "eq": 1}]},
+  {"name": "don_given_to_a_character_offers_cost_7_or_less",
+   "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "OP02-002", "characters": [{"num": "ST01-003", "as": "karoo"}], "don": {"active": 2}},
+    "2": {"leader": "ST02-001", "characters": [{"num": "ST01-013", "as": "zoro"}, {"num": "EB02-004", "as": "accino"}]}}},
+   "act": [{"seat": 1, "do": "give_don", "card": "karoo"}],
+   "expect": [{"pending": {"seat": 1, "kind": "choose"}}, {"offered": ["zoro"]}, {"not_offered": ["accino"]}]}]},
+
+{"number": "OP02-071", "name": "Magellan", "text_hash": "b8318382df2e", "status": "agent",
+ "notes": "don_returned with event side you (your DON!! deck), any cause.",
+ "abilities": [
+  {"id": "OP02-071#1", "source": "effect", "line": 0, "kind": "auto", "timing": "don_returned",
+   "event": {"side": "you"}, "conditions": [{"op": "your_turn"}], "once_per_turn": true,
+   "steps": [{"op": "power", "target": {"ref": "self"}, "amount": 1000, "until": "this_turn"}]}],
+ "tests": [
+  {"name": "don_minus_one_gives_this_leader_plus_1000",
+   "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "OP02-071", "characters": [{"num": "OP01-112", "as": "page"}], "don": {"active": 2}},
+    "2": {"leader": "ST02-001"}}},
+   "act": [{"seat": 1, "do": "activate", "card": "page"}],
+   "expect": [{"power": "OP02-071", "eq": 6000}, {"don": "1.deck", "eq": 9}]},
+  {"name": "second_return_same_turn_adds_nothing",
+   "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "OP02-071", "characters": [{"num": "OP01-112", "as": "p1"}, {"num": "OP01-112", "as": "p2"}], "don": {"active": 2}},
+    "2": {"leader": "ST02-001"}}},
+   "act": [{"seat": 1, "do": "activate", "card": "p1"}, {"seat": 1, "do": "activate", "card": "p2"}],
+   "expect": [{"power": "OP02-071", "eq": 6000}, {"don": "1.deck", "eq": 10}]}]},
+
+{"number": "OP03-043", "name": "Gaimon", "text_hash": "a0edfc88bf48", "status": "agent",
+ "notes": "deals_damage (damage to the opponent's Life by you); 'you may trash 3 ... If you do' is may + if did.",
+ "abilities": [
+  {"id": "OP03-043#1", "source": "effect", "line": 0, "kind": "auto", "timing": "deals_damage",
+   "steps": [{"op": "may", "steps": [{"op": "mill", "side": "you", "n": 3}]},
+             {"op": "if", "cond": [{"op": "did"}], "then": [{"op": "trash", "target": {"ref": "self"}}]}]}],
+ "tests": [
+  {"name": "damage_dealt_trashes_three_then_gaimon",
+   "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "characters": [{"num": "OP03-043", "as": "gaimon"}], "deck_filler": 5},
+    "2": {"leader": "ST02-001", "life": ["OP01-010", "OP01-010"]}}},
+   "act": [{"seat": 1, "do": "attack", "card": "ST01-001", "target": "ST02-001"}, {"seat": 2, "do": "no_counter"},
+           {"seat": 1, "do": "answer", "yes": true}],
+   "expect": [{"in": "1.trash", "has": ["gaimon"]}, {"in": "1.trash", "count": 4}, {"in": "1.deck", "count": 2},
+              {"in": "2.life", "count": 1}]},
+  {"name": "declined_keeps_gaimon",
+   "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "characters": [{"num": "OP03-043", "as": "gaimon"}], "deck_filler": 5},
+    "2": {"leader": "ST02-001", "life": ["OP01-010", "OP01-010"]}}},
+   "act": [{"seat": 1, "do": "attack", "card": "ST01-001", "target": "ST02-001"}, {"seat": 2, "do": "no_counter"},
+           {"seat": 1, "do": "answer", "yes": false}],
+   "expect": [{"in": "1.characters", "has": ["gaimon"]}, {"in": "1.trash", "count": 0}, {"in": "1.deck", "count": 5}]}]},
+
+{"number": "OP05-098", "name": "Enel", "text_hash": "9b0156aa769a", "status": "agent",
+ "notes": "life_count_reached with event side you, n 0; 'Then' trash is a discard.",
+ "abilities": [
+  {"id": "OP05-098#1", "source": "effect", "line": 0, "kind": "auto", "timing": "life_count_reached",
+   "event": {"side": "you", "n": 0}, "conditions": [{"op": "opponent_turn"}], "once_per_turn": true,
+   "steps": [{"op": "to_life", "source": "deck_top", "n": 1, "pos": "top"},
+             {"op": "discard", "side": "you", "n": 1, "seq": "then"}]}],
+ "tests": [
+  {"name": "zero_life_adds_the_deck_top_then_trashes_one",
+   "setup": {"turn": 4, "active": 2, "phase": "main", "players": {
+    "1": {"leader": "OP05-098", "life": ["OP01-010"], "hand": [{"num": "ST01-013", "as": "h1"}],
+          "deck": [{"num": "ST01-003", "as": "top"}], "deck_filler": 3},
+    "2": {"leader": "ST02-001", "characters": [{"num": "ST01-013", "as": "zoro"}]}}},
+   "act": [{"seat": 2, "do": "attack", "card": "zoro", "target": "OP05-098"}, {"seat": 1, "do": "no_counter"},
+           {"seat": 1, "do": "choose", "pick": ["h1"]}],
+   "expect": [{"in": "1.life", "has": ["top"]}, {"in": "1.life", "count": 1}, {"in": "1.trash", "has": ["h1"]},
+              {"in": "1.hand", "count": 1}]},
+  {"name": "second_zero_in_a_turn_stays_at_zero",
+   "setup": {"turn": 4, "active": 2, "phase": "main", "players": {
+    "1": {"leader": "OP05-098", "life": [{"num": "OP01-010", "as": "l1"}], "deck": [{"num": "ST01-003", "as": "top"}],
+          "deck_filler": 3},
+    "2": {"leader": "ST02-001", "characters": [{"num": "ST01-013", "as": "z1"}, {"num": "ST01-013", "as": "z2"}]}}},
+   "act": [{"seat": 2, "do": "attack", "card": "z1", "target": "OP05-098"}, {"seat": 1, "do": "choose", "pick": ["l1"]},
+           {"seat": 2, "do": "attack", "card": "z2", "target": "OP05-098"}],
+   "expect": [{"in": "1.life", "count": 0}, {"in": "1.hand", "has": ["top"]}, {"in": "1.trash", "has": ["l1"]},
+              {"in": "1.deck", "count": 3}]}]},
+
+{"number": "OP06-044", "name": "Gion", "text_hash": "c4a9b0e296ec", "status": "agent",
+ "notes": "event_activated with event side opponent (card activation from hand, CR 8-5-4); the opponent picks the card (chooser opponent), as the compiled 'your opponent places 1 card from their hand' form.",
+ "abilities": [
+  {"id": "OP06-044#1", "source": "effect", "line": 0, "kind": "auto", "timing": "event_activated",
+   "event": {"side": "opponent"}, "conditions": [{"op": "your_turn"}], "once_per_turn": true,
+   "steps": [{"op": "to_deck", "target": {"side": "opponent", "zone": "hand", "n": 1}, "pos": "bottom", "order": true, "chooser": "opponent"}]}],
+ "tests": [
+  {"name": "opponent_counter_event_puts_a_hand_card_at_the_bottom",
+   "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "characters": [{"num": "OP06-044", "as": "gion"}]},
+    "2": {"leader": "ST02-001", "hand": [{"num": "ST01-014", "as": "guard"}, {"num": "ST01-013", "as": "kept"}], "don": {"active": 1}}}},
+   "act": [{"seat": 1, "do": "attack", "card": "ST01-001", "target": "ST02-001"}, {"seat": 2, "do": "counter", "card": "guard"},
+           {"seat": 2, "do": "choose", "pick": ["ST02-001"]}, {"seat": 2, "do": "choose", "pick": ["kept"]},
+           {"seat": 2, "do": "no_counter"}],
+   "expect": [{"in": "2.deck", "has": ["kept"]}, {"in": "2.hand", "count": 0}, {"in": "2.trash", "has": ["guard"]}]},
+  {"name": "own_event_on_the_opponents_turn_does_nothing",
+   "setup": {"turn": 4, "active": 2, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "characters": [{"num": "OP06-044", "as": "gion"}],
+          "hand": [{"num": "ST01-014", "as": "guard"}, {"num": "ST01-013", "as": "kept"}], "don": {"active": 1}},
+    "2": {"leader": "ST02-001", "characters": [{"num": "ST01-013", "as": "zoro"}]}}},
+   "act": [{"seat": 2, "do": "attack", "card": "zoro", "target": "ST01-001"}, {"seat": 1, "do": "counter", "card": "guard"},
+           {"seat": 1, "do": "choose", "pick": ["ST01-001"]}, {"seat": 1, "do": "no_counter"}],
+   "expect": [{"in": "1.hand", "has": ["kept"]}, {"in": "1.hand", "count": 1}]}]},
+
+{"number": "OP09-061", "name": "Monkey.D.Luffy", "text_hash": "c10d4ea33da0", "status": "agent",
+ "notes": "Line 0 as the compiled [DON!! x1] cost modifiers; line 1 don_returned with event side you, n 2 (one return of two or more), as EB02-035; two don_add steps (active, then rested).",
+ "abilities": [
+  {"id": "OP09-061#1", "source": "effect", "line": 0, "kind": "permanent", "conditions": [{"op": "don_attached", "n": 1}],
+   "modifiers": [{"op": "cost", "target": {"all": true, "side": "you", "cat": ["character"]}, "amount": 1}]},
+  {"id": "OP09-061#2", "source": "effect", "line": 1, "kind": "auto", "timing": "don_returned",
+   "event": {"side": "you", "n": 2}, "conditions": [{"op": "your_turn"}], "once_per_turn": true,
+   "steps": [{"op": "don_add", "n": 1, "up_to": true, "rested": false},
+             {"op": "don_add", "n": 1, "up_to": true, "rested": true}]}],
+ "tests": [
+  {"name": "two_don_returned_add_one_active_and_one_rested",
+   "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "OP09-061", "characters": [{"num": "P-005", "as": "kaido"}], "don": {"active": 3}},
+    "2": {"leader": "ST02-001"}}},
+   "act": [{"seat": 1, "do": "activate", "card": "kaido"}, {"seat": 1, "do": "number", "value": 1},
+           {"seat": 1, "do": "number", "value": 1}],
+   "expect": [{"don": "1.active", "eq": 2}, {"don": "1.rested", "eq": 1}, {"don": "1.deck", "eq": 7}]},
+  {"name": "one_don_returned_adds_nothing",
+   "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "OP09-061", "characters": [{"num": "OP01-112", "as": "page"}], "don": {"active": 2}},
+    "2": {"leader": "ST02-001"}}},
+   "act": [{"seat": 1, "do": "activate", "card": "page"}],
+   "expect": [{"don": "1.active", "eq": 1}, {"don": "1.rested", "eq": 0}, {"don": "1.deck", "eq": 9}]},
+  {"name": "don_x1_gives_your_characters_plus_1_cost",
+   "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+    "1": {"leader": {"num": "OP09-061", "don": 1}, "characters": [{"num": "ST01-003", "as": "karoo"}]},
+    "2": {"leader": "ST02-001", "characters": [{"num": "ST01-013", "as": "zoro"}]}}},
+   "act": [],
+   "expect": [{"cost": "karoo", "eq": 2}, {"cost": "zoro", "eq": 3}]}]},
+
+{"number": "OP10-042", "name": "Usopp", "text_hash": "a4e63a0e9000", "status": "agent",
+ "notes": "Line 0 as the compiled 'gain +1 cost' modifiers; line 1 removed with by opponent_effect_or_ko (an opponent's effect, or a K.O. by anything); the hand check is an if in the effect.",
+ "abilities": [
+  {"id": "OP10-042#1", "source": "effect", "line": 0, "kind": "permanent",
+   "modifiers": [{"op": "cost", "target": {"all": true, "side": "you", "types": ["Dressrosa"], "cat": ["character"], "cost": [">=", 2]}, "amount": 1}]},
+  {"id": "OP10-042#2", "source": "effect", "line": 1, "kind": "auto", "timing": "removed",
+   "event": {"side": "you", "filter": {"cat": ["character"], "types": ["Dressrosa"]}, "by": "opponent_effect_or_ko"},
+   "conditions": [{"op": "opponent_turn"}], "once_per_turn": true, "optional": true,
+   "steps": [{"op": "if", "cond": [{"op": "count", "side": "you", "zone": "hand", "cmp": "<=", "n": 5}], "then": [{"op": "draw", "n": 1}]}]}],
+ "tests": [
+  {"name": "dressrosa_kod_on_the_opponents_turn_draws",
+   "setup": {"turn": 4, "active": 2, "phase": "main", "players": {
+    "1": {"leader": "OP10-042", "characters": [{"num": "OP01-076", "as": "bellamy", "rested": true}], "deck_filler": 5},
+    "2": {"leader": "ST02-001", "characters": [{"num": "ST01-013", "as": "zoro"}]}}},
+   "act": [{"seat": 2, "do": "attack", "card": "zoro", "target": "bellamy"}, {"seat": 1, "do": "answer", "yes": true}],
+   "expect": [{"in": "1.trash", "has": ["bellamy"]}, {"in": "1.hand", "count": 1}]},
+  {"name": "six_cards_in_hand_draw_nothing_and_dressrosa_gains_cost",
+   "setup": {"turn": 4, "active": 2, "phase": "main", "players": {
+    "1": {"leader": "OP10-042", "characters": [{"num": "OP01-076", "as": "bellamy", "rested": true}, {"num": "EB03-030", "as": "viola"}],
+          "hand": ["ST01-013", "ST01-013", "ST01-013", "ST01-013", "ST01-013", "ST01-013"], "deck_filler": 5},
+    "2": {"leader": "ST02-001", "characters": [{"num": "ST01-013", "as": "zoro"}]}}},
+   "act": [{"seat": 2, "do": "attack", "card": "zoro", "target": "bellamy"}, {"seat": 1, "do": "answer", "yes": true}],
+   "expect": [{"in": "1.trash", "has": ["bellamy"]}, {"in": "1.hand", "count": 6}, {"cost": "viola", "eq": 6}]}]},
+
+{"number": "OP11-043", "name": "Vinsmoke Ichiji", "text_hash": "e0a104c32a31", "status": "agent",
+ "notes": "'This effect can be activated when you only have Characters with a type including GERMA' is the only condition on on_opponent_attack.",
+ "abilities": [
+  {"id": "OP11-043#1", "source": "effect", "line": 0, "kind": "keyword", "keyword": "Blocker"},
+  {"id": "OP11-043#2", "source": "effect", "line": 1, "kind": "auto", "timing": "on_opponent_attack", "once_per_turn": true,
+   "optional": true, "conditions": [{"op": "only", "side": "you", "filter": {"type_contains": ["GERMA"]}}],
+   "steps": [{"op": "power", "target": {"up_to": 1, "side": "you", "cat": ["leader", "character"]}, "amount": 1000, "until": "this_battle"},
+             {"op": "mill", "side": "you", "n": 2, "seq": "then"}]}],
+ "tests": [
+  {"name": "only_germa_gives_plus_1000_then_trashes_two",
+   "setup": {"turn": 4, "active": 2, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "characters": [{"num": "OP11-043", "as": "ichiji"}, {"num": "OP11-045", "as": "niji"}], "deck_filler": 5},
+    "2": {"leader": "ST02-001", "characters": [{"num": "ST01-013", "as": "zoro"}]}}},
+   "act": [{"seat": 2, "do": "attack", "card": "zoro", "target": "ST01-001"}, {"seat": 1, "do": "answer", "yes": true},
+           {"seat": 1, "do": "choose", "pick": ["ST01-001"]}],
+   "expect": [{"power": "ST01-001", "eq": 6000}, {"in": "1.trash", "count": 2}, {"pending": {"seat": 1, "kind": "block"}}]},
+  {"name": "a_non_germa_character_stops_it",
+   "setup": {"turn": 4, "active": 2, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "characters": [{"num": "OP11-043", "as": "ichiji"}, {"num": "ST01-003", "as": "karoo"}], "deck_filler": 5},
+    "2": {"leader": "ST02-001", "characters": [{"num": "ST01-013", "as": "zoro"}]}}},
+   "act": [{"seat": 2, "do": "attack", "card": "zoro", "target": "ST01-001"}],
+   "expect": [{"power": "ST01-001", "eq": 5000}, {"in": "1.trash", "count": 0}, {"pending": {"seat": 1, "kind": "block"}}]}]},
+
+{"number": "OP11-088", "name": "Shu", "text_hash": "50767e2e52ee", "status": "agent",
+ "notes": "attack_declared by an opponent's Character; the <Slash> check is an if in the effect (exists on ref attacker), so a non-Slash attack still spends [Once Per Turn] (CR 8-3-3, 10-2-13-3).",
+ "abilities": [
+  {"id": "OP11-088#1", "source": "effect", "line": 0, "kind": "keyword", "keyword": "Blocker"},
+  {"id": "OP11-088#2", "source": "effect", "line": 1, "kind": "auto", "timing": "attack_declared",
+   "event": {"side": "opponent", "attacker": "character"}, "once_per_turn": true, "optional": true,
+   "steps": [{"op": "if", "cond": [{"op": "exists", "side": "opponent", "filter": {"ref": "attacker", "attribute": ["Slash"]}, "cmp": ">=", "n": 1}],
+              "then": [{"op": "power", "target": {"ref": "self"}, "amount": 5000, "until": "this_battle"}]}]}],
+ "tests": [
+  {"name": "slash_attacker_gives_plus_5000",
+   "setup": {"turn": 4, "active": 2, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "characters": [{"num": "OP11-088", "as": "shu"}]},
+    "2": {"leader": "ST02-001", "characters": [{"num": "ST01-013", "as": "zoro"}]}}},
+   "act": [{"seat": 2, "do": "attack", "card": "zoro", "target": "ST01-001"}, {"seat": 1, "do": "answer", "yes": true}],
+   "expect": [{"power": "shu", "eq": 10000}, {"pending": {"seat": 1, "kind": "block"}}]},
+  {"name": "a_strike_attack_spends_it",
+   "setup": {"turn": 4, "active": 2, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "characters": [{"num": "OP11-088", "as": "shu"}]},
+    "2": {"leader": "ST02-001", "characters": [{"num": "ST01-003", "as": "karoo"}, {"num": "ST01-013", "as": "zoro"}]}}},
+   "act": [{"seat": 2, "do": "attack", "card": "karoo", "target": "ST01-001"}, {"seat": 1, "do": "answer", "yes": true},
+           {"seat": 1, "do": "no_block"}, {"seat": 2, "do": "attack", "card": "zoro", "target": "ST01-001"}],
+   "expect": [{"power": "shu", "eq": 5000}, {"pending": {"seat": 1, "kind": "block"}}]}]},
+
+{"number": "OP16-041", "name": "Buggy", "text_hash": "6ad2c357cbc6", "status": "agent",
+ "notes": "removed (any way off the field but the 6th-Character rule trash, OP16 Q&A; own effects count) with event side you and an {Impel Down} Character filter; [DON!! x1] is a condition; 'This effect can be activated when' is optional (rules lane phase 3: OP07-038, OP09-001, OP12-081 Q&As).",
+ "abilities": [
+  {"id": "OP16-041#1", "source": "effect", "line": 0, "kind": "auto", "timing": "removed",
+   "event": {"side": "you", "filter": {"cat": ["character"], "types": ["Impel Down"]}},
+   "conditions": [{"op": "don_attached", "n": 1}], "once_per_turn": true, "optional": true,
+   "steps": [{"op": "play", "target": {"up_to": 1, "names": ["Prisoner of Impel Down"]}, "from": "hand"}]}],
+ "tests": [
+  {"name": "impel_down_kod_plays_a_prisoner",
+   "setup": {"turn": 4, "active": 2, "phase": "main", "players": {
+    "1": {"leader": {"num": "OP16-041", "don": 1}, "characters": [{"num": "OP02-084", "as": "blugori", "rested": true}],
+          "hand": [{"num": "OP16-042", "as": "prisoner"}]},
+    "2": {"leader": "ST02-001", "characters": [{"num": "ST01-013", "as": "zoro"}]}}},
+   "act": [{"seat": 2, "do": "attack", "card": "zoro", "target": "blugori"}, {"seat": 1, "do": "no_counter"},
+           {"seat": 1, "do": "answer", "yes": true}, {"seat": 1, "do": "choose", "pick": ["prisoner"]}],
+   "expect": [{"in": "1.characters", "has": ["prisoner"]}, {"in": "1.trash", "has": ["blugori"]}]},
+  {"name": "without_don_plays_nothing",
+   "setup": {"turn": 4, "active": 2, "phase": "main", "players": {
+    "1": {"leader": "OP16-041", "characters": [{"num": "OP02-084", "as": "blugori", "rested": true}],
+          "hand": [{"num": "OP16-042", "as": "prisoner"}]},
+    "2": {"leader": "ST02-001", "characters": [{"num": "ST01-013", "as": "zoro"}]}}},
+   "act": [{"seat": 2, "do": "attack", "card": "zoro", "target": "blugori"}, {"seat": 1, "do": "no_counter"}],
+   "expect": [{"in": "1.hand", "has": ["prisoner"]}, {"in": "1.trash", "has": ["blugori"]}]}]},
+
+{"number": "OP17-040", "name": "Edward.Newgate", "text_hash": "e3426b4f1095", "status": "agent",
+ "notes": "Line 1: attack_declared (any attack) gated by your Leader's type and 'your Leader is the attacker or the attack target' (exists on refs attacker / attack_target); the hand trash is the cost.",
+ "abilities": [
+  {"id": "OP17-040#1", "source": "effect", "line": 0, "kind": "auto", "timing": "on_play", "steps": [{"op": "draw", "n": 1}]},
+  {"id": "OP17-040#2", "source": "effect", "line": 1, "kind": "auto", "timing": "attack_declared", "once_per_turn": true,
+   "conditions": [{"op": "leader", "type_contains": ["Rocks Pirates"]},
+                  {"op": "any", "of": [{"op": "exists", "side": "you", "filter": {"ref": "attacker", "cat": ["leader"]}, "cmp": ">=", "n": 1},
+                                       {"op": "exists", "side": "you", "filter": {"ref": "attack_target", "cat": ["leader"]}, "cmp": ">=", "n": 1}]}],
+   "cost": [{"op": "discard", "side": "you", "n": 1}],
+   "steps": [{"op": "power", "target": {"ref": "your_leader"}, "amount": 3000, "until": "this_battle"}]}],
+ "tests": [
+  {"name": "rocks_leader_attacked_trash_one_for_plus_3000",
+   "setup": {"turn": 4, "active": 2, "phase": "main", "players": {
+    "1": {"leader": "OP17-039", "characters": [{"num": "OP17-040", "as": "newgate"}], "hand": [{"num": "ST01-013", "as": "h"}],
+          "life": ["OP01-010", "OP01-010"]},
+    "2": {"leader": "ST02-001", "characters": [{"num": "ST01-013", "as": "zoro"}]}}},
+   "act": [{"seat": 2, "do": "attack", "card": "zoro", "target": "OP17-039"}, {"seat": 1, "do": "answer", "yes": true},
+           {"seat": 1, "do": "choose", "pick": ["h"]}],
+   "expect": [{"in": "1.trash", "has": ["h"]}, {"in": "1.life", "count": 2}]},
+  {"name": "rocks_leader_attacks_trash_one_for_plus_3000",
+   "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "OP17-039", "characters": [{"num": "OP17-040", "as": "newgate"}], "hand": [{"num": "ST01-013", "as": "h"}],
+          "deck_filler": 5},
+    "2": {"leader": "ST02-001", "characters": [{"num": "ST01-006", "as": "chopper"}]}}},
+   "act": [{"seat": 1, "do": "attack", "card": "OP17-039", "target": "ST02-001"}, {"seat": 1, "do": "order", "ids": ["newgate", "OP17-039"]},
+           {"seat": 1, "do": "answer", "yes": true}, {"seat": 1, "do": "choose", "pick": ["h"]}],
+   "expect": [{"power": "OP17-039", "eq": 8000}, {"in": "1.trash", "has": ["h"]}, {"pending": {"seat": 2, "kind": "block"}}]},
+  {"name": "other_leader_attacked_nothing",
+   "setup": {"turn": 4, "active": 2, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "characters": [{"num": "OP17-040", "as": "newgate"}], "hand": [{"num": "ST01-013", "as": "h"}],
+          "life": ["OP01-010", "OP01-010"]},
+    "2": {"leader": "ST02-001", "characters": [{"num": "ST01-013", "as": "zoro"}]}}},
+   "act": [{"seat": 2, "do": "attack", "card": "zoro", "target": "ST01-001"}],
+   "expect": [{"in": "1.hand", "has": ["h"]}, {"in": "1.life", "count": 1}]}]},
+
+{"number": "OP02-064", "name": "Mr.2.Bon.Kurei(Bentham)", "text_hash": "aba6a8d50869", "status": "agent",
+ "notes": "Hand trash is the cost; 'Up to 1 Character' names both sides (no side, as the compiled form); the end-of-battle move is a delayed step on ref self.",
+ "abilities": [
+  {"id": "OP02-064#1", "source": "effect", "line": 0, "kind": "auto", "timing": "when_attacking",
+   "conditions": [{"op": "don_attached", "n": 1}],
+   "cost": [{"op": "discard", "side": "you", "n": 1}],
+   "steps": [{"op": "to_deck", "target": {"up_to": 1, "cat": ["character"], "cost": ["<=", 2]}, "pos": "bottom"},
+             {"op": "delayed", "at": "end_of_this_battle", "steps": [{"op": "to_deck", "target": {"ref": "self"}, "pos": "bottom"}], "seq": "then"}]}],
+ "tests": [
+  {"name": "bottoms_a_cost_2_then_itself_at_battle_end",
+   "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "characters": [{"num": "OP02-064", "as": "mr2", "don": 1}], "hand": [{"num": "ST01-013", "as": "h"}],
+          "deck_filler": 5},
+    "2": {"leader": "ST02-001", "characters": [{"num": "ST01-003", "as": "karoo"}], "life": ["OP01-010", "OP01-010"]}}},
+   "act": [{"seat": 1, "do": "attack", "card": "mr2", "target": "ST02-001"}, {"seat": 1, "do": "answer", "yes": true},
+           {"seat": 1, "do": "choose", "pick": ["h"]}, {"seat": 1, "do": "choose", "pick": ["karoo"]}],
+   "expect": [{"in": "2.deck", "has": ["karoo"]}, {"in": "1.deck", "has": ["mr2"]}, {"in": "1.characters", "count": 0},
+              {"in": "2.life", "count": 1}]},
+  {"name": "without_don_nothing_moves",
+   "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "characters": [{"num": "OP02-064", "as": "mr2"}], "hand": [{"num": "ST01-013", "as": "h"}],
+          "deck_filler": 5},
+    "2": {"leader": "ST02-001", "characters": [{"num": "ST01-003", "as": "karoo"}], "life": ["OP01-010", "OP01-010"]}}},
+   "act": [{"seat": 1, "do": "attack", "card": "mr2", "target": "ST02-001"}],
+   "expect": [{"in": "2.characters", "has": ["karoo"]}, {"in": "1.characters", "has": ["mr2"]}, {"in": "1.hand", "has": ["h"]}]}]},
+
+{"number": "ST08-013", "name": "Mr.2.Bon.Kurei(Bentham)", "text_hash": "35d2d23e5533", "status": "agent",
+ "notes": "battles timing (end of a battle this Character fought, CR 7-1-5-2) with an opponent's Character filter; 'the Character you battled with' is ref battled; may + if did.",
+ "abilities": [
+  {"id": "ST08-013#1", "source": "effect", "line": 0, "kind": "auto", "timing": "battles",
+   "event": {"filter": {"side": "opponent", "cat": ["character"]}},
+   "conditions": [{"op": "don_attached", "n": 1}],
+   "steps": [{"op": "may", "steps": [{"op": "ko", "target": {"ref": "battled"}}]},
+             {"op": "if", "cond": [{"op": "did"}], "then": [{"op": "ko", "target": {"ref": "self"}}]}]}],
+ "tests": [
+  {"name": "lost_battle_kos_both",
+   "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "characters": [{"num": "ST08-013", "as": "mr2", "don": 1}]},
+    "2": {"leader": "ST02-001", "characters": [{"num": "EB02-004", "as": "accino", "rested": true}]}}},
+   "act": [{"seat": 1, "do": "attack", "card": "mr2", "target": "accino"}, {"seat": 1, "do": "answer", "yes": true}],
+   "expect": [{"in": "2.trash", "has": ["accino"]}, {"in": "1.trash", "has": ["mr2"]}]},
+  {"name": "won_battle_leaves_nothing_to_ko",
+   "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "characters": [{"num": "ST08-013", "as": "mr2", "don": 1}]},
+    "2": {"leader": "ST02-001", "characters": [{"num": "ST01-003", "as": "karoo", "rested": true}]}}},
+   "act": [{"seat": 1, "do": "attack", "card": "mr2", "target": "karoo"}],
+   "expect": [{"in": "2.trash", "has": ["karoo"]}, {"in": "1.characters", "has": ["mr2"]}]},
+  {"name": "declined_keeps_both",
+   "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "characters": [{"num": "ST08-013", "as": "mr2", "don": 1}]},
+    "2": {"leader": "ST02-001", "characters": [{"num": "EB02-004", "as": "accino", "rested": true}]}}},
+   "act": [{"seat": 1, "do": "attack", "card": "mr2", "target": "accino"}, {"seat": 1, "do": "answer", "yes": false}],
+   "expect": [{"in": "2.characters", "has": ["accino"]}, {"in": "1.characters", "has": ["mr2"]}]}]}
+]

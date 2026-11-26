@@ -1,0 +1,27 @@
+[
+ {"number": "OP18-082", "name": "Catarina Devon", "text_hash": "af81043034d8", "status": "agent",
+  "notes": "Line 0: the merged v04 form (EB04-052, OP16-055): base_power of this Character becomes power_of the opponent's Leader, its current power read on resolution, during this turn. Line 1 is the compiler's own output.",
+  "abilities": [
+   {"id": "OP18-082#1", "source": "effect", "line": 0, "kind": "auto", "timing": "when_attacking",
+    "steps": [{"op": "base_power", "target": {"ref": "self"}, "n": {"power_of": {"ref": "opp_leader"}}, "until": "this_turn"}]},
+   {"id": "OP18-082#2", "source": "effect", "line": 1, "kind": "auto", "timing": "on_ko", "cost": [{"op": "discard", "side": "you", "n": 1}], "steps": [{"op": "if", "cond": [{"op": "leader", "types": ["Blackbeard Pirates"]}], "then": [{"op": "play", "target": {"ref": "self"}, "from": "trash", "rested": true}]}]}],
+  "tests": [
+   {"name": "base_power_becomes_the_opponent_leaders_power",
+    "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+     "1": {"leader": "ST01-001", "characters": [{"num": "OP18-082", "as": "devon", "don": 1}]},
+     "2": {"leader": "ST02-001", "life": ["OP01-010", "OP01-010"]}}},
+    "act": [{"seat": 1, "do": "attack", "card": "devon", "target": "ST02-001"}],
+    "expect": [{"power": "devon", "eq": 6000}, {"in": "2.life", "count": 1}]},
+   {"name": "the_leaders_current_power_not_its_base",
+    "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+     "1": {"leader": "ST01-001", "characters": [{"num": "OP18-082", "as": "devon", "don": 1}]},
+     "2": {"leader": "EB04-001", "life": ["OP01-010"]}}},
+    "act": [{"seat": 1, "do": "attack", "card": "devon", "target": "EB04-001"}],
+    "expect": [{"power": "EB04-001", "eq": 7000}, {"power": "devon", "eq": 8000}, {"in": "2.life", "count": 0}]},
+   {"name": "on_ko_with_a_blackbeard_leader_it_returns_rested",
+    "setup": {"turn": 4, "active": 2, "phase": "main", "players": {
+     "1": {"leader": "OP09-081", "characters": [{"num": "OP18-082", "as": "devon", "rested": true}], "hand": [{"num": "OP01-010", "as": "h"}]},
+     "2": {"leader": "ST02-001", "characters": [{"num": "EB01-018", "as": "mg"}]}}},
+    "act": [{"seat": 2, "do": "attack", "card": "mg", "target": "devon"}, {"seat": 1, "do": "no_block"}, {"seat": 1, "do": "no_counter"}, {"seat": 1, "do": "answer", "yes": true}],
+    "expect": [{"in": "1.characters", "has": ["devon"]}, {"rested": "devon", "eq": true}, {"in": "1.trash", "has": ["h"]}]}]}
+]

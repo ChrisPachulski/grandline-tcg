@@ -1,0 +1,2941 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "onepiece/cards/effects/schema.json",
+ "version": 1,
+ "title": "OPTCG effect spec v1: one record per card (abilities + scenario tests)",
+ "description": "Contract between the effects compiler/agents (writers) and engine v2 (reader). Frozen at version 1 on 2026-10-17 (effects E1): any change to this file raises version. 2026-10-18 (rules lane, phase 3): additive optional keys and the ops next_play_cost, remember and attribute, kept at version 1 only because cards/effects/validate.py asserts version 1 (raise both together; research/build/rules.md). Field semantics: specs/effects.md section 3; a 'Then,' step inside an 'if' runs only when the 'if' did (CR 4-10-2, confirmed against the official card Q&A). A selector with no quantity (up_to, n, all, up_to_total, any_number) and no ref means every matching card. Absent optional keys mean the default named in the spec.",
+ "type": "object",
+ "required": [
+  "number",
+  "name",
+  "text_hash",
+  "status",
+  "abilities"
+ ],
+ "additionalProperties": false,
+ "properties": {
+  "number": {
+   "type": "string"
+  },
+  "name": {
+   "type": "string"
+  },
+  "text_hash": {
+   "type": "string"
+  },
+  "status": {
+   "enum": [
+    "vanilla",
+    "template",
+    "agent",
+    "custom"
+   ]
+  },
+  "abilities": {
+   "type": "array",
+   "items": {
+    "$ref": "#/$defs/ability"
+   }
+  },
+  "tests": {
+   "type": "array",
+   "items": {
+    "$ref": "#/$defs/scenario"
+   }
+  },
+  "notes": {
+   "type": "string"
+  }
+ },
+ "$defs": {
+  "cmp": {
+   "enum": [
+    "<=",
+    ">=",
+    "==",
+    "<",
+    ">",
+    "between"
+   ]
+  },
+  "color": {
+   "enum": [
+    "Red",
+    "Green",
+    "Blue",
+    "Purple",
+    "Black",
+    "Yellow"
+   ]
+  },
+  "keyword": {
+   "enum": [
+    "Rush",
+    "Rush: Character",
+    "Blocker",
+    "Double Attack",
+    "Banish",
+    "Unblockable"
+   ]
+  },
+  "strings": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   }
+  },
+  "side": {
+   "enum": [
+    "you",
+    "opponent",
+    "any",
+    "owner",
+    "both",
+    "either"
+   ]
+  },
+  "duration": {
+   "enum": [
+    "this_turn",
+    "this_battle",
+    "start_of_your_next_turn",
+    "end_of_opponents_next_turn",
+    "end_of_opponents_next_end_phase",
+    "start_of_opponents_next_turn",
+    "end_of_your_next_turn",
+    "opponents_next_refresh",
+    "your_next_refresh",
+    "while_source_on_field"
+   ]
+  },
+  "num_expr": {
+   "anyOf": [
+    {
+     "type": "integer"
+    },
+    {
+     "type": "object",
+     "required": [
+      "count"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "count": {
+       "$ref": "#/$defs/selector"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "var"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "var": {
+       "type": "string"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "mul",
+      "per",
+      "count"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "mul": {
+       "type": "integer"
+      },
+      "per": {
+       "type": "integer",
+       "minimum": 1
+      },
+      "count": {
+       "anyOf": [
+        {
+         "$ref": "#/$defs/selector"
+        },
+        {
+         "type": "object",
+         "required": [
+          "var"
+         ],
+         "additionalProperties": false,
+         "properties": {
+          "var": {
+           "type": "string"
+          }
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "power_of"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "power_of": {
+       "$ref": "#/$defs/selector"
+      },
+      "base": {
+       "type": "boolean"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "sum"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "sum": {
+       "type": "array",
+       "items": {
+        "$ref": "#/$defs/num_expr"
+       }
+      }
+     }
+    }
+   ]
+  },
+  "range": {
+   "type": "array",
+   "minItems": 2,
+   "maxItems": 3,
+   "prefixItems": [
+    {
+     "$ref": "#/$defs/cmp"
+    },
+    {
+     "$ref": "#/$defs/num_expr"
+    },
+    {
+     "type": "integer"
+    }
+   ]
+  },
+  "selector": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "ref": {
+     "enum": [
+      "self",
+      "it",
+      "rest",
+      "revealed",
+      "your_leader",
+      "opp_leader",
+      "owner_leader",
+      "you_all",
+      "opp_all",
+      "self_and_leader",
+      "paid",
+      "battled",
+      "attacker",
+      "attack_target",
+      "played",
+      "chosen"
+     ]
+    },
+    "side": {
+     "$ref": "#/$defs/side"
+    },
+    "zone": {
+     "enum": [
+      "field",
+      "characters",
+      "leader",
+      "stage",
+      "hand",
+      "trash",
+      "deck",
+      "deck_top",
+      "life",
+      "don",
+      "don_deck",
+      "don_field",
+      "don_rested",
+      "don_active",
+      "don_given",
+      "looked",
+      "revealed",
+      "any"
+     ]
+    },
+    "of": {
+     "description": "a given DON!! on a card this ref or selector names",
+     "anyOf": [
+      {
+       "enum": [
+        "it",
+        "self"
+       ]
+      },
+      {
+       "$ref": "#/$defs/selector"
+      }
+     ]
+    },
+    "without_effect": {
+     "description": "has no printed auto effect of this timing (a negated one still counts)",
+     "$ref": "#/$defs/timing"
+    },
+    "kept": {
+     "type": "string",
+     "description": "a card the source's own effect remembered under this name (remember step), still the same object"
+    },
+    "cat": {
+     "type": "array",
+     "items": {
+      "enum": [
+       "leader",
+       "character",
+       "event",
+       "stage",
+       "don"
+      ]
+     }
+    },
+    "names": {
+     "$ref": "#/$defs/strings"
+    },
+    "not_names": {
+     "$ref": "#/$defs/strings"
+    },
+    "name_contains": {
+     "$ref": "#/$defs/strings"
+    },
+    "types": {
+     "$ref": "#/$defs/strings"
+    },
+    "type_contains": {
+     "$ref": "#/$defs/strings"
+    },
+    "not_type_contains": {
+     "$ref": "#/$defs/strings",
+     "description": "no type including any of these texts"
+    },
+    "attribute": {
+     "$ref": "#/$defs/strings"
+    },
+    "not_attribute": {
+     "$ref": "#/$defs/strings",
+     "description": "none of these attributes ('without the <Special> attribute')"
+    },
+    "colors": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/color"
+     }
+    },
+    "multicolor": {
+     "type": "boolean"
+    },
+    "rested": {
+     "type": "boolean"
+    },
+    "face_up": {
+     "type": "boolean"
+    },
+    "has_trigger": {
+     "type": "boolean"
+    },
+    "has_counter": {
+     "type": "boolean"
+    },
+    "vanilla": {
+     "type": "boolean"
+    },
+    "given": {
+     "type": "boolean"
+    },
+    "other_than_self": {
+     "type": "boolean"
+    },
+    "or_leader": {
+     "type": "boolean"
+    },
+    "keyword": {
+     "$ref": "#/$defs/keyword"
+    },
+    "not_keyword": {
+     "$ref": "#/$defs/keyword",
+     "description": "does not have this keyword now, printed (unless negated) or granted ('without [Blocker]'); translate-18-v05, engine2/ext_v05.py"
+    },
+    "cost": {
+     "$ref": "#/$defs/range"
+    },
+    "base_cost": {
+     "$ref": "#/$defs/range"
+    },
+    "power": {
+     "$ref": "#/$defs/range"
+    },
+    "base_power": {
+     "$ref": "#/$defs/range"
+    },
+    "counter": {
+     "$ref": "#/$defs/range"
+    },
+    "don_given": {
+     "$ref": "#/$defs/range"
+    },
+    "up_to": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "n": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "up_to_total": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "all": {
+     "type": "boolean"
+    },
+    "any_number": {
+     "type": "boolean"
+    },
+    "any_of": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/selector"
+     }
+    },
+    "all_of": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/selector"
+     }
+    },
+    "distinct_names": {
+     "type": "boolean"
+    },
+    "total": {
+     "type": "object",
+     "required": [
+      "of",
+      "cmp",
+      "value"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "of": {
+       "enum": [
+        "power",
+        "cost"
+       ]
+      },
+      "cmp": {
+       "$ref": "#/$defs/cmp"
+      },
+      "value": {
+       "$ref": "#/$defs/num_expr"
+      }
+     }
+    },
+    "same_name_as": {
+     "enum": [
+      "it",
+      "paid",
+      "revealed"
+     ]
+    },
+    "different_color_from": {
+     "enum": [
+      "it",
+      "paid"
+     ]
+    },
+    "in": {
+     "type": "string",
+     "description": "only cards bound to this name"
+    },
+    "exclude": {
+     "type": "string",
+     "description": "not the cards bound to this name"
+    }
+   }
+  },
+  "condition": {
+   "oneOf": [
+    {
+     "type": "object",
+     "required": [
+      "op"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "op": {
+       "const": "leader"
+      },
+      "side": {
+       "$ref": "#/$defs/side"
+      },
+      "names": {
+       "$ref": "#/$defs/strings"
+      },
+      "name_contains": {
+       "$ref": "#/$defs/strings"
+      },
+      "types": {
+       "$ref": "#/$defs/strings"
+      },
+      "type_contains": {
+       "$ref": "#/$defs/strings"
+      },
+      "colors": {
+       "type": "array",
+       "items": {
+        "$ref": "#/$defs/color"
+       }
+      },
+      "multicolor": {
+       "type": "boolean"
+      },
+      "attribute": {
+       "$ref": "#/$defs/strings"
+      },
+      "rested": {
+       "type": "boolean"
+      },
+      "power": {
+       "$ref": "#/$defs/range"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "op",
+      "side",
+      "zone",
+      "cmp",
+      "n"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "op": {
+       "const": "count"
+      },
+      "side": {
+       "$ref": "#/$defs/side"
+      },
+      "zone": {
+       "enum": [
+        "deck",
+        "hand",
+        "trash",
+        "life",
+        "life+hand",
+        "don_field",
+        "don_rested",
+        "don_active",
+        "don_given",
+        "characters",
+        "field"
+       ]
+      },
+      "cmp": {
+       "$ref": "#/$defs/cmp"
+      },
+      "n": {
+       "type": "integer"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "op",
+      "side",
+      "filter",
+      "cmp",
+      "n"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "op": {
+       "const": "exists"
+      },
+      "side": {
+       "$ref": "#/$defs/side"
+      },
+      "zone": {
+       "enum": [
+        "field",
+        "hand",
+        "trash",
+        "life",
+        "deck"
+       ]
+      },
+      "filter": {
+       "$ref": "#/$defs/selector"
+      },
+      "cmp": {
+       "$ref": "#/$defs/cmp"
+      },
+      "n": {
+       "type": "integer"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "op",
+      "left",
+      "cmp",
+      "right"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "op": {
+       "const": "compare"
+      },
+      "left": {
+       "$ref": "#/$defs/num_expr"
+      },
+      "cmp": {
+       "$ref": "#/$defs/cmp"
+      },
+      "right": {
+       "$ref": "#/$defs/num_expr"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "op",
+      "n"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "op": {
+       "enum": [
+        "don_attached",
+        "turn_at_least"
+       ]
+      },
+      "n": {
+       "type": "integer"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "op"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "op": {
+       "enum": [
+        "your_turn",
+        "opponent_turn"
+       ]
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "op"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "op": {
+       "const": "self"
+      },
+      "rested": {
+       "type": "boolean"
+      },
+      "played_this_turn": {
+       "type": "boolean"
+      },
+      "power": {
+       "$ref": "#/$defs/range"
+      },
+      "don_given": {
+       "$ref": "#/$defs/range"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "op"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "op": {
+       "const": "did"
+      },
+      "value": {
+       "type": "boolean"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "op",
+      "ref",
+      "filter"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "op": {
+       "const": "matches"
+      },
+      "ref": {
+       "enum": [
+        "it",
+        "revealed",
+        "paid",
+        "self"
+       ]
+      },
+      "filter": {
+       "$ref": "#/$defs/selector"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "op",
+      "side",
+      "filter"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "op": {
+       "const": "only"
+      },
+      "side": {
+       "$ref": "#/$defs/side"
+      },
+      "filter": {
+       "$ref": "#/$defs/selector"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "op",
+      "filter"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "op": {
+       "const": "battling"
+      },
+      "filter": {
+       "$ref": "#/$defs/selector"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "op",
+      "of"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "op": {
+       "const": "any"
+      },
+      "of": {
+       "type": "array",
+       "items": {
+        "$ref": "#/$defs/condition"
+       }
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "op",
+      "cond"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "op": {
+       "const": "not"
+      },
+      "cond": {
+       "$ref": "#/$defs/condition"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "op",
+      "event"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "op": {
+       "const": "history"
+      },
+      "event": {
+       "$ref": "#/$defs/timing"
+      },
+      "side": {
+       "$ref": "#/$defs/side"
+      },
+      "filter": {
+       "$ref": "#/$defs/selector"
+      },
+      "by_this_card": {
+       "type": "boolean"
+      },
+      "by": {
+       "type": "string",
+       "description": "the event's cause, as an auto ability's event 'by' (core.EVENT_BY)"
+      },
+      "cmp": {
+       "$ref": "#/$defs/cmp"
+      },
+      "n": {
+       "type": "integer"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "op",
+      "ability"
+     ],
+     "additionalProperties": false,
+     "description": "this card's ability <number>#ability already spent its [Once Per Turn] this turn (CR 10-2-13): one printed [Once Per Turn] ability split into records by cause keeps one use per turn; translate-18-w10, engine2/ext_w10.py",
+     "properties": {
+      "op": {
+       "const": "once_per_turn_used"
+      },
+      "ability": {
+       "type": "integer",
+       "minimum": 1
+      }
+     }
+    }
+   ]
+  },
+  "conditions": {
+   "type": "array",
+   "items": {
+    "$ref": "#/$defs/condition"
+   }
+  },
+  "steps": {
+   "type": "array",
+   "items": {
+    "$ref": "#/$defs/step"
+   }
+  },
+  "timing": {
+   "enum": [
+    "on_play",
+    "when_attacking",
+    "on_ko",
+    "on_block",
+    "end_of_your_turn",
+    "end_of_opponents_turn",
+    "on_opponent_attack",
+    "start_of_your_turn",
+    "start_of_main",
+    "ko",
+    "rested",
+    "removed",
+    "don_returned",
+    "event_activated",
+    "blocker_activated",
+    "blocker_or_event",
+    "trigger_activated",
+    "played",
+    "attack_declared",
+    "attack_damages_life",
+    "deals_damage",
+    "damage_taken",
+    "life_removed",
+    "life_to_hand",
+    "hand_trashed",
+    "battles",
+    "battle_ko",
+    "battle_end",
+    "attacks_or_attacked",
+    "leader_attacks",
+    "drawn_outside_draw",
+    "deck_reduced_to",
+    "given_don",
+    "life_count_reached",
+    "returned_to_hand"
+   ]
+  },
+  "event": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "side": {
+     "$ref": "#/$defs/side"
+    },
+    "target": {
+     "enum": [
+      "self"
+     ]
+    },
+    "by": {
+     "type": "string",
+     "description": "the event's cause, one of core.EVENT_BY (an unknown one raises) or from_<zone>"
+    },
+    "by_filter": {
+     "$ref": "#/$defs/selector",
+     "description": "the card whose effect caused the event matches this"
+    },
+    "n": {
+     "type": "integer"
+    },
+    "filter": {
+     "$ref": "#/$defs/selector"
+    },
+    "attacker": {
+     "enum": [
+      "character",
+      "leader"
+     ]
+    },
+    "any_of": {
+     "type": "array",
+     "description": "the event matches one of these parts, each read with the outer keys it does not set",
+     "items": {
+      "$ref": "#/$defs/event"
+     }
+    }
+   }
+  },
+  "rule": {
+   "oneOf": [
+    {
+     "type": "object",
+     "required": [
+      "op",
+      "names"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "op": {
+       "const": "alias"
+      },
+      "names": {
+       "$ref": "#/$defs/strings"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "op",
+      "n"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "op": {
+       "const": "don_deck_size"
+      },
+      "n": {
+       "type": "integer"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "op"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "op": {
+       "const": "deck_any_number"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "op",
+      "types",
+      "amount"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "op": {
+       "const": "counter_grant"
+      },
+      "types": {
+       "$ref": "#/$defs/strings"
+      },
+      "amount": {
+       "type": "integer"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "op"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "op": {
+       "const": "deck_rule"
+      },
+      "forbid": {
+       "$ref": "#/$defs/selector"
+      },
+      "only": {
+       "$ref": "#/$defs/selector"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "op",
+      "mode"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "op": {
+       "const": "deck_out"
+      },
+      "mode": {
+       "enum": [
+        "lose_at_end_of_turn",
+        "win"
+       ]
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "op",
+      "steps"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "op": {
+       "const": "start_of_game"
+      },
+      "steps": {
+       "$ref": "#/$defs/steps"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "op",
+      "fn"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "op": {
+       "const": "custom"
+      },
+      "fn": {
+       "type": "string"
+      },
+      "note": {
+       "type": "string"
+      }
+     }
+    }
+   ]
+  },
+  "ability": {
+   "type": "object",
+   "required": [
+    "id",
+    "kind"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "id": {
+     "type": "string",
+     "pattern": "^[A-Z0-9]+-[0-9]+#[0-9]+$"
+    },
+    "source": {
+     "enum": [
+      "effect",
+      "trigger"
+     ]
+    },
+    "line": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "kind": {
+     "enum": [
+      "keyword",
+      "auto",
+      "activate",
+      "main",
+      "counter",
+      "trigger",
+      "permanent",
+      "replacement",
+      "rule"
+     ]
+    },
+    "keyword": {
+     "$ref": "#/$defs/keyword"
+    },
+    "zone": {
+     "enum": [
+      "field",
+      "hand",
+      "trash",
+      "life",
+      "any"
+     ]
+    },
+    "timing": {
+     "$ref": "#/$defs/timing"
+    },
+    "timing_also": {
+     "$ref": "#/$defs/timing"
+    },
+    "event": {
+     "$ref": "#/$defs/event"
+    },
+    "conditions": {
+     "$ref": "#/$defs/conditions"
+    },
+    "once_per_turn": {
+     "type": "boolean"
+    },
+    "optional": {
+     "type": "boolean"
+    },
+    "also": {
+     "enum": [
+      "main",
+      "counter"
+     ]
+    },
+    "cost": {
+     "$ref": "#/$defs/steps"
+    },
+    "replaces": {
+     "type": "object",
+     "required": [
+      "event",
+      "target"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "event": {
+       "enum": [
+        "ko",
+        "remove",
+        "rest",
+        "deck_out",
+        "life_to_hand",
+        "damage"
+       ]
+      },
+      "target": {
+       "$ref": "#/$defs/selector"
+      },
+      "by": {
+       "type": "string"
+      }
+     }
+    },
+    "steps": {
+     "$ref": "#/$defs/steps"
+    },
+    "modifiers": {
+     "$ref": "#/$defs/steps"
+    },
+    "rule": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/rule"
+      },
+      {
+       "type": "array",
+       "items": {
+        "$ref": "#/$defs/rule"
+       }
+      }
+     ]
+    },
+    "text": {
+     "type": "string"
+    }
+   },
+   "allOf": [
+    {
+     "if": {
+      "properties": {
+       "kind": {
+        "const": "keyword"
+       }
+      }
+     },
+     "then": {
+      "required": [
+       "keyword"
+      ]
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "kind": {
+        "const": "auto"
+       }
+      }
+     },
+     "then": {
+      "required": [
+       "timing",
+       "steps"
+      ]
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "kind": {
+        "enum": [
+         "activate",
+         "main",
+         "counter",
+         "trigger"
+        ]
+       }
+      }
+     },
+     "then": {
+      "required": [
+       "steps"
+      ]
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "kind": {
+        "const": "permanent"
+       }
+      }
+     },
+     "then": {
+      "required": [
+       "modifiers"
+      ]
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "kind": {
+        "const": "replacement"
+       }
+      }
+     },
+     "then": {
+      "required": [
+       "replaces",
+       "steps"
+      ]
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "kind": {
+        "const": "rule"
+       }
+      }
+     },
+     "then": {
+      "required": [
+       "rule"
+      ]
+     }
+    }
+   ]
+  },
+  "step": {
+   "oneOf": [
+    {
+     "type": "object",
+     "required": [
+      "op",
+      "cond",
+      "then"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "op": {
+       "const": "if"
+      },
+      "cond": {
+       "$ref": "#/$defs/conditions"
+      },
+      "then": {
+       "$ref": "#/$defs/steps"
+      },
+      "else": {
+       "$ref": "#/$defs/steps"
+      },
+      "seq": {
+       "const": "then"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "op",
+      "steps"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "op": {
+       "const": "may"
+      },
+      "steps": {
+       "$ref": "#/$defs/steps"
+      },
+      "chooser": {
+       "enum": [
+        "you",
+        "opponent"
+       ]
+      },
+      "seq": {
+       "const": "then"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "op",
+      "options",
+      "pick"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "op": {
+       "const": "mode"
+      },
+      "options": {
+       "type": "array",
+       "items": {
+        "$ref": "#/$defs/steps"
+       }
+      },
+      "pick": {
+       "type": "integer",
+       "minimum": 1
+      },
+      "chooser": {
+       "enum": [
+        "you",
+        "opponent"
+       ]
+      },
+      "seq": {
+       "const": "then"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "op",
+      "at",
+      "steps"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "op": {
+       "const": "delayed"
+      },
+      "at": {
+       "enum": [
+        "end_of_this_turn",
+        "end_of_this_battle",
+        "start_of_opponents_main",
+        "end_of_opponents_turn"
+       ]
+      },
+      "steps": {
+       "$ref": "#/$defs/steps"
+      },
+      "seq": {
+       "const": "then"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "op",
+      "over",
+      "steps"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "op": {
+       "const": "for_each"
+      },
+      "over": {
+       "$ref": "#/$defs/selector"
+      },
+      "as": {
+       "type": "string"
+      },
+      "steps": {
+       "$ref": "#/$defs/steps"
+      },
+      "seq": {
+       "const": "then"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "op",
+      "target"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "op": {
+       "enum": [
+        "choose",
+        "ko",
+        "trash",
+        "rest",
+        "set_active",
+        "redirect_attack",
+        "swap_base_power"
+       ]
+      },
+      "target": {
+       "$ref": "#/$defs/selector"
+      },
+      "as": {
+       "type": "string"
+      },
+      "chooser": {
+       "enum": [
+        "you",
+        "opponent"
+       ]
+      },
+      "until": {
+       "$ref": "#/$defs/duration"
+      },
+      "seq": {
+       "const": "then"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "op",
+      "as",
+      "what",
+      "min",
+      "max"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "op": {
+       "const": "number"
+      },
+      "as": {
+       "type": "string"
+      },
+      "what": {
+       "enum": [
+        "cost",
+        "count",
+        "power"
+       ]
+      },
+      "min": {
+       "type": "integer"
+      },
+      "max": {
+       "type": "integer"
+      },
+      "seq": {
+       "const": "then"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "op",
+      "fn"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "op": {
+       "const": "custom"
+      },
+      "fn": {
+       "type": "string"
+      },
+      "args": {
+       "type": "object"
+      },
+      "note": {
+       "type": "string"
+      },
+      "seq": {
+       "const": "then"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "op"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "op": {
+       "const": "draw"
+      },
+      "n": {
+       "$ref": "#/$defs/num_expr"
+      },
+      "up_to": {
+       "type": "boolean"
+      },
+      "side": {
+       "$ref": "#/$defs/side"
+      },
+      "until_count": {
+       "type": "integer"
+      },
+      "seq": {
+       "const": "then"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "op",
+      "side"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "op": {
+       "const": "discard"
+      },
+      "side": {
+       "$ref": "#/$defs/side"
+      },
+      "n": {
+       "$ref": "#/$defs/num_expr"
+      },
+      "up_to": {
+       "type": "boolean"
+      },
+      "chooser": {
+       "enum": [
+        "you",
+        "opponent"
+       ]
+      },
+      "until_count": {
+       "type": "integer"
+      },
+      "target": {
+       "$ref": "#/$defs/selector"
+      },
+      "as": {
+       "type": "string"
+      },
+      "seq": {
+       "const": "then"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "op",
+      "side",
+      "n"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "op": {
+       "const": "mill"
+      },
+      "side": {
+       "$ref": "#/$defs/side"
+      },
+      "n": {
+       "$ref": "#/$defs/num_expr"
+      },
+      "up_to": {
+       "type": "boolean"
+      },
+      "as": {
+       "type": "string"
+      },
+      "seq": {
+       "const": "then"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "op",
+      "target"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "op": {
+       "const": "bounce"
+      },
+      "target": {
+       "$ref": "#/$defs/selector"
+      },
+      "chooser": {
+       "enum": [
+        "you",
+        "opponent"
+       ]
+      },
+      "as": {
+       "type": "string"
+      },
+      "seq": {
+       "const": "then"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "op",
+      "target",
+      "pos"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "op": {
+       "const": "to_deck"
+      },
+      "target": {
+       "$ref": "#/$defs/selector"
+      },
+      "pos": {
+       "description": "choose = each card to the top or the bottom; top_or_bottom = all of them to one end, chosen",
+       "enum": [
+        "top",
+        "bottom",
+        "choose",
+        "any",
+        "top_or_bottom"
+       ]
+      },
+      "order": {
+       "type": "boolean"
+      },
+      "chooser": {
+       "enum": [
+        "you",
+        "opponent"
+       ]
+      },
+      "as": {
+       "type": "string"
+      },
+      "seq": {
+       "const": "then"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "op",
+      "target"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "op": {
+       "const": "to_hand"
+      },
+      "target": {
+       "$ref": "#/$defs/selector"
+      },
+      "from": {
+       "enum": [
+        "trash",
+        "deck",
+        "hand",
+        "looked",
+        "life"
+       ]
+      },
+      "reveal": {
+       "type": "boolean"
+      },
+      "as": {
+       "type": "string"
+      },
+      "seq": {
+       "const": "then"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "op",
+      "target"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "op": {
+       "enum": [
+        "play",
+        "play_event"
+       ]
+      },
+      "target": {
+       "$ref": "#/$defs/selector"
+      },
+      "from": {
+       "enum": [
+        "hand",
+        "trash",
+        "deck",
+        "looked",
+        "hand_or_trash",
+        "revealed",
+        "life"
+       ]
+      },
+      "rested": {
+       "type": "boolean"
+      },
+      "as": {
+       "type": "string"
+      },
+      "seq": {
+       "const": "then"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "op",
+      "which"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "op": {
+       "const": "activate_self"
+      },
+      "which": {
+       "$ref": "#/$defs/timing_or_kind"
+      },
+      "seq": {
+       "const": "then"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "op",
+      "zone",
+      "side"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "op": {
+       "enum": [
+        "look",
+        "reveal"
+       ]
+      },
+      "zone": {
+       "enum": [
+        "deck_top",
+        "life",
+        "life_top",
+        "hand"
+       ]
+      },
+      "side": {
+       "$ref": "#/$defs/side"
+      },
+      "n": {
+       "type": "integer"
+      },
+      "all": {
+       "type": "boolean"
+      },
+      "up_to": {
+       "type": "boolean"
+      },
+      "target": {
+       "$ref": "#/$defs/selector"
+      },
+      "as": {
+       "type": "string"
+      },
+      "seq": {
+       "const": "then"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "op",
+      "zone"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "op": {
+       "const": "reveal"
+      },
+      "zone": {
+       "const": "hand"
+      },
+      "target": {
+       "$ref": "#/$defs/selector"
+      },
+      "as": {
+       "type": "string"
+      },
+      "seq": {
+       "const": "then"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "op",
+      "side"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "op": {
+       "enum": [
+        "shuffle",
+        "reveal_hand"
+       ]
+      },
+      "side": {
+       "$ref": "#/$defs/side"
+      },
+      "seq": {
+       "const": "then"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "op",
+      "side",
+      "n"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "op": {
+       "const": "choose_hidden"
+      },
+      "side": {
+       "$ref": "#/$defs/side"
+      },
+      "zone": {
+       "enum": [
+        "hand",
+        "life"
+       ]
+      },
+      "n": {
+       "type": "integer"
+      },
+      "as": {
+       "type": "string"
+      },
+      "reveal": {
+       "type": "boolean"
+      },
+      "seq": {
+       "const": "then"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "op",
+      "pos"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "op": {
+       "const": "to_life"
+      },
+      "target": {
+       "$ref": "#/$defs/selector"
+      },
+      "source": {
+       "enum": [
+        "deck_top",
+        "hand"
+       ]
+      },
+      "n": {
+       "type": "integer"
+      },
+      "pos": {
+       "enum": [
+        "top",
+        "bottom",
+        "choose"
+       ]
+      },
+      "face_up": {
+       "type": "boolean",
+       "description": "absent: a card from Life keeps its face, any other card goes face-down (CR 3-10-3)"
+      },
+      "up_to": {
+       "type": "boolean",
+       "description": "the controller picks how many of the n deck_top cards (0 to n)"
+      },
+      "side": {
+       "$ref": "#/$defs/side"
+      },
+      "order": {
+       "type": "boolean"
+      },
+      "seq": {
+       "const": "then"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "op",
+      "side",
+      "pos"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "op": {
+       "enum": [
+        "life_to_hand",
+        "life_trash"
+       ]
+      },
+      "side": {
+       "$ref": "#/$defs/side"
+      },
+      "n": {
+       "type": "integer"
+      },
+      "pos": {
+       "enum": [
+        "top",
+        "bottom",
+        "choose"
+       ]
+      },
+      "up_to": {
+       "type": "boolean"
+      },
+      "until_count": {
+       "type": "integer"
+      },
+      "chooser": {
+       "enum": [
+        "you",
+        "opponent"
+       ]
+      },
+      "seq": {
+       "const": "then"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "op",
+      "target",
+      "face_up"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "op": {
+       "const": "life_face"
+      },
+      "target": {
+       "$ref": "#/$defs/selector"
+      },
+      "face_up": {
+       "type": "boolean"
+      },
+      "pos": {
+       "description": "absent = from the top; choose = the top or the bottom card, the controller picks",
+       "enum": [
+        "top",
+        "bottom",
+        "choose"
+       ]
+      },
+      "seq": {
+       "const": "then"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "op",
+      "n"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "op": {
+       "enum": [
+        "don_minus",
+        "rest_don"
+       ]
+      },
+      "n": {
+       "type": "integer",
+       "minimum": 1
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "op",
+      "n",
+      "rested"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "op": {
+       "const": "don_add"
+      },
+      "n": {
+       "type": "integer"
+      },
+      "up_to": {
+       "type": "boolean"
+      },
+      "rested": {
+       "type": "boolean"
+      },
+      "side": {
+       "$ref": "#/$defs/side"
+      },
+      "chooser": {
+       "enum": [
+        "you",
+        "opponent"
+       ]
+      },
+      "seq": {
+       "const": "then"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "op",
+      "n",
+      "to"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "op": {
+       "const": "don_give"
+      },
+      "n": {
+       "type": "integer"
+      },
+      "to": {
+       "$ref": "#/$defs/selector"
+      },
+      "up_to": {
+       "type": "boolean"
+      },
+      "rested": {
+       "type": "boolean"
+      },
+      "given": {
+       "type": "boolean"
+      },
+      "source_side": {
+       "$ref": "#/$defs/side"
+      },
+      "each": {
+       "type": "boolean"
+      },
+      "as": {
+       "type": "string"
+      },
+      "seq": {
+       "const": "then"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "op",
+      "side"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "op": {
+       "const": "don_return"
+      },
+      "side": {
+       "$ref": "#/$defs/side"
+      },
+      "n": {
+       "type": "integer"
+      },
+      "or_more": {
+       "type": "boolean"
+      },
+      "chooser": {
+       "enum": [
+        "you",
+        "opponent"
+       ]
+      },
+      "until_count": {
+       "$ref": "#/$defs/num_expr"
+      },
+      "rested_to_cost_area": {
+       "type": "boolean",
+       "description": "given DON!! only, from any of the side's cards, to the cost area rested (ST28-004)"
+      },
+      "active": {
+       "type": "boolean",
+       "description": "'return N of your active DON!! cards': active cost-area DON!! only (OP16-060, EB02-061)"
+      },
+      "as": {
+       "type": "string"
+      },
+      "seq": {
+       "const": "then"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "op",
+      "target",
+      "amount"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "op": {
+       "enum": [
+        "power",
+        "cost",
+        "counter"
+       ]
+      },
+      "target": {
+       "$ref": "#/$defs/selector"
+      },
+      "amount": {
+       "$ref": "#/$defs/num_expr"
+      },
+      "until": {
+       "$ref": "#/$defs/duration"
+      },
+      "seq": {
+       "const": "then"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "op",
+      "target",
+      "n"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "op": {
+       "enum": [
+        "base_power",
+        "base_cost",
+        "set_cost"
+       ]
+      },
+      "target": {
+       "$ref": "#/$defs/selector"
+      },
+      "n": {
+       "$ref": "#/$defs/num_expr"
+      },
+      "until": {
+       "$ref": "#/$defs/duration"
+      },
+      "seq": {
+       "const": "then"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "op",
+      "target"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "op": {
+       "enum": [
+        "set_power_zero",
+        "negate"
+       ]
+      },
+      "target": {
+       "$ref": "#/$defs/selector"
+      },
+      "timing": {
+       "$ref": "#/$defs/timing",
+       "description": "negate only: just the effects of this timing ('[On Play] effects are negated'); a live rule"
+      },
+      "until": {
+       "$ref": "#/$defs/duration"
+      },
+      "seq": {
+       "const": "then"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "op",
+      "target",
+      "amount"
+     ],
+     "additionalProperties": false,
+     "description": "'the next time you play X from your hand (this turn), the cost is reduced by N': one play's price",
+     "properties": {
+      "op": {
+       "const": "next_play_cost"
+      },
+      "target": {
+       "$ref": "#/$defs/selector"
+      },
+      "amount": {
+       "$ref": "#/$defs/num_expr"
+      },
+      "until": {
+       "$ref": "#/$defs/duration"
+      },
+      "seq": {
+       "const": "then"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "op",
+      "target",
+      "as"
+     ],
+     "additionalProperties": false,
+     "description": "the source card remembers the target cards under 'as' for its other abilities (selector key kept)",
+     "properties": {
+      "op": {
+       "const": "remember"
+      },
+      "target": {
+       "$ref": "#/$defs/selector"
+      },
+      "as": {
+       "type": "string"
+      },
+      "seq": {
+       "const": "then"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "op",
+      "target",
+      "attribute"
+     ],
+     "additionalProperties": false,
+     "description": "the target gains an attribute for a duration",
+     "properties": {
+      "op": {
+       "const": "attribute"
+      },
+      "target": {
+       "$ref": "#/$defs/selector"
+      },
+      "attribute": {
+       "type": "string"
+      },
+      "until": {
+       "$ref": "#/$defs/duration"
+      },
+      "seq": {
+       "const": "then"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "op",
+      "target",
+      "keyword"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "op": {
+       "const": "keyword"
+      },
+      "target": {
+       "$ref": "#/$defs/selector"
+      },
+      "keyword": {
+       "$ref": "#/$defs/keyword"
+      },
+      "until": {
+       "$ref": "#/$defs/duration"
+      },
+      "seq": {
+       "const": "then"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "op",
+      "target",
+      "what"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "op": {
+       "const": "restrict"
+      },
+      "target": {
+       "$ref": "#/$defs/selector"
+      },
+      "what": {
+       "enum": [
+        "attack",
+        "attack_leader",
+        "attack_other_than",
+        "become_active",
+        "blocker",
+        "ko",
+        "remove",
+        "rest",
+        "block",
+        "play_by_effect",
+        "be_targeted"
+       ]
+      },
+      "by": {
+       "description": "the action's cause; refresh = the Refresh Phase's set-active only ('will not become active in the next Refresh Phase')",
+       "enum": [
+        "battle",
+        "effect",
+        "opponent_effect",
+        "your_effect",
+        "opponent_character_effect",
+        "refresh"
+       ]
+      },
+      "by_filter": {
+       "$ref": "#/$defs/selector"
+      },
+      "while_attacking": {
+       "$ref": "#/$defs/selector"
+      },
+      "except": {
+       "$ref": "#/$defs/selector"
+      },
+      "until": {
+       "$ref": "#/$defs/duration"
+      },
+      "seq": {
+       "const": "then"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "op",
+      "what"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "op": {
+       "const": "restrict_player"
+      },
+      "side": {
+       "$ref": "#/$defs/side"
+      },
+      "what": {
+       "enum": [
+        "play",
+        "life_to_hand_by_own_effect",
+        "set_don_active_by_character_effect",
+        "draw_by_own_effect",
+        "attack_leader"
+       ]
+      },
+      "target": {
+       "$ref": "#/$defs/selector"
+      },
+      "until": {
+       "$ref": "#/$defs/duration"
+      },
+      "seq": {
+       "const": "then"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "op",
+      "target",
+      "what"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "op": {
+       "const": "permit"
+      },
+      "target": {
+       "$ref": "#/$defs/selector"
+      },
+      "what": {
+       "enum": [
+        "attack_active",
+        "attack_characters_when_played",
+        "attack_when_played"
+       ]
+      },
+      "until": {
+       "$ref": "#/$defs/duration"
+      },
+      "seq": {
+       "const": "then"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "op",
+      "replaces",
+      "steps"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "op": {
+       "const": "add_replacement"
+      },
+      "replaces": {
+       "$ref": "#/$defs/ability/properties/replaces"
+      },
+      "steps": {
+       "$ref": "#/$defs/steps"
+      },
+      "optional": {
+       "type": "boolean"
+      },
+      "until": {
+       "$ref": "#/$defs/duration"
+      },
+      "seq": {
+       "const": "then"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "op",
+      "side",
+      "n"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "op": {
+       "const": "damage"
+      },
+      "side": {
+       "$ref": "#/$defs/side"
+      },
+      "n": {
+       "type": "integer"
+      },
+      "seq": {
+       "const": "then"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "op"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "op": {
+       "enum": [
+        "win",
+        "lose"
+       ]
+      },
+      "side": {
+       "$ref": "#/$defs/side"
+      },
+      "seq": {
+       "const": "then"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "op",
+      "target"
+     ],
+     "additionalProperties": false,
+     "description": "activate the [Trigger] effect of the target cards (\"Activate the [Trigger] effect of the revealed card\"): each card's [Trigger] ability runs as a new effect of this ability's controller with that card as its source, the card staying in its area unless its own [Trigger] moves it; a card with no [Trigger] does nothing (CR 1-3-2); engine-op18, engine2/ext_op18.py",
+     "properties": {
+      "op": {
+       "const": "activate_trigger"
+      },
+      "target": {
+       "$ref": "#/$defs/selector"
+      },
+      "seq": {
+       "const": "then"
+      }
+     }
+    }
+   ]
+  },
+  "timing_or_kind": {
+   "enum": [
+    "main",
+    "counter",
+    "on_play",
+    "when_attacking",
+    "on_ko",
+    "on_block",
+    "activate"
+   ]
+  },
+  "cardref": {
+   "anyOf": [
+    {
+     "type": "string"
+    },
+    {
+     "type": "object",
+     "required": [
+      "num"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "num": {
+       "type": "string"
+      },
+      "as": {
+       "type": "string"
+      },
+      "rested": {
+       "type": "boolean"
+      },
+      "don": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "face_up": {
+       "type": "boolean"
+      },
+      "played_this_turn": {
+       "type": "boolean"
+      }
+     }
+    }
+   ]
+  },
+  "seat_setup": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "leader": {
+     "$ref": "#/$defs/cardref"
+    },
+    "hand": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/cardref"
+     }
+    },
+    "deck": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/cardref"
+     }
+    },
+    "deck_filler": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "trash": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/cardref"
+     }
+    },
+    "life": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/cardref"
+     }
+    },
+    "characters": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/cardref"
+     }
+    },
+    "stage": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/cardref"
+     }
+    },
+    "don": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "active": {
+       "type": "integer"
+      },
+      "rested": {
+       "type": "integer"
+      },
+      "deck": {
+       "type": "integer"
+      }
+     }
+    },
+    "trash_filler": {
+     "type": "integer",
+     "minimum": 0
+    }
+   }
+  },
+  "scenario": {
+   "type": "object",
+   "required": [
+    "name",
+    "setup",
+    "act",
+    "expect"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "name": {
+     "type": "string"
+    },
+    "setup": {
+     "type": "object",
+     "required": [
+      "players"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "turn": {
+       "type": "integer",
+       "minimum": 1
+      },
+      "active": {
+       "enum": [
+        1,
+        2
+       ]
+      },
+      "phase": {
+       "enum": [
+        "start_of_game",
+        "main",
+        "attack",
+        "block",
+        "counter",
+        "end"
+       ]
+      },
+      "seed": {
+       "type": "integer"
+      },
+      "battle": {
+       "type": "object",
+       "additionalProperties": false,
+       "properties": {
+        "attacker": {
+         "type": "string"
+        },
+        "target": {
+         "type": "string"
+        }
+       }
+      },
+      "players": {
+       "type": "object",
+       "required": [
+        "1",
+        "2"
+       ],
+       "additionalProperties": false,
+       "properties": {
+        "1": {
+         "$ref": "#/$defs/seat_setup"
+        },
+        "2": {
+         "$ref": "#/$defs/seat_setup"
+        }
+       }
+      }
+     }
+    },
+    "act": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "required": [
+       "seat",
+       "do"
+      ],
+      "additionalProperties": false,
+      "properties": {
+       "seat": {
+        "enum": [
+         1,
+         2
+        ]
+       },
+       "do": {
+        "enum": [
+         "play",
+         "activate",
+         "attack",
+         "block",
+         "no_block",
+         "counter",
+         "no_counter",
+         "choose",
+         "answer",
+         "order",
+         "top_bottom",
+         "number",
+         "mode",
+         "pass",
+         "give_don",
+         "trigger",
+         "end_turn"
+        ]
+       },
+       "card": {
+        "type": "string"
+       },
+       "target": {
+        "type": "string"
+       },
+       "pick": {
+        "$ref": "#/$defs/strings"
+       },
+       "yes": {
+        "type": "boolean"
+       },
+       "value": {
+        "type": "integer"
+       },
+       "ids": {
+        "$ref": "#/$defs/strings"
+       },
+       "top": {
+        "$ref": "#/$defs/strings"
+       },
+       "bottom": {
+        "$ref": "#/$defs/strings"
+       },
+       "ability": {
+        "type": "integer"
+       }
+      }
+     }
+    },
+    "expect": {
+     "type": "array",
+     "minItems": 1,
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "in": {
+        "type": "string",
+        "pattern": "^[12]\\.(hand|deck|trash|life|characters|stage|leader|don_deck|cost_area)$"
+       },
+       "has": {
+        "$ref": "#/$defs/strings"
+       },
+       "lacks": {
+        "$ref": "#/$defs/strings"
+       },
+       "count": {
+        "type": "integer"
+       },
+       "power": {
+        "type": "string"
+       },
+       "cost": {
+        "type": "string"
+       },
+       "rested": {
+        "type": "string"
+       },
+       "keyword": {
+        "type": "string"
+       },
+       "attribute": {
+        "type": "string",
+        "description": "the card has the attribute named by eq (printed or gained)"
+       },
+       "face_up": {
+        "type": "string",
+        "description": "the card's face_up state equals eq (a Life card)"
+       },
+       "eq": {
+        "type": [
+         "integer",
+         "boolean",
+         "string"
+        ]
+       },
+       "don": {
+        "type": "string",
+        "pattern": "^[12]\\.(active|rested|deck|given:.+)$"
+       },
+       "pending": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+         "seat": {
+          "enum": [
+           1,
+           2
+          ]
+         },
+         "kind": {
+          "type": "string"
+         },
+         "min": {
+          "type": "integer"
+         },
+         "max": {
+          "type": "integer"
+         }
+        }
+       },
+       "offered": {
+        "$ref": "#/$defs/strings"
+       },
+       "not_offered": {
+        "$ref": "#/$defs/strings"
+       },
+       "winner": {
+        "enum": [
+         0,
+         1,
+         2
+        ]
+       },
+       "event": {
+        "type": "string"
+       }
+      }
+     }
+    }
+   }
+  }
+ }
+}

@@ -1,0 +1,40 @@
+[
+ {"number": "OP18-117", "name": "Buster Call", "text_hash": "b3200f87acb8", "status": "agent",
+  "notes": "Cost: every Life card trashed (life_trash until_count 0). 'If your Leader is [Spandam]' is an if step (CR 8-3-3) holding the rest, the 'Then,' shuffle included (effects.md 3.6 fold): trash every Character (both players'), then play up to a total of 5 {Vice Admiral} Character cards with different card names (distinct_names) from your deck or trash (a two-zone any_of), then shuffle your deck.",
+  "abilities": [
+   {"id": "OP18-117#1", "source": "effect", "line": 0, "kind": "main",
+    "cost": [{"op": "life_trash", "side": "you", "pos": "top", "until_count": 0}],
+    "steps": [{"op": "if", "cond": [{"op": "leader", "names": ["Spandam"]}],
+               "then": [{"op": "trash", "target": {"cat": ["character"]}},
+                        {"op": "play", "target": {"up_to_total": 5, "cat": ["character"], "types": ["Vice Admiral"], "distinct_names": true, "any_of": [{"zone": "deck"}, {"zone": "trash"}]}},
+                        {"op": "shuffle", "side": "you", "seq": "then"}]}]}],
+  "tests": [
+   {"name": "spandam_trashes_every_character_and_plays_different_vice_admirals",
+    "setup": {"turn": 5, "active": 1, "phase": "main", "players": {
+     "1": {"leader": "OP18-079", "hand": [{"num": "OP18-117", "as": "bc"}], "don": {"active": 10, "deck": 0},
+           "life": [{"num": "OP01-010", "as": "l1"}, {"num": "OP01-010", "as": "l2"}], "characters": [{"num": "OP03-035", "as": "mine"}],
+           "deck": [{"num": "OP18-098", "as": "oni1"}, {"num": "OP18-104", "as": "straw"}, {"num": "OP18-098", "as": "oni2"}, {"num": "EB01-018", "as": "mg"}], "deck_filler": 2,
+           "trash": [{"num": "OP18-106", "as": "dob"}]},
+     "2": {"leader": "ST02-001", "characters": [{"num": "EB01-041", "as": "theirs"}]}}},
+    "act": [{"seat": 1, "do": "play", "card": "bc"}, {"seat": 1, "do": "choose", "pick": ["oni1", "straw", "dob"]}],
+    "expect": [{"in": "1.characters", "has": ["oni1", "straw", "dob"], "count": 3}, {"in": "2.characters", "count": 0},
+               {"in": "1.trash", "has": ["mine", "l1", "l2", "bc"]}, {"in": "1.life", "count": 0}, {"in": "1.deck", "has": ["oni2", "mg"], "count": 4}]},
+   {"name": "vice_admirals_of_the_deck_and_trash_are_offered",
+    "setup": {"turn": 5, "active": 1, "phase": "main", "players": {
+     "1": {"leader": "OP18-079", "hand": [{"num": "OP18-117", "as": "bc"}], "don": {"active": 10, "deck": 0},
+           "life": [{"num": "OP01-010", "as": "l1"}], "characters": [{"num": "OP18-112", "as": "yama"}],
+           "deck": [{"num": "OP18-098", "as": "oni1"}, {"num": "OP18-104", "as": "straw"}, {"num": "OP18-098", "as": "oni2"}, {"num": "EB01-018", "as": "mg"}], "deck_filler": 2,
+           "trash": [{"num": "OP18-106", "as": "dob"}]},
+     "2": {"leader": "ST02-001"}}},
+    "act": [{"seat": 1, "do": "play", "card": "bc"}],
+    "expect": [{"pending": {"seat": 1, "kind": "choose", "min": 0, "max": 5}}, {"offered": ["oni1", "straw", "oni2", "dob", "yama"]}, {"not_offered": ["mg"]}]},
+   {"name": "another_leader_pays_the_life_and_nothing_else_happens",
+    "setup": {"turn": 5, "active": 1, "phase": "main", "players": {
+     "1": {"leader": "ST01-001", "hand": [{"num": "OP18-117", "as": "bc"}], "don": {"active": 10, "deck": 0},
+           "life": [{"num": "OP01-010", "as": "l1"}, {"num": "OP01-010", "as": "l2"}], "characters": [{"num": "OP03-035", "as": "mine"}],
+           "deck": [{"num": "OP18-098", "as": "oni1"}], "deck_filler": 2},
+     "2": {"leader": "ST02-001", "characters": [{"num": "EB01-041", "as": "theirs"}]}}},
+    "act": [{"seat": 1, "do": "play", "card": "bc"}],
+    "expect": [{"in": "1.life", "count": 0}, {"in": "1.trash", "has": ["l1", "l2", "bc"]}, {"in": "1.characters", "has": ["mine"]}, {"in": "2.characters", "has": ["theirs"]},
+               {"pending": {"seat": 1, "kind": "main"}}]}]}
+]

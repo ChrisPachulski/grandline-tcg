@@ -1,0 +1,47 @@
+[
+{"number": "EB05-010", "name": "Nico Robin", "text_hash": "7d3984f8a5cb", "status": "agent",
+ "notes": "Line 0: ko with event side you, as the compiled OP14-041 ('When one of your {X} type Characters with ... is K.O.'d'); the K.O.'d card is read in the event filter: <Wisdom>, and 'without [Blocker]' as the selector key not_keyword (ext_v05: the keywords it has on the field when it is K.O.'d, printed unless negated, or granted); a K.O. that does not match spends no [Once Per Turn]. 'Add up to 1 card from the top of your deck to the top of your Life cards' as the compiled EB01-057 (to_life deck_top up_to). Line 1: '6000 power or less' is current power (DON!! given count on your turn, CR 6-5-5-2), not base power.",
+ "abilities": [
+  {"id": "EB05-010#1", "source": "effect", "line": 0, "kind": "auto", "timing": "ko",
+   "event": {"side": "you", "filter": {"cat": ["character"], "attribute": ["Wisdom"], "not_keyword": "Blocker"}},
+   "once_per_turn": true,
+   "steps": [{"op": "to_life", "source": "deck_top", "n": 1, "pos": "top", "up_to": true}]},
+  {"id": "EB05-010#2", "source": "effect", "line": 1, "kind": "activate", "once_per_turn": true,
+   "steps": [{"op": "set_active", "target": {"up_to": 1, "side": "you", "cat": ["character"], "attribute": ["Wisdom"], "power": ["<=", 6000]}}]}],
+ "tests": [
+  {"name": "only_a_wisdom_character_without_blocker_adds_life_once_per_turn",
+   "setup": {"turn": 4, "active": 2, "phase": "main", "players": {
+    "1": {"leader": "EB05-010",
+          "characters": [{"num": "OP02-081", "as": "domino", "rested": true}, {"num": "OP01-010", "as": "koma", "rested": true},
+                         {"num": "ST01-008", "as": "robin", "rested": true}, {"num": "EB02-034", "as": "komei", "rested": true}],
+          "life": [{"num": "OP01-010", "as": "l1"}], "deck": [{"num": "ST01-003", "as": "top"}], "deck_filler": 3},
+    "2": {"leader": "ST02-001",
+          "characters": [{"num": "OP10-031", "as": "a1"}, {"num": "OP10-031", "as": "a2"}, {"num": "OP10-031", "as": "a3"},
+                         {"num": "OP10-031", "as": "a4"}]}}},
+   "act": [{"seat": 2, "do": "attack", "card": "a1", "target": "domino"},
+           {"seat": 2, "do": "attack", "card": "a2", "target": "koma"},
+           {"seat": 2, "do": "attack", "card": "a3", "target": "robin"}, {"seat": 1, "do": "number", "value": 1},
+           {"seat": 2, "do": "attack", "card": "a4", "target": "komei"},
+           {"seat": 2, "do": "attack", "card": "ST02-001", "target": "EB05-010"}],
+   "expect": [{"in": "1.hand", "has": ["top"], "count": 1}, {"in": "1.life", "has": ["l1"], "count": 1},
+              {"in": "1.trash", "has": ["domino", "koma", "robin", "komei"], "count": 4},
+              {"in": "1.deck", "count": 3}, {"pending": {"seat": 2, "kind": "main"}}]},
+  {"name": "activate_offers_rested_wisdom_characters_of_6000_power_or_less",
+   "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "EB05-010",
+          "characters": [{"num": "EB02-034", "as": "komei", "rested": true}, {"num": "OP02-081", "as": "domino", "rested": true},
+                         {"num": "OP10-031", "as": "sengoku", "rested": true}, {"num": "ST01-008", "as": "robin", "rested": true, "don": 2},
+                         {"num": "OP01-010", "as": "koma", "rested": true}]},
+    "2": {"leader": "ST02-001"}}},
+   "act": [{"seat": 1, "do": "activate", "card": "EB05-010"}],
+   "expect": [{"pending": {"seat": 1, "kind": "choose", "min": 0, "max": 1}}, {"offered": ["komei", "domino"]},
+              {"not_offered": ["sengoku", "robin", "koma"]}]},
+  {"name": "activate_sets_the_chosen_wisdom_character_active_once_per_turn",
+   "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+    "1": {"leader": {"num": "EB05-010", "rested": true},
+          "characters": [{"num": "EB02-034", "as": "komei", "rested": true}, {"num": "ST01-008", "as": "robin", "rested": true}]},
+    "2": {"leader": "ST02-001"}}},
+   "act": [{"seat": 1, "do": "activate", "card": "EB05-010"}, {"seat": 1, "do": "choose", "pick": ["komei"]}],
+   "expect": [{"rested": "komei", "eq": false}, {"rested": "robin", "eq": true}, {"pending": {"seat": 1, "kind": "main"}},
+              {"not_offered": ["EB05-010"]}]}]}
+]

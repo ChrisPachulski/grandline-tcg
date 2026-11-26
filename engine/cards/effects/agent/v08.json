@@ -1,0 +1,64 @@
+[
+ {"number": "OP18-060", "name": "Saint Gunko", "text_hash": "0bb9d79a2085", "status": "agent",
+  "notes": "Line 0: the pilot OP16-079 form ('played', event side you, filter Character, by from_trash), [Once Per Turn]; draw 2 then trash 1 from your hand. Line 1 is the compiler's own output.",
+  "abilities": [
+   {"id": "OP18-060#1", "source": "effect", "line": 0, "kind": "auto", "timing": "played", "event": {"side": "you", "filter": {"cat": ["character"]}, "by": "from_trash"}, "once_per_turn": true,
+    "steps": [{"op": "draw", "n": 2}, {"op": "discard", "side": "you", "n": 1}]},
+   {"id": "OP18-060#2", "source": "effect", "line": 1, "kind": "activate", "once_per_turn": true, "cost": [{"op": "discard", "side": "you", "n": 1}], "steps": [{"op": "if", "cond": [{"op": "exists", "side": "you", "zone": "field", "filter": {"cat": ["character"], "base_power": [">=", 8000]}, "cmp": ">=", "n": 1}], "then": [{"op": "don_add", "n": 1, "up_to": true, "rested": false}]}]}],
+  "tests": [
+   {"name": "a_character_played_from_the_trash_draws_2_and_trashes_1",
+    "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+     "1": {"leader": "OP18-060", "hand": [{"num": "OP18-096", "as": "call"}], "trash": [{"num": "OP18-085", "as": "cerb"}], "don": {"active": 4, "deck": 6},
+           "deck": [{"num": "EB01-018", "as": "d1"}, {"num": "EB01-041", "as": "d2"}], "deck_filler": 3},
+     "2": {"leader": "ST02-001"}}},
+    "act": [{"seat": 1, "do": "play", "card": "call"}, {"seat": 1, "do": "choose", "pick": ["cerb"]}, {"seat": 1, "do": "choose", "pick": ["d1"]}],
+    "expect": [{"in": "1.characters", "has": ["cerb"]}, {"in": "1.hand", "has": ["d2"], "count": 1}, {"in": "1.trash", "has": ["d1", "call"]}]},
+   {"name": "only_once_per_turn",
+    "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+     "1": {"leader": "OP18-060", "hand": [{"num": "OP18-096", "as": "call1"}, {"num": "OP18-096", "as": "call2"}],
+           "trash": [{"num": "OP18-085", "as": "cerb1"}, {"num": "OP18-085", "as": "cerb2"}], "don": {"active": 8, "deck": 2},
+           "deck": [{"num": "EB01-018", "as": "d1"}, {"num": "EB01-041", "as": "d2"}], "deck_filler": 3},
+     "2": {"leader": "ST02-001"}}},
+    "act": [{"seat": 1, "do": "play", "card": "call1"}, {"seat": 1, "do": "choose", "pick": ["cerb1"]}, {"seat": 1, "do": "choose", "pick": ["d1"]},
+            {"seat": 1, "do": "play", "card": "call2"}, {"seat": 1, "do": "choose", "pick": ["cerb2"]}],
+    "expect": [{"in": "1.characters", "has": ["cerb1", "cerb2"]}, {"in": "1.hand", "has": ["d2"], "count": 1}, {"pending": {"seat": 1, "kind": "main"}}]},
+   {"name": "a_character_played_from_the_hand_does_not_count",
+    "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+     "1": {"leader": "OP18-060", "hand": [{"num": "OP18-085", "as": "cerb"}], "don": {"active": 1, "deck": 9},
+           "deck": [{"num": "EB01-018", "as": "d1"}], "deck_filler": 3},
+     "2": {"leader": "ST02-001"}}},
+    "act": [{"seat": 1, "do": "play", "card": "cerb"}],
+    "expect": [{"in": "1.characters", "has": ["cerb"]}, {"in": "1.hand", "count": 0}, {"pending": {"seat": 1, "kind": "main"}}]}]},
+
+ {"number": "OP18-080", "name": "Van Augur", "text_hash": "127949fd5195", "status": "agent",
+  "notes": "Line 0: timing hand_trashed (the v03 OP12-040 form), event side you, by your_effect, by_filter your Leader named [Marshall.D.Teach]; [Your Turn] a condition; 'if you have no other [Van Augur]' an if step at resolution (the compiled 'When X, if Y' form, OP04-024). A card trashed to pay the Leader's cost counts (the cost's cause is the Leader's ability). Line 1 is the compiler's output.",
+  "abilities": [
+   {"id": "OP18-080#1", "source": "effect", "line": 0, "kind": "auto", "timing": "hand_trashed",
+    "event": {"side": "you", "by": "your_effect", "by_filter": {"side": "you", "cat": ["leader"], "names": ["Marshall.D.Teach"]}},
+    "conditions": [{"op": "your_turn"}], "once_per_turn": true,
+    "steps": [{"op": "if", "cond": [{"op": "exists", "side": "you", "zone": "field", "filter": {"cat": ["character"], "names": ["Van Augur"], "other_than_self": true}, "cmp": "==", "n": 0}],
+               "then": [{"op": "draw", "n": 1}]}]},
+   {"id": "OP18-080#2", "source": "effect", "line": 1, "kind": "auto", "timing": "on_ko", "steps": [{"op": "draw", "n": 1}]}],
+  "tests": [
+   {"name": "a_card_trashed_by_the_teach_leader_draws_1",
+    "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+     "1": {"leader": "OP09-081", "characters": [{"num": "OP18-080", "as": "va"}], "hand": [{"num": "OP01-010", "as": "h1"}],
+           "deck": [{"num": "EB01-018", "as": "d1"}], "deck_filler": 3},
+     "2": {"leader": "ST02-001"}}},
+    "act": [{"seat": 1, "do": "activate", "card": "OP09-081"}],
+    "expect": [{"in": "1.trash", "has": ["h1"]}, {"in": "1.hand", "has": ["d1"], "count": 1}]},
+   {"name": "another_van_augur_on_the_field_no_draw",
+    "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+     "1": {"leader": "OP09-081", "characters": [{"num": "OP18-080", "as": "va"}, {"num": "OP09-083", "as": "va2"}], "hand": [{"num": "OP01-010", "as": "h1"}],
+           "deck": [{"num": "EB01-018", "as": "d1"}], "deck_filler": 3},
+     "2": {"leader": "ST02-001"}}},
+    "act": [{"seat": 1, "do": "activate", "card": "OP09-081"}],
+    "expect": [{"in": "1.trash", "has": ["h1"]}, {"in": "1.hand", "count": 0}]},
+   {"name": "another_leaders_effect_does_not_count",
+    "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+     "1": {"leader": "OP09-042", "characters": [{"num": "OP18-080", "as": "va"}], "hand": [{"num": "OP01-010", "as": "h1"}], "don": {"active": 5, "deck": 5},
+           "deck": [{"num": "EB01-018", "as": "d1"}], "deck_filler": 3},
+     "2": {"leader": "ST02-001"}}},
+    "act": [{"seat": 1, "do": "activate", "card": "OP09-042"}],
+    "expect": [{"in": "1.trash", "has": ["h1"]}, {"in": "1.hand", "count": 0}]}]}
+]

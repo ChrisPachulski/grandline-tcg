@@ -1,0 +1,75 @@
+[
+ {"number": "OP18-004", "name": "Karoo", "text_hash": "44ca4495f1db", "status": "agent",
+  "notes": "One permanent record (one printed line, bullets joined): three live if-modifiers on this Character's current power (self power >= 5000 / 6000 / 7000), each granting its keyword; all that hold apply.",
+  "abilities": [
+   {"id": "OP18-004#1", "source": "effect", "line": 0, "kind": "permanent",
+    "modifiers": [{"op": "if", "cond": [{"op": "self", "power": [">=", 5000]}], "then": [{"op": "keyword", "target": {"ref": "self"}, "keyword": "Rush"}]},
+                  {"op": "if", "cond": [{"op": "self", "power": [">=", 6000]}], "then": [{"op": "keyword", "target": {"ref": "self"}, "keyword": "Banish"}]},
+                  {"op": "if", "cond": [{"op": "self", "power": [">=", 7000]}], "then": [{"op": "keyword", "target": {"ref": "self"}, "keyword": "Unblockable"}]}]}],
+  "tests": [
+   {"name": "at_5000_power_it_gains_rush_and_can_be_blocked",
+    "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+     "1": {"leader": "ST01-001", "characters": [{"num": "OP18-004", "as": "karoo", "played_this_turn": true, "don": 1}]},
+     "2": {"leader": "ST02-001", "characters": [{"num": "OP18-112", "as": "yama"}], "life": [{"num": "OP01-010", "as": "l1"}, "OP01-010"]}}},
+    "act": [{"seat": 1, "do": "attack", "card": "karoo", "target": "ST02-001"}],
+    "expect": [{"keyword": "karoo", "eq": "Rush"}, {"pending": {"seat": 2, "kind": "block"}}, {"offered": ["yama"]}]},
+   {"name": "at_7000_power_rush_banish_and_unblockable",
+    "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+     "1": {"leader": "ST01-001", "characters": [{"num": "OP18-004", "as": "karoo", "played_this_turn": true, "don": 3}]},
+     "2": {"leader": "ST02-001", "characters": [{"num": "OP18-112", "as": "yama"}], "life": [{"num": "OP01-010", "as": "l1"}, "OP01-010"]}}},
+    "act": [{"seat": 1, "do": "attack", "card": "karoo", "target": "ST02-001"}],
+    "expect": [{"keyword": "karoo", "eq": "Banish"}, {"keyword": "karoo", "eq": "Unblockable"}, {"in": "2.trash", "has": ["l1"]}, {"in": "2.hand", "count": 0},
+               {"rested": "yama", "eq": false}]},
+   {"name": "at_4000_power_no_rush",
+    "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+     "1": {"leader": "ST01-001", "characters": [{"num": "OP18-004", "as": "karoo", "played_this_turn": true}]},
+     "2": {"leader": "ST02-001"}}},
+    "act": [],
+    "expect": [{"power": "karoo", "eq": 4000}, {"not_offered": ["karoo"]}]}]},
+
+ {"number": "OP18-046", "name": "Mr.0 & Ms. All Sunday", "text_hash": "db37f6c15ef3", "status": "agent",
+  "notes": "Line 0: draw 2, then don_give each over your Leader and all of your Characters (this one included), up to 2 rested DON!! to each, a 0-2 number per card (ops.op_don_give 'each'). Line 1 is the compiler's own output.",
+  "abilities": [
+   {"id": "OP18-046#1", "source": "effect", "line": 0, "kind": "auto", "timing": "on_play",
+    "steps": [{"op": "draw", "n": 2}, {"op": "don_give", "n": 2, "up_to": true, "rested": true, "each": true, "to": {"side": "you", "cat": ["leader", "character"]}}]},
+   {"id": "OP18-046#2", "source": "effect", "line": 1, "kind": "auto", "timing": "on_opponent_attack", "cost": [{"op": "discard", "side": "you", "n": 1}], "steps": [{"op": "base_power", "target": {"side": "you", "cat": ["leader"], "type_contains": ["Baroque Works"]}, "n": 7000, "until": "this_turn"}]}],
+  "tests": [
+   {"name": "draw_2_then_up_to_2_rested_don_to_each",
+    "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+     "1": {"leader": "ST01-001", "hand": [{"num": "OP18-046", "as": "mr0"}], "don": {"active": 9, "deck": 1}, "characters": [{"num": "OP03-035", "as": "momoo"}]},
+     "2": {"leader": "ST02-001"}}},
+    "act": [{"seat": 1, "do": "play", "card": "mr0"}, {"seat": 1, "do": "number", "value": 2}, {"seat": 1, "do": "number", "value": 1}, {"seat": 1, "do": "number", "value": 2}],
+    "expect": [{"in": "1.hand", "count": 2}, {"don": "1.given:ST01-001", "eq": 2}, {"don": "1.given:momoo", "eq": 1}, {"don": "1.given:mr0", "eq": 2}, {"don": "1.rested", "eq": 4}]},
+   {"name": "each_card_may_take_none",
+    "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+     "1": {"leader": "ST01-001", "hand": [{"num": "OP18-046", "as": "mr0"}], "don": {"active": 9, "deck": 1}, "characters": [{"num": "OP03-035", "as": "momoo"}]},
+     "2": {"leader": "ST02-001"}}},
+    "act": [{"seat": 1, "do": "play", "card": "mr0"}, {"seat": 1, "do": "number", "value": 0}, {"seat": 1, "do": "number", "value": 0}],
+    "expect": [{"pending": {"seat": 1, "kind": "number", "min": 0, "max": 2}}, {"don": "1.given:ST01-001", "eq": 0}, {"don": "1.given:momoo", "eq": 0}]},
+   {"name": "opponent_attack_baroque_works_leader_base_7000",
+    "setup": {"turn": 4, "active": 2, "phase": "main", "players": {
+     "1": {"leader": "ST03-001", "characters": [{"num": "OP18-046", "as": "mr0"}], "hand": [{"num": "OP01-010", "as": "h"}], "life": ["OP01-010", "OP01-010"]},
+     "2": {"leader": {"num": "ST02-001", "don": 1}}}},
+    "act": [{"seat": 2, "do": "attack", "card": "ST02-001", "target": "ST03-001"}, {"seat": 1, "do": "answer", "yes": true}, {"seat": 1, "do": "no_block"}, {"seat": 1, "do": "no_counter"}],
+    "expect": [{"power": "ST03-001", "eq": 7000}, {"in": "1.trash", "has": ["h"]}, {"in": "1.life", "count": 2}]}]},
+
+ {"number": "OP18-078", "name": "Mini-Merry", "text_hash": "64539de4851e", "status": "agent",
+  "notes": "Line 1: up to 4 picks among your Leader and Characters, then don_give each: 1 rested DON!! to each pick while rested DON!! remain. Cost and line 0 are the compiler's output.",
+  "abilities": [
+   {"id": "OP18-078#1", "source": "effect", "line": 0, "kind": "auto", "timing": "on_play", "steps": [{"op": "draw", "n": 1}, {"op": "don_add", "n": 1, "up_to": true, "rested": true}]},
+   {"id": "OP18-078#2", "source": "effect", "line": 1, "kind": "activate", "cost": [{"op": "rest", "target": {"ref": "self"}}],
+    "steps": [{"op": "don_give", "n": 1, "rested": true, "each": true, "to": {"up_to": 4, "side": "you", "cat": ["leader", "character"]}}]}],
+  "tests": [
+   {"name": "one_rested_don_to_each_of_the_picks",
+    "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+     "1": {"leader": "ST01-001", "stage": [{"num": "OP18-078", "as": "mm"}], "characters": [{"num": "OP03-035", "as": "c1"}, {"num": "ST01-009", "as": "c2"}], "don": {"rested": 4, "deck": 6}},
+     "2": {"leader": "ST02-001"}}},
+    "act": [{"seat": 1, "do": "activate", "card": "mm"}, {"seat": 1, "do": "choose", "pick": ["ST01-001", "c1", "c2"]}],
+    "expect": [{"don": "1.given:ST01-001", "eq": 1}, {"don": "1.given:c1", "eq": 1}, {"don": "1.given:c2", "eq": 1}, {"don": "1.rested", "eq": 1}, {"rested": "mm", "eq": true}]},
+   {"name": "rested_don_only_and_no_more_than_there_are",
+    "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+     "1": {"leader": "ST01-001", "stage": [{"num": "OP18-078", "as": "mm"}], "characters": [{"num": "OP03-035", "as": "c1"}, {"num": "ST01-009", "as": "c2"}], "don": {"rested": 1, "active": 2, "deck": 7}},
+     "2": {"leader": "ST02-001"}}},
+    "act": [{"seat": 1, "do": "activate", "card": "mm"}, {"seat": 1, "do": "choose", "pick": ["c1", "c2"]}],
+    "expect": [{"don": "1.given:c1", "eq": 1}, {"don": "1.given:c2", "eq": 0}, {"don": "1.active", "eq": 2}, {"don": "1.rested", "eq": 0}]}]}
+]

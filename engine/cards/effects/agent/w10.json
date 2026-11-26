@@ -1,0 +1,377 @@
+[
+{"number": "EB05-005", "name": "Belo Betty", "text_hash": "5572c32bed5a", "status": "agent",
+ "notes": "'with both the {Revolutionary Army} type and a [Trigger]': one selector with types and has_trigger (both filters hold). Line 1 is the compiler's own output.",
+ "abilities": [
+  {"id": "EB05-005#1", "source": "effect", "line": 0, "kind": "auto", "timing": "on_play", "steps": [
+   {"op": "power", "target": {"up_to": 3, "side": "you", "types": ["Revolutionary Army"], "has_trigger": true, "cat": ["character"]}, "amount": 2000, "until": "this_turn"}]},
+  {"id": "EB05-005#2", "source": "effect", "line": 1, "kind": "activate", "cost": [{"op": "trash", "target": {"ref": "self"}}], "steps": [
+   {"op": "power", "target": {"up_to": 1, "side": "opponent", "cat": ["character"]}, "amount": -2000, "until": "this_turn"}]}],
+ "tests": [
+  {"name": "only_revolutionary_army_with_a_trigger_is_offered", "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "hand": ["EB05-005"], "don": {"active": 2, "deck": 8},
+          "characters": [{"num": "OP05-016", "as": "morley"}, {"num": "EB05-051", "as": "ahiru"}, {"num": "EB05-054", "as": "brulee"}, {"num": "EB05-005", "as": "betty2"}]},
+    "2": {"leader": "ST02-001"}}},
+   "act": [{"seat": 1, "do": "play", "card": "EB05-005"}],
+   "expect": [{"pending": {"seat": 1, "kind": "choose", "min": 0, "max": 2}}, {"offered": ["morley", "ahiru"]}, {"not_offered": ["brulee", "betty2"]}]},
+  {"name": "two_picked_gain_2000", "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "hand": ["EB05-005"], "don": {"active": 2, "deck": 8},
+          "characters": [{"num": "OP05-016", "as": "morley"}, {"num": "EB05-051", "as": "ahiru"}, {"num": "EB05-054", "as": "brulee"}, {"num": "EB05-005", "as": "betty2"}]},
+    "2": {"leader": "ST02-001"}}},
+   "act": [{"seat": 1, "do": "play", "card": "EB05-005"}, {"seat": 1, "do": "choose", "pick": ["morley", "ahiru"]}],
+   "expect": [{"power": "morley", "eq": 7000}, {"power": "ahiru", "eq": 6000}, {"power": "brulee", "eq": 4000}, {"power": "betty2", "eq": 3000}]},
+  {"name": "trash_itself_gives_minus_2000", "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "characters": [{"num": "EB05-005", "as": "betty"}]},
+    "2": {"leader": "ST02-001", "characters": [{"num": "OP01-018", "as": "haj"}]}}},
+   "act": [{"seat": 1, "do": "activate", "card": "betty"}, {"seat": 1, "do": "choose", "pick": ["haj"]}],
+   "expect": [{"in": "1.trash", "has": ["betty"], "count": 1}, {"power": "haj", "eq": 4000}]}]},
+
+{"number": "EB05-008", "name": "Luffy, Now's Your Chance", "text_hash": "ba386966ee7c", "status": "agent",
+ "notes": "Line 0 is the compiler's own output. Line 1: 'If you have no Characters with a cost of 5 or more' is an if at resolution (the compiled [Counter] 'If you have ...' form, OP07-115); 'up to 1 of your Leader or up to 1 of your Characters' is one pick of 0 or 1 among your Leader and Characters.",
+ "abilities": [
+  {"id": "EB05-008#1", "source": "effect", "line": 0, "kind": "main", "cost": [
+   {"op": "don_give", "n": 1, "to": {"ref": "your_leader"}, "rested": false},
+   {"op": "reveal", "zone": "hand", "target": {"n": 2, "colors": ["Red"], "cat": ["event"]}}], "steps": [
+   {"op": "power", "target": {"up_to": 1, "side": "opponent", "rested": true, "cat": ["character"]}, "amount": -7000, "until": "this_turn"}]},
+  {"id": "EB05-008#2", "source": "effect", "line": 1, "kind": "counter", "steps": [
+   {"op": "if", "cond": [{"op": "exists", "side": "you", "filter": {"cat": ["character"], "cost": [">=", 5]}, "cmp": "==", "n": 0}], "then": [
+    {"op": "power", "target": {"up_to": 1, "side": "you", "cat": ["leader", "character"]}, "amount": 4000, "until": "this_battle"}]}]}],
+ "tests": [
+  {"name": "no_cost_5_character_leader_gains_4000", "setup": {"turn": 4, "active": 2, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "hand": ["EB05-008"], "don": {"active": 1, "deck": 9}, "characters": [{"num": "OP01-010", "as": "k"}],
+          "life": ["OP01-010", "OP01-010"]},
+    "2": {"leader": "ST02-001", "characters": [{"num": "OP01-018", "as": "haj"}]}}},
+   "act": [{"seat": 2, "do": "attack", "card": "haj", "target": "ST01-001"}, {"seat": 1, "do": "counter", "card": "EB05-008"},
+           {"seat": 1, "do": "choose", "pick": ["ST01-001"]}],
+   "expect": [{"in": "1.life", "count": 2}, {"in": "1.trash", "has": ["EB05-008"]}, {"pending": {"seat": 2, "kind": "main"}}]},
+  {"name": "a_cost_5_character_stops_the_boost", "setup": {"turn": 4, "active": 2, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "hand": ["EB05-008"], "don": {"active": 1, "deck": 9}, "characters": [{"num": "OP14-095", "as": "mr9"}],
+          "life": ["OP01-010", "OP01-010"]},
+    "2": {"leader": "ST02-001", "characters": [{"num": "OP01-018", "as": "haj"}]}}},
+   "act": [{"seat": 2, "do": "attack", "card": "haj", "target": "ST01-001"}, {"seat": 1, "do": "counter", "card": "EB05-008"}],
+   "expect": [{"in": "1.life", "count": 1}, {"in": "1.trash", "has": ["EB05-008"]}, {"pending": {"seat": 2, "kind": "main"}}]},
+  {"name": "main_gives_a_don_reveals_two_red_events_minus_7000", "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "hand": ["EB05-008", {"num": "ST01-014", "as": "e1"}, {"num": "ST01-014", "as": "e2"}], "don": {"active": 2, "deck": 8}},
+    "2": {"leader": "ST02-001", "characters": [{"num": "OP01-018", "as": "haj", "rested": true}, {"num": "EB01-018", "as": "mg"}]}}},
+   "act": [{"seat": 1, "do": "play", "card": "EB05-008"}, {"seat": 1, "do": "choose", "pick": ["haj"]}],
+   "expect": [{"power": "haj", "eq": -1000}, {"power": "mg", "eq": 7000}, {"don": "1.given:ST01-001", "eq": 1}, {"in": "1.hand", "has": ["e1", "e2"], "count": 2}]}]},
+
+{"number": "EB05-011", "name": "Otohime", "text_hash": "1a9b10f5652b", "status": "agent",
+ "notes": "As OP11-100 (w05): the Leader check is the ability's condition, the face-down turn the cost; payable only while the top Life card is face-up (CR 1-3-2-1).",
+ "abilities": [
+  {"id": "EB05-011#1", "source": "effect", "line": 0, "kind": "auto", "timing": "on_play", "conditions": [{"op": "leader", "names": ["Shirahoshi"]}],
+   "cost": [{"op": "life_face", "target": {"side": "you", "zone": "life", "n": 1}, "face_up": false}], "steps": [
+   {"op": "rest", "target": {"up_to": 1, "side": "opponent", "cat": ["character"], "cost": ["<=", 5]}}]}],
+ "tests": [
+  {"name": "shirahoshi_turns_life_down_offers_cost_5_or_less", "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "OP11-022", "hand": ["EB05-011"], "don": {"active": 1, "deck": 9}, "life": [{"num": "OP01-010", "as": "l1", "face_up": true}, "OP01-010"]},
+    "2": {"leader": "ST01-001", "characters": [{"num": "OP01-018", "as": "haj"}, {"num": "EB01-018", "as": "mg"}, {"num": "OP11-026", "as": "big"}]}}},
+   "act": [{"seat": 1, "do": "play", "card": "EB05-011"}, {"seat": 1, "do": "answer", "yes": true}],
+   "expect": [{"pending": {"seat": 1, "kind": "choose", "min": 0, "max": 1}}, {"offered": ["haj", "mg"]}, {"not_offered": ["big"]}, {"face_up": "l1", "eq": false}]},
+  {"name": "rests_the_chosen_character", "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "OP11-022", "hand": ["EB05-011"], "don": {"active": 1, "deck": 9}, "life": [{"num": "OP01-010", "as": "l1", "face_up": true}, "OP01-010"]},
+    "2": {"leader": "ST01-001", "characters": [{"num": "OP01-018", "as": "haj"}, {"num": "EB01-018", "as": "mg"}]}}},
+   "act": [{"seat": 1, "do": "play", "card": "EB05-011"}, {"seat": 1, "do": "answer", "yes": true}, {"seat": 1, "do": "choose", "pick": ["mg"]}],
+   "expect": [{"rested": "mg", "eq": true}, {"rested": "haj", "eq": false}, {"in": "1.life", "count": 2}]},
+  {"name": "face_down_top_life_cannot_pay", "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "OP11-022", "hand": ["EB05-011"], "don": {"active": 1, "deck": 9}, "life": ["OP01-010", {"num": "OP01-010", "face_up": true}]},
+    "2": {"leader": "ST01-001", "characters": [{"num": "OP01-018", "as": "haj"}]}}},
+   "act": [{"seat": 1, "do": "play", "card": "EB05-011"}],
+   "expect": [{"pending": {"seat": 1, "kind": "main"}}, {"rested": "haj", "eq": false}]}]},
+
+{"number": "EB05-014", "name": "Shirahoshi", "text_hash": "a5233c37febc", "status": "agent",
+ "notes": "'reveal up to a total of 2 [Megalo] or {Neptunian} type cards': a union with up_to_total 2 (the compiled 'up to a total of' form, OP06-035); 'trash the rest' as EB04-029. Line 1 is the compiler's own output.",
+ "abilities": [
+  {"id": "EB05-014#1", "source": "effect", "line": 0, "kind": "auto", "timing": "on_play", "steps": [
+   {"op": "look", "zone": "deck_top", "side": "you", "n": 5},
+   {"op": "to_hand", "target": {"any_of": [{"names": ["Megalo"]}, {"types": ["Neptunian"]}], "up_to_total": 2, "zone": "looked"}, "reveal": true},
+   {"op": "trash", "target": {"ref": "rest"}, "seq": "then"}]},
+  {"id": "EB05-014#2", "source": "effect", "line": 1, "kind": "activate", "cost": [{"op": "rest", "target": {"ref": "self"}}], "steps": [
+   {"op": "keyword", "target": {"up_to": 1, "side": "you", "types": ["Neptunian"], "cat": ["character"], "power": ["<=", 6000]}, "keyword": "Rush", "until": "this_turn"}]}],
+ "tests": [
+  {"name": "megalo_and_neptunians_are_offered", "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "hand": ["EB05-014"], "don": {"active": 1, "deck": 9},
+          "deck": [{"num": "EB04-018", "as": "meg"}, {"num": "OP11-026", "as": "nep"}, {"num": "OP11-033", "as": "nep2"}, {"num": "OP01-010", "as": "x1"}, {"num": "EB01-018", "as": "x2"}], "deck_filler": 3},
+    "2": {"leader": "ST02-001"}}},
+   "act": [{"seat": 1, "do": "play", "card": "EB05-014"}],
+   "expect": [{"pending": {"seat": 1, "kind": "choose", "min": 0, "max": 2}}, {"offered": ["meg", "nep", "nep2"]}, {"not_offered": ["x1", "x2"]}]},
+  {"name": "two_to_hand_the_other_three_trashed", "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "hand": ["EB05-014"], "don": {"active": 1, "deck": 9},
+          "deck": [{"num": "EB04-018", "as": "meg"}, {"num": "OP11-026", "as": "nep"}, {"num": "OP11-033", "as": "nep2"}, {"num": "OP01-010", "as": "x1"}, {"num": "EB01-018", "as": "x2"}], "deck_filler": 3},
+    "2": {"leader": "ST02-001"}}},
+   "act": [{"seat": 1, "do": "play", "card": "EB05-014"}, {"seat": 1, "do": "choose", "pick": ["meg", "nep"]}],
+   "expect": [{"in": "1.hand", "has": ["meg", "nep"], "count": 2}, {"in": "1.trash", "has": ["nep2", "x1", "x2"], "count": 3}, {"in": "1.deck", "count": 3}]},
+  {"name": "rest_itself_gives_a_neptunian_rush", "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "characters": [{"num": "EB05-014", "as": "shira"}, {"num": "OP11-027", "as": "bulge", "played_this_turn": true}]},
+    "2": {"leader": "ST02-001", "life": ["OP01-010", "OP01-010"]}}},
+   "act": [{"seat": 1, "do": "activate", "card": "shira"}, {"seat": 1, "do": "choose", "pick": ["bulge"]},
+           {"seat": 1, "do": "attack", "card": "bulge", "target": "ST02-001"}],
+   "expect": [{"keyword": "bulge", "eq": "Rush"}, {"rested": "shira", "eq": true}, {"in": "2.life", "count": 1}]}]},
+
+{"number": "EB05-016", "name": "Nico Robin", "text_hash": "8fb7a4f8d743", "status": "agent",
+ "notes": "The play selector as the compiled OP17-110 form plus the attribute filter. The trigger is the compiler's own output.",
+ "abilities": [
+  {"id": "EB05-016#1", "source": "effect", "line": 0, "kind": "auto", "timing": "on_play", "conditions": [{"op": "your_turn"}], "steps": [
+   {"op": "play", "target": {"up_to": 1, "cat": ["character"], "cost": ["<=", 5], "attribute": ["Wisdom"]}, "from": "hand"}]},
+  {"id": "EB05-016#2", "source": "trigger", "line": 0, "kind": "trigger", "steps": [
+   {"op": "rest", "target": {"up_to": 1, "side": "opponent", "cat": ["character"], "cost": ["<=", 6]}}]}],
+ "tests": [
+  {"name": "only_wisdom_cost_5_or_less_is_offered", "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "don": {"active": 6, "deck": 4},
+          "hand": ["EB05-016", {"num": "EB02-029", "as": "ryu"}, {"num": "OP01-036", "as": "otsuru"}, {"num": "OP01-010", "as": "komachi"}, {"num": "EB05-016", "as": "robin2"}]},
+    "2": {"leader": "ST02-001"}}},
+   "act": [{"seat": 1, "do": "play", "card": "EB05-016"}],
+   "expect": [{"pending": {"seat": 1, "kind": "choose", "min": 0, "max": 1}}, {"offered": ["ryu", "otsuru"]}, {"not_offered": ["komachi", "robin2"]}]},
+  {"name": "plays_the_chosen_wisdom_character", "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "don": {"active": 6, "deck": 4},
+          "hand": ["EB05-016", {"num": "EB02-029", "as": "ryu"}, {"num": "OP01-036", "as": "otsuru"}, {"num": "OP01-010", "as": "komachi"}, {"num": "EB05-016", "as": "robin2"}]},
+    "2": {"leader": "ST02-001"}}},
+   "act": [{"seat": 1, "do": "play", "card": "EB05-016"}, {"seat": 1, "do": "choose", "pick": ["ryu"]}],
+   "expect": [{"in": "1.characters", "has": ["EB05-016", "ryu"], "count": 2}, {"in": "1.hand", "has": ["otsuru", "komachi", "robin2"], "count": 3}]},
+  {"name": "trigger_rests_a_cost_6_character", "setup": {"turn": 4, "active": 2, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "life": ["EB05-016", "OP01-010"]},
+    "2": {"leader": "ST02-001", "characters": [{"num": "OP11-026", "as": "c6"}]}}},
+   "act": [{"seat": 2, "do": "attack", "card": "ST02-001", "target": "ST01-001"}, {"seat": 1, "do": "trigger", "yes": true},
+           {"seat": 1, "do": "choose", "pick": ["c6"]}],
+   "expect": [{"rested": "c6", "eq": true}, {"in": "1.trash", "has": ["EB05-016"]}, {"in": "1.life", "count": 1}]}]},
+
+{"number": "EB05-020", "name": "My name is Shirahoshi!!", "text_hash": "8abcde51987d", "status": "agent",
+ "notes": "'rest your Leader [Shirahoshi]': the compiled 'rest your Leader' cost (OP04-081) with the name as its filter, so another or a rested Leader cannot pay.",
+ "abilities": [
+  {"id": "EB05-020#1", "source": "effect", "line": 0, "kind": "main", "cost": [{"op": "rest", "target": {"ref": "your_leader", "names": ["Shirahoshi"]}}], "steps": [
+   {"op": "draw", "n": 2}]}],
+ "tests": [
+  {"name": "rests_shirahoshi_draws_two", "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "OP11-022", "hand": ["EB05-020"], "don": {"active": 1, "deck": 9}},
+    "2": {"leader": "ST01-001"}}},
+   "act": [{"seat": 1, "do": "play", "card": "EB05-020"}],
+   "expect": [{"in": "1.hand", "count": 2}, {"rested": "OP11-022", "eq": true}, {"in": "1.trash", "has": ["EB05-020"]}]},
+  {"name": "another_leader_cannot_pay", "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "hand": ["EB05-020"], "don": {"active": 1, "deck": 9}},
+    "2": {"leader": "ST02-001"}}},
+   "act": [],
+   "expect": [{"pending": {"seat": 1, "kind": "main"}}, {"not_offered": ["EB05-020"]}]},
+  {"name": "a_rested_shirahoshi_cannot_pay", "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+    "1": {"leader": {"num": "OP11-022", "rested": true}, "hand": ["EB05-020"], "don": {"active": 1, "deck": 9}},
+    "2": {"leader": "ST01-001"}}},
+   "act": [],
+   "expect": [{"pending": {"seat": 1, "kind": "main"}}, {"not_offered": ["EB05-020"]}]}]},
+
+{"number": "EB05-028", "name": "Boa Hancock", "text_hash": "428a4aedb835", "status": "agent",
+ "notes": "The hand count is an if at resolution; 'they trash 4 cards from their hand' is the compiled opponent discard (OP01-102), the hand's owner picks.",
+ "abilities": [
+  {"id": "EB05-028#1", "source": "effect", "line": 0, "kind": "auto", "timing": "on_play", "steps": [
+   {"op": "if", "cond": [{"op": "count", "side": "opponent", "zone": "hand", "cmp": ">=", "n": 9}], "then": [
+    {"op": "discard", "side": "opponent", "n": 4}]}]}],
+ "tests": [
+  {"name": "nine_in_hand_they_trash_four_of_their_choice", "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "hand": ["EB05-028"], "don": {"active": 4, "deck": 6}},
+    "2": {"leader": "ST02-001", "hand": [{"num": "OP01-010", "as": "o1"}, {"num": "OP01-012", "as": "o2"}, {"num": "EB01-018", "as": "o3"}, {"num": "EB01-025", "as": "o4"},
+                                         {"num": "EB02-029", "as": "o5"}, "OP01-010", "OP01-010", "OP01-010", "OP01-010"]}}},
+   "act": [{"seat": 1, "do": "play", "card": "EB05-028"}, {"seat": 2, "do": "choose", "pick": ["o1", "o2", "o3", "o4"]}],
+   "expect": [{"in": "2.trash", "has": ["o1", "o2", "o3", "o4"], "count": 4}, {"in": "2.hand", "has": ["o5"], "count": 5}]},
+  {"name": "eight_in_hand_nothing", "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "hand": ["EB05-028"], "don": {"active": 4, "deck": 6}},
+    "2": {"leader": "ST02-001", "hand": ["OP01-010", "OP01-010", "OP01-010", "OP01-010", "OP01-010", "OP01-010", "OP01-010", "OP01-010"]}}},
+   "act": [{"seat": 1, "do": "play", "card": "EB05-028"}],
+   "expect": [{"in": "2.hand", "count": 8}, {"in": "2.trash", "count": 0}, {"pending": {"seat": 1, "kind": "main"}}]}]},
+
+{"number": "EB05-033", "name": "Nico Robin", "text_hash": "ca9f1d44e150", "status": "agent",
+ "notes": "'the number of DON!! cards on your field is at least 6 less than the number on your opponent's field': yours + 6 <= theirs (compare over don_field counts, as EB02-037). The 'Then,' DON!! add is inside the if (effects.md 3.6, CR 4-10-2).",
+ "abilities": [
+  {"id": "EB05-033#1", "source": "effect", "line": 0, "kind": "auto", "timing": "on_play", "steps": [
+   {"op": "if", "cond": [{"op": "leader", "types": ["Straw Hat Crew"]},
+                         {"op": "compare", "left": {"sum": [{"count": {"side": "you", "zone": "don_field"}}, 6]}, "cmp": "<=", "right": {"count": {"side": "opponent", "zone": "don_field"}}}], "then": [
+    {"op": "draw", "n": 3},
+    {"op": "discard", "side": "you", "n": 2},
+    {"op": "don_add", "n": 4, "up_to": true, "rested": true, "seq": "then"}]}]}],
+ "tests": [
+  {"name": "six_fewer_dons_draw_three_trash_two_add_four_rested", "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "hand": ["EB05-033", {"num": "OP01-010", "as": "h1"}], "don": {"active": 1, "deck": 9},
+          "deck": [{"num": "EB01-018", "as": "d1"}, {"num": "EB01-025", "as": "d2"}, {"num": "EB02-029", "as": "d3"}], "deck_filler": 5},
+    "2": {"leader": "ST02-001", "don": {"active": 7, "deck": 3}}}},
+   "act": [{"seat": 1, "do": "play", "card": "EB05-033"}, {"seat": 1, "do": "choose", "pick": ["h1", "d1"]}, {"seat": 1, "do": "number", "value": 4}],
+   "expect": [{"in": "1.hand", "has": ["d2", "d3"], "count": 2}, {"in": "1.trash", "has": ["h1", "d1"], "count": 2}, {"don": "1.rested", "eq": 5}, {"don": "1.deck", "eq": 5}]},
+  {"name": "five_fewer_dons_nothing_and_no_dons", "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "hand": ["EB05-033", {"num": "OP01-010", "as": "h1"}], "don": {"active": 1, "deck": 9}},
+    "2": {"leader": "ST02-001", "don": {"active": 6, "deck": 4}}}},
+   "act": [{"seat": 1, "do": "play", "card": "EB05-033"}],
+   "expect": [{"in": "1.hand", "has": ["h1"], "count": 1}, {"don": "1.rested", "eq": 1}, {"don": "1.deck", "eq": 9}, {"pending": {"seat": 1, "kind": "main"}}]},
+  {"name": "leader_without_straw_hat_crew_nothing", "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "ST02-001", "hand": ["EB05-033", {"num": "OP01-010", "as": "h1"}], "don": {"active": 1, "deck": 9}},
+    "2": {"leader": "ST01-001", "don": {"active": 7, "deck": 3}}}},
+   "act": [{"seat": 1, "do": "play", "card": "EB05-033"}],
+   "expect": [{"in": "1.hand", "count": 1}, {"don": "1.deck", "eq": 9}, {"pending": {"seat": 1, "kind": "main"}}]}]},
+
+{"number": "EB05-048", "name": "Hedgehog Stinger", "text_hash": "857be03c016c", "status": "agent",
+ "notes": "Both costs are paid (CR 8-3-1-3). 'All of your opponent's Characters with a cost of 0' is a set fixed on resolution (all + filter: official OP11-013 Q&A on a stat-filtered 'cannot activate [Blocker]', engine-3 9.3). Line 1 is the compiler's own output.",
+ "abilities": [
+  {"id": "EB05-048#1", "source": "effect", "line": 0, "kind": "main", "cost": [
+   {"op": "rest_don", "n": 1},
+   {"op": "ko", "target": {"n": 1, "side": "you", "cat": ["character"], "type_contains": ["Baroque Works"]}}], "steps": [
+   {"op": "restrict", "target": {"all": true, "side": "opponent", "cat": ["character"], "cost": ["==", 0]}, "what": "blocker", "until": "this_turn"}]},
+  {"id": "EB05-048#2", "source": "effect", "line": 1, "kind": "counter", "steps": [
+   {"op": "power", "target": {"ref": "your_leader"}, "amount": 3000, "until": "this_battle"}]}],
+ "tests": [
+  {"name": "a_cost_0_blocker_cannot_block", "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "hand": ["ST06-015", "EB05-048"], "don": {"active": 3, "deck": 7}, "characters": [{"num": "OP14-095", "as": "mr9"}]},
+    "2": {"leader": "ST02-001", "characters": [{"num": "ST01-006", "as": "chop"}, {"num": "ST02-004", "as": "bege"}], "life": ["OP01-010", "OP01-010"]}}},
+   "act": [{"seat": 1, "do": "play", "card": "ST06-015"}, {"seat": 1, "do": "choose", "pick": ["chop"]},
+           {"seat": 1, "do": "play", "card": "EB05-048"}, {"seat": 1, "do": "attack", "card": "ST01-001", "target": "ST02-001"}],
+   "expect": [{"pending": {"seat": 2, "kind": "block"}}, {"offered": ["bege"]}, {"not_offered": ["chop"]}, {"in": "1.trash", "has": ["mr9", "EB05-048", "ST06-015"]}]},
+  {"name": "no_baroque_works_character_cannot_pay", "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "hand": ["EB05-048"], "don": {"active": 2, "deck": 8}, "characters": [{"num": "OP01-010", "as": "k"}]},
+    "2": {"leader": "ST02-001"}}},
+   "act": [],
+   "expect": [{"pending": {"seat": 1, "kind": "main"}}, {"not_offered": ["EB05-048"]}]},
+  {"name": "counter_leader_gains_3000", "setup": {"turn": 4, "active": 2, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "hand": ["EB05-048"], "don": {"active": 1, "deck": 9}, "life": ["OP01-010", "OP01-010"]},
+    "2": {"leader": "ST02-001", "characters": [{"num": "OP01-018", "as": "haj"}]}}},
+   "act": [{"seat": 2, "do": "attack", "card": "haj", "target": "ST01-001"}, {"seat": 1, "do": "counter", "card": "EB05-048"}],
+   "expect": [{"in": "1.life", "count": 2}, {"in": "1.trash", "has": ["EB05-048"]}, {"pending": {"seat": 2, "kind": "main"}}]}]},
+
+{"number": "EB05-050", "name": "Atlas", "text_hash": "329663701ecd", "status": "agent",
+ "notes": "The compiled look / reveal-up-to-1 / rest-to-bottom form (OP12-017) with an attribute filter; the owner orders the rest (CR 3-1-7). The trigger is the compiler's own output.",
+ "abilities": [
+  {"id": "EB05-050#1", "source": "effect", "line": 0, "kind": "auto", "timing": "on_play", "steps": [
+   {"op": "look", "zone": "deck_top", "side": "you", "n": 4},
+   {"op": "to_hand", "target": {"up_to": 1, "attribute": ["Wisdom"], "zone": "looked"}, "reveal": true},
+   {"op": "to_deck", "pos": "bottom", "target": {"ref": "rest"}, "seq": "then"}]},
+  {"id": "EB05-050#2", "source": "trigger", "line": 0, "kind": "trigger", "steps": [{"op": "activate_self", "which": "on_play"}]}],
+ "tests": [
+  {"name": "only_wisdom_cards_are_offered", "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "hand": ["EB05-050"], "don": {"active": 1, "deck": 9},
+          "deck": [{"num": "EB02-029", "as": "ryu"}, {"num": "OP01-036", "as": "otsuru"}, {"num": "OP01-010", "as": "k"}, {"num": "OP01-012", "as": "sai"}], "deck_filler": 2},
+    "2": {"leader": "ST02-001"}}},
+   "act": [{"seat": 1, "do": "play", "card": "EB05-050"}],
+   "expect": [{"pending": {"seat": 1, "kind": "choose", "min": 0, "max": 1}}, {"offered": ["ryu", "otsuru"]}, {"not_offered": ["k", "sai"]}]},
+  {"name": "one_to_hand_the_rest_to_the_bottom", "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "hand": ["EB05-050"], "don": {"active": 1, "deck": 9},
+          "deck": [{"num": "EB02-029", "as": "ryu"}, {"num": "OP01-036", "as": "otsuru"}, {"num": "OP01-010", "as": "k"}, {"num": "OP01-012", "as": "sai"}], "deck_filler": 2},
+    "2": {"leader": "ST02-001"}}},
+   "act": [{"seat": 1, "do": "play", "card": "EB05-050"}, {"seat": 1, "do": "choose", "pick": ["ryu"]},
+           {"seat": 1, "do": "order", "ids": ["otsuru", "k", "sai"]}],
+   "expect": [{"in": "1.hand", "has": ["ryu"], "count": 1}, {"in": "1.deck", "has": ["otsuru", "k", "sai"], "count": 5}]},
+  {"name": "trigger_runs_the_on_play", "setup": {"turn": 4, "active": 2, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "life": ["EB05-050", "OP01-010"], "deck": [{"num": "EB02-029", "as": "ryu"}, {"num": "OP01-010", "as": "k"}]},
+    "2": {"leader": "ST02-001"}}},
+   "act": [{"seat": 2, "do": "attack", "card": "ST02-001", "target": "ST01-001"}, {"seat": 1, "do": "trigger", "yes": true},
+           {"seat": 1, "do": "choose", "pick": ["ryu"]}],
+   "expect": [{"in": "1.hand", "has": ["ryu"], "count": 1}, {"in": "1.deck", "has": ["k"], "count": 1}, {"in": "1.trash", "has": ["EB05-050"]}, {"in": "1.life", "count": 1}]}]},
+
+{"number": "EB05-051", "name": "Ahiru", "text_hash": "cec45a216fbc", "status": "agent",
+ "notes": "'a cost equal to or less than the total of your and your opponent's Life cards': a sum of two Life counts, read on resolution (as ST29-013 in w09). The trigger is the compiler's own output.",
+ "abilities": [
+  {"id": "EB05-051#1", "source": "effect", "line": 0, "kind": "auto", "timing": "on_play", "steps": [
+   {"op": "rest", "target": {"up_to": 1, "side": "opponent", "cat": ["character"],
+                             "cost": ["<=", {"sum": [{"count": {"side": "you", "zone": "life"}}, {"count": {"side": "opponent", "zone": "life"}}]}]}}]},
+  {"id": "EB05-051#2", "source": "trigger", "line": 0, "kind": "trigger", "steps": [{"op": "play", "target": {"ref": "self"}}]}],
+ "tests": [
+  {"name": "costs_up_to_both_life_totals_are_offered", "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "hand": ["EB05-051"], "don": {"active": 3, "deck": 7}, "life": ["OP01-010", "OP01-010"]},
+    "2": {"leader": "ST02-001", "life": ["OP01-010", "OP01-010"],
+          "characters": [{"num": "OP01-018", "as": "haj"}, {"num": "EB01-025", "as": "fourt"}, {"num": "EB01-018", "as": "mg"}]}}},
+   "act": [{"seat": 1, "do": "play", "card": "EB05-051"}],
+   "expect": [{"pending": {"seat": 1, "kind": "choose", "min": 0, "max": 1}}, {"offered": ["haj", "fourt"]}, {"not_offered": ["mg"]}]},
+  {"name": "rests_the_chosen_character", "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "hand": ["EB05-051"], "don": {"active": 3, "deck": 7}, "life": ["OP01-010", "OP01-010"]},
+    "2": {"leader": "ST02-001", "life": ["OP01-010", "OP01-010"],
+          "characters": [{"num": "OP01-018", "as": "haj"}, {"num": "EB01-025", "as": "fourt"}, {"num": "EB01-018", "as": "mg"}]}}},
+   "act": [{"seat": 1, "do": "play", "card": "EB05-051"}, {"seat": 1, "do": "choose", "pick": ["haj"]}],
+   "expect": [{"rested": "haj", "eq": true}, {"rested": "fourt", "eq": false}]},
+  {"name": "trigger_plays_ahiru_its_on_play_counts_the_life_left", "setup": {"turn": 4, "active": 2, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "life": ["EB05-051", "OP01-010", "OP01-010"]},
+    "2": {"leader": "ST02-001", "life": ["OP01-010"], "characters": [{"num": "EB01-025", "as": "fourt"}, {"num": "OP01-018", "as": "haj"}]}}},
+   "act": [{"seat": 2, "do": "attack", "card": "ST02-001", "target": "ST01-001"}, {"seat": 1, "do": "trigger", "yes": true},
+           {"seat": 1, "do": "choose", "pick": ["fourt"]}],
+   "expect": [{"in": "1.characters", "has": ["EB05-051"]}, {"rested": "fourt", "eq": true}, {"rested": "haj", "eq": false}, {"in": "1.life", "count": 2}]}]},
+
+{"number": "EB05-052", "name": "Gloriosa", "text_hash": "7a26eee152ab", "status": "agent",
+ "notes": "'If you would take damage, you may trash this Character instead': an optional replacement of each damage to your Leader (core damage process, one point at a time, CR 4-6-2, 8-1-3-4); not offered once this card cannot be trashed (CR 8-1-3-4-5). The trigger is the compiler's own output.",
+ "abilities": [
+  {"id": "EB05-052#1", "source": "effect", "line": 0, "kind": "replacement", "optional": true, "replaces": {"event": "damage", "target": {"ref": "your_leader"}}, "steps": [
+   {"op": "trash", "target": {"ref": "self"}}]},
+  {"id": "EB05-052#2", "source": "trigger", "line": 0, "kind": "trigger", "steps": [{"op": "draw", "n": 2}, {"op": "discard", "side": "you", "n": 1}]}],
+ "tests": [
+  {"name": "damage_replaced_by_trashing_gloriosa", "setup": {"turn": 4, "active": 2, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "characters": [{"num": "EB05-052", "as": "glo"}], "life": [{"num": "OP01-010", "as": "l1"}, "OP01-010"]},
+    "2": {"leader": "ST02-001", "characters": [{"num": "OP01-018", "as": "haj"}]}}},
+   "act": [{"seat": 2, "do": "attack", "card": "haj", "target": "ST01-001"}, {"seat": 1, "do": "answer", "yes": true}],
+   "expect": [{"in": "1.trash", "has": ["glo"], "count": 1}, {"in": "1.life", "has": ["l1"], "count": 2}, {"in": "1.hand", "count": 0}, {"pending": {"seat": 2, "kind": "main"}}]},
+  {"name": "declined_the_damage_is_taken", "setup": {"turn": 4, "active": 2, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "characters": [{"num": "EB05-052", "as": "glo"}], "life": [{"num": "OP01-010", "as": "l1"}, "OP01-010"]},
+    "2": {"leader": "ST02-001", "characters": [{"num": "OP01-018", "as": "haj"}]}}},
+   "act": [{"seat": 2, "do": "attack", "card": "haj", "target": "ST01-001"}, {"seat": 1, "do": "answer", "yes": false}],
+   "expect": [{"in": "1.characters", "has": ["glo"]}, {"in": "1.life", "count": 1}, {"in": "1.hand", "has": ["l1"], "count": 1}]},
+  {"name": "trigger_draws_two_trashes_one", "setup": {"turn": 4, "active": 2, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "life": ["EB05-052", "OP01-010"], "hand": [{"num": "OP01-010", "as": "h"}],
+          "deck": [{"num": "EB01-018", "as": "d1"}, {"num": "EB01-025", "as": "d2"}], "deck_filler": 3},
+    "2": {"leader": "ST02-001"}}},
+   "act": [{"seat": 2, "do": "attack", "card": "ST02-001", "target": "ST01-001"}, {"seat": 1, "do": "no_counter"},
+           {"seat": 1, "do": "trigger", "yes": true}, {"seat": 1, "do": "choose", "pick": ["h"]}],
+   "expect": [{"in": "1.hand", "has": ["d1", "d2"], "count": 2}, {"in": "1.trash", "has": ["h", "EB05-052"], "count": 2}]}]},
+
+{"number": "EB05-057", "name": "Nojiko", "text_hash": "ec96ef4b816c", "status": "agent",
+ "notes": "The compiled 'Give up to 1 rested DON!! card to 1 of your ... Leader or Character cards' form (EB03-015) with an attribute union (any of). The trigger is the compiler's own output.",
+ "abilities": [
+  {"id": "EB05-057#1", "source": "effect", "line": 0, "kind": "activate", "once_per_turn": true, "steps": [
+   {"op": "don_give", "n": 1, "to": {"n": 1, "side": "you", "attribute": ["Special", "Wisdom"], "cat": ["leader", "character"]}, "up_to": true, "rested": true}]},
+  {"id": "EB05-057#2", "source": "trigger", "line": 0, "kind": "trigger", "steps": [
+   {"op": "if", "cond": [{"op": "count", "side": "you", "zone": "life", "cmp": "<=", "n": 2}], "then": [
+    {"op": "play", "target": {"up_to": 1, "cat": ["character"], "power": ["<=", 6000], "has_trigger": true}, "from": "hand"}]}]}],
+ "tests": [
+  {"name": "only_special_or_wisdom_cards_are_offered", "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "don": {"rested": 2, "deck": 8},
+          "characters": [{"num": "EB05-057", "as": "noj"}, {"num": "EB05-005", "as": "betty"}, {"num": "OP01-010", "as": "k"}]},
+    "2": {"leader": "ST02-001"}}},
+   "act": [{"seat": 1, "do": "activate", "card": "noj"}],
+   "expect": [{"pending": {"seat": 1, "kind": "choose", "min": 0, "max": 1}}, {"offered": ["noj", "betty"]}, {"not_offered": ["k", "ST01-001"]}]},
+  {"name": "gives_one_rested_don_once_per_turn", "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "don": {"rested": 2, "deck": 8},
+          "characters": [{"num": "EB05-057", "as": "noj", "rested": true}, {"num": "EB05-005", "as": "betty"}, {"num": "OP01-010", "as": "k"}]},
+    "2": {"leader": "ST02-001"}}},
+   "act": [{"seat": 1, "do": "activate", "card": "noj"}, {"seat": 1, "do": "choose", "pick": ["betty"]}],
+   "expect": [{"don": "1.given:betty", "eq": 1}, {"don": "1.rested", "eq": 1}, {"pending": {"seat": 1, "kind": "main"}}, {"not_offered": ["noj"]}]},
+  {"name": "trigger_at_two_life_plays_a_trigger_character", "setup": {"turn": 4, "active": 2, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "life": ["EB05-057", "OP01-010", "OP01-010"],
+          "hand": [{"num": "EB05-054", "as": "brulee"}, {"num": "OP01-010", "as": "k"}, {"num": "OP11-026", "as": "big"}]},
+    "2": {"leader": "ST02-001"}}},
+   "act": [{"seat": 2, "do": "attack", "card": "ST02-001", "target": "ST01-001"}, {"seat": 1, "do": "no_counter"},
+           {"seat": 1, "do": "trigger", "yes": true}, {"seat": 1, "do": "choose", "pick": ["brulee"]}],
+   "expect": [{"in": "1.characters", "has": ["brulee"], "count": 1}, {"in": "1.hand", "has": ["k", "big"], "count": 2}, {"in": "1.trash", "has": ["EB05-057"]}]}]},
+
+{"number": "EB05-061", "name": "Nami", "text_hash": "7365d7ebb44d", "status": "agent",
+ "notes": "'removed from the field by your opponent': a battle K.O. or an opponent's effect, as OP15-098 (w07): one record per cause (a record has one 'by', one process one cause). The printed [Once Per Turn] covers both: each record is once_per_turn and is not offered once the other was used this turn (condition once_per_turn_used, ext_w10). Line 1 is the compiler's own output.",
+ "abilities": [
+  {"id": "EB05-061#1", "source": "effect", "line": 0, "kind": "replacement", "once_per_turn": true, "optional": true,
+   "conditions": [{"op": "not", "cond": {"op": "once_per_turn_used", "ability": 2}}],
+   "replaces": {"event": "remove", "target": {"side": "you", "cat": ["character"], "base_power": ["<=", 6000]}, "by": "battle"}, "steps": [
+   {"op": "life_to_hand", "pos": "top", "n": 1, "side": "you"}]},
+  {"id": "EB05-061#2", "source": "effect", "line": 0, "kind": "replacement", "once_per_turn": true, "optional": true,
+   "conditions": [{"op": "not", "cond": {"op": "once_per_turn_used", "ability": 1}}],
+   "replaces": {"event": "remove", "target": {"side": "you", "cat": ["character"], "base_power": ["<=", 6000]}, "by": "opponent_effect"}, "steps": [
+   {"op": "life_to_hand", "pos": "top", "n": 1, "side": "you"}]},
+  {"id": "EB05-061#3", "source": "effect", "line": 1, "kind": "auto", "timing": "on_play", "steps": [
+   {"op": "play", "target": {"up_to": 1, "colors": ["Red"], "cat": ["character"], "cost": ["<=", 2]}, "from": "hand"}]}],
+ "tests": [
+  {"name": "battle_ko_replaced_by_life_to_hand", "setup": {"turn": 4, "active": 2, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "characters": [{"num": "EB05-061", "as": "nami"}, {"num": "OP01-010", "as": "k", "rested": true}],
+          "life": [{"num": "OP01-010", "as": "l1"}, "OP01-010"]},
+    "2": {"leader": "ST02-001", "characters": [{"num": "OP01-018", "as": "haj"}]}}},
+   "act": [{"seat": 2, "do": "attack", "card": "haj", "target": "k"}, {"seat": 1, "do": "no_block"}, {"seat": 1, "do": "no_counter"},
+           {"seat": 1, "do": "answer", "yes": true}],
+   "expect": [{"in": "1.characters", "has": ["nami", "k"], "count": 2}, {"in": "1.hand", "has": ["l1"], "count": 1}, {"in": "1.life", "count": 1}]},
+  {"name": "effect_ko_replaced_then_a_battle_ko_that_turn_is_not", "setup": {"turn": 4, "active": 2, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "characters": [{"num": "EB05-061", "as": "nami"}, {"num": "OP01-010", "as": "k1", "rested": true}, {"num": "OP01-010", "as": "k2", "rested": true}],
+          "life": [{"num": "OP01-010", "as": "l1"}, "OP01-010", "OP01-010"]},
+    "2": {"leader": "ST02-001", "hand": [{"num": "ST02-005", "as": "killer"}], "don": {"active": 3, "deck": 7}, "characters": [{"num": "OP01-018", "as": "haj"}]}}},
+   "act": [{"seat": 2, "do": "play", "card": "killer"}, {"seat": 2, "do": "choose", "pick": ["k1"]}, {"seat": 1, "do": "answer", "yes": true},
+           {"seat": 2, "do": "attack", "card": "haj", "target": "k2"}, {"seat": 1, "do": "no_block"}, {"seat": 1, "do": "no_counter"}],
+   "expect": [{"in": "1.characters", "has": ["nami", "k1"], "count": 2}, {"in": "1.trash", "has": ["k2"], "count": 1}, {"in": "1.hand", "has": ["l1"], "count": 1},
+              {"in": "1.life", "count": 2}, {"pending": {"seat": 2, "kind": "main"}}]},
+  {"name": "own_effect_removal_is_not_replaced", "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "hand": [{"num": "P-043", "as": "luffy"}], "don": {"active": 7, "deck": 3},
+          "characters": [{"num": "EB05-061", "as": "nami"}, {"num": "OP01-010", "as": "k"}], "life": ["OP01-010", "OP01-010"]},
+    "2": {"leader": "ST02-001"}}},
+   "act": [{"seat": 1, "do": "play", "card": "luffy"}, {"seat": 1, "do": "choose", "pick": ["k"]}],
+   "expect": [{"in": "1.hand", "has": ["k"], "count": 1}, {"in": "1.life", "count": 2}, {"pending": {"seat": 1, "kind": "main"}}]}]}
+]
