@@ -461,7 +461,9 @@ button.seal[aria-pressed="true"]:hover { box-shadow: inset 0 0 0 2px var(--sail)
   width: 22px; height: 22px; border-radius: 50%; background: var(--pitch); color: var(--foam); display: flex; align-items: center; justify-content: center;
   font-family: var(--label); font-size: var(--t-label); line-height: 1;
 }
-.manifest .rows .name { font-size: var(--t-small); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.manifest .rows .name { font-size: var(--t-small); cursor: pointer; display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.manifest .rows .name .nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.manifest .rows .name .number { flex: none; font-family: var(--label); font-size: var(--t-label); letter-spacing: 0.04em; color: var(--ink-soft); }
 .manifest .rows .count { font-family: var(--label); font-size: var(--t-label); letter-spacing: 0.06em; }
 .curve { flex: none; display: grid; grid-template-columns: repeat(11, 1fr); column-gap: 3px; height: 84px; align-items: end; }
 .curve .bar-col { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 84px; }

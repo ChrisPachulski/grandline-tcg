@@ -35,7 +35,7 @@
    "screen": "builder",
    "problems": [],
    "ellipsized": 0,
-   "nodes": 1467,
+   "nodes": 1485,
    "cards": 40,
    "boxes": {
     "board": "16.0,16.0 1568.0x56.0",
@@ -50,7 +50,7 @@
    "screen": "decks",
    "problems": [],
    "ellipsized": 0,
-   "nodes": 1476,
+   "nodes": 1494,
    "cards": 17,
    "boxes": {
     "board": "16.0,16.0 1568.0x56.0",
@@ -65,7 +65,7 @@
    "screen": "play",
    "problems": [],
    "ellipsized": 0,
-   "nodes": 1507,
+   "nodes": 1525,
    "cards": 0,
    "boxes": {
     "board": "16.0,16.0 1568.0x56.0",
@@ -80,7 +80,7 @@
    "screen": "play-draft",
    "problems": [],
    "ellipsized": 0,
-   "nodes": 1509,
+   "nodes": 1527,
    "cards": 0,
    "boxes": {
     "board": "16.0,16.0 1568.0x56.0",
@@ -95,7 +95,7 @@
    "screen": "home-after",
    "problems": [],
    "ellipsized": 0,
-   "nodes": 1509,
+   "nodes": 1527,
    "cards": 0,
    "boxes": {
     "board": "16.0,16.0 1568.0x56.0",

@@ -288,14 +288,22 @@ export class BuilderScreen implements Screen {
     vb.classList.toggle("legal", this.check?.legal === true);
     // the cards, cost order
     const list = $("#builder .rows");
+    // Two cards may share a name (three different Monkey.D.Luffy): those rows also show their number.
+    const named = new Map<string, number>();
+    for (const [n] of this.deck.cards) {
+      const nm = cat?.byNumber.get(n)?.name ?? n;
+      named.set(nm, (named.get(nm) ?? 0) + 1);
+    }
     const rows = this.deck.cards.map(([n, k]) => {
       const c = cat?.byNumber.get(n);
       const li = el("li", "row" + (this.problemCards.has(n) ? " problem" : ""));
       li.dataset.number = n;
       const seal = el("span", "seal-cost", c?.cost !== null && c?.cost !== undefined ? String(c.cost) : "-");
-      const name = el("span", "name", c?.name ?? n);
+      const name = el("span", "name");
+      name.append(el("span", "nm", c?.name ?? n));
       name.dataset.act = "open";
       name.title = `${c?.name ?? n} (${n})`;
+      if ((named.get(c?.name ?? n) ?? 0) > 1) name.append(el("span", "number", n));
       const minus = plank("\u2212", "small step", "remove");
       minus.setAttribute("aria-label", "Remove one " + (c?.name ?? n));
       const plus = plank("+", "small step", "add");
