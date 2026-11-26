@@ -1,6 +1,6 @@
 {
  "schemaVersion": 2,
- "generatedAt": "2026-11-26T04:58:22.044Z",
+ "generatedAt": "2026-11-26T18:29:07.724Z",
  "title": "Design System: Grandline",
  "extensions": {
   "colorMeta": {
@@ -415,14 +415,6 @@
    "css": ".ds-field { display: flex; flex-direction: column; gap: 6px; font-family: \"Stardos Stencil\", serif; font-weight: 700; font-size: 13px; letter-spacing: 0.1em; text-transform: uppercase; color: #0f1b2d; } .ds-field input { font-family: \"Alegreya Sans\", sans-serif; font-weight: 500; font-size: 17px; padding: 8px 10px; height: 40px; border: 2px solid #0f1b2d; border-radius: 3px; background: #fbf4e2; color: #0f1b2d; caret-color: #d23a22; } .ds-field input:focus-visible { outline: 3px solid #e2a93b; outline-offset: 2px; }"
   },
   {
-   "name": "Tarred Tag",
-   "kind": "chip",
-   "refersTo": "tag-tarred",
-   "description": "A pile's name and count, inside the foot of its cell.",
-   "html": "<span class=\"ds-tag\">DECK <b>38</b></span>",
-   "css": ".ds-tag { display: inline-flex; gap: 6px; align-items: center; height: 20px; padding: 0 9px 0 14px; background: #1b2636; color: #eef6f7; border: 1.5px solid #0f1b2d; clip-path: polygon(5px 0, 100% 0, 100% 100%, 5px 100%, 0 calc(100% - 5px), 0 5px); font-family: \"Stardos Stencil\", serif; font-weight: 700; font-size: 13px; letter-spacing: 0.08em; } .ds-tag b { color: #e2a93b; font-weight: 700; }"
-  },
-  {
    "name": "Turn Board",
    "kind": "custom",
    "refersTo": "board-turn",
@@ -445,6 +437,54 @@
    "description": "What happened, newest at the bottom, turns as stencilled heads, on the column's sailcloth.",
    "html": "<ol class=\"ds-log\"><li class=\"t\">Turn 5: your turn.</li><li>You draw Usopp.</li><li>You add 1 DON!! to the cost area.</li></ol>",
    "css": ".ds-log { list-style: none; margin: 0; padding: 14px 18px; width: 268px; background: #efe3c6; color: #0f1b2d; font-family: \"Alegreya Sans\", sans-serif; font-size: 15px; line-height: 1.3; } .ds-log .t { font-family: \"Stardos Stencil\", serif; font-weight: 700; font-size: 13px; letter-spacing: 0.1em; text-transform: uppercase; }"
+  },
+  {
+   "name": "Nameboard",
+   "kind": "header",
+   "refersTo": "nameboard",
+   "description": "The head of every screen outside the duel: Back, the screen's name, a note, the screen's planks (the vermilion one last). A question takes it over.",
+   "html": "<header class=\"ds-nameboard\"><button class=\"ds-plank\">Back</button><h1>Decks</h1><button class=\"ds-plank\">New deck</button></header>",
+   "css": ".ds-nameboard { display: flex; align-items: center; gap: 12px; height: 56px; box-sizing: border-box; padding: 0 16px; background-color: #1b2636; color: #eef6f7; border: 2px solid #0f1b2d; border-radius: 3px; box-shadow: 0 3px 8px rgba(0,0,0,0.4); } .ds-nameboard h1 { flex: 1; margin: 0; font-family: Fondamento, serif; font-weight: 400; font-size: 32px; line-height: 1; }"
+  },
+  {
+   "name": "Grid Cell",
+   "kind": "card",
+   "refersTo": "grid-cell",
+   "description": "One card in the one grid: the duel's card face (112 x 157) with a 30-point foot strip 6 under it; 124 x 203 pitch.",
+   "html": "<div class=\"ds-cell\"><img class=\"face\" alt=\"Nami\"><div class=\"foot\"><span class=\"ds-tag\">OP01-016</span></div></div>",
+   "css": ".ds-cell { position: relative; width: 112px; height: 193px; } .ds-cell .face { display: block; width: 112px; height: 157px; border-radius: 5px; box-shadow: 0 2px 5px rgba(0,0,0,0.4); } .ds-cell .foot { position: absolute; top: 163px; left: 0; width: 112px; height: 30px; display: flex; align-items: center; gap: 4px; }"
+  },
+  {
+   "name": "Tarred Tag",
+   "kind": "badge",
+   "refersTo": "tag-tarred",
+   "description": "Text that counts: pitch, sea-foam stencil, the count in ochre.",
+   "html": "<span class=\"ds-tag\">Cards <b>534</b> of 2,969</span>",
+   "css": ".ds-tag { display: inline-flex; align-items: center; gap: 0.35em; height: 20px; padding: 0 7px; background: #1b2636; color: #eef6f7; border: 1.5px solid #0f1b2d; border-radius: 2px; font-family: \"Stardos Stencil\", serif; font-weight: 700; font-size: 13px; letter-spacing: 0.1em; text-transform: uppercase; } .ds-tag b { color: #e2a93b; }"
+  },
+  {
+   "name": "Deck Row",
+   "kind": "list-item",
+   "refersTo": "deck-row",
+   "description": "A deck in a list: Leader thumbnail, name, Leader and colours, the engine's verdict tag and the card count; picked wears the ink outline and red tack.",
+   "html": "<div class=\"ds-deck-row\"><img alt=\"\"><div><span>Straw Hat starter</span><span>Monkey.D.Luffy · Red</span></div></div>",
+   "css": ".ds-deck-row { display: grid; grid-template-columns: 50px 1fr; column-gap: 12px; align-items: center; height: 78px; padding: 4px 6px; border-radius: 3px; color: #0f1b2d; font-family: \"Alegreya Sans\", sans-serif; font-weight: 500; font-size: 17px; } .ds-deck-row img { width: 50px; height: 70px; border-radius: 3px; }"
+  },
+  {
+   "name": "Verdict Stamp",
+   "kind": "status",
+   "refersTo": "verdict-stamp",
+   "description": "The engine's check_deck on the manifest: LEGAL (victory stamp, teal deep) or DRAFT (ink stamp), turned 6 degrees, pressed in when it flips.",
+   "html": "<div class=\"ds-stamp legal\">Legal</div>",
+   "css": ".ds-stamp { width: 112px; height: 41px; display: flex; align-items: center; justify-content: center; transform: rotate(-6deg); background: url(\"/stamp_victory.png\") center / 100% 100% no-repeat; color: #1f6e69; font-family: \"Stardos Stencil\", serif; font-weight: 700; font-size: 22px; letter-spacing: 0.08em; text-transform: uppercase; }"
+  },
+  {
+   "name": "Colour Seal",
+   "kind": "toggle",
+   "refersTo": "seal-color",
+   "description": "A card colour as a filter toggle: off is sailcloth ringed in the colour, on is filled with it.",
+   "html": "<button class=\"ds-seal\" aria-pressed=\"true\" aria-label=\"Red\" style=\"--paint:#c8302a\"></button>",
+   "css": ".ds-seal { width: 30px; height: 30px; padding: 0; border-radius: 50%; border: 2px solid #0f1b2d; background: #efe3c6; box-shadow: inset 0 0 0 5px var(--paint); } .ds-seal[aria-pressed=\"true\"] { background: var(--paint); box-shadow: inset 0 0 0 2px #efe3c6; }"
   }
  ],
  "narrative": {

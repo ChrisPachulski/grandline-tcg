@@ -1,0 +1,110 @@
+{
+ "errors": [],
+ "audits": [
+  {
+   "screen": "home",
+   "problems": [],
+   "ellipsized": 0,
+   "nodes": 519,
+   "cards": 0,
+   "boxes": {
+    "board": "16.0,16.0 1408.0x56.0",
+    "column": "none",
+    "head": "none",
+    "grid": "none",
+    "centre": "none",
+    "right": "none"
+   }
+  },
+  {
+   "screen": "collection",
+   "problems": [],
+   "ellipsized": 0,
+   "nodes": 630,
+   "cards": 36,
+   "boxes": {
+    "board": "16.0,16.0 1408.0x56.0",
+    "column": "16.0,88.0 288.0x827.0",
+    "head": "320.0,88.0 1104.0x40.0",
+    "grid": "320.0,140.0 1116.0x775.0",
+    "centre": "none",
+    "right": "none"
+   }
+  },
+  {
+   "screen": "builder",
+   "problems": [],
+   "ellipsized": 0,
+   "nodes": 1347,
+   "cards": 36,
+   "boxes": {
+    "board": "16.0,16.0 1408.0x56.0",
+    "column": "16.0,88.0 288.0x827.0",
+    "head": "320.0,88.0 1104.0x40.0",
+    "grid": "320.0,140.0 1116.0x775.0",
+    "centre": "none",
+    "right": "none"
+   }
+  },
+  {
+   "screen": "decks",
+   "problems": [],
+   "ellipsized": 0,
+   "nodes": 1356,
+   "cards": 17,
+   "boxes": {
+    "board": "16.0,16.0 1408.0x56.0",
+    "column": "16.0,88.0 288.0x827.0",
+    "head": "320.0,88.0 1104.0x40.0",
+    "grid": "320.0,140.0 1116.0x775.0",
+    "centre": "none",
+    "right": "none"
+   }
+  },
+  {
+   "screen": "play",
+   "problems": [],
+   "ellipsized": 0,
+   "nodes": 1387,
+   "cards": 0,
+   "boxes": {
+    "board": "16.0,16.0 1408.0x56.0",
+    "column": "16.0,88.0 288.0x827.0",
+    "head": "none",
+    "grid": "none",
+    "centre": "320.0,88.0 800.0x827.0",
+    "right": "1136.0,88.0 288.0x827.0"
+   }
+  },
+  {
+   "screen": "play-draft",
+   "problems": [],
+   "ellipsized": 0,
+   "nodes": 1389,
+   "cards": 0,
+   "boxes": {
+    "board": "16.0,16.0 1408.0x56.0",
+    "column": "16.0,88.0 288.0x827.0",
+    "head": "none",
+    "grid": "none",
+    "centre": "320.0,88.0 800.0x827.0",
+    "right": "1136.0,88.0 288.0x827.0"
+   }
+  },
+  {
+   "screen": "home-after",
+   "problems": [],
+   "ellipsized": 0,
+   "nodes": 1389,
+   "cards": 0,
+   "boxes": {
+    "board": "16.0,16.0 1408.0x56.0",
+    "column": "none",
+    "head": "none",
+    "grid": "none",
+    "centre": "none",
+    "right": "none"
+   }
+  }
+ ]
+}

@@ -88,6 +88,12 @@ spacing:
   pitch: "169px"
   margin: "16px"
   column: "300px"
+  shell-board: "56px"
+  shell-body-top: "88px"
+  shell-head: "40px"
+  shell-column-min: "280px"
+  grid-pitch-x: "124px"
+  grid-pitch-y: "203px"
 components:
   plank-primary:
     backgroundColor: "{colors.vermilion-plank}"
@@ -170,6 +176,38 @@ components:
     typography: "{typography.body}"
     rounded: "{rounded.plank}"
     height: "40px"
+  nameboard:
+    backgroundColor: "{colors.pitch}"
+    textColor: "{colors.sea-foam}"
+    typography: "{typography.stamp}"
+    rounded: "{rounded.plank}"
+    height: "56px"
+  grid-cell:
+    width: "112px"
+    height: "193px"
+    rounded: "{rounded.slot}"
+  deck-row:
+    textColor: "{colors.chart-ink}"
+    typography: "{typography.body}"
+    rounded: "{rounded.plank}"
+    height: "78px"
+  verdict-stamp:
+    textColor: "{colors.teal-deep}"
+    typography: "{typography.numeral}"
+    width: "112px"
+    height: "41px"
+  verdict-tag-legal:
+    backgroundColor: "{colors.pitch}"
+    textColor: "{colors.island-ochre}"
+    typography: "{typography.label}"
+    height: "20px"
+  verdict-tag-draft:
+    textColor: "{colors.chart-ink}"
+    typography: "{typography.label}"
+    height: "20px"
+  seal-color:
+    size: "30px"
+    rounded: "{rounded.seal}"
 ---
 
 # Design System: Grandline
@@ -191,8 +229,11 @@ question the game asks you is a notice in one fixed place, left of your Leader, 
 opens over a card. Official card faces are the only fully rendered pictures on screen; every surface of ours is
 flat enough to sit behind them.
 
-The start screen and the game-over poster are the bulkhead and the notice board of the same ship: a sailcloth sheet
-tacked to the timber wall, and a wanted poster stamped with the result over a navy halftone wash.
+The screens before and after a duel (the front screen, Play, Decks, the deck builder, the collection, Settings) are
+below deck on the same ship: one shell on the timber bulkhead. A pitch nameboard runs across the head; a sailcloth
+column down the left reads about the thing in hand (a deck's manifest, a card, the deck lists); the one card grid fills
+the right, the duel's own card hung on the timber with a tarred foot tag. The game-over poster is the ship's notice
+board: a wanted poster stamped with the result over a navy halftone wash.
 
 **Key Characteristics:**
 - One grid for the whole duel: six square cells of 157 points and a pile column of 78, 12-point gutters; what acts
@@ -201,6 +242,8 @@ tacked to the timber wall, and a wanted poster stamped with the result over a na
 - Three signs for three states of a card, never one frame for all.
 - One vermilion plank a screen, always at the right end of the notice by your Leader.
 - Painted pieces are the project's own rasters; planks, tags, plates and seals are drawn in code in the same flat hand.
+- One shell for every screen outside the duel: the nameboard, the column at the left, the head row and the grid, at
+  the same boxes on every screen; the grid's card is the duel's card.
 
 ## Colors
 
@@ -253,7 +296,8 @@ sailcloth 13, ochre on pitch 7.3); display and stamp lettering 3:1. Secondary te
 paint through a stencil, for every plank, tag, count and number.
 
 ### Hierarchy
-- **Display** (Fondamento 400, 48, 1): the start screen's title, once.
+- **Display** (Fondamento 400, 48, 1): reserved; no screen uses it now (the front screen's name sits in its nameboard).
+- **Title** (Fondamento 400, 32, 1): a screen's name in its nameboard, sea foam on pitch.
 - **Name** (Fondamento 400, 22, 1.2): a card's or Leader's name (inspector, start seats, poster).
 - **Headline** (Alegreya Sans 500, 22, 1.15): the prompt's question, balanced over at most two lines.
 - **Body** (Alegreya Sans 500, 17): fields, the game-over detail. **Small** (Alegreya Sans 500, 15, 1.3): prompt
@@ -306,7 +350,32 @@ hand's top line, so their tags clear the window's foot by 29 points, as the oppo
 
 **Spacing.** 4, 8, 12, 16, 24, 32, 48. Gutters are 12 between cells, 10 between rows, 16 at the margins.
 
+### The shell (the screens outside the duel)
+
+The same design canvas and fit as the duel (one point is one CSS pixel at 1440 x 900; the stage is scaled by fit), so a
+card is the same number of points on every screen. All boxes come from `shellBoxes()` in `app/src/layout.ts`:
+- **Nameboard:** 16 from the top and both sides, 56 tall.
+- **Body:** from 88 (16 under the nameboard) to 16 above the foot.
+- **Column:** the sailcloth sheet at the left of the body (x 16), full body height.
+- **Head row:** right of the column (16 apart), 40 tall, at the body's top: the filter row or the screen's planks.
+- **Grid:** 12 under the head row. Cells are the duel's card (112 x 157) with a 30-point foot strip 6 under the face:
+  112 x 193, 12 apart in a row and 10 between rows (pitch 124 x 203). The grid takes as many columns as fit beside a
+  column of at least 280; the column takes what is left, so the grid's last column ends exactly on the right margin.
+  The scrollbar (8 points, sailcloth shade with an ink edge) sits in the right margin.
+- **Play** mirrors the column: your decks at the left, the AI's in the same box at the right margin, the matchup sheet
+  full height between them. **The front screen** holds three door sheets in equal thirds of the body, margin to margin.
+
+| window | fit | canvas | column | grid columns | grid width |
+|---|---|---|---|---|---|
+| 1440 x 900 | 1.00 | 1440 x 900 | 288 | 9 | 1104 |
+| 1728 x 1117 | 1.20 | 1440 x 931 | 288 | 9 | 1104 |
+| 2560 x 1440 | 1.60 | 1600 x 900 | 324 | 10 | 1228 |
+
 ### Named Rules
+**The One Shell Rule.** Every screen outside the duel is built from the same boxes (nameboard, body, column, head row,
+grid); a screen fills them, it never moves them. Back is always the nameboard's left end; Esc first closes what is open
+on the screen (a question, a card view, the Leader choice), then goes back.
+
 **The Fixed Cell Rule.** A zone never moves or resizes; only its contents change. A DON!! keeps its place in the
 cost area; a rested card turns inside its own square cell.
 
@@ -376,9 +445,38 @@ One sailcloth sheet on the ship's timber, right of the table.
   types, the full text, the trigger and a pitch plate of its state now), a trash (with Close), revealed cards.
 - **Foot:** the seed and Leave game.
 
-### Start and game over
-- **Start:** a sailcloth sheet (784 wide) on the timber wall: title, the two Leaders at 150 x 210 with their names,
-  three labelled fields, Quit then Start the duel.
+### The screens outside the duel
+- **Nameboard:** a tarred board with four brass nails, 2-point ink edge: Back (a secondary plank) at its left end, the
+  screen's name (Title), a note in small sea foam where a screen reports (Not saved, Saved as a draft), and the screen's
+  planks at its right end, the one vermilion plank last. **A question a screen asks** (Delete? Leave without saving?
+  Rename) takes the nameboard: the name gives way to the question in body sea foam, the answers sit at the right end,
+  no first and yes last as the vermilion plank; Esc answers no.
+- **Grid cell:** the face (112 x 157, 5-point radius, a soft drop, lifts 2 under the pointer, ochre focus ring) and
+  its foot strip. Collection: the card number on a tarred tag (vermilion deep when banned). Builder: a 30-point minus
+  plank, the in-deck tag (count in ochre, the copy limit in foam; vermilion deep when the engine names the card in a
+  problem) and a plus plank that stops at the copy limit. Decks: the copies tag (LEADER for the Leader). The card read
+  in the column wears a sailcloth ring inside an ink edge, drawn inside the face so nothing is clipped.
+- **Deck row:** 78 tall: the Leader's thumbnail (50 x 70), the name (body), the Leader and colours (small, 78% ink),
+  the verdict tag and the card count (label). The deck picked wears the duel's picked sign: a 3-point ink outline and
+  the red tack on the thumbnail.
+- **Verdict:** the engine's check_deck, never the client's. On the builder's manifest it is a stamp (112 x 41, turned
+  6 degrees): LEGAL on the victory stamp in teal deep, DRAFT on the ink stamp; it presses in (scale 1.35 to 1 with a
+  fade, 200 ms) when the verdict flips; under reduced motion it simply appears. Beside it the size ("50 of 50 cards"), under it the
+  engine's problems numbered in vermilion deep, and the cards they name marked in the list and the grid. In a deck row
+  it is a tag: LEGAL in ochre on pitch, DRAFT in ink inside an ink outline on sailcloth.
+- **Filter row (head):** the words field, six colour seals (30 across, ink edge: off is sailcloth with a 5-point ring of
+  the card colour, on is filled with it), category, cost, set and sort selects (small type), and the count tag
+  ("Cards 534 of 2,969", 40 tall) at the right end.
+- **Card view:** the duel inspector's reading on the column: the face at the column's width, the name, the stencilled
+  line of numbers, types, the text, the trigger, then the set, rarity and copy limit; "On the banned list" in
+  vermilion deep.
+- **Manifest (deck builder column):** the name field; the Leader (72 x 101) with colours, Life, DON!! and Change
+  Leader; the verdict; the cards in cost order (a pitch cost seal, the name, the count, minus and plus planks 26
+  across); the cost curve at the foot (costs 0 to 10, pitch bars up to 48 tall, the count over each, the cost under an
+  ink rule).
+- **Front screen:** three door sheets: the faces each door leads to at 150 x 210 (Play: your Leader and the AI's
+  tilted 4 degrees apart; Decks: the Leader saved last or an empty slot; Collection: three Characters fanned), the
+  plank (Play is the vermilion one), one fact line in small 78% ink.
 - **Game over:** a navy halftone wash over the table; the wanted poster (400 x 525) with the winner's Leader in its
   window and name band; a stamp across it (YOU WIN, YOU LOSE, DRAW); the detail line; Back to start, Quit, Rematch.
 
@@ -396,6 +494,7 @@ alpha move on the canvas; a frame is drawn only when something changed; any clic
 - **Do** keep one vermilion plank, at the right end of the notice, and name in the hint what a click does.
 - **Do** give every read thing a pale sheet and ink text, every count a pitch tag.
 - **Do** keep text at 4.5:1 or better, measured, and stick to the six type sizes.
+- **Do** build every screen outside the duel from the shell's boxes, and show the engine's verdict, never the client's.
 
 ### Don't:
 - **Don't** draw a line across either end's face, or outline text to make it readable.
@@ -403,3 +502,4 @@ alpha move on the canvas; a frame is drawn only when something changed; any clic
 - **Don't** put a second vermilion plank on a screen, or use red for anything that is not paint or wax.
 - **Don't** letterbox the window, open anything over a card, or let cards grow past fit 1.7 (190 wide).
 - **Don't** put a small label above a heading (a kicker); fold it into the line under the name.
+- **Don't** open a dialog over a screen: a question takes the nameboard, a card view or a pane takes the column.
