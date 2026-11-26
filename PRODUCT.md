@@ -42,6 +42,8 @@ Trigger, active, rested). Short labels. No jokes in controls.
 ## Constraints
 
 - The rules, legal choices and AI come from the engine (engine/PROTOCOL.md): the client never decides what is legal.
-- Card faces are the official images, shown unaltered.
+- Card faces are the official card images. The official card list stamps most of them "SAMPLE": the client shows a
+  clean scan where one exists, else the stamped image with the stamp painted out and the result reviewed by eye, else
+  (21 cards, lettering the cleaning garbled) the stamped image. Nothing else on a face is changed.
 - The typefaces are Fondamento (names and headings), Stardos Stencil (numbers and labels) and Alegreya Sans (reading
   text), all under the OFL. The painted pieces (timber, planks, tags, posters, rope) are the project's own.
