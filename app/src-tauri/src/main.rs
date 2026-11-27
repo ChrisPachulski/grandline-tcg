@@ -64,8 +64,15 @@ fn env_or(name: &str, fallback: PathBuf) -> String {
 // Defaults built from the home folder; the saved file overrides them, the environment overrides both.
 fn load_settings(home: &Path, path: &Path) -> Settings {
     let project = home.join("grandline-game");
+    // The first interpreter that exists: the engine needs Python 3.10 or newer, which the system one is not.
+    let pythons = [
+        home.join("anaconda3").join("bin").join("python3"),
+        PathBuf::from("/opt/homebrew/bin/python3"),
+        PathBuf::from("/usr/local/bin/python3"),
+    ];
+    let python = pythons.iter().find(|p| p.exists()).unwrap_or(&pythons[0]);
     let mut s = Settings {
-        python: home.join("anaconda3").join("bin").join("python3").to_string_lossy().into_owned(),
+        python: python.to_string_lossy().into_owned(),
         engine: project.join("engine").join("serve.py").to_string_lossy().into_owned(),
         cards: project.join("assets").join("cards").to_string_lossy().into_owned(),
         editable: true,

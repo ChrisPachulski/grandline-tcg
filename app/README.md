@@ -27,7 +27,7 @@ Settings (front screen, "Settings"; saved to `~/Library/Application Support/dev.
 
 | setting | default (built from the home folder at run time) | environment override |
 |---|---|---|
-| Python | `~/anaconda3/bin/python3` | `GRANDLINE_PYTHON` |
+| Python | the first that exists of `~/anaconda3/bin/python3`, `/opt/homebrew/bin/python3`, `/usr/local/bin/python3` (the engine needs 3.10 or newer) | `GRANDLINE_PYTHON` |
 | Engine | `~/grandline-game/engine/serve.py` | `GRANDLINE_ENGINE` |
 | Card images folder | `~/grandline-game/assets/cards` (`<card number>.jpg`) | `GRANDLINE_CARDS` |
 
@@ -267,6 +267,13 @@ the pointer) and `audit-<w>x<h>.json` (every card's box against the notice, the 
 width; how much of the hand shows; the notice's worst overflow over the game), and plays three coverage-deck games
 at 1440 x 900 to check that the notice holds every kind of question (`notice-fit-1440x900.json`). Without
 `GL_SHOTS` the spec is skipped, so `npm run test:e2e` runs only the duel tests.
+
+## The two Macs
+
+One build runs natively on both: `npm run tauri build -- --target universal-apple-darwin` (x86_64 and arm64 in one
+app). Both Macs share one Desktop through iCloud, so a copy also sits in `~/Applications` on each, which iCloud does
+not touch. A second Mac needs the project's `engine/` and `assets/cards/` under `~/grandline-game` (about 700 MB,
+copied with rsync) and a Python 3.10 or newer; it needs no Node, Rust or build.
 
 ## Installed
 
