@@ -11,7 +11,8 @@ the wire each is one line) and a few are trimmed where marked.
   stdout, UTF-8, one JSON object per line, each line ended by `\n`.
 - Every request is an object with `"op"` (the request name) and `"id"` (any JSON string or number; the reply repeats
   it). Requests are answered one at a time, in the order sent: exactly one reply line per non-blank request line.
-- The engine never writes an unsolicited line. Logs go to stderr. Its startup self-checks take about 6 seconds before
+- The engine writes an unsolicited line only as a notification (a line with `"notify"` and no `"id"`, see "A table
+  on the network"); with no table open and one client it never does. Logs go to stderr. Its startup self-checks take about 6 seconds before
   the first reply; requests sent meanwhile wait in the pipe.
 - Closing stdin ends the process with exit code 0. One process holds any number of games, each named by `"game"`.
 - Reply envelope: `{"id": <id>, "ok": true, "result": {...}}` or `{"id": <id>, "ok": false, "error": {"code": <code>,
@@ -28,6 +29,7 @@ Error codes (the message is for people, the code is for programs):
 | `game_over` | an `act` or `try` after the game ended |
 | `not_your_decision` | the seat is not the one deciding now |
 | `illegal_deck` | `start` with `check_decks` and a deck that breaks a deck rule (the message lists every reason) |
+| `not_allowed` | a guest's connection asked a host's request, another game or another seat. Also: a second guest, or `sit` with no table |
 | `stale_decision` | `decision` was sent and is not the current decision number |
 | `bad_choice` | `choice` is not one of the listed numbers |
 | `illegal_choice` | an `answer` the rules do not allow now |
@@ -230,6 +232,45 @@ are checked, which the tests use to play decks built to reach one effect.
 {"id":4,"op":"start","decks":["ST-01","ST-02"],"seats":["human","ai"],"seed":7}
 {"id":4,"ok":true,"result":{"game":"g1","seed":7,"seats":["human","ai"],"first_seat":1,"seq":1}}
 ```
+
+### A table on the network: open_table, sit, start_table, leave, close_table, table
+Two people play on two machines through the host's engine. The host's own connection (stdin and stdout) may ask
+anything. A guest connects to the table's TCP port and speaks the same JSON lines, but its connection is held to its
+seat: it may ask only `hello`, `card_list`, `cards`, `decks`, `check_deck`, `table`, `sit`, `leave` and, for
+the table's game and seat 2 only, `view`, `decision`, `act`, `try` and `events`. Anything else is `not_allowed`.
+The host is seat 1, the guest seat 2. Nothing checks who sits: whoever reaches the port may sit, one guest at a time.
+
+| request | who | what |
+|---|---|---|
+| `open_table` | host | `name`, `deck` (must be legal), `port` (default 47474; any free port when it is taken; 0: any free port), `local`: true listens on this machine only (tests). Closes a table already open. |
+| `sit` | guest | `name`, `deck` (must be legal). A guest whose connection dropped sits again and keeps the game in progress and its deck. |
+| `start_table` | host | starts the game, or starts again: both decks are checked, `seed` optional, `first`: 1, 2 or absent (a rolled seat chooses). |
+| `leave` | guest | leaves the seat; a game in progress stays for it to come back to. Closing the connection does the same. |
+| `close_table` | host | stops listening, tells the guest, drops its connection and the table's game. The host's connection ending does the same. |
+| `table` | either | the table as it is now. |
+
+Every one of them replies with the table: `{"open": true, "port", "addresses": [this machine's addresses and name],
+"game": id or null, "host": {"name", "leader"}, "guest": {"name", "leader", "connected"} or null}`, or
+`{"open": false}`. `sit` adds `"seat": 2`; `start_table` replies as `start` does plus `"seat": 1` and `"table"`.
+
+**Notifications.** A connection also receives lines that answer no request: they carry `notify` and no `id`.
+
+| line | sent to | when |
+|---|---|---|
+| `{"notify":"table","table":{...}}` | the other side | a guest sat down, left or dropped, or the table closed |
+| `{"notify":"started","game":"g1","seat":2,"table":{...}}` | the guest | the host started the table's game |
+| `{"notify":"changed","game":"g1","seq":12}` | every other connection in that game | a request moved the game on (ask `events` since your last `seq`, then `decision`) |
+
+A client must skip a line it does not understand. One guest connection as captured by the engine's self-check:
+```json
+{"id":42,"op":"sit","name":"Guest","deck":"ST-02"}
+{"id":42,"ok":true,"result":{"open":true,"port":49888,"addresses":["192.168.1.20","deathstar.local"],"game":null,"host":{"name":"Host","leader":"ST01-001"},"guest":{"name":"Guest","leader":"ST02-001","connected":true},"seat":2}}
+{"notify":"started","game":"g1","seat":2,"table":{"open":true,"port":49888,"addresses":["192.168.1.20","deathstar.local"],"game":"g1","host":{"name":"Host","leader":"ST01-001"},"guest":{"name":"Guest","leader":"ST02-001","connected":true}}}
+{"notify":"changed","game":"g1","seq":1}
+{"id":45,"op":"decision","game":"g1","seat":1}
+{"id":45,"ok":false,"error":{"code":"not_allowed","message":"a guest plays seat 2 of the table's game and no other"}}
+```
+(The addresses above are examples; the rest is as the self-check saw it.)
 
 ### view
 The table as one seat may see it (section 4).
@@ -1032,7 +1073,8 @@ Captured examples (`card_moved:hidden` and `cards_looked_at:theirs` are the same
 ## 8. Not covered yet
 
 - Saving, loading or replaying a game from a file; undo; concede; rematch; time limits.
-- Two clients on separate processes or machines: one process serves both seats, with no authentication.
+- Any check of who sits at a table, more than one guest, watching a game, and a guest whose
+  connection stalls without closing (the host's engine waits on it while it writes to it).
 - Which effect caused a move or a K.O. (`card_moved` has a `reason`, not the causing card).
 - The words of an option the card prints inline ("K.O. or rest", "the top or bottom"), or of a second choice inside
   one ability: `mode_texts` is null there and a client can only number the options.
