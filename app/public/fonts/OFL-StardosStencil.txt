@@ -1,5 +1,5 @@
-Copyright (c) 2011 by vernon adams.
-(as embedded in StardosStencil-Bold.ttf, name table record 0; its license URL, record 14, is http://scripts.sil.org/OFL)
+Copyright (c) 2011 by vernon adams (vern@newtypography.co.uk),
+with Reserved Font Names "Stardos" and "Stardos Stencil".
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:
