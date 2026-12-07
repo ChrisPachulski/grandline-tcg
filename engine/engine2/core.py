@@ -10,6 +10,7 @@ The registries below are the extension points; ops.py, game.py and any engine2/e
 
 import importlib.util
 import json
+import os
 import random
 import sys
 from collections.abc import Callable
@@ -18,7 +19,8 @@ from pathlib import Path
 from types import ModuleType
 
 ROOT = Path(__file__).resolve().parents[1]                                     # engine/ (holds data/, cards/)
-CARD_FILE = ROOT / "data" / "corpus" / "cards.json"                            # every card number (corpus B7)
+DATA_DIR = Path(os.environ.get("GRANDLINE_DATA") or ROOT.parent / "data")      # fetched card data (tools/fetch_cards.py)
+CARD_FILE = DATA_DIR / "cards.json"                                            # every card number (corpus B7)
 DECK_FILE = ROOT / "data" / "decks.json"
 # each card as the self-checks and scenario tests last passed on it, written by suite.py (core.SELF_CHECK, D38)
 CHECK_FILE = Path(__file__).resolve().parent / "check_cards.json"

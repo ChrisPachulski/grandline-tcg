@@ -25,17 +25,18 @@ stderr goes to `~/Library/Logs/dev.grandline.client/engine.log`.
 
 Settings (front screen, "Settings"; saved to `~/Library/Application Support/dev.grandline.client/settings.json`):
 
-| setting | default (built from the home folder at run time) | environment override |
+| setting | default (built at run time; *project* is the first folder above the app holding `engine/serve.py`, else `~/grandline-game`) | environment override |
 |---|---|---|
 | Python | the first that exists of `~/anaconda3/bin/python3`, `/opt/homebrew/bin/python3`, `/usr/local/bin/python3` (the engine needs 3.10 or newer) | `GRANDLINE_PYTHON` |
-| Engine | `~/grandline-game/engine/serve.py` | `GRANDLINE_ENGINE` |
-| Card images folder | `~/grandline-game/assets/cards` (`<card number>.jpg`) | `GRANDLINE_CARDS` |
+| Engine | *project*`/engine/serve.py` | `GRANDLINE_ENGINE` |
+| Card images folder | *project*`/data/cards` (`<card number>.jpg`) | `GRANDLINE_CARDS` |
 
 Saving restarts the engine with the new paths and reloads the screen (a game in progress is dropped). A face missing from
 the folder is drawn as a plain card with its name and number. The folder holds every card's face and, in `thumbs/`,
-a 300-wide copy for grids (`cards://localhost/thumbs/<card number>.jpg`): `~/anaconda3/bin/python3 tools/import_faces.py`
-(from the project folder) makes both from the art library named in `tools/faces_source.txt` or `GRANDLINE_ART`, and
-keeps files already made. Only the ST-01 and ST-02 faces and `DON.jpg` are in git.
+a 300-wide copy for grids (`cards://localhost/thumbs/<card number>.jpg`): `python3 tools/fetch_cards.py` (from the
+project folder) fetches both from the official card list, with the card data the engine needs (../README.md). None of
+it is in git. Until the card data is fetched the engine answers `no_card_data` and the front screen says "Fetch card
+data first".
 
 The player's saved decks are one JSON file beside the settings (`decks.json`; `GRANDLINE_DECKS` names another). The
 browser bridge keeps its own under its temporary folder (`--decks FILE` names another), so each bridge run starts
@@ -272,8 +273,8 @@ at 1440 x 900 to check that the notice holds every kind of question (`notice-fit
 
 One build runs natively on both: `npm run tauri build -- --target universal-apple-darwin` (x86_64 and arm64 in one
 app). Both Macs share one Desktop through iCloud, so a copy also sits in `~/Applications` on each, which iCloud does
-not touch. A second Mac needs the project's `engine/` and `assets/cards/` under `~/grandline-game` (about 700 MB,
-copied with rsync) and a Python 3.10 or newer; it needs no Node, Rust or build.
+not touch. A second Mac needs the project's `engine/` and `tools/` under `~/grandline-game`, a Python 3.10 or newer, and
+its own run of `tools/fetch_cards.py` there; it needs no Node, Rust or build.
 
 ## Installed
 

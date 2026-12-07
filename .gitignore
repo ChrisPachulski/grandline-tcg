@@ -9,4 +9,5 @@ app/shots/**/*.png
 implementation-notes.md
 trial/SPEC.md
 assets/cards/*
+/data/
 tools/faces_source.txt

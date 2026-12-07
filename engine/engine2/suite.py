@@ -27,7 +27,7 @@ from engine2 import core, game, scenario
 
 SERVER_DIR = Path(__file__).resolve().parents[1]
 PLAYABLE_FILE = SERVER_DIR / "playable.json"
-CENSUS_FILE = core.SPEC_DIR / "census.json"              # residue class and text_hash per card
+CENSUS_FILE = core.DATA_DIR / "census.json"              # residue class and text_hash per card (fetched data)
 PROPERTY_FILE = core.SPEC_DIR / "property_results.json"  # effects-verify: {number: {pass, tests, failed}}
 SCHEMA = json.loads((core.SPEC_DIR / "schema.json").read_text(encoding="utf-8"))["$defs"]
 SCENARIOS = scenario.SCENARIOS
@@ -49,6 +49,9 @@ FROZEN_NOTE = ("written by engine2/suite.py after a green run: each card's engin
                "or a row field changed), its line is kept and the checks and other cards' tests run on it "
                "(core.SELF_CHECK, D38); delete that line once the checks naming the card are rewritten for its new "
                "text.")
+TEXT_KEYS = ("name", "effect", "trigger")       # printed text: check_cards.json ships, the text is fetched
+SPEC_TEXT_KEYS = ("name", "notes")              # a record's copies of it
+ABILITY_TEXT_KEYS = ("text", "note", "notes")   # and its abilities' (tools/make_public.py strips the same)
 SMOKE_DECK = sorted((n for n in SLICE if core.CARDS[n]["category"] != "leader"), key=lambda n: (n[-3:], n))
 
 ###############
@@ -383,12 +386,28 @@ def smoke_all() -> dict[str, tuple[list[str], set[str]]]:
     return out
 
 
+def without_keys(value: object, keys: tuple[str, ...]) -> object:
+    """value with every dict key in keys removed, at any depth."""
+    if isinstance(value, dict):
+        return {k: without_keys(v, keys) for k, v in value.items() if k not in keys}
+    return [without_keys(v, keys) for v in value] if isinstance(value, list) else value
+
+
+def without_text(entry: dict) -> dict:
+    """A check_cards.json entry without printed card text (row name, effect, trigger; record name, notes, and each
+    ability's text and notes)."""
+    spec = entry["spec"]
+    return {"text_hash": entry["text_hash"], "card": {k: v for k, v in entry["card"].items() if k not in TEXT_KEYS},
+            "spec": None if spec is None else {k: without_keys(v, ABILITY_TEXT_KEYS) if k == "abilities" else v
+                                               for k, v in spec.items() if k not in SPEC_TEXT_KEYS}}
+
+
 def frozen_next(frozen: dict[str, dict], cards: dict[str, dict], specs: dict[str, dict],
                 hashes: dict[str, str]) -> dict[str, dict]:
     """check_cards.json after a green run: a moved card keeps its frozen entry, every other card as it plays now."""
-    return {n: frozen[n] if n in frozen and (hashes[n] != frozen[n]["text_hash"]
-                                             or core.row_moved(cards[n], frozen[n]["card"]))
-            else {"text_hash": hashes[n], "card": cards[n], "spec": specs.get(n)}
+    return {n: without_text(frozen[n] if n in frozen and (hashes[n] != frozen[n]["text_hash"]
+                                                          or core.row_moved(cards[n], frozen[n]["card"]))
+                            else {"text_hash": hashes[n], "card": cards[n], "spec": specs.get(n)})
             for n in sorted(hashes) if n in cards}
 
 
@@ -507,8 +526,8 @@ refuse_import()
 CENSUS_ROWS = {r["number"]: r for r in json.loads(CENSUS_FILE.read_text(encoding="utf-8"))["per_card"]}
 BEHIND = census_behind(CENSUS_ROWS)
 if BEHIND:
-    print(f"FAILED: census.json is behind the corpus for {len(BEHIND)} cards ({BEHIND[:10]}); run census.py and "
-          f"property_tests.py first. Nothing written.")
+    print(f"FAILED: census.json is behind the corpus for {len(BEHIND)} cards ({BEHIND[:10]}); run "
+          f"tools/fetch_cards.py (it rebuilds census.json from the fetched text) first. Nothing written.")
     sys.exit(1)
 TESTS = own_tests(core.SPECS)                                 # the loaded record's tests: a later agent record wins
 PILOT_NUMS = {s["number"] for s in scenario.loaded_pilots()}  # a pilot an agent record overrides runs as agent

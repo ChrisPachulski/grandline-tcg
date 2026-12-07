@@ -25,7 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # bare run: OP/ser
 from engine2 import ai, core, ext_custom, ext_vocab, game, ops
 
 SCHEMA = json.loads((core.SPEC_DIR / "schema.json").read_text(encoding="utf-8"))
-CENSUS = json.loads((core.SPEC_DIR / "census.json").read_text(encoding="utf-8"))
+CENSUS = json.loads((core.DATA_DIR / "census.json").read_text(encoding="utf-8"))
 CENSUS_STATUS = CENSUS["status"]
 SLICE_NUMS = tuple(f"ST0{deck}-{n:03d}" for deck in (1, 2) for n in range(1, 18))  # the cards the checks below name
 # sha1 of the slice cards' census text_hash values joined by spaces, 2026-10-25 (no errata on them yet)

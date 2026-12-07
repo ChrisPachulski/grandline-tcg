@@ -22,7 +22,7 @@ const PORT = Number(arg("port", process.env.GRANDLINE_BRIDGE_PORT ?? "1430"));
 const SETTINGS = {
   python: arg("python", process.env.GRANDLINE_PYTHON ?? join(homedir(), "anaconda3", "bin", "python3")),
   engine: arg("engine", process.env.GRANDLINE_ENGINE ?? resolve(APP, "..", "engine", "serve.py")),
-  cards: arg("cards", process.env.GRANDLINE_CARDS ?? join(homedir(), "grandline-game", "assets", "cards")),
+  cards: arg("cards", process.env.GRANDLINE_CARDS ?? resolve(APP, "..", "data", "cards")),
 };
 const DIST = arg("dist", join(APP, "dist"));
 // One folder per port for the engines' stderr, removed when the bridge stops.

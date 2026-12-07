@@ -2,12 +2,14 @@
 clauses matched against templates whose output is a schema.json v1 step, and build_census, the census of a card list
 (counts, coverage, residue classes, irregulars, unknown header tags, "Then," folds). census.py runs it on the corpus
 and writes census.json and compiled_specs.json; property_tests.py reads its templates. The self-check compiles the
-frozen text of compiler_fixtures.json, which no corpus update changes (phase 18 rule 2).
+fixture cards of compiler_fixtures.json: made-up rows, and real cards pinned by text_hash (read from the fetched card
+data, the check skipped after an errata moves one; phase 18 rule 2).
 """
 
 import collections
 import hashlib
 import json
+import os
 import re
 from pathlib import Path
 
@@ -15,8 +17,10 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ONEPIECE = HERE.parent.parent
-CORPUS = ONEPIECE / "data" / "corpus" / "cards.json"
-FIXTURE_FILE = HERE / "compiler_fixtures.json"  # frozen card text for the self-check
+DATA_DIR = Path(os.environ.get("GRANDLINE_DATA") or ONEPIECE.parent / "data")  # fetched data, as core.DATA_DIR
+CORPUS = DATA_DIR / "cards.json"
+FIXTURE_FILE = HERE / "compiler_fixtures.json"  # the self-check's cards: made-up rows, pins of real ones
+FIXTURE_KEYS = ("number", "name", "category", "colors", "effect", "trigger")
 
 KEYWORDS = ("Rush: Character", "Rush", "Blocker", "Double Attack", "Banish", "Unblockable")
 TIMING_TAGS = {"On Play": "on_play", "When Attacking": "when_attacking", "On K.O.": "on_ko", "On Block": "on_block",
@@ -52,7 +56,7 @@ def with_text(cards: list[dict]) -> list[dict]:
 
 
 def load_cards(path: Path = CORPUS) -> list[dict]:
-    """Corpus cards (data/corpus/cards.json by default) with their normalised text."""
+    """Corpus cards (the fetched data/cards.json by default) with their normalised text."""
     return with_text(json.loads(path.read_text(encoding="utf-8")))
 
 
@@ -1231,7 +1235,7 @@ def split_lines(text: str) -> list[str]:
 
 
 def split_cost(body: str) -> tuple[str | None, str]:
-    """'You may trash 1 card from your hand: Draw 2 cards.' -> (cost text, effect text)."""
+    """'<cost>: <effect>' (a 'You may ...' or DON!! -n cost, a colon, the rest) -> (cost text, effect text)."""
     m = re.match(r"^(?P<cost>(?:DON!! -\d+|You may [^:]+?|[^:]*?DON!! -\d+[^:]*?))\s*:\s+(?P<rest>.*)$", body, re.S)
     if m and not m["cost"].lower().endswith(("choose one", "chooses one")) and "\n" not in m["cost"]:
         return m["cost"], m["rest"]
@@ -1677,63 +1681,81 @@ def summarise(per_card: list[dict], hit_cards: dict, hit_total: collections.Coun
 
 ############### self-check: the frozen fixture text through the compiler and the census (no corpus read)
 
-CARDS = with_text(json.loads(FIXTURE_FILE.read_text(encoding="utf-8"))["cards"])
-CENSUS, SPECS = build_census(CARDS)
-BY_NUM = {c["number"]: c for c in CARDS}
-SLICE = {n: card_abilities(BY_NUM[n]) for n in ("ST01-011", "ST02-005", "ST01-015", "ST02-007", "OP01-016",
-                                                  "ST01-012", "OP05-032", "OP15-058")}
-assert SLICE["ST01-011"][0][0]["timing"] == "on_play" and SLICE["ST01-011"][0][0]["steps"][0]["op"] == "don_give"
-DRAKE, JAMBE = card_abilities(BY_NUM["ST02-014"])[0][0], card_abilities(BY_NUM["ST01-016"])[0][1]
-assert DRAKE["modifiers"][0]["target"]["cat"] == ["leader", "character"] and "all_of" not in DRAKE["modifiers"][0]["target"]
-assert JAMBE["steps"][0]["target"]["keyword"] == "Blocker" and "names" not in JAMBE["steps"][0]["target"]
-assert {c["number"] for c in CENSUS["irregular_cards"]} == {"OP03-040", "OP15-022", "P-117", "OP13-079", "OP05-119",
-                                                          "OP13-003", "OP09-022", "OP08-043"}
-assert SLICE["ST02-005"][0][0]["steps"][0] == {"op": "ko", "target": {"up_to": 1, "side": "opponent", "rested": True,
-                                                                       "cat": ["character"], "cost": ["<=", 3]}}
-assert SLICE["ST01-015"][0][0]["kind"] == "main" and SLICE["ST01-015"][0][1]["kind"] == "trigger"
-assert [s["op"] for s in SLICE["ST01-012"][0][1]["steps"]] == ["restrict"] and not SLICE["ST01-012"][2]
-assert SLICE["OP01-016"][0][0]["steps"][1]["target"]["not_names"] == ["Nami"]
-assert SLICE["OP05-032"][0][1]["kind"] == "replacement" and SLICE["OP05-032"][0][1]["once_per_turn"]
-assert SLICE["OP15-058"][0][0]["rule"] == {"op": "don_deck_size", "n": 6}
-assert CENSUS["cards"] == len(CARDS) == sum(CENSUS["status"].values())
-assert [c["number"] for c in CENSUS["per_card"] if c["status"] == "vanilla"] == ["ZZ00-001"], CENSUS["status"]
-assert CENSUS["unknown_tags"] == {"Sea Current": ["ZZ00-002"]}, "a new header tag is reported, never peeled"
-assert "ZZ00-002" not in {s["number"] for s in SPECS}, "a line with a new tag stays residue"
-assert not CENSUS["text_gap_cards"], CENSUS["text_gap_cards"]
-# normalise() pinned: a change here makes every pilot and agent record stale at once (specs.py holds them back)
-assert [text_hash(BY_NUM[n]) for n in ("ST01-011", "ST02-007", "EB01-002", "OP05-032")] == [
-    "f759c93900b7", "8cfe185592b3", "7372b5e0af3b", "97d9b9ab8c57"], "normalise() or text_hash() changed"
-assert "<Slash> attribute" in BY_NUM["OP03-032"]["effect_n"] and "\n[On Your" in BY_NUM["EB01-002"]["effect_n"]
-BONNEY = card_abilities(BY_NUM["EB03-017"])[0][0]["steps"]
-assert [s["op"] for s in BONNEY] == ["if"] and [s["op"] for s in BONNEY[0]["then"]] == ["set_active", "restrict"]
-assert {"EB03-017", "OP06-116", "OP14-078", "OP14-112", "OP13-102"} <= set(CENSUS["then_fold_cards"])
-assert all(s["text_hash"] and s["abilities"] for s in SPECS)
-SPEC_BY = {s["number"]: s for s in SPECS}
-assert SPEC_BY["OP01-091"]["abilities"][0]["conditions"][1] == {"op": "count", "side": "you", "zone": "don_field",
-                                                               "cmp": "==", "n": 10}, "10 DON!! is a count of 10"
-assert SPEC_BY["OP02-102"]["abilities"][0]["modifiers"][0]["by"] == "effect", "'by effects' is any effect"
-SANJI_OR = SPEC_BY["OP03-112"]["abilities"][0]["steps"][1]["target"]
-assert [sorted(p) for p in SANJI_OR["any_of"]] == [["names", "not_names"], ["not_names", "types"]], SANJI_OR
-assert SANJI_OR["zone"] == "looked" and SANJI_OR["up_to"] == 1, "a union picked among the looked-at cards"
-assert "OP09-081" not in SPEC_BY, "'[On Play] effects' is not a card name"
-STEP0 = {n: SPEC_BY[n]["abilities"][k]["steps"][0] for n, k in (("OP15-026", 1), ("EB01-050", 0), ("ST12-003", 0),
-                                                                 ("OP03-001", 0), ("OP14-060", 0), ("ST01-011", 0))}
-assert STEP0["OP15-026"]["up_to"] and STEP0["EB01-050"]["then"][0]["up_to"], "a printed 'up to' is kept (w06)"
-assert SPEC_BY["OP15-106"]["abilities"][0]["steps"][1]["target"] == {
-    "up_to": 1, "colors": ["Yellow"], "cat": ["character", "stage"], "cost": ["<=", 2]}, "one noun, two categories"
-assert "n" not in SPEC_BY["OP12-006"]["abilities"][0]["steps"][1]["target"], "a union holds one quantity"
-assert all(p["cost"] == ["<=", 4] for p in STEP0["ST12-003"]["then"][0]["target"]["any_of"]), "shared noun filters"
-assert SPEC_BY["P-007"]["abilities"][0]["modifiers"][0]["by_filter"] == {"attribute": ["Strike"],
-                                                                         "cat": ["leader", "character"]}
-assert [c["op"] for c in SPEC_BY["ST14-006"]["abilities"][1]["steps"][0]["cond"]] == ["count", "exists"]
-assert [m["amount"]["mul"] for m in SPEC_BY["EB04-048"]["abilities"][0]["modifiers"]] == [1000, 2], "both scale"
-assert STEP0["OP03-001"]["as"] == "trashed" and SPEC_BY["OP03-001"]["abilities"][0]["steps"][1]["amount"]["count"] == {
-    "var": "trashed"}, "'for every card trashed' counts the step's cards; 'paid' is a cost's"
-assert SPEC_BY["OP02-026"]["abilities"][0]["event"]["by"] == "from_hand", "'play ... from your hand' is where from"
-assert STEP0["OP14-060"]["target"]["any_of"][0] == {"ref": "your_leader"}, "the type filters the Characters only"
-assert STEP0["ST01-011"]["to"]["n"] == 1 and "up_to" not in STEP0["ST01-011"]["to"], "'1 of your Characters': exactly 1"
-MONET = SPEC_BY["EB05-007"]["abilities"][0]["cost"][0]["target"]
-assert MONET["n"] == 3 and "up_to_total" not in MONET and len(MONET["any_of"]) == 2, "'a total of 3' is exactly 3"
-print(f"compiler: self-check ok on {CENSUS['cards']} frozen fixture cards (status {CENSUS['status']}, "
-      f"irregular {len(CENSUS['irregular_cards'])}, then-folds {len(CENSUS['then_fold_cards'])}, unknown tags "
-      f"{CENSUS['unknown_tags']}); text_hash pinned on 4 cards")
+def fixture_cards(fixture: dict, corpus: Path) -> list[dict] | None:
+    """The self-check's cards: the fixture's rows, each pinned card missing there taken from the fetched corpus while
+    its text still hashes to its pin; None without the corpus or after an errata on a pinned card (check skipped)."""
+    rows = {c["number"]: c for c in fixture["cards"]}
+    pins = fixture.get("pins", {})
+    if any(n not in rows for n in pins) and corpus.is_file():
+        live = {c["number"]: c for c in json.loads(corpus.read_text(encoding="utf-8")) if c["number"] in pins}
+        rows = {**{n: live[n] for n in pins if n in live}, **rows}
+    cards = with_text([{k: c.get(k) for k in FIXTURE_KEYS} for c in rows.values()])
+    ok = all(n in rows for n in pins) and all(text_hash(c) == pins[c["number"]] for c in cards if c["number"] in pins)
+    return cards if ok else None
+
+
+FIXTURE_CARDS = fixture_cards(json.loads(FIXTURE_FILE.read_text(encoding="utf-8")), CORPUS)
+if FIXTURE_CARDS is None:
+    print("compiler: WARNING self-check skipped: the fixture cards are not all in the fetched card data with the text "
+          "they were pinned on (fetch every series with tools/fetch_cards.py; an errata on one moves its pin)")
+else:
+    CARDS = FIXTURE_CARDS
+    CENSUS, SPECS = build_census(CARDS)
+    BY_NUM = {c["number"]: c for c in CARDS}
+    SLICE = {n: card_abilities(BY_NUM[n]) for n in ("ST01-011", "ST02-005", "ST01-015", "ST02-007", "OP01-016",
+                                                      "ST01-012", "OP05-032", "OP15-058")}
+    assert SLICE["ST01-011"][0][0]["timing"] == "on_play" and SLICE["ST01-011"][0][0]["steps"][0]["op"] == "don_give"
+    DRAKE, JAMBE = card_abilities(BY_NUM["ST02-014"])[0][0], card_abilities(BY_NUM["ST01-016"])[0][1]
+    assert DRAKE["modifiers"][0]["target"]["cat"] == ["leader", "character"] and "all_of" not in DRAKE["modifiers"][0]["target"]
+    assert JAMBE["steps"][0]["target"]["keyword"] == "Blocker" and "names" not in JAMBE["steps"][0]["target"]
+    assert {c["number"] for c in CENSUS["irregular_cards"]} == {"OP03-040", "OP15-022", "P-117", "OP13-079", "OP05-119",
+                                                              "OP13-003", "OP09-022", "OP08-043"}
+    assert SLICE["ST02-005"][0][0]["steps"][0] == {"op": "ko", "target": {"up_to": 1, "side": "opponent", "rested": True,
+                                                                           "cat": ["character"], "cost": ["<=", 3]}}
+    assert SLICE["ST01-015"][0][0]["kind"] == "main" and SLICE["ST01-015"][0][1]["kind"] == "trigger"
+    assert [s["op"] for s in SLICE["ST01-012"][0][1]["steps"]] == ["restrict"] and not SLICE["ST01-012"][2]
+    assert SLICE["OP01-016"][0][0]["steps"][1]["target"]["not_names"] == ["Nami"]
+    assert SLICE["OP05-032"][0][1]["kind"] == "replacement" and SLICE["OP05-032"][0][1]["once_per_turn"]
+    assert SLICE["OP15-058"][0][0]["rule"] == {"op": "don_deck_size", "n": 6}
+    assert CENSUS["cards"] == len(CARDS) == sum(CENSUS["status"].values())
+    assert [c["number"] for c in CENSUS["per_card"] if c["status"] == "vanilla"] == ["ZZ00-001"], CENSUS["status"]
+    assert CENSUS["unknown_tags"] == {"Sea Current": ["ZZ00-002"]}, "a new header tag is reported, never peeled"
+    assert "ZZ00-002" not in {s["number"] for s in SPECS}, "a line with a new tag stays residue"
+    assert not CENSUS["text_gap_cards"], CENSUS["text_gap_cards"]
+    # normalise() pinned: a change here makes every pilot and agent record stale at once (specs.py holds them back)
+    assert [text_hash(BY_NUM[n]) for n in ("ST01-011", "ST02-007", "EB01-002", "OP05-032")] == [
+        "f759c93900b7", "8cfe185592b3", "7372b5e0af3b", "97d9b9ab8c57"], "normalise() or text_hash() changed"
+    assert "<Slash> attribute" in BY_NUM["OP03-032"]["effect_n"] and "\n[On Your" in BY_NUM["EB01-002"]["effect_n"]
+    BONNEY = card_abilities(BY_NUM["EB03-017"])[0][0]["steps"]
+    assert [s["op"] for s in BONNEY] == ["if"] and [s["op"] for s in BONNEY[0]["then"]] == ["set_active", "restrict"]
+    assert {"EB03-017", "OP06-116", "OP14-078", "OP14-112", "OP13-102"} <= set(CENSUS["then_fold_cards"])
+    assert all(s["text_hash"] and s["abilities"] for s in SPECS)
+    SPEC_BY = {s["number"]: s for s in SPECS}
+    assert SPEC_BY["OP01-091"]["abilities"][0]["conditions"][1] == {"op": "count", "side": "you", "zone": "don_field",
+                                                                   "cmp": "==", "n": 10}, "10 DON!! is a count of 10"
+    assert SPEC_BY["OP02-102"]["abilities"][0]["modifiers"][0]["by"] == "effect", "'by effects' is any effect"
+    SANJI_OR = SPEC_BY["OP03-112"]["abilities"][0]["steps"][1]["target"]
+    assert [sorted(p) for p in SANJI_OR["any_of"]] == [["names", "not_names"], ["not_names", "types"]], SANJI_OR
+    assert SANJI_OR["zone"] == "looked" and SANJI_OR["up_to"] == 1, "a union picked among the looked-at cards"
+    assert "OP09-081" not in SPEC_BY, "'[On Play] effects' is not a card name"
+    STEP0 = {n: SPEC_BY[n]["abilities"][k]["steps"][0] for n, k in (("OP15-026", 1), ("EB01-050", 0), ("ST12-003", 0),
+                                                                     ("OP03-001", 0), ("OP14-060", 0), ("ST01-011", 0))}
+    assert STEP0["OP15-026"]["up_to"] and STEP0["EB01-050"]["then"][0]["up_to"], "a printed 'up to' is kept (w06)"
+    assert SPEC_BY["OP15-106"]["abilities"][0]["steps"][1]["target"] == {
+        "up_to": 1, "colors": ["Yellow"], "cat": ["character", "stage"], "cost": ["<=", 2]}, "one noun, two categories"
+    assert "n" not in SPEC_BY["OP12-006"]["abilities"][0]["steps"][1]["target"], "a union holds one quantity"
+    assert all(p["cost"] == ["<=", 4] for p in STEP0["ST12-003"]["then"][0]["target"]["any_of"]), "shared noun filters"
+    assert SPEC_BY["P-007"]["abilities"][0]["modifiers"][0]["by_filter"] == {"attribute": ["Strike"],
+                                                                             "cat": ["leader", "character"]}
+    assert [c["op"] for c in SPEC_BY["ST14-006"]["abilities"][1]["steps"][0]["cond"]] == ["count", "exists"]
+    assert [m["amount"]["mul"] for m in SPEC_BY["EB04-048"]["abilities"][0]["modifiers"]] == [1000, 2], "both scale"
+    assert STEP0["OP03-001"]["as"] == "trashed" and SPEC_BY["OP03-001"]["abilities"][0]["steps"][1]["amount"]["count"] == {
+        "var": "trashed"}, "'for every card trashed' counts the step's cards; 'paid' is a cost's"
+    assert SPEC_BY["OP02-026"]["abilities"][0]["event"]["by"] == "from_hand", "'play ... from your hand' is where from"
+    assert STEP0["OP14-060"]["target"]["any_of"][0] == {"ref": "your_leader"}, "the type filters the Characters only"
+    assert STEP0["ST01-011"]["to"]["n"] == 1 and "up_to" not in STEP0["ST01-011"]["to"], "'1 of your Characters': exactly 1"
+    MONET = SPEC_BY["EB05-007"]["abilities"][0]["cost"][0]["target"]
+    assert MONET["n"] == 3 and "up_to_total" not in MONET and len(MONET["any_of"]) == 2, "'a total of 3' is exactly 3"
+    print(f"compiler: self-check ok on {CENSUS['cards']} frozen fixture cards (status {CENSUS['status']}, "
+          f"irregular {len(CENSUS['irregular_cards'])}, then-folds {len(CENSUS['then_fold_cards'])}, unknown tags "
+          f"{CENSUS['unknown_tags']}); text_hash pinned on 4 cards")

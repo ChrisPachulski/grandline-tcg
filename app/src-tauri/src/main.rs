@@ -61,9 +61,18 @@ fn env_or(name: &str, fallback: PathBuf) -> String {
     std::env::var(name).ok().filter(|v| !v.is_empty()).unwrap_or_else(|| fallback.to_string_lossy().into_owned())
 }
 
-// Defaults built from the home folder; the saved file overrides them, the environment overrides both.
+// The project folder: the first folder above the app that holds engine/serve.py (an app built inside the
+// project), else ~/grandline-game.
+fn project_dir(home: &Path) -> PathBuf {
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.ancestors().find(|d| d.join("engine").join("serve.py").is_file()).map(Path::to_path_buf))
+        .unwrap_or_else(|| home.join("grandline-game"))
+}
+
+// Defaults built from the project and home folders; the saved file overrides them, the environment overrides both.
 fn load_settings(home: &Path, path: &Path) -> Settings {
-    let project = home.join("grandline-game");
+    let project = project_dir(home);
     // The first interpreter that exists: the engine needs Python 3.10 or newer, which the system one is not.
     let pythons = [
         home.join("anaconda3").join("bin").join("python3"),
@@ -74,7 +83,7 @@ fn load_settings(home: &Path, path: &Path) -> Settings {
     let mut s = Settings {
         python: python.to_string_lossy().into_owned(),
         engine: project.join("engine").join("serve.py").to_string_lossy().into_owned(),
-        cards: project.join("assets").join("cards").to_string_lossy().into_owned(),
+        cards: project.join("data").join("cards").to_string_lossy().into_owned(),
         editable: true,
     };
     if let Ok(text) = std::fs::read_to_string(path) {

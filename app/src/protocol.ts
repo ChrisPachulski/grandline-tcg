@@ -18,7 +18,8 @@ export type BattleStep = "attack" | "block" | "counter" | "damage" | OpenString;
 
 export type ErrorCode =
   | "bad_json" | "bad_request" | "unknown_op" | "no_game" | "game_over" | "not_your_decision" | "stale_decision"
-  | "bad_choice" | "illegal_choice" | "not_ai_seat" | "truth_not_allowed" | "illegal_deck" | "internal" | OpenString;
+  | "bad_choice" | "illegal_choice" | "not_ai_seat" | "truth_not_allowed" | "illegal_deck" | "no_card_data" | "internal"
+  | OpenString;
 
 // ---- requests -------------------------------------------------------------------------------------------
 

@@ -3,11 +3,10 @@
  "$id": "onepiece/cards/effects/schema.json",
  "version": 1,
  "title": "OPTCG effect spec v1: one record per card (abilities + scenario tests)",
- "description": "Contract between the effects compiler/agents (writers) and engine v2 (reader). Frozen at version 1 on 2026-10-17 (effects E1): any change to this file raises version. 2026-10-18 (rules lane, phase 3): additive optional keys and the ops next_play_cost, remember and attribute, kept at version 1 only because cards/effects/validate.py asserts version 1 (raise both together; research/build/rules.md). Field semantics: specs/effects.md section 3; a 'Then,' step inside an 'if' runs only when the 'if' did (CR 4-10-2, confirmed against the official card Q&A). A selector with no quantity (up_to, n, all, up_to_total, any_number) and no ref means every matching card. Absent optional keys mean the default named in the spec.",
+ "description": "Contract between the effects compiler/agents (writers) and engine v2 (reader). Frozen at version 1 on 2026-10-17 (effects E1): any change to this file raises version. 2026-10-18 (rules lane, phase 3): additive optional keys and the ops next_play_cost, remember and attribute, kept at version 1 only because cards/effects/validate.py asserts version 1 (raise both together; research/build/rules.md). Field semantics: specs/effects.md section 3; a 'Then,' step inside an 'if' runs only when the 'if' did (CR 4-10-2, confirmed against the official card Q&A). A selector with no quantity (up_to, n, all, up_to_total, any_number) and no ref means every matching card. Absent optional keys mean the default named in the spec. 2026-12-07 (public tree): a record's name is optional, since records shipped without printed card text leave it, every ability's text and every note out (the fetched card data holds the text).",
  "type": "object",
  "required": [
   "number",
-  "name",
   "text_hash",
   "status",
   "abilities"

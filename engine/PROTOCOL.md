@@ -35,6 +35,7 @@ Error codes (the message is for people, the code is for programs):
 | `illegal_choice` | an `answer` the rules do not allow now |
 | `not_ai_seat` | `ai` was asked while a human seat is deciding |
 | `truth_not_allowed` | `truth` on a game started without `allow_truth` |
+| `no_card_data` | every request, while the fetched card data (`data/`, or `GRANDLINE_DATA`) is missing or partial: run `tools/fetch_cards.py`; the message says what is missing |
 | `internal` | the engine failed; the message names the place. The process keeps serving |
 
 ## 2. Seats, card ids, card numbers
@@ -137,7 +138,7 @@ has the engine's ability id (the `effect` of an `activate_effect` choice) and it
     "cards": [
       {
         "number": "ST01-001",
-        "name": "Monkey.D.Luffy",
+        "name": "<card name>",
         "category": "leader",
         "colors": ["Red"],
         "cost": null,
@@ -146,7 +147,7 @@ has the engine's ability id (the `effect` of an `activate_effect` choice) and it
         "life": 5,
         "attributes": ["Strike"],
         "types": ["Supernovas","Straw Hat Crew"],
-        "effect": "[Activate: Main] [Once Per Turn] Give this Leader or 1 of your Characters up to 1 rested DON!! card.",
+        "effect": "<printed text, from the fetched card data>",
         "trigger": null,
         "keywords": [],
         "rarity": "L",
@@ -155,13 +156,13 @@ has the engine's ability id (the `effect` of an `activate_effect` choice) and it
           {
             "id": "ST01-001#1",
             "kind": "activate",
-            "text": "[Activate: Main] [Once Per Turn] Give this Leader or 1 of your Characters up to 1 rested DON!! card."
+            "text": "<printed text, from the fetched card data>"
           }
         ]
       },
       {
         "number": "ST01-017",
-        "name": "Thousand Sunny",
+        "name": "<card name>",
         "category": "stage",
         "colors": ["Red"],
         "cost": 2,
@@ -170,7 +171,7 @@ has the engine's ability id (the `effect` of an `activate_effect` choice) and it
         "life": null,
         "attributes": [],
         "types": ["Straw Hat Crew"],
-        "effect": "[Activate: Main] You may rest this Stage: Up to 1 {Straw Hat Crew} type Leader or Character card on your field gains +1000 power during this turn.",
+        "effect": "<printed text, from the fetched card data>",
         "trigger": null,
         "keywords": [],
         "rarity": "C",
@@ -179,7 +180,7 @@ has the engine's ability id (the `effect` of an `activate_effect` choice) and it
           {
             "id": "ST01-017#1",
             "kind": "activate",
-            "text": "[Activate: Main] You may rest this Stage: Up to 1 {Straw Hat Crew} type Leader or Character card on your field gains +1000 power during this turn."
+            "text": "<printed text, from the fetched card data>"
           }
         ]
       }
@@ -194,7 +195,7 @@ abilities, plus `banned` (on the official banned list) and `copy_limit` (4, or n
 allows any number). About 2 MB in one line; ask once. One card of the 2,969 shown:
 ```json
 {"id":30,"op":"card_list"}
-{"id":30,"ok":true,"result":{"cards":[{"number":"OP01-075","name":"Pacifista","category":"character","colors":["Blue"],"cost":4,"power":5000,"counter":null,"life":null,"attributes":["Special"],"types":["Biological Weapon","Navy"],"effect":"Under the rules of this game, you may have any number of this card in your deck.\n[Blocker] (After your opponent declares an attack, you may rest this card to make it the new target of the attack.)","trigger":null,"keywords":["Blocker"],"rarity":"C","set":"OP-01","banned":false,"copy_limit":null}]}}
+{"id":30,"ok":true,"result":{"cards":[{"number":"OP01-075","name":"<card name>","category":"character","colors":["Blue"],"cost":4,"power":5000,"counter":null,"life":null,"attributes":["Special"],"types":["Biological Weapon","Navy"],"effect":"<printed text, from the fetched card data>","trigger":null,"keywords":["Blocker"],"rarity":"C","set":"OP-01","banned":false,"copy_limit":null}]}}
 ```
 
 ### check_deck
@@ -264,8 +265,8 @@ Every one of them replies with the table: `{"open": true, "port", "addresses": [
 A client must skip a line it does not understand. One guest connection as captured by the engine's self-check:
 ```json
 {"id":42,"op":"sit","name":"Guest","deck":"ST-02"}
-{"id":42,"ok":true,"result":{"open":true,"port":49888,"addresses":["192.168.1.20","deathstar.local"],"game":null,"host":{"name":"Host","leader":"ST01-001"},"guest":{"name":"Guest","leader":"ST02-001","connected":true},"seat":2}}
-{"notify":"started","game":"g1","seat":2,"table":{"open":true,"port":49888,"addresses":["192.168.1.20","deathstar.local"],"game":"g1","host":{"name":"Host","leader":"ST01-001"},"guest":{"name":"Guest","leader":"ST02-001","connected":true}}}
+{"id":42,"ok":true,"result":{"open":true,"port":49888,"addresses":["192.0.2.10","host.local"],"game":null,"host":{"name":"Host","leader":"ST01-001"},"guest":{"name":"Guest","leader":"ST02-001","connected":true},"seat":2}}
+{"notify":"started","game":"g1","seat":2,"table":{"open":true,"port":49888,"addresses":["192.0.2.10","host.local"],"game":"g1","host":{"name":"Host","leader":"ST01-001"},"guest":{"name":"Guest","leader":"ST02-001","connected":true}}}
 {"notify":"changed","game":"g1","seq":1}
 {"id":45,"op":"decision","game":"g1","seat":1}
 {"id":45,"ok":false,"error":{"code":"not_allowed","message":"a guest plays seat 2 of the table's game and no other"}}
@@ -710,7 +711,7 @@ Captured examples:
         "card": 174,
         "number": "ST01-001",
         "effect": "ST01-001#1",
-        "text": "[Activate: Main] [Once Per Turn] Give this Leader or 1 of your Characters up to 1 rested DON!! card."
+        "text": "<printed text, from the fetched card data>"
       },
       {"n":3,"do":"end_turn"}
     ]
@@ -767,7 +768,7 @@ Captured examples:
     "choices": [{"n":0,"do":"pick_cards","cards":[162]},{"n":1,"do":"pick_cards","cards":[]}],
     "purpose": "target",
     "ability": "EB01-053#1",
-    "text": "[On Play] Place up to 1 of your opponent's Characters with a cost of 3 or less at the top or bottom of your opponent's Life cards face-up.",
+    "text": "<printed text, from the fetched card data>",
     "source": {"id":215,"number":"EB01-053","seat":1,"zone":"character_area"},
     "options": [{"id":162,"number":"ST01-006","seat":2,"zone":"character_area"}],
     "min": 0,
@@ -794,7 +795,7 @@ Captured examples:
     "choices": [{"n":0,"do":"pick_cards","cards":[147]},{"n":1,"do":"pick_cards","cards":[187]}],
     "purpose": "don_minus",
     "ability": "OP12-075#2",
-    "text": "[Trigger] DON!! −1: Play this card.",
+    "text": "<printed text, from the fetched card data>",
     "source": {"id":105,"number":"OP12-075","seat":2,"zone":"resolving"},
     "options": [
       {"id":147,"number":"DON","seat":2,"zone":"cost_area"},
@@ -829,7 +830,7 @@ Captured examples:
     ],
     "purpose": "bottom",
     "ability": "EB02-017#1",
-    "text": "[On Play] Look at 5 cards from the top of your deck; reveal up to 1 {Straw Hat Crew} type card other than [Nami] and add it to your hand. Then, place the rest at the bottom of your deck in any order.",
+    "text": "<printed text, from the fetched card data>",
     "source": {"id":115,"number":"EB02-017","seat":1,"zone":"character_area"},
     "cards": [
       {"id":151,"number":"P-046","seat":1,"zone":"deck"},
@@ -863,7 +864,7 @@ Captured examples:
     ],
     "purpose": "life",
     "ability": "OP03-104#2",
-    "text": "[On Play] Look at up to 1 card from the top of your or your opponent's Life cards, and place it at the top or bottom of the Life cards.",
+    "text": "<printed text, from the fetched card data>",
     "source": {"id":210,"number":"OP03-104","seat":1,"zone":"character_area"},
     "cards": [{"id":161,"number":"OP04-048","seat":1,"zone":"life"}],
     "one_end_for_all": false
@@ -887,7 +888,7 @@ Captured examples:
     "choices": [{"n":0,"do":"pick_number","value":1},{"n":1,"do":"pick_number","value":0}],
     "purpose": "look",
     "ability": "OP03-104#2",
-    "text": "[On Play] Look at up to 1 card from the top of your or your opponent's Life cards, and place it at the top or bottom of the Life cards.",
+    "text": "<printed text, from the fetched card data>",
     "source": {"id":210,"number":"OP03-104","seat":1,"zone":"character_area"},
     "min": 0,
     "max": 1
@@ -911,11 +912,11 @@ Captured examples:
     "choices": [{"n":0,"do":"pick_modes","modes":[0]},{"n":1,"do":"pick_modes","modes":[1]}],
     "purpose": "mode",
     "ability": "OP06-093#1",
-    "text": "[On Play] If your opponent has 5 or more cards in their hand, choose one:",
+    "text": "<printed text, from the fetched card data>",
     "source": {"id":148,"number":"OP06-093","seat":1,"zone":"character_area"},
     "count": 2,
     "pick": 1,
-    "mode_texts": ["Your opponent trashes 1 card from their hand.","Give up to 1 of your opponent's Characters −3 cost during this turn."]
+    "mode_texts": ["<first mode, printed text from the fetched card data>","<second mode>"]
   }
 }
 ```
@@ -936,7 +937,7 @@ Captured examples:
     "choices": [{"n":0,"do":"yes"},{"n":1,"do":"no"}],
     "purpose": "optional_effect",
     "ability": "OP12-075#1",
-    "text": "[On Play] K.O. up to 1 of your opponent's Characters with a cost of 3 or less. Then, your opponent may add 1 DON!! card from their DON!! deck and set it as active.",
+    "text": "<printed text, from the fetched card data>",
     "source": {"id":145,"number":"OP12-075","seat":1,"zone":"character_area"}
   }
 }
@@ -958,7 +959,7 @@ Captured examples:
     "choices": [{"n":0,"do":"use_trigger"},{"n":1,"do":"skip_trigger"}],
     "purpose": null,
     "ability": "ST01-014#2",
-    "text": "[Trigger] Up to 1 of your Leader or Character cards gains +1000 power during this turn.",
+    "text": "<printed text, from the fetched card data>",
     "source": {"id":107,"number":"ST01-014","seat":1,"zone":"life"},
     "card": {"id":107,"number":"ST01-014","seat":1,"zone":"life"}
   }
@@ -1036,8 +1037,8 @@ Captured examples (`card_moved:hidden` and `cards_looked_at:theirs` are the same
 - don_given: `{"seq":60,"kind":"don_given","seat":1,"don":177,"card":215}`
 - don_returned: `{"seq":201,"kind":"don_returned","seat":2,"dons":[189],"count":1}`
 - don_taken_back: `{"seq":107,"kind":"don_taken_back","seat":1,"don":177,"card":215}`
-- effect_ended: `{"seq":61,"kind":"effect_ended","card":{"id":165,"number":"ST01-001"},"ability":"ST01-001#1","text":"[Activate: Main] [Once Per Turn] Give this Leader or 1 of your Characters up to 1 rested DON!! card."}`
-- effect_started: `{"seq":59,"kind":"effect_started","card":{"id":165,"number":"ST01-001"},"ability":"ST01-001#1","text":"[Activate: Main] [Once Per Turn] Give this Leader or 1 of your Characters up to 1 rested DON!! card."}`
+- effect_ended: `{"seq":61,"kind":"effect_ended","card":{"id":165,"number":"ST01-001"},"ability":"ST01-001#1","text":"<printed text, from the fetched card data>"}`
+- effect_started: `{"seq":59,"kind":"effect_started","card":{"id":165,"number":"ST01-001"},"ability":"ST01-001#1","text":"<printed text, from the fetched card data>"}`
 - event_activated: `{"seq":179,"kind":"event_activated","seat":1,"card":{"id":107,"number":"ST01-014"}}`
 - game_over: `{"seq":643,"kind":"game_over","winner":2,"loser":1,"reason":"life","draw":false}`
 - game_started: `{"seq":1,"kind":"game_started","seats":["ai","ai"],"first_seat":null}`

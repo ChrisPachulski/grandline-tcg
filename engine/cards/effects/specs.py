@@ -12,12 +12,15 @@ of other project code; each call reads the files. Import it by path (importlib) 
 ###############
 
 import json
+import os
 from pathlib import Path
 
 SPEC_DIR = Path(__file__).resolve().parent  # OP/cards/effects
 AGENT_DIR = SPEC_DIR / "agent"              # one file per translate batch (contract 4.9)
-CENSUS_FILE = SPEC_DIR / "census.json"      # per_card text_hash: the census's current hash of every card
-COMPILED_FILE = SPEC_DIR / "compiled_specs.json"
+# the fetched card data (tools/fetch_cards.py), as core.DATA_DIR: data/ in the project, or GRANDLINE_DATA
+DATA_DIR = Path(os.environ.get("GRANDLINE_DATA") or SPEC_DIR.parents[2] / "data")
+CENSUS_FILE = DATA_DIR / "census.json"            # per_card text_hash: the census's current hash of every card
+COMPILED_FILE = DATA_DIR / "compiled_specs.json"  # built from the fetched card text
 PILOT_FILE = SPEC_DIR / "pilot_specs.json"
 BATCH_LIST = "batches.json"  # agent/batches.json lists the batches; it holds no records
 
@@ -40,7 +43,7 @@ def read_records(paths: tuple[Path, ...]) -> list[tuple[Path, list[dict]]]:
     """(file, its records) in load order; a missing file raises, with no fallback."""
     for path in paths:
         if not path.is_file():
-            raise FileNotFoundError(f"effect spec file missing: {path} (specs live in OP/cards/effects/)")
+            raise FileNotFoundError(f"effect spec file missing: {path} (run tools/fetch_cards.py for the fetched ones)")
     return [(path, json.loads(path.read_text(encoding="utf-8"))) for path in paths]
 
 

@@ -2,7 +2,7 @@
 // the bridge, the start screen; then input wiring and the test hook.
 import { Application, ImageSource, Texture } from "pixi.js";
 import { CardArt } from "./cards";
-import { Engine } from "./engine";
+import { Engine, EngineError } from "./engine";
 import { AI_SEAT, Game, ME, type GameOptions, type Stats } from "./game";
 import { BASE, G, MARGIN, setViewport, shellBoxes } from "./layout";
 import { COLORS, fontsReady } from "./look";
@@ -344,6 +344,7 @@ async function main(): Promise<void> {
 
   // ---- the engine ----
   let warmed = false;
+  let cardDataMissing = false;
   game.state = "booting";
   say("Starting the rules engine (about 6 seconds)...");
   ui.startButton.disabled = true;
@@ -370,7 +371,12 @@ async function main(): Promise<void> {
     table.warm(numbers);
     warmed = true;
   } catch (e) {
-    ui.status.textContent = "Could not start the engine: " + String(e instanceof Error ? e.message : e);
+    if (e instanceof EngineError && e.code === "no_card_data") {
+      // No card data on this machine yet: each player fetches it from the official card list (README).
+      cardDataMissing = true;
+      document.body.dataset.cardData = "missing";
+      say("Fetch card data first: in the project folder run python3 tools/fetch_cards.py, then open Grandline again.");
+    } else ui.status.textContent = "Could not start the engine: " + String(e instanceof Error ? e.message : e);
   }
 
   // ---- what the browser test reads: the state, the stats, and every control the screen offers ----
@@ -385,6 +391,7 @@ async function main(): Promise<void> {
     get tableRenders() { return tableRenders; },
     get watchdog() { return watchdog !== 0; },
     get warmed() { return warmed; },
+    get cardDataMissing() { return cardDataMissing; },
     get stateLog() { return stateLog; },
     get leftAt() { return leftAt; },
     get catalogReady() { return ctx.catalog !== null; },

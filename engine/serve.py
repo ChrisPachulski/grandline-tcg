@@ -11,6 +11,7 @@ self-checks and any engine print go to stderr, so stdout holds replies and nothi
 import contextlib
 import io
 import json
+import os
 import random
 import re
 import socket
@@ -24,6 +25,42 @@ from pathlib import Path
 ENGINE_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(ENGINE_DIR))
 REPLY_OUT = sys.stdout                        # protocol replies only
+# the fetched card data (tools/fetch_cards.py), as core.DATA_DIR
+DATA_DIR = Path(os.environ.get("GRANDLINE_DATA") or ENGINE_DIR.parent / "data")
+DATA_FILES = ("cards.json", "census.json", "compiled_specs.json")
+FETCH_HINT = "run python3 tools/fetch_cards.py in the project folder (it downloads the official card list into data/)"
+
+
+def data_missing(data: Path) -> str | None:
+    """Why the fetched card data cannot run the engine yet, or None when every series is in."""
+    absent = [name for name in DATA_FILES if not (data / name).is_file()]
+    state = json.loads((data / "fetch.json").read_text(encoding="utf-8")) if (data / "fetch.json").is_file() else {}
+    if absent:
+        return f"no card data yet in {data} ({', '.join(absent)} missing): {FETCH_HINT}"
+    return None if state.get("complete") else f"card data in {data} is partial (not every series fetched): {FETCH_HINT}"
+
+
+def serve_without_data(why: str, lines: object, out: object) -> int:
+    """Answer every request with the error no_card_data until stdin closes; the number of requests answered."""
+    count = 0
+    for line in lines:
+        if line.strip():
+            try:
+                req_id = json.loads(line).get("id")
+            except (ValueError, AttributeError):
+                req_id = None
+            out.write(json.dumps({"id": req_id, "ok": False, "error": {"code": "no_card_data", "message": why}}) + "\n")
+            out.flush()
+            count += 1
+    return count
+
+
+MISSING = data_missing(DATA_DIR)
+if MISSING:
+    print(f"serve: {MISSING}", file=sys.stderr)
+    print(f"serve: stdin closed after {serve_without_data(MISSING, sys.stdin, REPLY_OUT)} requests (no card data)",
+          file=sys.stderr)
+    sys.exit(0)
 with contextlib.redirect_stdout(sys.stderr):  # engine2 prints its self-checks on import
     from engine2 import ai, core, game
 
@@ -49,7 +86,7 @@ CARD_FIELDS = ("name", "category", "colors", "cost", "power", "counter", "life",
                "trigger", "keywords", "rarity", "set")
 ERROR_CODES = ("bad_json", "bad_request", "unknown_op", "no_game", "game_over", "not_your_decision",
                "stale_decision", "bad_choice", "illegal_choice", "illegal_deck", "not_ai_seat", "truth_not_allowed",
-               "not_allowed", "internal")
+               "not_allowed", "no_card_data", "internal")
 TABLE_PORT = 47474                                                            # where a host's table listens by default
 GUEST_SEAT = 2                                                                # the host plays seat 1, the guest seat 2
 GUEST_OPS = ("hello", "card_list", "cards", "decks", "check_deck", "table", "sit", "leave", "view", "decision",
@@ -1047,7 +1084,7 @@ assert not [n for n in (c["number"] for c in ALL_CARDS if c["category"] == "lead
 assert ask(CHECK, {"id": 22, "op": "start", "decks": [DECK_CHECKS["size"]["deck"], "ST-02"], "check_decks": True}
            )["error"]["code"] == "illegal_deck"
 MODES = [mode_texts("OP06-093#1", 2), mode_texts("ST07-010#1", 2), mode_texts("OP05-096#2", 2), mode_texts(None, 2)]
-assert MODES[0] and MODES[0][0] == "Your opponent trashes 1 card from their hand." and len(MODES[0]) == 2, MODES
+assert MODES[0] and MODES[0][0] in core.CARDS["OP06-093"]["effect"] and "[" not in MODES[0][0] and len(MODES[0]) == 2, MODES
 assert MODES[1] and MODES[1][0].startswith("Trash 1 card") and MODES[2] is None and MODES[3] is None, MODES
 NET, HEARD, SEEN = new_server(), [], []
 HOST = sink_for(lambda text: HEARD.append(json.loads(text)), "host")

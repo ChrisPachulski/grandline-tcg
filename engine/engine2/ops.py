@@ -718,7 +718,7 @@ def op_don_give(state: dict, ev: list[dict], f: dict, step: dict) -> str:
         pool = give_pool(p, step, carrier[2]["iid"])
         count = min(step["n"], len(pool))
         f["short"] = f.get("short") or (paying and count < step["n"])  # fewer than N given (CR 8-3-1-3-1)
-        if step.get("up_to"):                   # 'up to': 0 when the card to give to is not a choice
+        if step.get("up_to"):                                          # 'up to': 0 when the receiver is no choice
             count = ask_number(state, f, f"n{k}", f["controller"], 0 if forced else min(1, count), count, "don_give")
         dons = None if count is None else pick_given(state, f, pool, count, f"dons{k}")
         if dons is None:
