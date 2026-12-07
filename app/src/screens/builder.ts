@@ -288,7 +288,7 @@ export class BuilderScreen implements Screen {
     vb.classList.toggle("legal", this.check?.legal === true);
     // the cards, cost order
     const list = $("#builder .rows");
-    // Two cards may share a name (three different Monkey.D.Luffy): those rows also show their number.
+    // Two cards may share a name (three different Leaders carry one name): those rows also show their number.
     const named = new Map<string, number>();
     for (const [n] of this.deck.cards) {
       const nm = cat?.byNumber.get(n)?.name ?? n;

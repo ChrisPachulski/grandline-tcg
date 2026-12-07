@@ -53,4 +53,6 @@ python3 engine/engine2/suite.py   # every record's scenario tests, the rules sce
 
 ## License
 
-No license has been chosen yet.
+MIT (`LICENSE`) for the code and the project's own painted pieces in `app/public/`. The fonts in
+`app/public/fonts/` keep their SIL Open Font License (the `OFL*.txt` files beside them). Card data and card pictures
+are not part of this repository and no licence here covers them: each player fetches them for their own use.

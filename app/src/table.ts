@@ -390,7 +390,7 @@ export function layoutView(v: View): Map<string, Target> {
   return out;
 }
 
-// ---- the ground: two seas, the Red Line, chart lines on the grid's gutters, zone marks and tags -------
+// ---- the ground: two seas, the Centre Line, chart lines on the grid's gutters, zone marks and tags -------
 
 function dotTexture(): Texture {
   const c = new OffscreenCanvas(12, 12);
@@ -435,7 +435,7 @@ export class Table {
     art.onLoaded = () => this.refreshFaces();
   }
 
-  // The seas, halftone, chart lines on the grid's gutters, the Red Line, and the ship's timber behind the
+  // The seas, halftone, chart lines on the grid's gutters, the Centre Line, and the ship's timber behind the
   // reading column, for the current geometry (again after a resize).
   paintGround(): void {
     for (const c of this.ground.removeChildren()) c.destroy();
@@ -793,7 +793,7 @@ export class Table {
     });
   }
 
-  // Whose turn it is, on a pennant that crosses the Red Line once.
+  // Whose turn it is, on a pennant that crosses the Centre Line once.
   banner(text: string, yours: boolean): Promise<void> {
     const box = new Container();
     const p = new Sprite(yours ? this.sprites.pennantRed : this.sprites.pennantOchre);

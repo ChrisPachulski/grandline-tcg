@@ -1,10 +1,10 @@
 ---
 name: Grandline
-description: The duel client of a private One Piece Card Game program, drawn as a sea battle seen from your own ship.
+description: The duel client of an unofficial, fan-made One Piece Card Game program, drawn as a sea battle seen from your own ship.
 colors:
-  grand-line-blue: "#0b4f7c"
-  new-world-indigo: "#123a6b"
-  red-line-vermilion: "#d23a22"
+  home-sea-blue: "#0b4f7c"
+  far-sea-indigo: "#123a6b"
+  centre-line-vermilion: "#d23a22"
   vermilion-plank: "#c9351f"
   vermilion-deep: "#a82a16"
   island-ochre: "#e2a93b"
@@ -222,7 +222,7 @@ a rope with knots in it, a red tack. It is drawn the way the manga draws things:
 halftone dots for tone. No gradients for volume, no glow, no lens light.
 
 The duel is a sea battle seen from your own ship. The table fills the window left of a reading column: two
-seas (yours Grand Line blue, theirs New World indigo) meet at the Red Line, and each seat's zones sit on one grid,
+seas (yours home-sea blue, theirs far-sea indigo) meet at the Centre Line, and each seat's zones sit on one grid,
 mirrored about that line. The column is one sailcloth sheet tacked to the ship's timber: the turn board at its head,
 then the log, and everything that is read at length (a card's full text, a pick tray, a trash, revealed cards). The
 question the game asks you is a notice in one fixed place, left of your Leader, with its one red plank; nothing ever
@@ -250,9 +250,9 @@ board: a wanted poster stamped with the result over a navy halftone wash.
 A full palette where each colour is a material, committed at the scale of whole surfaces.
 
 ### Primary
-- **Red Line Vermilion** (red-line-vermilion): the Red Line between the seats, the red tack on a picked card, a loss
+- **Centre Line Vermilion** (centre-line-vermilion): the Centre Line between the seats, the red tack on a picked card, a loss
   plate ("-1 LIFE", "K.O."), the attack stroke. Paint and wax only.
-- **Vermilion Plank** (vermilion-plank): the primary plank's paint, one shade deeper than the Red Line so its
+- **Vermilion Plank** (vermilion-plank): the primary plank's paint, one shade deeper than the Centre Line so its
   sea-foam lettering keeps 4.8:1. **Vermilion Deep** (vermilion-deep): the plank's lower edge, the defeat stamp,
   problem lines in the log.
 
@@ -263,7 +263,7 @@ A full palette where each colour is a material, committed at the scale of whole 
 - **Teal Deep** (teal-deep): the victory stamp's lettering only.
 
 ### Neutral
-- **Grand Line Blue** (grand-line-blue) and **New World Indigo** (new-world-indigo): your sea and theirs, the duel's
+- **Home Sea Blue** (home-sea-blue) and **Far Sea Indigo** (far-sea-indigo): your sea and theirs, the duel's
   floor, with a sea-foam halftone at 7% and chart lines on the grid's gutters at 8%.
 - **Chart Ink** (chart-ink): every outline and all text on pale surfaces. **Sea Foam** (sea-foam): text on pitch,
   timber and vermilion; the legal-target brackets on the sea.
@@ -273,11 +273,11 @@ A full palette where each colour is a material, committed at the scale of whole 
   board, every tag, power plate and cost seal. **Driftwood** (driftwood): disabled planks.
 
 ### Named Rules
-**The Two Seas Rule.** Your half is Grand Line blue, theirs New World indigo; they meet at the Red Line without
+**The Two Seas Rule.** Your half is home-sea blue, theirs far-sea indigo; they meet at the Centre Line without
 blending.
 
 **The One Red Rule.** At rest a screen has one vermilion plank (the primary answer) and the turn pennant when it is
-your turn. Tacks, stamps, the Red Line and loss plates are wax and paint, not controls.
+your turn. Tacks, stamps, the Centre Line and loss plates are wax and paint, not controls.
 
 **The Light Surface Rule.** Text that is read sits on sailcloth or parchment in chart ink; text that counts sits on a
 pitch tag in sea foam. Nothing is written straight on the sea or the timber.
@@ -324,7 +324,7 @@ extra width goes to the seas either side of the grid (72 points each).
 **The composition.** The table area runs from the left margin (16) to the column, which stands 16 from the right
 edge, 300 wide (up to 360), full height less the margins. The grid is six square cells of 157 (a card turned on its
 side still fits its own cell: a cell is as wide as a card is tall) and a pile column of 78, with 12-point gutters:
-1092 wide, centred in the table area. Each seat is mirrored (point-symmetric) about the Red Line:
+1092 wide, centred in the table area. Each seat is mirrored (point-symmetric) about the Centre Line:
 - front row: Life (c0), Characters (c1 to c5, the middle one over the Leader), Deck (pile column);
 - back row: the notice (c0 to c2, 495 x 157; on the opponent's side the same place holds their DON!! deck and cost
   area), Leader (c3), Stage (c4), cards resolving (c5), Trash (pile column);
@@ -335,7 +335,7 @@ side still fits its own cell: a cell is as wide as a card is tall) and a pile co
 **The row arithmetic at 1440 x 900.** Four rows of 157 (628), four gaps of 10 (40) and the seam (20) take 688.
 Your hand row takes 161, the whole card, so its cost, power and name band always show; that leaves 51 for the
 opponent's fan of backs. Top to bottom: their fan (51), 10, their back row (157), 10, their front row (157), the
-seam (20) with the Red Line at its middle, your front row (157), 10, your back row (157), 10, your hand row (161). A
+seam (20) with the Centre Line at its middle, your front row (157), 10, your back row (157), 10, your hand row (161). A
 hand card rises 12 under the pointer, into the gap, never over the notice. Your DON!! deck and cost area hang from the
 hand's top line, so their tags clear the window's foot by 29 points, as the opponent's hand tag clears the top.
 
@@ -483,7 +483,7 @@ One sailcloth sheet on the ship's timber, right of the table.
 ### Motion
 Cards fly 220 to 300 ms (cubic in-out) between places; a card rests or stands in 160 ms; the attack stroke grows
 from the attacker's edge by scaling its length (200 to 220 ms) and its head appears on the target's near edge; floats rise 28 and fade over
-760 ms; the turn pennant crosses the Red Line in 900 ms; hover lifts take 110 ms. Only position, rotation, scale and
+760 ms; the turn pennant crosses the Centre Line in 900 ms; hover lifts take 110 ms. Only position, rotation, scale and
 alpha move on the canvas; a frame is drawn only when something changed; any click skips the motion in progress.
 
 ## Do's and Don'ts

@@ -1,6 +1,6 @@
 # Grandline: the duel against the AI, decks and the collection (stages 1 and 2)
 
-A private One Piece Card Game client. Tauri 2 shell (Rust) around the system web view; screens in TypeScript
+An unofficial, fan-made One Piece Card Game client. Tauri 2 shell (Rust) around the system web view; screens in TypeScript
 (type-checked with tsc-rs, strict); the table drawn by PixiJS 8 on WebGPU with MSAA off; the rules engine is
 `engine/serve.py`, run as a child process and spoken to in JSON lines (`engine/PROTOCOL.md`, protocol 1). The client
 knows no rule: every choice it offers is one the engine listed.
@@ -161,7 +161,7 @@ src/game.ts       one duel: start, decision loop, AI turns, events then view, ga
 src/present.ts    a decision -> controls (highlighted cards, buttons, pick tray, card menu); answers built step by
                   step offer only steps that still lead to a listed choice; capped lists are checked with try
 src/anim.ts       the event list shown in order (moves, attack line, power, life, DON!!, K.O.), skippable
-src/table.ts      the PixiJS table: the two seas, the Red Line and the timber behind the column, zone outlines
+src/table.ts      the PixiJS table: the two seas, the Centre Line and the timber behind the column, zone outlines
                   and tags, card views keyed by card id with their plates and the three signs, tweens, hit testing
 src/layout.ts     the composition, and the only place it lives: the grid (six 157-point cells and a 78-point
                   pile column), every zone, the notice's and the column's boxes, in design points; the canvas
@@ -219,12 +219,11 @@ A click during motion skips it. Escape or Cancel backs out of a half-made choice
   signed; first release build 1 min 49 s (crates already downloaded), rebuilds about 1.5 to 2 min (the LTO link).
   Scripted run `GL_AUTOPLAY=2 GL_SEED=3` with the full AI: WebGPU, viewport 1440 x 900 at scale 2, every face found,
   played to turn 5 in 14.5 s, 13 decisions (first_player, mulligan, main 6, pick_cards 1, counter 4), 0 refused.
-  What happened, from its log: you went first and kept; turn 1 you activated the Event Diable Jambe (chose no target);
-  the AI played Capone"Gang"Bege; turn 3 you drew Brook, played Nico Robin, attacked Eustass"Captain"Kid with
-  Monkey.D.Luffy (5000 against 5000, the attack succeeds, the AI took a Life card, 4 left); turn 4 the AI played
-  X.Drake and attacked Luffy, you countered with Nefeltari Vivi, Karoo and Brook (the screen offered each counter
-  on Luffy or Robin and the random clicker put them on Robin), the attack succeeded and you took Thousand Sunny from
-  Life; turn 5 you drew Nami. The app then quit by its own Quit path: exit 0, the engine log ends "stdin closed after
+  What happened, from its log: you went first and kept; turn 1 you activated an Event (chose no target); the AI
+  played a Character; turn 3 you drew, played a Character and attacked the AI's Leader with yours (5000 against
+  5000, the attack succeeds, the AI took a Life card, 4 left); turn 4 the AI played a Character and attacked your
+  Leader, you countered with three cards (the screen offered each counter on your Leader or your Character and the
+  random clicker put them on the Character), the attack succeeded and you took a Stage from Life; turn 5 you drew. The app then quit by its own Quit path: exit 0, the engine log ends "stdin closed after
   90 requests", no `serve.py` left. Quitting with Cmd-Q (AppleScript `quit`) also exits 0 and closes the engine.
   Report and picture: `shots/app-run.json`, `shots/app-table.png` (the canvas only, no panel).
 - **(d) Screenshot.** `shots/table.png`: game 1 (seed 1), turn 5, the AI's Leader attacking yours, the block
@@ -239,7 +238,7 @@ A click during motion skips it. Escape or Cancel backs out of a half-made choice
   50-card ST01-001 deck built by clicks played to game over against ST-02 in 59 clicks; the duel tests unchanged.
 - **Scroll.** `test-results/scroll-report.json`: 1,380 frames over 66,980 points in 23 s (48 a frame): p50 16.7 ms,
   p95 16.7 ms, max 16.8 ms, 0 over 20 ms; at most 9 grid rows and 694 DOM nodes; 0 table frames. Headless Chromium on
-  Metal at 60 Hz on the iMac; the 120 Hz laptop was not run.
+  Metal at 60 Hz; a 120 Hz display was not run.
 - **Pictures and audit.** `GL_SHOTS=1 caffeinate -u -d -i npx playwright test design-shots`: 8 passed, and the screens tests
   fail on any audit problem (checked by moving the head row 20 points: 3 screens failed; moved back);
   `shots/design/screen-{home,collection,builder,decks,play,play-draft,home-after}-<w>x<h>.png` and
@@ -249,9 +248,9 @@ A click during motion skips it. Escape or Cancel backs out of a half-made choice
 
 ## Design pass (2026-11-25)
 
-The duel screen on one grid (../DESIGN.md, Layout), in the composition the team lead chose for the owner
+The duel screen on one grid (../DESIGN.md, Layout), in the composition chosen
 ("Notice board"): the table fills the window left of a reading column (turn board at its head, then the log); each
-seat is three rows mirrored about the Red Line; the question is a notice in one fixed place left of your Leader;
+seat is three rows mirrored about the Centre Line; the question is a notice in one fixed place left of your Leader;
 cards that act or are read are 112 x 157 points at 1440 x 900, piles and DON!! 72 x 101; your hand shows whole; the
 opponent's hand is a tight fan of small backs at the top-left, across from yours; card size stops growing at fit 1.7 (190 wide). A card's actions, the
 pick tray, the card view, a trash and revealed cards read in the notice or the column, never over a card; only the
@@ -269,12 +268,12 @@ width; how much of the hand shows; the notice's worst overflow over the game), a
 at 1440 x 900 to check that the notice holds every kind of question (`notice-fit-1440x900.json`). Without
 `GL_SHOTS` the spec is skipped, so `npm run test:e2e` runs only the duel tests.
 
-## The two Macs
+## Intel and Apple silicon
 
 One build runs natively on both: `npm run tauri build -- --target universal-apple-darwin` (x86_64 and arm64 in one
-app). Both Macs share one Desktop through iCloud, so a copy also sits in `~/Applications` on each, which iCloud does
-not touch. A second Mac needs the project's `engine/` and `tools/` under `~/grandline-game`, a Python 3.10 or newer, and
-its own run of `tools/fetch_cards.py` there; it needs no Node, Rust or build.
+app). The app looks for the project as the first folder above it holding `engine/serve.py`, else `~/grandline-game`.
+Another Mac needs the project's `engine/` and `tools/` there, a Python 3.10 or newer, and its own run of
+`tools/fetch_cards.py`; it needs no Node, Rust or build.
 
 ## Installed
 

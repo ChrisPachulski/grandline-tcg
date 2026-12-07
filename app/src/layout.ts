@@ -5,7 +5,7 @@
 //
 // The table sits left of the reading column (turn board, then the log, on one sailcloth sheet). One grid:
 // six square cells of 157 (a card turned on its side still fits its own cell) and a pile column of 78, with
-// 12-point gutters, 1092 wide. Each seat, from the Red Line outward:
+// 12-point gutters, 1092 wide. Each seat, from the Centre Line outward:
 //   front row: Life (c0), Characters (c1 to c5), Deck (pile column)
 //   back row:  the notice (c0 to c2, yours; on their side the same place holds their DON!! deck and cost
 //              area), Leader (c3), Stage (c4), cards resolving (c5), Trash (pile column)
@@ -13,7 +13,7 @@
 //              theirs: their hand, a tight fan of small backs at the top-left, across from yours
 // The rows are cut by arithmetic at 1440 x 900: four rows of 157, four gaps of 10 and the seam (20) take 688;
 // your hand row takes 161 (the whole card), which leaves 51 for their row of backs. The opponent's half is
-// yours turned about the Red Line's middle, cards kept upright.
+// yours turned about the Centre Line's middle, cards kept upright.
 import type { Area, Seat } from "./protocol";
 
 export const BASE = { w: 1440, h: 900 } as const;
@@ -47,7 +47,7 @@ export const G = {
   W: 1440, H: 900, fit: 1,
   x0: 16,                                                                    // left edge of the grid
   cx: 562,                                                                   // the table's centre (mirror axis)
-  cy: 395,                                                                   // the Red Line
+  cy: 395,                                                                   // the Centre Line
   seam: SEAM,
   frontY: 483.5, backY: 650.5,                                               // row centres, your half
   outerTop: 739, outer: HAND_ROW as number,                                  // your hand row: top and height
@@ -116,7 +116,7 @@ export function costSlot(side: Side, i: number, n: number): Point {
 export const costSpan = (side: Side): Box => turnBox({ x: COST_LEFT() + COST_SPAN / 2, y: donY(side), w: COST_SPAN, h: PILE.h }, side);
 
 // Life: face-down cards laid sideways in a stack filling the cell, the top card (index 0) nearest the
-// Red Line.
+// Centre Line.
 export function lifeSlot(side: Side, k: number, n = 5): Point {
   const span = CELL - CARD.w;                                                 // 45: the stack's travel
   const step = n > 1 ? Math.min(11, span / (n - 1)) : 0;

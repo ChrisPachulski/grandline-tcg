@@ -2,22 +2,21 @@
 
 ## What it is
 
-A private client for the One Piece Card Game: the owner and people he invites play the real card game on their own
-Macs, against the game's AI or each other on his home network. It is its own program. It has no relation to any other
-card game's client: no code, files, message shapes or screen layouts come from one (owner's mandate, 2026-11-25).
+An unofficial, fan-made client for the One Piece Card Game: players play the real card game on their own Macs,
+against the engine's AI or each other on the same network. It is its own program. It has no relation to any other
+card game's client: no code, files, message shapes or screen layouts come from one.
 
 ## Platform
 
 web
 
 The screens are a web interface (TypeScript, PixiJS on WebGPU for the table) inside a Tauri 2 desktop shell. Desktop
-only: an Intel iMac at 60 Hz (windows around 1440 x 900 to 2560 x 1440 points) and an M4 Pro MacBook at 120 Hz
-(1512 x 982 and 1728 x 1117 points). Mouse and keyboard. No phone or tablet layout.
+only: Intel and Apple silicon Macs at 60 Hz and 120 Hz, windows from about 1440 x 900 to 2560 x 1440 points. Mouse and keyboard. No phone or tablet layout.
 
 ## Who uses it
 
-The owner, who knows the card game well and has little patience for interface that looks unfinished, misaligned or
-borrowed, and friends he teaches the game to, who have never played it and need to be told what they can do now.
+Players who know the card game well and have little patience for interface that looks unfinished, misaligned or
+borrowed, and newcomers being taught the game, who have never played it and need to be told what they can do now.
 
 ## What it contains
 
@@ -30,8 +29,7 @@ unlocked.
 1. The player always knows whose turn it is, what phase, what they can do now and what just happened.
 2. Cards are the stars: the official card faces, large enough to read power, cost and the first line of text.
 3. It feels like One Piece (a ship's timber, wanted posters, sailcloth, ink, one red) and like nothing else.
-4. Sizes, spacing and alignment are exact and consistent from screen to screen. The owner's standing complaint about
-   the previous build was sizing, spacing and layout that varied from screen to screen.
+4. Sizes, spacing and alignment are exact and consistent from screen to screen.
 5. It is fast: display-rate motion, nothing that makes the player wait.
 
 ## Voice

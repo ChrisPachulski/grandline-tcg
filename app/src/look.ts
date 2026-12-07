@@ -1,6 +1,6 @@
-// The world's palette and faces (DESIGN.md). Each colour is a material: two seas meet at the Red Line,
+// The world's palette and faces (DESIGN.md). Each colour is a material: two seas meet at the Centre Line,
 // timber and pitch carry the rail and tags, sailcloth and parchment carry what is read, ink outlines
-// everything. Vermilion is paint and wax only: the primary plank, the Red Line, the red tack, a seal.
+// everything. Vermilion is paint and wax only: the primary plank, the Centre Line, the red tack, a seal.
 export const HEX = {
   ink: "#0f1b2d",                                                             // chart ink: outlines, text on pale
   foam: "#eef6f7",                                                            // sea foam: text on dark and red
@@ -8,15 +8,15 @@ export const HEX = {
   sailShade: "#d9c7a0",
   parchment: "#e8d3a2",                                                       // the log's slip, posters
   posterInk: "#362416",
-  verm: "#d23a22",                                                            // red line vermilion
+  verm: "#d23a22",                                                            // centre line vermilion
   vermDeep: "#a82a16",
   ochre: "#e2a93b",                                                           // rope and straw: may act
   teal: "#2e8c86",
   timber: "#6b4423",
   timberDeep: "#3e2412",
   pitch: "#1b2636",                                                           // tarred board and tags
-  seaYou: "#0b4f7c",                                                          // Grand Line blue
-  seaOpp: "#123a6b",                                                          // New World indigo
+  seaYou: "#0b4f7c",                                                          // home-sea blue
+  seaOpp: "#123a6b",                                                          // far-sea indigo
   driftwood: "#8c8578",
   brass: "#f6d48a",
 } as const;
