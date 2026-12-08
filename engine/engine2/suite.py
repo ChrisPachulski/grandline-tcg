@@ -249,7 +249,7 @@ def check_unknown_by_raises() -> str | None:
 
 
 def check_union_parts_inherit_side() -> str | None:
-    """Rules phase 3, OP05-002 'Up to 3 of your {Revolutionary Army} type Characters or Characters with a [Trigger]'."""
+    """Rules phase 3, OP05-002: a union selector (a type, or a [Trigger]) whose second part inherits the side."""
     state, names, _ = scenario.scenario_state({"turn": 3, "active": 1, "phase": "main", "players": {
         "1": {"leader": "OP05-002", "characters": [{"num": "OP05-012", "as": "hack"}]},
         "2": {"leader": "ST02-001", "characters": [{"num": "ST01-002", "as": "usopp"}]}}})

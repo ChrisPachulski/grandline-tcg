@@ -449,7 +449,7 @@
            {"seat": 1, "do": "order", "ids": ["la", "d1"]}],
    "expect": [{"in": "1.life", "has": ["la", "d1"], "count": 2}, {"face_up": "la", "eq": true}, {"face_up": "d1", "eq": false}]},
   {"name": "p3_life_up_to_number_is_the_controllers_kaido",
-   "changed": "rules phase 3: ST04-001 'Trash up to 1 of your opponent's Life cards'; the 'up to' number was asked of the Life's owner",
+   "changed": "rules phase 3: ST04-001's Life trash ('up to' 1 of the opponent's Life); the 'up to' number was asked of the Life's owner",
    "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
     "1": {"leader": "ST04-001", "don": {"active": 7}},
     "2": {"leader": "ST02-001", "life": [{"num": "OP01-010", "as": "t1"}, {"num": "OP01-036", "as": "b1"}]}}},
@@ -512,7 +512,7 @@
    "expect": [{"in": "1.characters", "has": ["nami", "vito", "luffy"]}, {"rested": "nami", "eq": true},
               {"power": "vito", "eq": 4000}, {"power": "luffy", "eq": 6000}]},
   {"name": "p3_review_up_to_give_to_a_fixed_card_may_be_zero_karoo",
-   "changed": "rules review 2: OP04-004 'Give up to 1 rested DON!! card to each of your {Alabasta} type Characters' (for_each + in): each card took 1 with no choice; 'up to' allows 0 (as OP15-008 Q&A)",
+   "changed": "rules review 2: OP04-004's 'up to' 1 rested DON!! for each Character of one type (for_each + in): each card took 1 with no choice; 'up to' allows 0 (as OP15-008 Q&A)",
    "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
     "1": {"leader": "ST01-001", "characters": [{"num": "OP04-004", "as": "karoo"}, {"num": "OP13-011", "as": "cobra"}],
           "don": {"rested": 2}},

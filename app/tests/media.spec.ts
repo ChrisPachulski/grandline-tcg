@@ -2,9 +2,9 @@
 // card data fetched and the card pictures left out (GRANDLINE_CARDS naming an empty folder), so every face is the
 // client's own stand-in and no official card art reaches a clip. Videos and stills go to ../docs/media/raw/ (not
 // tracked); tools/make_media.sh turns them into the clips and stills the README shows. No card's printed text is
-// on screen: no card is hovered, the collection reads a card with none, and the duels play DECKS, Characters with
-// no printed text under the two Leaders whose only effect is a power bonus that never puts a line in the log
-// (each duel's log is written beside its video to check).
+// on screen: no card is hovered, the collection reads a card with none, and the duels play DECKS (saved to the
+// bridge's decks file first, then picked on Play), Characters with no printed text under the two Leaders whose only
+// effect is a power bonus that never puts a line in the log (each duel's log is written beside its video to check).
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -22,6 +22,8 @@ const DECKS = [
   { leader: "ST09-001", cards: [["OP03-101", 4], ["ST07-002", 4], ["OP03-103", 4], ["OP12-111", 4], ["ST07-006", 4], ["ST09-006", 4],
     ["OP03-111", 4], ["OP05-110", 4], ["OP06-105", 4], ["EB05-058", 4], ["OP03-106", 4], ["OP04-114", 4], ["OP05-108", 2]] },
 ];
+const SAVED = DECKS.map((d, i) => ({ id: ["red", "yellow"][i], name: ["Red Characters", "Yellow Characters"][i], ...d,
+  saved: "2026-12-07T00:00:00.000Z" }));
 interface Offer { label: string; x: number; y: number; where: "table" | "panel" }
 type HookLike = { state: string; engineUp: boolean; offers(): Offer[] };
 const hook = <T>(page: Page, f: (h: HookLike) => T): Promise<T> =>
@@ -92,12 +94,16 @@ async function play(page: Page, until: number, at: (turn: number) => Promise<voi
 }
 
 async function boot(page: Page, speed: number, decks = false): Promise<void> {
-  await page.goto(`/?speed=${speed}&level=fast${decks ? "&decks=" + encodeURIComponent(JSON.stringify(DECKS)) : ""}`);
+  if (decks) expect((await page.request.put("/decks", { data: JSON.stringify(SAVED) })).ok()).toBe(true);
+  await page.goto(`/?speed=${speed}&level=fast`);
   await page.waitForFunction(() => (globalThis as { grandline?: HookLike }).grandline?.engineUp === true, null, { timeout: 90_000 });
 }
 
 async function startDuel(page: Page, seed: number): Promise<void> {
   await openPlay(page);
+  await page.click('#pick-you .deck-row[data-deck="saved:red"]');
+  await page.click('#pick-ai .deck-row[data-deck="saved:yellow"]');
+  await page.waitForSelector("#start-game:not([disabled])", { timeout: 60_000 });
   await page.fill("#seed-input", String(seed));
   await page.selectOption("#first", "me");
   await page.selectOption("#level", "fast");

@@ -30,7 +30,7 @@ enum ShellMsg {
     Exit { code: Option<i32>, log: String },
 }
 
-// Scripted runs (README "Driving the app"): GL_AUTOPLAY=<turns> plays that many turns through the
+// Scripted runs (app/README.md "Scripted run"): GL_AUTOPLAY=<turns> plays that many turns through the
 // screen's own controls, GL_TOUR=1 tours the screens outside the duel (src/tour.ts), GL_OUT=<dir> is where
 // the report and picture go, then the app quits.
 #[derive(Serialize, Clone)]

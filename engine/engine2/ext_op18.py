@@ -1,11 +1,11 @@
-"""Engine v2 vocabulary of lane engine-op18 (OP-18, grandline_program 4.2): the step activate_trigger, "Activate the
-[Trigger] effect of the revealed card". Each card its target names has its [Trigger] ability run as a new effect of
+"""Engine v2 vocabulary of lane engine-op18 (OP-18, grandline_program 4.2): the step activate_trigger, which
+activates a revealed card's [Trigger]. Each card its target names has its [Trigger] ability run as a new effect of
 the step's controller with that card as the source: a [Trigger] is activated (a trigger_used event, so "When a
 [Trigger] activates" fires), the card stays in its area unless its own [Trigger] moves it (the trash after resolution
 of CR 10-1-5-3 is for a [Trigger] activated on taking damage, the card then in no area), and "Play this card" plays it
 from where it is. A card with no [Trigger], or whose [Trigger] cannot be paid or is negated, does nothing (CR 1-3-2,
-8-3-1-3, 8-2-1-1). It fills core.OPS; schema.json carries the op additively at version 1. "All Stage cards in your
-hand have a +3000 Counter" needs no op: core.counter_at reads a 'counter' effect on any card it covers and
+8-3-1-3, 8-2-1-1). It fills core.OPS; schema.json carries the op additively at version 1. An effect that gives the
+Stage cards in hand a Counter needs no op: core.counter_at reads a 'counter' effect on any card it covers and
 game.counter_actions offers every non-Event card with a Counter (CR 1-3-1 over 2-10-2); the self-check proves both.
 """
 

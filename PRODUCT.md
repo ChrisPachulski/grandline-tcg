@@ -20,8 +20,8 @@ borrowed, and newcomers being taught the game, who have never played it and need
 
 ## What it contains
 
-The duel (against the AI first), deck pick, a deck builder and a collection with every card owned, a guided first
-game, and options. No store, packs, currencies, battle pass, daily quests or crafting: nothing is sold and nothing is
+The duel (against the AI first), deck pick, a deck builder and a collection with every card owned; a guided first
+game and options come next. No store, packs, currencies, battle pass, daily quests or crafting: nothing is sold and nothing is
 unlocked.
 
 ## What matters, in order
@@ -41,7 +41,7 @@ Trigger, active, rested). Short labels. No jokes in controls.
 
 - The rules, legal choices and AI come from the engine (engine/PROTOCOL.md): the client never decides what is legal.
 - Card faces are the official card images, fetched by each player from the official card list
-  (`tools/fetch_cards.py`) into a local folder git never tracks, and shown as fetched (the list stamps most of them
-  "SAMPLE"). Nothing on a face is changed.
+  (`tools/fetch_cards.py`) into a local folder git never tracks, stored as JPEG and shown whole (the list stamps
+  most of them "SAMPLE"): nothing is drawn over a face, cropped or retouched.
 - The typefaces are Fondamento (names and headings), Stardos Stencil (numbers and labels) and Alegreya Sans (reading
   text), all under the OFL. The painted pieces (timber, planks, tags, posters, rope) are the project's own.

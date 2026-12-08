@@ -2,7 +2,7 @@
 # The README's clips and stills from the raw recordings of app/tests/media.spec.ts (docs/media/raw/, not tracked):
 # each video becomes an animated AVIF (AV1, 12 fps, 960 wide; from the second in <name>.start, which cuts the
 # engine's start-up) and each still a WebP, into docs/media/.
-# Needs ffmpeg with libaom-av1 or libsvtav1, and cwebp. Run from the project folder: sh tools/make_media.sh
+# Needs ffmpeg with libaom-av1, and cwebp. Run from the project folder: sh tools/make_media.sh
 set -eu
 RAW=docs/media/raw
 OUT=docs/media

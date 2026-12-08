@@ -35,7 +35,8 @@ endorsed by or sponsored by Bandai or any rights holder; "One Piece" and the car
 
 ## Quick start
 
-You need Python 3.10 or newer, and Node with npm and Rust to build the app (macOS).
+You need Python 3.10 or newer, and Node with npm and Rust to build the app (macOS). The universal build needs both
+of Rust's Mac targets: `rustup target add x86_64-apple-darwin aarch64-apple-darwin`.
 
 1. Fetch the card data (one request at a time; the engine starts only once every series is in):
 
@@ -65,7 +66,7 @@ Before step 1 the front screen tells you what is missing instead of failing:
   </tr>
   <tr>
     <td><img src="docs/media/decks.avif" alt="Decks, New deck, a Leader chosen, cards added four at a time until the stamp turns from DRAFT to LEGAL at 50 cards"><br><sub>A deck built card by card; at 50 the engine stamps it LEGAL.</sub></td>
-    <td><img src="docs/media/collection.webp" alt="The collection: a grid of cards with filters for colour, category, cost and set"><br><sub>The collection, filtered and searched in place.</sub></td>
+    <td><img src="docs/media/collection.webp" alt="The collection: a grid of cards with filters for colour, category, cost and set"><br><sub>The collection: filters for colour, category, cost and set, and a search, over every card.</sub></td>
   </tr>
 </table>
 
@@ -110,7 +111,7 @@ number and mechanics; none of them holds printed card text.
 
 ## First run: fetch the card data
 
-This repository holds code only: the rules engine (`engine/`, Python 3.10+, standard library), the client
+This repository holds code and the project's own pictures and fonts: the rules engine (`engine/`, Python 3.10+, standard library), the client
 (`app/`, Tauri 2 + TypeScript + PixiJS) and the card-data fetcher (`tools/fetch_cards.py`). It ships **no card
 data and no card pictures**: each player fetches them from the official card list onto their own machine, into
 `data/`, which git never tracks.
@@ -164,6 +165,11 @@ Every engine module checks itself when imported; with the card data fetched:
 python3 engine/engine2/check.py   # spec audit and 24 seeded AI-vs-AI games with the rule invariants (read-only)
 python3 engine/engine2/suite.py   # every record's scenario tests, the rules scenarios and a smoke run of every ability
 ```
+
+`suite.py` rewrites the tracked reports `engine/playable.json` and `engine/engine2/check_cards.json` (they come out
+unchanged when nothing changed). Two terminal programs drive the engine without the app: `python3 engine/play.py`
+(you play ST-01 against the AI, choosing by number) and `python3 engine/selfplay.py` (seeded AI-against-AI games that
+check no seat sees what it may not).
 
 ## The pictures on this page
 

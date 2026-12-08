@@ -656,7 +656,7 @@ def counter_at(state: dict, seat: int, obj: dict, depth: int = 0) -> int:
     hit = locate(state, obj["iid"])
     zone = hit[1] if hit else "hand"
     # only Characters have one by the rules (CR 2-10-2), but a 'counter' effect gives one to any card it covers:
-    # card text over the rules (CR 1-3-1), as "All Stage cards in your hand have a +3000 Counter"
+    # card text over the rules (CR 1-3-1), as an effect that gives the Stage cards in hand a Counter
     best = max([rec["counter"] or 0]
                + [r["amount"] for r in rows(state, "counter") if row_covers(state, r, seat, zone, obj, depth)]
                + [num(state, ctx, m["amount"], depth + 1)

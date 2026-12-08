@@ -10,4 +10,5 @@ implementation-notes.md
 trial/SPEC.md
 assets/cards/*
 /data/
+*.tmp
 tools/faces_source.txt

@@ -243,7 +243,7 @@ The host is seat 1, the guest seat 2. Nothing checks who sits: whoever reaches t
 
 | request | who | what |
 |---|---|---|
-| `open_table` | host | `name`, `deck` (must be legal), `port` (default 47474; any free port when it is taken; 0: any free port), `local`: true listens on this machine only (tests). Closes a table already open. |
+| `open_table` | host | `name`, `deck` (must be legal), `port` (default 47474; any free port when it is taken; 0: any free port), `local`: true listens on this machine only (tests, or a host reached through an SSH tunnel). Closes a table already open. |
 | `sit` | guest | `name`, `deck` (must be legal). A guest whose connection dropped sits again and keeps the game in progress and its deck. |
 | `start_table` | host | starts the game, or starts again: both decks are checked, `seed` optional, `first`: 1, 2 or absent (a rolled seat chooses). |
 | `leave` | guest | leaves the seat; a game in progress stays for it to come back to. Closing the connection does the same. |

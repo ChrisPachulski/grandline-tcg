@@ -618,7 +618,8 @@ def tell(server: dict, note: dict, skip: dict | None = None) -> None:
 
 
 def guard(server: dict, req: dict, who: dict | None) -> None:
-    """Refuse what a guest's connection may not ask: a host's request, another game or another seat."""
+    """Refuse what a guest's connection may not ask: a host's request, another game or another seat, or a seat's
+    requests from any connection but the one that sat."""
     if who is None or who["role"] != "guest":
         return
     op, t = req.get("op"), server["table"]
@@ -626,6 +627,8 @@ def guard(server: dict, req: dict, who: dict | None) -> None:
         fail("not_allowed", f"a guest may not ask {op!r}")
     if op in SEAT_OPS and (t is None or req.get("game") != t["game"] or req.get("seat") != GUEST_SEAT):
         fail("not_allowed", f"a guest plays seat {GUEST_SEAT} of the table's game and no other")
+    if op in SEAT_OPS and (t["guest"] is None or t["guest"]["who"] is not who):
+        fail("not_allowed", f"seat {GUEST_SEAT} is played only from the connection that sat at it")
 
 
 def named(req: dict, fallback: str) -> str:
@@ -1115,6 +1118,10 @@ assert sum(m.get("notify") == "changed" for m in SEEN) == 2, "the guest was not 
 GUEST_VIEW = wire(GUEST, GUEST_LINES, SEEN, {"id": 49, "op": "view", "game": NET_GAME, "seat": GUEST_SEAT})["result"]
 assert GUEST_VIEW["seat"] == GUEST_SEAT and GUEST_VIEW["opponent"]["hand"] is None, GUEST_VIEW
 assert len(GUEST_VIEW["you"]["hand"]) == 5, GUEST_VIEW["you"]
+with socket.create_connection(("127.0.0.1", TABLE["port"]), timeout=5) as THIRD:
+    PEEK = wire(THIRD, THIRD.makefile("r", encoding="utf-8"), [], {"id": 51, "op": "view", "game": NET_GAME,
+                                                                  "seat": GUEST_SEAT})
+    assert PEEK["error"]["code"] == "not_allowed", "seat 2 was read by a connection that never sat"
 assert asks(NET, HOST, HEARD, {"id": 50, "op": "close_table"})["result"] == {"open": False}
 assert json.loads(GUEST_LINES.readline()) == {"notify": "table", "table": {"open": False}}
 assert GUEST_LINES.readline() == "" and NET["table"] is None and not NET["games"], "the table did not close"

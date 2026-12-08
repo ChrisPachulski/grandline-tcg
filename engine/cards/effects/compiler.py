@@ -267,7 +267,7 @@ def parse_all_of(text: str) -> dict | None:
 
 
 def parse_union(text: str) -> dict | None:
-    """'up to 1 of your opponent's DON!! cards or Characters with a cost of 3 or less' -> any_of selector."""
+    """'up to N of <one kind> or <another kind> with <a condition>' -> any_of selector."""
     for m in re.finditer(r",? or ", text):
         left = parse_one(text[: m.start()])
         if not left:

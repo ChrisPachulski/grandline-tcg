@@ -110,7 +110,8 @@ GL_SHOTS=1 caffeinate -u -d -i npx playwright test design-shots  # pictures and 
 ```
 
 Run one Playwright run at a time, under `caffeinate` (a sleeping display stops animation frames). The tests reach Play
-from the front screen through `openPlay` in `tests/harness.ts` (the one navigation helper).
+from the front screen through `openPlay` in `tests/harness.ts` (the duel, design-shot and media tests);
+`tests/decks.spec.ts` clicks `#go-play` from its own `boot`.
 
 `tests/decks.spec.ts` (every test fails on any console error):
 
@@ -170,7 +171,7 @@ src/look.ts       the palette (one material per colour), the faces and the six t
 src/ui.ts         the notice (question, hint, planks, a card's actions) and the reading column (turn board,
                   the choice's text and pick tray, log, inspector, trash, revealed cards), start, game over
 public/           the project's own painted pieces used here (timber, sailcloth, pennants, rope, knots, tack,
-                  poster, stamps, navy wash), each carrying its origin in its PNG metadata
+                  poster, stamps, navy wash); where they come from: ../PUBLIC_AUDIT.md, section 4
 src/words.ts      events and decisions in plain words
 src/cards.ts      card records, faces (with a transparent margin for MSAA-off edges), placeholders, backs
 src/autoplay.ts   the scripted app run
@@ -284,7 +285,7 @@ tauri-plugin-macos-fps 0.1, serde, serde_json, base64. Nothing global.
 
 ## What is missing or known
 
-- **Look.** Design pass done (2026-11-25, see "Design pass" below and ../DESIGN.md). Still weak: planks, tags and
+- **Look.** Design pass done (2026-11-25, see "Design pass" above and ../DESIGN.md). Still weak: planks, tags and
   plates are drawn in code in the world's flat hand rather than painted; the top-left of the table (over the
   opponent's empty Trash at game start) and the outlines of ten empty Character slots make the opening board sparse.
 - **Motion.** One simple motion per event. A card that moves twice in one batch first flies to the area, not its exact

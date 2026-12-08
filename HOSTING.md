@@ -3,7 +3,8 @@
 Grandline has no central server. There are no accounts, no lobby and no matchmaking, and the project's author runs
 no server for anyone. Two people play at a **table** that one of them hosts: the host's own engine listens on a TCP
 port, and the guest connects straight to it. If you fork Grandline or build your own client, you host your own
-tables the same way, and nothing in this repository points at anyone else's machine.
+tables the same way. The only outside address anything here connects to is the official card list that
+`tools/fetch_cards.py` reads.
 
 ```mermaid
 %%{init: {"flowchart": {"defaultRenderer": "elk"}} }%%
@@ -43,8 +44,8 @@ python3 engine/serve.py
 {"id":1,"op":"open_table","name":"Host","deck":"ST-01"}
 ```
 
-The reply is the table: `"port": 47474` (or any free port when 47474 is taken) and `"addresses"`, this machine's
-addresses and name, which is what a guest connects to.
+The reply is the table: `"port": 47474` (or any free port when 47474 is taken) and `"addresses"`: the address of
+the network this machine's default route uses, and the machine's name. A guest connects to one of them.
 
 Terminal 2, the guest. Connect to the port and sit down with a deck:
 
@@ -67,15 +68,18 @@ seat and answers with `act` (PROTOCOL.md sections 3 and 5); `{"notify":"changed"
 
 ## Reaching the host from another machine
 
-Pick the first of these that fits; each keeps the table off the open internet except the last.
+Pick the first of these that fits. The engine listens on every network the host machine is on, so on a machine
+with a public address (a cloud server) block TCP 47474 in its firewall, whichever way the guest comes in.
 
-1. **The same network.** The guest uses one of the addresses in the host's `open_table` reply. The Mac firewall may
+1. **The same network.** The guest uses the host's address on that network: one of the addresses in the
+   `open_table` reply, or the one the host's network settings show. The Mac firewall may
    ask whether Python may accept incoming connections: allow it for the session you are hosting.
 2. **A private network both of you join** (Tailscale, ZeroTier, WireGuard). The guest connects to the host's address
-   on that network; the engine lists it among its addresses when the host is on one. No port is opened to the
-   internet. This is the way to play across the internet.
+   on that network (the VPN's own app shows it; the engine lists it when that network carries the host's default
+   route). Nothing has to be opened on your router. This is the way to play across the internet.
 3. **An SSH tunnel**, when the guest can log in to the host's machine:
-   `ssh -N -L 47474:127.0.0.1:47474 you@host-machine`, then the guest connects to `127.0.0.1 47474`.
+   `ssh -N -L 47474:127.0.0.1:47474 you@host-machine`, then the guest connects to `127.0.0.1 47474`. Open the
+   table with `"local": true` so it listens on 127.0.0.1 only and nobody else on the host's networks reaches it.
 4. **A forwarded port** (TCP 47474 on your router to the host's machine). It works, but read the next section first:
    anyone who finds the port can sit down.
 
@@ -86,7 +90,8 @@ The table is built for two people who know each other. As PROTOCOL.md section 8 
 - **A check of who sits.** Whoever reaches the port first sits, one guest at a time. Send `close_table` (or stop
   the engine) when you are done.
 - **Encryption.** The lines are plain text; a VPN or SSH tunnel (options 2 and 3) encrypts them.
-- **More than one guest, or watchers.** One host, one guest.
+- **More than one guest, or watchers.** One host, one guest; seat 2 is played only from the connection that sat
+  at it.
 - **Protection from a stalled guest.** A guest whose connection stalls without closing holds up the host's engine
   while it writes to it.
 
