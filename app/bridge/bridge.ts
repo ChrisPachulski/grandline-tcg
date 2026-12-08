@@ -19,8 +19,11 @@ const arg = (name: string, fallback: string): string => {
   return i >= 0 && process.argv[i + 1] ? process.argv[i + 1] : fallback;
 };
 const PORT = Number(arg("port", process.env.GRANDLINE_BRIDGE_PORT ?? "1430"));
+// The first Python that exists, as the app's shell picks it (app/README.md, Settings), else python3 on the PATH.
+const PYTHON = [join(homedir(), "anaconda3", "bin", "python3"), "/opt/homebrew/bin/python3", "/usr/local/bin/python3"]
+  .find((p) => existsSync(p)) ?? "python3";
 const SETTINGS = {
-  python: arg("python", process.env.GRANDLINE_PYTHON ?? join(homedir(), "anaconda3", "bin", "python3")),
+  python: arg("python", process.env.GRANDLINE_PYTHON ?? PYTHON),
   engine: arg("engine", process.env.GRANDLINE_ENGINE ?? resolve(APP, "..", "engine", "serve.py")),
   cards: arg("cards", process.env.GRANDLINE_CARDS ?? resolve(APP, "..", "data", "cards")),
 };

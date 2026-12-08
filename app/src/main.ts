@@ -358,6 +358,7 @@ async function main(): Promise<void> {
     // The card list (asked once) and the engine's own decks, for the screens before a duel.
     const [list, presets] = await Promise.all([engine.cardList(), engine.decks()]);
     ctx.catalog = new Catalog(list.cards);
+    art.listCards(list.cards);
     ctx.presets = presets.decks;
     shell.ready();
     // Faces of the two decks load and reach the GPU while the start screen is up.
