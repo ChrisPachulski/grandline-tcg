@@ -3,7 +3,7 @@
 Grandline has no central server. There are no accounts, no lobby and no matchmaking, and the project's author runs
 no server for anyone. Two people play at a **table** that one of them hosts: the host's own engine listens on a TCP
 port, and the guest connects straight to it. If you fork Grandline or build your own client, you host your own
-tables the same way. The only outside address anything here connects to is the official card list that
+tables the same way. The only outside site the code downloads from is the official card list that
 `tools/fetch_cards.py` reads.
 
 ```mermaid
@@ -44,8 +44,9 @@ python3 engine/serve.py
 {"id":1,"op":"open_table","name":"Host","deck":"ST-01"}
 ```
 
-The reply is the table: `"port": 47474` (or any free port when 47474 is taken) and `"addresses"`: the address of
-the network this machine's default route uses, and the machine's name. A guest connects to one of them.
+The reply is the table: `"port": 47474` (or any free port when 47474 is taken) and `"addresses"`: the IPv4
+address this machine would use to reach other networks, the addresses its name resolves to, and the name. A guest
+connects to one of them, or to the address the host's network settings show.
 
 Terminal 2, the guest. Connect to the port and sit down with a deck:
 
@@ -68,15 +69,14 @@ seat and answers with `act` (PROTOCOL.md sections 3 and 5); `{"notify":"changed"
 
 ## Reaching the host from another machine
 
-Pick the first of these that fits. The engine listens on every network the host machine is on, so on a machine
-with a public address (a cloud server) block TCP 47474 in its firewall, whichever way the guest comes in.
+Pick the first of these that fits. The engine listens on every IPv4 network the host machine is on, so on a
+machine with a public address (a cloud server) block TCP 47474 in its firewall, whichever way the guest comes in.
 
 1. **The same network.** The guest uses the host's address on that network: one of the addresses in the
    `open_table` reply, or the one the host's network settings show. The Mac firewall may
    ask whether Python may accept incoming connections: allow it for the session you are hosting.
 2. **A private network both of you join** (Tailscale, ZeroTier, WireGuard). The guest connects to the host's address
-   on that network (the VPN's own app shows it; the engine lists it when that network carries the host's default
-   route). Nothing has to be opened on your router. This is the way to play across the internet.
+   on that network (the VPN's own app shows it; the engine's list may include it). Nothing has to be opened on your router. This is the way to play across the internet.
 3. **An SSH tunnel**, when the guest can log in to the host's machine:
    `ssh -N -L 47474:127.0.0.1:47474 you@host-machine`, then the guest connects to `127.0.0.1 47474`. Open the
    table with `"local": true` so it listens on 127.0.0.1 only and nobody else on the host's networks reaches it.
@@ -87,11 +87,11 @@ with a public address (a cloud server) block TCP 47474 in its firewall, whicheve
 
 The table is built for two people who know each other. As PROTOCOL.md section 8 says, it does not yet have:
 
-- **A check of who sits.** Whoever reaches the port first sits, one guest at a time. Send `close_table` (or stop
+- **A check of who sits.** The first connection to send `sit` sits, one guest at a time. Send `close_table` (or stop
   the engine) when you are done.
 - **Encryption.** The lines are plain text; a VPN or SSH tunnel (options 2 and 3) encrypts them.
-- **More than one guest, or watchers.** One host, one guest; seat 2 is played only from the connection that sat
-  at it.
+- **More than one guest, or watchers.** One host, one guest. No other guest connection can play seat 2, but the
+  host's own connection may ask anything: the guest trusts the host, whose engine runs the game.
 - **Protection from a stalled guest.** A guest whose connection stalls without closing holds up the host's engine
   while it writes to it.
 
@@ -101,8 +101,9 @@ section 7).
 ## Running the host on a machine of your own
 
 A home server or a small cloud machine can host. It needs Python 3.10 or newer (the engine uses the standard library
-only), a copy of `engine/` and `tools/`, and its own run of `tools/fetch_cards.py`: every machine fetches its own card
-data, and no machine should hand card data or pictures to others. The host's seat is the engine process's
+only), a copy of `engine/` and `tools/`, and its own run of `tools/fetch_cards.py`: the host's engine reads the card data on its own
+machine. Nothing enforces where that data came from, so keep to the rule this project follows: every machine fetches
+its own, and no machine hands card data or pictures to others. The host's seat is the engine process's
 stdin and stdout, so on a server something has to play seat 1: a person over SSH, or a program you write that speaks
 the protocol for them.
 
