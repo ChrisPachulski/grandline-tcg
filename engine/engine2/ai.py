@@ -587,6 +587,7 @@ def ai_game(seed: int, limits: dict) -> tuple[dict, dict, set[str]]:
         assert probe == state, f"sim_apply and game.apply differ after {act}"
         core.check_invariants(state)
         assert state["turn"] <= game.SELF_CHECK_TURNS, f"seed {seed} passed the turn cap"
+    assert mid is not None, f"seed {seed} never reached turn 5 main phase"
     return state, mid, kinds
 
 

@@ -21,9 +21,11 @@ Repo-specific contracts that automated tools cannot infer. Run `./check fast` af
 
 | Command | Time | What it checks |
 | :--- | :--- | :--- |
-| `./check fast` | ~15s | `ruff`, `pyright`, `tsc-rs`, `biome`, `knip`, `cargo test`, `cargo clippy -D warnings`, TLA+ TLC (`docs/formal/NetworkTable.tla`), `engine/check_contract.py`, `engine/check_network_table.py`, `engine/replay.py`, `selfplay.py 0 fast fuzz`, silent `GRANDLINE_SKIP_CHECKS=1` import speed |
-| `./check properties` | ~15s | Full Draft 2020-12 JSON Schema validation of all 2,693 effect specs + Hypothesis property checks (`engine/cards/effects/verify_properties.py`) |
-| `./check full` | ~6-10m | Everything above + `engine2/suite.py`, `engine2/check.py` (24 AI games + spec audit), random-deck `selfplay.py`, and Playwright E2E (`cd app && npm run test:e2e`) |
+| `./check fast` | ~20s | `ruff`, `pyright` (0 errors, 0 warnings), `tsc-rs`, `biome`, `knip`, `cargo test`, `cargo clippy -D warnings`, TLA+ TLC (`docs/formal/NetworkTable.tla`), `engine/check_contract.py`, `engine/check_network_table.py`, `engine/replay.py`, `selfplay.py 0 fast fuzz`, silent `GRANDLINE_SKIP_CHECKS=1` import speed |
+| `./check properties` | ~12s | Full Draft 2020-12 JSON Schema validation of all 2,693 effect specs + Hypothesis property checks (`engine/cards/effects/verify_properties.py`) |
+| `./check mutations` | ~10s | Isolated mutation testing of core rules, legality, hidden-info masking, and network-table guards (`engine/check_mutations.py`, 9/9 killed) |
+| `./check eval` | ~65s | Deterministic AI win-rate vs random baseline and full-vs-fast latency regression gate (`engine/eval_ai.py`) |
+| `./check full` | ~8-12m | Everything above + `engine2/suite.py`, `engine2/check.py` (24 AI games + spec audit), random-deck `selfplay.py`, and Playwright E2E (`cd app && npm run test:e2e`) |
 
 ## Do Not
 

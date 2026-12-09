@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Unified tiered verification gate for Grandline.
-# Usage: ./check [fast|properties|full]
+# Usage: ./check [fast|properties|mutations|eval|full]
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -78,9 +78,21 @@ run_properties() {
   "$PY" engine/cards/effects/verify_properties.py
 }
 
+run_mutations() {
+  step "Mutation testing (core, game, serve guards)"
+  "$PY" engine/check_mutations.py
+}
+
+run_eval() {
+  step "AI strength and latency regression eval"
+  "$PY" engine/eval_ai.py
+}
+
 run_full() {
   run_fast
   run_properties
+  run_mutations
+  run_eval
 
   step "Engine scenarios, rules, and 2,969-card smoke suite"
   "$PY" engine/engine2/suite.py
@@ -98,9 +110,11 @@ run_full() {
 case "$MODE" in
   fast) run_fast ;;
   properties) run_properties ;;
+  mutations) run_mutations ;;
+  eval) run_eval ;;
   full) run_full ;;
   *)
-    echo "usage: $0 [fast|properties|full]" >&2
+    echo "usage: $0 [fast|properties|mutations|eval|full]" >&2
     exit 2
     ;;
 esac

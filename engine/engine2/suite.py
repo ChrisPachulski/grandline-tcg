@@ -19,6 +19,7 @@ import os
 import sys
 import traceback
 from collections import Counter
+from collections.abc import Set as AbstractSet
 from pathlib import Path
 from types import ModuleType
 
@@ -298,7 +299,7 @@ def run_check(name: str) -> list[str]:
 # pilots: every loaded record's own tests (a later agent record may carry a pilot's tests, 4.9); a pilot held back
 # as stale whose test nothing runs is no failure
 def row_failures(row: dict, pilots: dict, regressions: dict, rule_tests: dict, checks: dict,
-                 held: set[str] = frozenset()) -> list[str]:
+                 held: AbstractSet[str] = frozenset()) -> list[str]:
     """Why a rules row is not covered (empty = covered and green)."""
     given = [k for k in EVIDENCE_KEYS if k in row]
     if len(given) != 1:
@@ -365,7 +366,8 @@ def smoke_card(num: str) -> tuple[list[str], set[str]]:
         for seat in (1, 2):
             game.legal_actions(base, seat)
             for c in core.zone_objects(core.player(base, seat), "characters") + core.player(base, seat)["hand"]:
-                core.power_at(base, *core.find(base, c["iid"])), core.cost_at(base, *core.find(base, c["iid"]))
+                core.power_at(base, *core.find(base, c["iid"]))
+                core.cost_at(base, *core.find(base, c["iid"]))
                 core.keywords_at(base, *core.find(base, c["iid"]))
     except Exception as err:      # a crash on the board itself fails every ability of the card
         return [f"board: {err!r} at {traceback.extract_tb(err.__traceback__)[-1].lineno}"], kinds
@@ -447,6 +449,7 @@ def effects_module(name: str, file: str) -> ModuleType:
     """A cards/effects module loaded by path once per process (that directory holds a validate.py others import)."""
     if name not in sys.modules:
         found = importlib.util.spec_from_file_location(name, core.SPEC_DIR / file)
+        assert found is not None and found.loader is not None
         module = importlib.util.module_from_spec(found)
         sys.modules[name] = module
         found.loader.exec_module(module)
@@ -561,7 +564,7 @@ for NUM, FAILED in sorted(SMOKE_FAILED.items()):
     print(f"FAIL smoke {NUM}" + "".join(f"\n    {x}" for x in FAILED[:3]))
 PROPS = property_passes(CENSUS_ROWS)
 PROP_NUM = min(PROPS) if PROPS else None  # a result on older text proves nothing (errata after the last run)
-assert PROPS is None or not property_passes({**CENSUS_ROWS, PROP_NUM: {"text_hash": "older"}})[PROP_NUM]
+assert PROPS is None or PROP_NUM is None or not property_passes({**CENSUS_ROWS, PROP_NUM: {"text_hash": "older"}})[PROP_NUM]
 PLAYABLE = playable(SMOKE, TESTS, PROPS)
 CARDS_OUT = PLAYABLE["cards"]
 OWN = tested_cards(TESTS)

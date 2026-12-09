@@ -39,20 +39,22 @@ jobs:
           mkdir -p .venv/share/tla
           curl -fsSL -o .venv/share/tla/tla2tools.jar https://github.com/tlaplus/tlaplus/releases/latest/download/tla2tools.jar
 
-      - name: Run fast gate and property checks
+      - name: Run fast gate, properties, and mutation checks
         run: |
           ./check fast
           ./check properties
+          ./check mutations
 
   engine-suite:
-    name: Engine scenarios and card smoke suite
+    name: Engine scenarios, AI eval, and card smoke suite
     runs-on: macos-latest
     needs: fast
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
       - run: uv sync --group dev
-      - name: Run suite.py and random-deck selfplay
+      - name: Run suite.py, eval_ai.py, and random-deck selfplay
         run: |
           .venv/bin/python engine/engine2/suite.py
+          .venv/bin/python engine/eval_ai.py
           .venv/bin/python engine/selfplay.py 3 fast random

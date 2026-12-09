@@ -260,7 +260,8 @@ def settle(state: dict, rules: dict | None = None) -> None:
         pend = game.pending(state)
         rule = rules.get(pend.get("purpose")) or rules.get(pend["kind"])
         act = rule(pend) if callable(rule) else rule
-        game.apply(state, pend["seat"], act or ai.ai_choose(state, pend["seat"]))
+        chosen = act if isinstance(act, dict) else ai.ai_choose(state, pend["seat"])
+        game.apply(state, pend["seat"], chosen)
 
 
 def pick_if(want: int) -> object:
@@ -722,6 +723,7 @@ def check_no_card_numbers() -> list[str]:
     """No card number in engine logic: only the self-check sections of the engine2 modules name cards."""
     modules = logic_modules()
     for module in modules:
+        assert module.__file__ is not None
         body = Path(module.__file__).read_text(encoding="utf-8").split("# Self-check")[0]
         assert not CARD_NUMBER.search(body), f"{module.__name__}: {CARD_NUMBER.search(body).group()}"
     return [f"no card number in engine2 logic ({', '.join(m.__name__.split('.')[-1] for m in modules)})"]

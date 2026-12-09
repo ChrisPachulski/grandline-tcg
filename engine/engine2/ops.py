@@ -78,11 +78,12 @@ def ask_number(state: dict, f: dict, key: str, seat: int, low: int, high: int, p
     """A number decision, skipped when only one value is possible."""
     if low >= high:
         return high
-    return core.asked(state, f, key, {"seat": seat, "kind": "number", "purpose": purpose, "min": low, "max": high,
-                                      "source": f["src"][0], "ability": f["ab"]})
+    got = core.asked(state, f, key, {"seat": seat, "kind": "number", "purpose": purpose, "min": low, "max": high,
+                                     "source": f["src"][0], "ability": f["ab"]})
+    return got if isinstance(got, int) else None
 
 
-def field_dons(p: dict) -> list[tuple[object, dict]]:
+def field_dons(p: dict) -> list[tuple[tuple[str, object], dict]]:
     """(where, DON!!) on a player's field: cost area rested or active, or the card it is given to (CR 8-3-1-6)."""
     return [(("cost_area", d["rested"]), d) for d in p["cost_area"]] + [
         (("given", c["iid"]), d) for c in core.field(p) for d in c["attached_don"]]
@@ -93,9 +94,10 @@ def pick_dons(state: dict, f: dict, seat: int, n: int, key: str, purpose: str, c
     dons = field_dons(core.player(state, seat))
     if len({where for where, _ in dons}) <= 1 or len(dons) <= n:
         return [d["iid"] for _, d in dons[:n]]
-    return core.asked(state, f, key, {"seat": chooser, "kind": "choose", "purpose": purpose, "min": n, "max": n,
-                                      "options": [d["iid"] for _, d in dons], "source": f["src"][0],
-                                      "ability": f["ab"], "zone": "don_field"})
+    got = core.asked(state, f, key, {"seat": chooser, "kind": "choose", "purpose": purpose, "min": n, "max": n,
+                                     "options": [d["iid"] for _, d in dons], "source": f["src"][0],
+                                     "ability": f["ab"], "zone": "don_field"})
+    return got if isinstance(got, list) else None
 
 
 def ordered(state: dict, f: dict, ids: list[int], purpose: str) -> list[int] | None:
@@ -103,8 +105,9 @@ def ordered(state: dict, f: dict, ids: list[int], purpose: str) -> list[int] | N
     found = hits(state, ids)
     if len({h[2]["num"] for h in found}) < 2:
         return ids
-    return core.asked(state, f, f"order_{purpose}", {"seat": found[0][0], "kind": "order", "purpose": purpose,
+    got = core.asked(state, f, f"order_{purpose}", {"seat": found[0][0], "kind": "order", "purpose": purpose,
                                                     "ids": ids, "source": f["src"][0], "ability": f["ab"]})
+    return got if isinstance(got, list) else None
 
 
 def life_target(state: dict, f: dict, seat: int, pos: str, key: str) -> int | None:
@@ -593,7 +596,7 @@ def op_choose_hidden(state: dict, ev: list[dict], f: dict, step: dict) -> str:
     picked = ids if len(ids) <= n else core.asked(state, f, "hidden", {
         "seat": f["controller"], "kind": "choose", "purpose": "hidden_pick", "min": n, "max": n, "options": ids,
         "source": f["src"][0], "ability": f["ab"], "zone": step.get("zone", "hand"), "hidden": True})
-    if picked is None:
+    if not isinstance(picked, list):
         return "wait"
     if step.get("reveal"):
         f["last"] = {**f["last"], "revealed": list(picked)}
@@ -671,7 +674,7 @@ def given_to_cost_area(state: dict, ev: list[dict], f: dict, step: dict, seat: i
         state, f, "dons", {"seat": seat, "kind": "choose", "purpose": "don_return", "min": n, "max": n,
                            "options": [d["iid"] for _, d in given], "source": f["src"][0], "ability": f["ab"],
                            "zone": "don_given"})
-    if ids is None:
+    if not isinstance(ids, list):
         return "wait"
     p = core.player(state, seat)
     for iid in ids:

@@ -13,7 +13,7 @@ import json
 import os
 import random
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from itertools import combinations, islice, permutations
 from pathlib import Path
 from types import ModuleType
@@ -162,6 +162,7 @@ def spec_loader() -> ModuleType:
     """cards/effects/specs.py (the one spec loader, D38), loaded by path once per process; sys.path stays as it is."""
     if SPEC_MODULE not in sys.modules:
         found = importlib.util.spec_from_file_location(SPEC_MODULE, SPEC_DIR / "specs.py")
+        assert found is not None and found.loader is not None
         module = importlib.util.module_from_spec(found)
         sys.modules[SPEC_MODULE] = module
         found.loader.exec_module(module)
@@ -820,7 +821,9 @@ def battle_ids(state: dict) -> tuple[int, int]:
     battle = state["battle"]
     if not battle:
         return 0, 0
-    return tuple(ref[0] if alive(state, ref) else 0 for ref in (battle["att"], battle["tgt"]))
+    att = battle["att"][0] if alive(state, battle["att"]) else 0
+    tgt = battle["tgt"][0] if alive(state, battle["tgt"]) else 0
+    return att, tgt
 
 
 def ref_ids(state: dict, ctx: dict, ref: str) -> list[int]:
@@ -1707,7 +1710,8 @@ def replacements(state: dict, process: str, hit: tuple, cause: dict | None) -> l
     return sorted(out, key=lambda c: (not c["own"], order.index(c["seat"])))
 
 
-def apply_replacement(state: dict, ev: list[dict], c: dict, process: str, obj: dict, also: list[int] = ()) -> None:
+def apply_replacement(state: dict, ev: list[dict], c: dict, process: str, obj: dict,
+                      also: Sequence[int] = ()) -> None:
     """Run a replacement instead of the process, as its owner's effect (CR 8-1-3-4-7); 'it' = every card it covers."""
     hit = locate(state, c["src"][0])
     src = hit[2] if hit else player(state, c["seat"])["leader"][0]
@@ -1724,7 +1728,7 @@ def apply_replacement(state: dict, ev: list[dict], c: dict, process: str, obj: d
 
 
 def replace_step(state: dict, ev: list[dict], f: dict, process: str, hit: tuple, cause: dict | None,
-                 key: str, others: list[tuple] = ()) -> str:
+                 key: str, others: Sequence[tuple] = ()) -> str:
     """Before a process: 'go', 'wait' (an optional replacement asks yes/no) or 'replaced' (its frame was pushed)."""
     # one replacement of a process acting on several cards at once covers each of them it could replace (Nami,
     # Sabo Leader Q&As); others = the process's cards still to come
@@ -1954,9 +1958,10 @@ def root(f: dict, cur: dict) -> dict:
 
 def steps_at(f: dict, cur: dict) -> list[dict]:
     """The step list a cursor points into."""
-    node = root(f, cur)
+    node: object = root(f, cur)
     for key in cur["at"]:
-        node = node[key]
+        node = node[key]  # pyright: ignore[reportIndexIssue]
+    assert isinstance(node, list)
     return node
 
 
@@ -2090,9 +2095,10 @@ def pick(state: dict, f: dict, sel: dict, key: str, default: str = "field", purp
         return ids[:high]
     if rule and not span:
         low = 0                                 # "K.O. ... with a total cost of 4 or less": any fitting set
-    return asked(state, f, key, {"seat": chooser or f["controller"], "kind": "choose", "purpose": purpose,
-                                 "source": f["src"][0], "ability": f["ab"], "options": ids, "min": low,
-                                 "max": high, "zone": sel.get("zone") or default, **({"rule": rule} if rule else {})})
+    got = asked(state, f, key, {"seat": chooser or f["controller"], "kind": "choose", "purpose": purpose,
+                                "source": f["src"][0], "ability": f["ab"], "options": ids, "min": low,
+                                "max": high, "zone": sel.get("zone") or default, **({"rule": rule} if rule else {})})
+    return got if isinstance(got, list) else None
 
 
 def fungible(state: dict, ids: list[int]) -> bool:

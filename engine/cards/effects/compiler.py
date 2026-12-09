@@ -658,7 +658,7 @@ def life_sel(text: str) -> dict | None:
                      text)
     if not m:
         return None
-    sel = {"side": side_of(m[3]), "zone": "life"}
+    sel: dict[str, object] = {"side": side_of(m[3]), "zone": "life"}
     if m[2] == "all":
         sel["all"] = True
     else:

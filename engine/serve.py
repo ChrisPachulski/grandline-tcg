@@ -219,11 +219,13 @@ def choice_out(g: dict, seat: int, act: dict) -> dict:
                        "mulligan": "redraw_hand", "end_turn": "end_turn", "no_block": "no_block",
                        "no_counter": "no_counter"}[kind]}
     if kind == "play":
+        assert card is not None
         return {"do": "play_card", "card": pid(g, card["iid"]), "number": card["num"],
                 "category": core.category(card), "cost": core.play_cost(state, seat, "hand", card)}
     if kind == "give_don":
         return {"do": "give_don", "card": pid(g, act["target"])}
     if kind == "activate":
+        assert card is not None
         return {"do": "activate_effect", "card": pid(g, card["iid"]), "number": card["num"], "effect": act["effect"],
                 "text": ability_text(act["effect"])}
     if kind == "attack":
@@ -231,6 +233,7 @@ def choice_out(g: dict, seat: int, act: dict) -> dict:
     if kind == "block":
         return {"do": "block", "card": pid(g, act["iid"])}
     if kind == "counter":
+        assert card is not None
         out = {"do": "counter", "card": pid(g, card["iid"]), "number": card["num"], "category": core.category(card),
                "counter": core.counter_at(state, seat, card)}
         return {**out, "target": pid(g, act["target"])} if "target" in act else out
@@ -509,9 +512,10 @@ def deck_problems(leader: str | None, cards: list[str]) -> list[dict]:
     lead = core.CARDS.get(leader) if leader else None
     is_leader = lead is not None and lead["category"] == "leader"
     recs, counts = {n: core.CARDS[n] for n in set(cards)}, Counter(cards)
-    rules = leader_deck_rules(leader) if is_leader else []
+    rules = leader_deck_rules(leader) if is_leader and leader is not None else []
     # CR 5-1-2-2: no card but a Leader has two colours, so "of a colour on the Leader" is a shared colour
     off_colour = sorted(n for n, r in recs.items() if is_leader and not set(r["colors"]) & set(lead["colors"]))
+    banned_hits = sorted((set(cards) | ({leader} if leader is not None else set())) & BANNED)
     found = [("leader", "" if is_leader else f"{leader} is not a Leader card." if leader else "Choose a Leader.",
               [leader] if leader and not is_leader else []),
              ("size", "" if len(cards) == DECK_SIZE
@@ -521,7 +525,7 @@ def deck_problems(leader: str | None, cards: list[str]) -> list[dict]:
              ("color", f"Not a colour of the Leader ({', '.join(lead['colors'])})." if is_leader else "", off_colour),
              ("copies", f"More than {COPY_LIMIT} copies of one card number.",
               sorted(n for n, k in counts.items() if k > COPY_LIMIT and ANY_NUMBER not in (recs[n]["effect"] or ""))),
-             ("banned", "Banned cards may not be played.", sorted((set(cards) | {leader}) & BANNED)),
+             ("banned", "Banned cards may not be played.", banned_hits),
              *[("leader_rule", f"The Leader's rule: {r['words']}.", sorted(n for n, c in recs.items() if r["bad"](c)))
                for r in rules if r["bad"]],
              *[("unknown_rule", f"The Leader has a deck rule this check cannot read: {r['words']}.", [leader])
@@ -534,9 +538,10 @@ def check_deck(req: dict) -> dict:
     """Whether a deck may be played, and every reason it may not (a deck still being built may have no Leader)."""
     cards, leader = deck_of(req.get("deck"), need_leader=False)
     problems = deck_problems(leader, cards)
-    known = leader in core.CARDS and core.CARDS[leader]["category"] == "leader"
+    known = leader is not None and leader in core.CARDS and core.CARDS[leader]["category"] == "leader"
     return {"legal": not problems, "leader": leader, "size": len(cards), "needs": DECK_SIZE,
-            "don": core.leader_rules(leader)["don_deck_size"] if known else core.DON_DECK_SIZE, "problems": problems}
+            "don": core.leader_rules(leader)["don_deck_size"] if known and leader is not None else core.DON_DECK_SIZE,
+            "problems": problems}
 
 
 ###############
@@ -613,8 +618,8 @@ def legal_deck(spec: object) -> str:
     """The Leader of a deck that may be played (illegal_deck with every reason otherwise)."""
     cards, leader = deck_of(spec)
     problems = deck_problems(leader, cards)
-    if problems:
-        fail("illegal_deck", " ".join(p["message"] for p in problems))
+    if problems or leader is None:
+        fail("illegal_deck", " ".join(p["message"] for p in problems) or "Choose a Leader.")
     return leader
 
 
@@ -761,6 +766,8 @@ def start(server: dict, req: dict) -> dict:
     if not isinstance(seed, int) or first not in (1, 2, None):
         fail("bad_request", "seed is an integer; first is 1, 2 or null")
     (deck_a, lead_a), (deck_b, lead_b) = deck_of(decks[0]), deck_of(decks[1])
+    if lead_a is None or lead_b is None:
+        fail("illegal_deck", "both decks need a Leader")
     broken = [(i + 1, p) for i, (deck, lead) in enumerate(((deck_a, lead_a), (deck_b, lead_b)))
               for p in (deck_problems(lead, deck) if req.get("check_decks") else [])]
     if broken:
@@ -1056,6 +1063,10 @@ if os.environ.get("GRANDLINE_SKIP_CHECKS") != "1":
     EVENTS_1 = ask(CHECK, {"id": 13, "op": "events", "game": GAME, "seat": 1, "since": 0})["result"]["events"]
     assert VIEW_1["opponent"]["hand"] is None and VIEW_1["opponent"]["hand_count"] == len(TRUTH[1]["hand"]) == 5
     assert not HIDDEN_FROM_1 & (ids_anywhere(VIEW_1) | ids_anywhere(EVENTS_1)), "seat 1 saw a hidden card's id"
+    OPP_HIDDEN = core.player(CHECK["games"][GAME]["state"], 2)["hand"][0]
+    assert not visible(CHECK["games"][GAME], 1, 2, "hand", OPP_HIDDEN), "seat 1 may not see seat 2's hand card"
+    assert option_card(CHECK["games"][GAME], 1, OPP_HIDDEN["iid"])["number"] is None
+    assert known_card(CHECK["games"][GAME], 1, OPP_HIDDEN["iid"]) is None
     assert {c["id"] for c in VIEW_1["you"]["hand"]} == {c["id"] for c in TRUTH[0]["hand"]}
     assert EVENTS_1[0]["kind"] == "game_started" and any(e["kind"] == "turn_started" for e in EVENTS_1)
     END = ask(CHECK, {"id": 14, "op": "act", "game": GAME, "seat": 1, "answer": {"do": "end_turn"}})["result"]
