@@ -16,11 +16,14 @@ import random
 import re
 import socket
 import sys
+import tempfile
 import threading
 import time
 import traceback
 from collections import Counter
+from collections.abc import Callable, Iterable
 from pathlib import Path
+from typing import NoReturn, TextIO
 
 ENGINE_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(ENGINE_DIR))
@@ -74,7 +77,7 @@ BULLETS = ("\u2022", "- ")                                                    # 
 ###############
 
 
-def fail(code: str, message: str) -> None:
+def fail(code: str, message: str) -> NoReturn:
     """Raise a protocol error (ValueError with a code from ERROR_CODES and a message)."""
     raise ValueError(code, message)
 
@@ -486,10 +489,17 @@ def deck_numbers(deck_id: str) -> list[str]:
 def leader_deck_rules(leader: str) -> list[dict]:
     """A Leader's own deck rules (CR 5-1-2-4) as {"words", "bad"}; bad is None for a rule the check cannot read."""
     text = core.CARDS[leader].get("effect") or ""
-    cost = [{"words": m.group(0), "bad": lambda r, only=m.group(1), least=int(m.group(2)):
-             (only == "cards" or r["category"] == "event") and (r["cost"] or 0) >= least}
-            for m in COST_RULE.finditer(text)]
-    kind = [{"words": m.group(0), "bad": lambda r, t=m.group(1): t not in r["types"]} for m in TYPE_RULE.finditer(text)]
+
+    def cost_pred(only: str, least: int) -> Callable[[dict], bool]:
+        """Predicate for a minimum-cost Leader deck rule."""
+        return lambda r: (only == "cards" or r["category"] == "event") and (r["cost"] or 0) >= least
+
+    def type_pred(req_type: str) -> Callable[[dict], bool]:
+        """Predicate for a required-type Leader deck rule."""
+        return lambda r: req_type not in r["types"]
+
+    cost = [{"words": m.group(0), "bad": cost_pred(m.group(1), int(m.group(2)))} for m in COST_RULE.finditer(text)]
+    kind = [{"words": m.group(0), "bad": type_pred(m.group(1))} for m in TYPE_RULE.finditer(text)]
     read = {r["words"] for r in cost + kind}
     return cost + kind + [{"words": w, "bad": None} for w in DECK_RULE.findall(text) if w not in read]
 
@@ -539,7 +549,7 @@ def new_server() -> dict:
     return {"games": {}, "next": 0, "lock": threading.RLock(), "sinks": [], "table": None}
 
 
-def sink_for(write: object, role: str, close: object = None) -> dict:
+def sink_for(write: Callable[[str], None], role: str, close: Callable[[], None] | None = None) -> dict:
     """A connection that can be told things: its role ("host" or "guest") and a line sender safe across threads."""
     lock = threading.Lock()
 
@@ -573,22 +583,24 @@ def table_view(server: dict) -> dict:
 
 
 def tell(server: dict, note: dict, skip: dict | None = None) -> None:
-    """Send a notification to every open connection but skip; a guest hears of a game only when it is the table's."""
+    """Send a notification to every open connection but skip; only the seated guest hears of the table's game."""
     t = server["table"]
+    seated = t["guest"]["who"] if t is not None and t["guest"] is not None else None
     for s in list(server["sinks"]):
-        mine = s["role"] == "host" or "game" not in note or (t is not None and note["game"] == t["game"])
+        mine = s["role"] == "host" or "game" not in note or (t is not None and note["game"] == t["game"] and s is seated)
         if s is not skip and s["open"] and mine:
             s["send"](note)
 
 
 def guard(server: dict, req: dict, who: dict | None) -> None:
-    """Refuse what a guest's connection may not ask: a host's request, another game or another seat."""
+    """Refuse what a guest's connection may not ask: a host's request, another game, another seat, or unseated play."""
     if who is None or who["role"] != "guest":
         return
     op, t = req.get("op"), server["table"]
     if op not in GUEST_OPS:
         fail("not_allowed", f"a guest may not ask {op!r}")
-    if op in SEAT_OPS and (t is None or req.get("game") != t["game"] or req.get("seat") != GUEST_SEAT):
+    seated = t is not None and t["guest"] is not None and t["guest"]["who"] is who
+    if op in SEAT_OPS and (not seated or req.get("game") != t["game"] or req.get("seat") != GUEST_SEAT):
         fail("not_allowed", f"a guest plays seat {GUEST_SEAT} of the table's game and no other")
 
 
@@ -715,6 +727,29 @@ def seat_of(req: dict) -> int:
     return seat
 
 
+def save_transcript(g: dict, tag: str = "game", directory: Path | None = None) -> Path | None:
+    """Write a game's deterministic replay transcript when directory or GRANDLINE_REPLAY_DIR is set."""
+    raw = os.environ.get("GRANDLINE_REPLAY_DIR")
+    target = directory or (Path(raw) if raw else None)
+    if target is None:
+        return None
+    target.mkdir(parents=True, exist_ok=True)
+    path = target / f"{tag}-{g['id']}-seed{g['seed']}-step{g['step']}.json"
+    path.write_text(json.dumps(g["transcript"], separators=(",", ":")), encoding="utf-8")
+    return path
+
+
+def apply_and_check(g: dict, seat: int, action: dict) -> None:
+    """Apply a legal action, assert fast runtime invariants, and append it to the replay transcript."""
+    raw = game.apply(g["state"], seat, action)
+    core.check_invariants_fast(g["state"])
+    g["transcript"]["actions"].append({"step": g["step"], "seat": seat, "action": action})
+    record(g, raw)
+    g["step"] += 1
+    if g["state"]["phase"] == "game_over":
+        save_transcript(g, "done")
+
+
 def start(server: dict, req: dict) -> dict:
     """A new game: two decks, who plays each seat, a seed, who goes first (null: a rolled seat chooses)."""
     decks, seats = req.get("decks", ["ST-01", "ST-02"]), req.get("seats", ["human", "ai"])
@@ -735,12 +770,16 @@ def start(server: dict, req: dict) -> dict:
         state = game.new_game(deck_a, deck_b, lead_a, lead_b, seed, first)
     except ValueError as err:
         fail("bad_request", str(err))
+    core.check_invariants_fast(state)
     server["next"] += 1
     gid = f"g{server['next']}"
     ids = public_ids(seed, state["next_iid"] - 1)
+    transcript = {"version": 1, "seed": seed, "first": first, "seats": list(seats),
+                  "decks": [{"leader": lead_a, "cards": list(deck_a)}, {"leader": lead_b, "cards": list(deck_b)}],
+                  "actions": []}
     g = {"id": gid, "state": state, "seats": {1: seats[0], 2: seats[1]}, "seed": seed, "ids": ids,
          "iids": {v: k for k, v in ids.items()}, "known": {1: set(), 2: set()}, "events": [], "seq": 0, "step": 0,
-         "truth": bool(req.get("allow_truth"))}
+         "truth": bool(req.get("allow_truth")), "transcript": transcript}
     began = {"kind": "game_started", "seats": seats, "first_seat": state["first"] or None}
     g["seq"] = 1
     g["events"].append({"seq": 1, 1: began, 2: began})
@@ -790,8 +829,7 @@ def act(g: dict, req: dict) -> dict:
     action, before = chosen(g, seat, req), g["seq"]
     if not game.is_legal(g["state"], seat, action):
         fail("illegal_choice", f"not a legal answer now: {json.dumps(req.get('answer', req.get('choice')))}")
-    record(g, game.apply(g["state"], seat, action))
-    g["step"] += 1
+    apply_and_check(g, seat, action)
     return {"decision": g["step"], "seq": g["seq"], "events": events_since(g, seat, before)}
 
 
@@ -805,6 +843,7 @@ def try_choice(g: dict, req: dict) -> dict:
         if not game.is_legal(copy, seat, action):
             return {"accepted": False, "error": "illegal"}
         game.apply(copy, seat, action)
+        core.check_invariants_fast(copy)
     except Exception as err:  # a crash on a copy is this choice's answer, not the server's
         return {"accepted": False, "error": f"{err!r} at {traceback.extract_tb(err.__traceback__)[-1].lineno}"}
     return {"accepted": True, "error": None}
@@ -823,8 +862,7 @@ def ai_play(g: dict, req: dict) -> dict:
         action = ai.ai_choose(g["state"], pend["seat"], AI_LEVELS[level])
         if not game.is_legal(g["state"], pend["seat"], action):
             fail("internal", f"the AI chose an illegal action {action}")
-        record(g, game.apply(g["state"], pend["seat"], action))
-        g["step"] += 1
+        apply_and_check(g, pend["seat"], action)
         played += 1
     if not played and pend["kind"] != "game_over":
         fail("not_ai_seat", f"seat {pend['seat']} is deciding and is not an AI seat")
@@ -874,7 +912,8 @@ def dispatch(server: dict, req: dict, who: dict | None = None) -> dict:
     if op == "start":
         return start(server, req)
     if op == "end":
-        server["games"].pop(game_of(server, req)["id"])
+        ended = server["games"].pop(game_of(server, req)["id"])
+        save_transcript(ended, "ended")
         return {"ended": req["game"]}
     if op not in ("view", "decision", "act", "try", "ai", "events", "truth"):
         fail("unknown_op", f"unknown op {op!r}")
@@ -911,6 +950,12 @@ def reply(server: dict, line: str, who: dict | None = None) -> dict:
         return {"id": req.get("id"), "ok": False, "error": {"code": "internal", "message": repr(err)}}
     except Exception as err:  # any other crash is reported on its request; the server keeps serving
         where = traceback.extract_tb(err.__traceback__)[-1]
+        g = server["games"].get(req.get("game"))
+        replay_dir = Path(os.environ.get("GRANDLINE_REPLAY_DIR") or tempfile.gettempdir()) / "grandline-crashes"
+        saved = save_transcript(g, "crash", replay_dir) if g else None
+        print(f"serve: internal error on op={req.get('op')!r} game={req.get('game')!r}"
+              + (f" replay={saved}" if saved else ""), file=sys.stderr)
+        traceback.print_exc(file=sys.stderr)
         return {"id": req.get("id"), "ok": False,
                 "error": {"code": "internal", "message": f"{err!r} at {Path(where.filename).name}:{where.lineno}"}}
 
@@ -926,13 +971,13 @@ def answer(server: dict, line: str, who: dict) -> None:
         who["send"](out)
 
 
-def write_line(out: object, text: str) -> None:
+def write_line(out: TextIO, text: str) -> None:
     """One line onto a stream, flushed."""
     out.write(text)
     out.flush()
 
 
-def serve(server: dict, lines: object, out: object) -> int:
+def serve(server: dict, lines: Iterable[str], out: TextIO) -> int:
     """Answer every non-blank line of the host's connection with one reply line; returns how many were answered."""
     who = sink_for(lambda text: write_line(out, text), "host")
     server["sinks"].append(who)
@@ -960,7 +1005,7 @@ def asks(server: dict, who: dict, heard: list, req: dict) -> dict:
     return next(m for m in reversed(heard) if m.get("id") == req["id"])
 
 
-def wire(conn: socket.socket, lines: object, seen: list, req: dict) -> dict:
+def wire(conn: socket.socket, lines: Iterable[str], seen: list, req: dict) -> dict:
     """One request over a guest's socket, for the network check: its reply (what came before it goes to seen)."""
     conn.sendall((json.dumps(req) + "\n").encode("utf-8"))
     for heard in map(json.loads, lines):

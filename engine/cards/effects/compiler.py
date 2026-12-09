@@ -9,6 +9,7 @@ import collections
 import hashlib
 import json
 import re
+from collections.abc import Callable
 from pathlib import Path
 
 ############### paths and constants
@@ -568,7 +569,7 @@ def side_of(word: str | None) -> str:
     return "opponent" if word and ("opponent" in word or word.startswith("their")) else "you"
 
 
-def t(op: str, **fixed: object) -> object:
+def t(op: str, **fixed: object) -> Callable[[re.Match], dict | None]:
     """Template action: build a step from the match groups (sel -> target, dur -> until, n/amt -> ints)."""
     def build(m: re.Match) -> dict | None:
         step = {"op": op} | fixed
@@ -804,7 +805,7 @@ TEMPLATES = [
     ("play", r"play this card", t("play", target={"ref": "self"})),
     ("play", r"play " + S + r" from your (?P<zone>hand|trash|deck)(?P<rested> rested)?", t("play")),
     ("play", r"play " + S + r"(?P<rested> rested)?",
-     lambda m: (lambda st: st and (st if "ref" in st["target"] else st | {"from": "implicit"}))(t("play")(m))),
+     lambda m: (lambda fn: (lambda st: st and (st if "ref" in st["target"] else st | {"from": "implicit"}))(fn(m)))(t("play"))),
     ("to_hand", r"add " + S + r" from your (?P<zone>trash|deck|hand) to your hand", t("to_hand")),
     ("to_hand", r"add (?:it|them|that card) to your hand", t("to_hand", target={"ref": "it"})),
     ("to_hand", r"add " + S + r" to your hand", t("to_hand")),
@@ -871,8 +872,8 @@ TEMPLATES = [
      lambda m: [{"op": "look", "zone": "life_top", "side": "either" if " or " in m["whose"] else side_of(m["whose"]),
                  "n": int(m["n"]), "up_to": True},
                 {"op": "to_life", "target": {"ref": "it"}, "pos": "choose", "order": True}]),
-    ("look", r"look at all of (?P<whose>your|your opponent's) Life cards and place them back in (?:your|their) Life "
-             r"area in any order",
+    ("look", (r"look at all of (?P<whose>your|your opponent's) Life cards and place them back in (?:your|their) Life "
+              r"area in any order"),
      lambda m: [{"op": "look", "zone": "life", "side": side_of(m["whose"]), "all": True},
                 {"op": "to_life", "target": {"ref": "it"}, "pos": "top", "order": True}]),
     ("reveal", r"reveal " + N + r" cards? from the top of (?P<whose>your|your opponent's) Life cards",
@@ -1050,10 +1051,10 @@ def parse_body(body: str, hits: list[str]) -> list[dict] | None:
     if m:
         options = []
         for opt in re.findall(r"• (.*)", m["opts"]):
-            steps = parse_body(opt.strip(), hits)
-            if steps is None:
+            opt_steps = parse_body(opt.strip(), hits)
+            if opt_steps is None:
                 return None
-            options.append(steps)
+            options.append(opt_steps)
         hits.append("mode")
         mode = {"op": "mode", "options": options, "pick": 1}
         if m["who"].lower().startswith("your opponent"):
@@ -1182,8 +1183,8 @@ WHEN_GENERIC = [
     (r"this Character becomes rested by your opponent's (?:Character's )?effect", {"on": "rested", "target": "self",
                                                                                   "by": "opponent_effect"}),
     (r"this Character is rested by your opponent's effect", {"on": "rested", "target": "self", "by": "opponent_effect"}),
-    (r"(?:your |one of your )(?P<who>.+?) is removed from the field by (?P<by>your opponent's effect|an effect|your "
-     r"effect)", {"on": "removed", "side": "you"}),
+    ((r"(?:your |one of your )(?P<who>.+?) is removed from the field by (?P<by>your opponent's effect|an effect|your "
+      r"effect)"), {"on": "removed", "side": "you"}),
     (r"a Character is removed from the field by (?P<by>your effect|your opponent's effect)", {"on": "removed",
                                                                                             "side": "any"}),
     (r"(?:your |one of your )(?P<who>.+?) is K\.O\.'d", {"on": "ko", "side": "you"}),
@@ -1223,7 +1224,7 @@ def split_lines(text: str) -> list[str]:
         line = line.strip()
         if not line:
             continue
-        if lines and (line.startswith("•") or line.startswith("Then,")):
+        if lines and line.startswith(("•", "Then,")):
             lines[-1] += "\n" + line
         else:
             lines.append(line)
@@ -1379,8 +1380,8 @@ def parse_line(card: dict, line: str, field: str) -> tuple[list[dict], list[str]
         ab["cost"] = cost
     if ab["kind"] == "permanent":
         m = re.match(r"^(?:If|if) (.+?), (.*)$", body, re.S)
-        while m and parse_cond(m[1]):
-            conds += parse_cond(m[1])
+        while m and (parsed := parse_cond(m[1])):
+            conds += parsed
             body = m[2]
             m = re.match(r"^(?:If|if) (.+?), (.*)$", body, re.S)
         mods = parse_body(body, hits)
@@ -1468,7 +1469,9 @@ def drop_none(obj: object) -> object:
 
 def finish(ab: dict) -> dict:
     """Record shape of the schema: 'on' -> 'timing' (rules_gap 5.5 names), hand-zone modifiers lift to the ability."""
-    ab = drop_none(ab)
+    cleaned = drop_none(ab)
+    assert isinstance(cleaned, dict)
+    ab = cleaned
     if "on" in ab:
         ab["timing"] = ab.pop("on")
     if "on_also" in ab:
@@ -1509,29 +1512,29 @@ RESIDUE_BUCKETS = [
     ("vocab", "life_replacement_rule", r"instead of being added to your hand, according to the rules"),
     ("custom", "play_rested_rule", r"Your Character cards are played rested"),
     ("custom", "attack_tax", r"can attack unless your opponent trashes"),
-    ("vocab", "split_distribution", r"give 1 Character .* and the other|Play 1 (?:card|of the revealed cards) and "
-                                    r"play the other"),
+    ("vocab", "split_distribution", (r"give 1 Character .* and the other|Play 1 (?:card|of the revealed cards) and "
+                                     r"play the other")),
     ("vocab", "swap_base_power", r"(?i)swap the base power"),
     ("vocab", "power_copy", r"(?i)base power becomes the same as|power becomes the same as"),
     ("vocab", "deck_rule", r"Under the rules of this game, you (?:cannot|can only) include"),
-    ("vocab", "added_replacement", r"(?i)if any of your Characters would be K\.O\.'d in battle during this turn|"
-                                   r"instead of (?:drawing|a Character)|you may select .* instead"),
-    ("vocab", "turn_history", r"(?i)during this turn, |has been K\.O\.'d during this turn|If you have activated|"
-                              r"haven't drawn|During the turn in which|the next time you play"),
-    ("vocab", "hidden_hand_pick", r"(?i)Choose \d+ cards? from your opponent's hand|reveals their hand|"
-                                  r"your opponent reveals"),
+    ("vocab", "added_replacement", (r"(?i)if any of your Characters would be K\.O\.'d in battle during this turn|"
+                                    r"instead of (?:drawing|a Character)|you may select .* instead")),
+    ("vocab", "turn_history", (r"(?i)during this turn, |has been K\.O\.'d during this turn|If you have activated|"
+                               r"haven't drawn|During the turn in which|the next time you play")),
+    ("vocab", "hidden_hand_pick", (r"(?i)Choose \d+ cards? from your opponent's hand|reveals their hand|"
+                                   r"your opponent reveals")),
     ("vocab", "distinct_names", r"(?i)different card names?|different color than|same card name as"),
     ("vocab", "total_value", r"(?i)total (?:power|cost) of|total cost of your"),
-    ("vocab", "moved_count", r"(?i)equal to the number you|the same number of cards|draw cards equal to|"
-                             r"for every (?:card|DON!! card|returned|Character K\.O\.'d)|this way|per \d+ cost"),
+    ("vocab", "moved_count", (r"(?i)equal to the number you|the same number of cards|draw cards equal to|"
+                              r"for every (?:card|DON!! card|returned|Character K\.O\.'d)|this way|per \d+ cost")),
     ("vocab", "forced_target", r"cannot attack any card other than"),
     ("vocab", "each_target", r"(?i)\beach\b"),
     ("vocab", "name_contains", r"card name includes"),
     ("vocab", "rest_replacement", r"would be rested by"),
     ("vocab", "play_restriction_hand", r"in your hand cannot be played by effects"),
     ("vocab", "battle_end_event", r"(?i)at the end of (?:a|this) battle"),
-    ("vocab", "event_vocabulary", r"(?i)^(?:\[[^\]]+\] )*(?:When |This effect can be activated when)|, when |"
-                                  r"when your number of Life cards"),
+    ("vocab", "event_vocabulary", (r"(?i)^(?:\[[^\]]+\] )*(?:When |This effect can be activated when)|, when |"
+                                   r"when your number of Life cards")),
     ("vocab", "self_negate", r"this effect is negated|have their effects negated"),
     ("vocab", "timing_negate", r"\[On Play\] effects are negated"),
 ]

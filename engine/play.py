@@ -13,7 +13,7 @@ import random
 import subprocess
 import sys
 import tempfile
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 SERVE = Path(__file__).resolve().parent / "serve.py"
@@ -106,9 +106,18 @@ def table_text(view: dict, cards: dict[str, dict]) -> str:
 
 def choice_text(c: dict, names: dict[int, str], cards: dict[str, dict], ask: dict) -> str:
     """One numbered choice in words."""
-    do, of = c["do"], (lambda key: names.get(c.get(key), f"#{c.get(key)}"))
+    do = c["do"]
+
+    def of(key: str) -> str:
+        """Name of the card id under key in this choice."""
+        cid = c.get(key)
+        return names.get(cid, f"#{cid}") if isinstance(cid, int) else f"#{cid}"
+
     options = {o["id"]: name(cards, o["number"]) for o in ask.get("options", []) + ask.get("cards", [])}
-    listed = lambda key: ", ".join(options.get(i, names.get(i, f"#{i}")) for i in c[key]) or "none"
+
+    def listed(key: str) -> str:
+        """Comma-separated names for an id list in this choice."""
+        return ", ".join(options.get(i, names.get(i, f"#{i}")) for i in c[key]) or "none"
     words = {"keep_hand": "Keep this hand", "redraw_hand": "Redraw your hand (mulligan)", "go_first": "Go first",
              "go_second": "Go second", "end_turn": "End your turn", "no_block": "Do not block",
              "no_counter": "No more counters", "yes": "Yes", "no": "No", "use_trigger": "Use the [Trigger]",
@@ -143,7 +152,7 @@ def event_text(e: dict, names: dict[int, str], cards: dict[str, dict]) -> str | 
     """One event as a line, or None for a quiet one."""
     k, who = e["kind"], f"seat {e.get('seat')}"
     card = e.get("card")
-    label = name(cards, card["number"]) if isinstance(card, dict) else names.get(card, f"#{card}")
+    label = name(cards, card["number"]) if isinstance(card, dict) else (names.get(card, f"#{card}") if isinstance(card, int) else f"#{card}")
     if k in QUIET_EVENTS:
         return None
     if k == "card_moved":
@@ -166,7 +175,7 @@ def event_text(e: dict, names: dict[int, str], cards: dict[str, dict]) -> str | 
     return f"{k.replace('_', ' ')}: " + ", ".join(f"{a}={b}" for a, b in e.items() if a not in ("kind", "seq"))
 
 
-def read_choice(ask: dict, cards: dict[str, dict], show: object) -> int | None:
+def read_choice(ask: dict, cards: dict[str, dict], show: Callable[[], None]) -> int | None:
     """The number the human types (None on q or end of input); v reprints the table, t ID shows a card's text."""
     while True:
         try:

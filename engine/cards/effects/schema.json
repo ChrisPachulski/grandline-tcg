@@ -369,7 +369,7 @@
     },
     "not_keyword": {
      "$ref": "#/$defs/keyword",
-     "description": "does not have this keyword now, printed (unless negated) or granted ('without [Blocker]'); translate-18-v05, engine2/ext_v05.py"
+     "description": "does not have this keyword now, printed (unless negated) or granted ('without [Blocker]'); translate-18-v05, engine2/ext_vocab.py"
     },
     "cost": {
      "$ref": "#/$defs/range"
@@ -827,7 +827,7 @@
       "ability"
      ],
      "additionalProperties": false,
-     "description": "this card's ability <number>#ability already spent its [Once Per Turn] this turn (CR 10-2-13): one printed [Once Per Turn] ability split into records by cause keeps one use per turn; translate-18-w10, engine2/ext_w10.py",
+     "description": "this card's ability <number>#ability already spent its [Once Per Turn] this turn (CR 10-2-13): one printed [Once Per Turn] ability split into records by cause keeps one use per turn; translate-18-w10, engine2/ext_vocab.py",
      "properties": {
       "op": {
        "const": "once_per_turn_used"
@@ -2575,7 +2575,7 @@
       "target"
      ],
      "additionalProperties": false,
-     "description": "activate the [Trigger] effect of the target cards (\"Activate the [Trigger] effect of the revealed card\"): each card's [Trigger] ability runs as a new effect of this ability's controller with that card as its source, the card staying in its area unless its own [Trigger] moves it; a card with no [Trigger] does nothing (CR 1-3-2); engine-op18, engine2/ext_op18.py",
+     "description": "activate the [Trigger] effect of the target cards (\"Activate the [Trigger] effect of the revealed card\"): each card's [Trigger] ability runs as a new effect of this ability's controller with that card as its source, the card staying in its area unless its own [Trigger] moves it; a card with no [Trigger] does nothing (CR 1-3-2); engine-op18, engine2/ext_vocab.py",
      "properties": {
       "op": {
        "const": "activate_trigger"

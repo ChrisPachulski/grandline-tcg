@@ -15,7 +15,6 @@ export interface Filter {
   set: string;  // "" for every set
   sort: SortKey;
 }
-export const NO_FILTER: Filter = { words: "", colors: [], category: "", cost: null, set: "", sort: "number" };
 
 export class Catalog {
   readonly cards: ListedCard[];

@@ -8,6 +8,7 @@ extra_turn and attack_tax steps (core.CUSTOM) and the don_phase_give_leader and 
 # Imports and constants
 ###############
 
+import os
 import sys
 from pathlib import Path
 
@@ -70,30 +71,31 @@ core.add_hook("play", play_characters_rested)
 # Self-check: the four hooks on scratch states (the pilot scenario tests run them in game, scenario.py)
 ###############
 
-CHECK_SAVED = core.overlay(*core.SELF_CHECK)  # cards as the checks were written against them (D38), restored after
-(CHECK_DECK, _), (CHECK_OTHER, CHECK_OTHER_LEADER) = core.deck_list("ST-01"), core.deck_list("ST-02")
-LIM = core.new_state(CHECK_DECK, CHECK_OTHER, "OP09-022", CHECK_OTHER_LEADER, 3)
-LIM.update(phase="main", turn=3, active=1, first=1, turns={"1": 2, "2": 1})
-LIM_INFO = {"obj": core.player(LIM, 1)["deck"][0], "rested": False, "by_effect": False}
-play_characters_rested(LIM, [], 1, LIM_INFO)
-assert LIM_INFO["rested"] is (core.category(LIM_INFO["obj"]) == "character"), "Lim: Characters are played rested"
-OTHER_INFO = {"obj": core.player(LIM, 2)["deck"][0], "rested": False, "by_effect": False}
-play_characters_rested(LIM, [], 2, OTHER_INFO)
-assert not OTHER_INFO["rested"], "the opponent's plays are unaffected"
-ROGER = core.new_state(CHECK_DECK, CHECK_OTHER, "OP13-003", CHECK_OTHER_LEADER, 4)
-ROGER.update(phase="main", turn=3, active=1, first=1, turns={"1": 2, "2": 1})
-PLACED = core.add_don(ROGER, [], 1, 2, False)
-ROGER_AREA = core.player(ROGER, 1)["cost_area"]
-don_phase_give_leader(ROGER, [], 1, {"placed": [d["iid"] for d in ROGER_AREA[len(ROGER_AREA) - PLACED:]]})
-assert len(core.player(ROGER, 1)["leader"][0]["attached_don"]) == 1 and len(ROGER_AREA) == 1, "Roger: 1 DON!! given"
-FRAME = core.push_frame(LIM, 1, core.player(LIM, 1)["leader"][0], steps=[])
-assert extra_turn(LIM, [], FRAME, {}) == "next" and LIM["extra_turns"] == {"1": 1, "2": 0}
-TAXED = core.grab(LIM, 2, "ST02-004")
-FRAME["vars"]["sel"] = [TAXED["iid"]]
-attack_tax(LIM, [], FRAME, {"args": {"targets": "sel", "discard": 2, "until": "end_of_opponents_next_turn"}})
-TAX_ROW = core.rows(LIM, "attack_cost")[0]
-assert TAX_ROW["targets"] == [[TAXED["iid"], TAXED["oid"]]] and TAX_ROW["until"]["seat"] == 2
-assert [h.__name__ for h in core.HOOKS["play"]].count("play_characters_rested") == 1, "a hook registers once"
-core.overlay(*CHECK_SAVED)
-print(f"engine2.ext_custom: self-check passed; custom steps {sorted(core.CUSTOM)}, "
-      f"hooks {{{', '.join(f'{p}: {[h.__name__ for h in fns]}' for p, fns in sorted(core.HOOKS.items()))}}}")
+if os.environ.get("GRANDLINE_SKIP_CHECKS") != "1":
+    CHECK_SAVED = core.overlay(*core.SELF_CHECK)  # cards as the checks were written against them (D38), restored after
+    (CHECK_DECK, _), (CHECK_OTHER, CHECK_OTHER_LEADER) = core.deck_list("ST-01"), core.deck_list("ST-02")
+    LIM = core.new_state(CHECK_DECK, CHECK_OTHER, "OP09-022", CHECK_OTHER_LEADER, 3)
+    LIM.update(phase="main", turn=3, active=1, first=1, turns={"1": 2, "2": 1})
+    LIM_INFO = {"obj": core.player(LIM, 1)["deck"][0], "rested": False, "by_effect": False}
+    play_characters_rested(LIM, [], 1, LIM_INFO)
+    assert LIM_INFO["rested"] is (core.category(LIM_INFO["obj"]) == "character"), "Lim: Characters are played rested"
+    OTHER_INFO = {"obj": core.player(LIM, 2)["deck"][0], "rested": False, "by_effect": False}
+    play_characters_rested(LIM, [], 2, OTHER_INFO)
+    assert not OTHER_INFO["rested"], "the opponent's plays are unaffected"
+    ROGER = core.new_state(CHECK_DECK, CHECK_OTHER, "OP13-003", CHECK_OTHER_LEADER, 4)
+    ROGER.update(phase="main", turn=3, active=1, first=1, turns={"1": 2, "2": 1})
+    PLACED = core.add_don(ROGER, [], 1, 2, False)
+    ROGER_AREA = core.player(ROGER, 1)["cost_area"]
+    don_phase_give_leader(ROGER, [], 1, {"placed": [d["iid"] for d in ROGER_AREA[len(ROGER_AREA) - PLACED:]]})
+    assert len(core.player(ROGER, 1)["leader"][0]["attached_don"]) == 1 and len(ROGER_AREA) == 1, "Roger: 1 DON!! given"
+    FRAME = core.push_frame(LIM, 1, core.player(LIM, 1)["leader"][0], steps=[])
+    assert extra_turn(LIM, [], FRAME, {}) == "next" and LIM["extra_turns"] == {"1": 1, "2": 0}
+    TAXED = core.grab(LIM, 2, "ST02-004")
+    FRAME["vars"]["sel"] = [TAXED["iid"]]
+    attack_tax(LIM, [], FRAME, {"args": {"targets": "sel", "discard": 2, "until": "end_of_opponents_next_turn"}})
+    TAX_ROW = core.rows(LIM, "attack_cost")[0]
+    assert TAX_ROW["targets"] == [[TAXED["iid"], TAXED["oid"]]] and TAX_ROW["until"]["seat"] == 2
+    assert [h.__name__ for h in core.HOOKS["play"]].count("play_characters_rested") == 1, "a hook registers once"
+    core.overlay(*CHECK_SAVED)
+    print(f"engine2.ext_custom: self-check passed; custom steps {sorted(core.CUSTOM)}, "
+          f"hooks {{{', '.join(f'{p}: {[h.__name__ for h in fns]}' for p, fns in sorted(core.HOOKS.items()))}}}")

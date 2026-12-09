@@ -77,10 +77,10 @@ fn load_settings(home: &Path, path: &Path) -> Settings {
         cards: project.join("assets").join("cards").to_string_lossy().into_owned(),
         editable: true,
     };
-    if let Ok(text) = std::fs::read_to_string(path) {
-        if let Ok(saved) = serde_json::from_str::<Settings>(&text) {
-            s = Settings { editable: true, ..saved };
-        }
+    if let Ok(text) = std::fs::read_to_string(path)
+        && let Ok(saved) = serde_json::from_str::<Settings>(&text)
+    {
+        s = Settings { editable: true, ..saved };
     }
     s.python = env_or("GRANDLINE_PYTHON", PathBuf::from(&s.python));
     s.engine = env_or("GRANDLINE_ENGINE", PathBuf::from(&s.engine));
@@ -88,11 +88,20 @@ fn load_settings(home: &Path, path: &Path) -> Settings {
     s
 }
 
+// Preserve the previous engine log across restarts so a crash log is not overwritten on reboot.
+fn rotate_log(path: &Path) {
+    if path.exists() {
+        let prev = path.with_file_name("engine.prev.log");
+        let _ = std::fs::rename(path, prev);
+    }
+}
+
 fn spawn_engine(shell: &Shell, engine: &mut Engine) -> Result<(), String> {
     let settings = shell.settings.lock().map_err(|e| e.to_string())?.clone();
     if let Some(dir) = shell.log_path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
+    rotate_log(&shell.log_path);
     let log = File::create(&shell.log_path).map_err(|e| e.to_string())?;
     let mut cmd = Command::new(&settings.python);
     cmd.arg(&settings.engine)
@@ -114,18 +123,18 @@ fn spawn_engine(shell: &Shell, engine: &mut Engine) -> Result<(), String> {
     std::thread::spawn(move || {
         for line in BufReader::new(stdout).lines() {
             let Ok(line) = line else { break };
-            if let Ok(guard) = sink.lock() {
-                if let Some(ch) = guard.as_ref() {
-                    let _ = ch.send(ShellMsg::Line { line });
-                }
+            if let Ok(guard) = sink.lock()
+                && let Some(ch) = guard.as_ref()
+            {
+                let _ = ch.send(ShellMsg::Line { line });
             }
         }
         // stdout closed: the engine ended (quit, or a crash the log explains).
         let code = child_ref.lock().ok().and_then(|mut c| c.as_mut().and_then(|c| c.wait().ok())).and_then(|s| s.code());
-        if let Ok(guard) = sink.lock() {
-            if let Some(ch) = guard.as_ref() {
-                let _ = ch.send(ShellMsg::Exit { code, log: log_name });
-            }
+        if let Ok(guard) = sink.lock()
+            && let Some(ch) = guard.as_ref()
+        {
+            let _ = ch.send(ShellMsg::Exit { code, log: log_name });
         }
     });
     Ok(())
@@ -286,12 +295,13 @@ fn percent_decode(s: &str) -> String {
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;
     while i < b.len() {
-        if b[i] == b'%' && i + 2 < b.len() {
-            if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
-                out.push(v);
-                i += 3;
-                continue;
-            }
+        if b[i] == b'%'
+            && i + 2 < b.len()
+            && let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16)
+        {
+            out.push(v);
+            i += 3;
+            continue;
         }
         out.push(b[i]);
         i += 1;
@@ -299,13 +309,18 @@ fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+fn card_path_safe(path: &str) -> (bool, String) {
+    let name = percent_decode(path.trim_start_matches('/'));
+    let leaf = name.strip_prefix("thumbs/").unwrap_or(&name);
+    let safe = !leaf.is_empty() && !leaf.contains('/') && !leaf.contains('\\') && !leaf.contains("..");
+    (safe, name)
+}
+
 // cards://localhost/<card number>.jpg -> the file in the card image folder, and
 // cards://localhost/thumbs/<card number>.jpg -> its small copy in the folder's thumbs/; 404 otherwise (the
 // page then draws a named placeholder).
 fn card_response(app: &AppHandle, path: &str) -> tauri::http::Response<Vec<u8>> {
-    let name = percent_decode(path.trim_start_matches('/'));
-    let leaf = name.strip_prefix("thumbs/").unwrap_or(&name);
-    let safe = !leaf.is_empty() && !leaf.contains('/') && !leaf.contains('\\') && !leaf.contains("..");
+    let (safe, name) = card_path_safe(path);
     let dir = app.state::<Shell>().settings.lock().map(|s| s.cards.clone()).unwrap_or_default();
     let file = Path::new(&dir).join(&name);
     let builder = tauri::http::Response::builder().header("Access-Control-Allow-Origin", "*");
@@ -360,4 +375,81 @@ fn main() {
             stop_engine(&handle.state::<Shell>());
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        let id = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("grandline-test-{tag}-{}-{id}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn percent_decode_handles_hex_and_invalid_escapes() {
+        assert_eq!(percent_decode("ST01-001.jpg"), "ST01-001.jpg");
+        assert_eq!(percent_decode("thumbs%2FST01-001.jpg"), "thumbs/ST01-001.jpg");
+        assert_eq!(percent_decode("bad%ZZname%2"), "bad%ZZname%2");
+    }
+
+    #[test]
+    fn card_path_safe_blocks_traversal_and_allows_cards_and_thumbs() {
+        assert_eq!(card_path_safe("/ST01-001.jpg"), (true, "ST01-001.jpg".into()));
+        assert_eq!(card_path_safe("/thumbs/ST01-001.jpg"), (true, "thumbs/ST01-001.jpg".into()));
+        assert!(!card_path_safe("/../etc/passwd").0);
+        assert!(!card_path_safe("/%2e%2e/secret.jpg").0);
+        assert!(!card_path_safe("/thumbs/nested/a.jpg").0);
+        assert!(!card_path_safe("/thumbs/").0);
+        assert!(!card_path_safe("/").0);
+        assert!(!card_path_safe("/a\\b.jpg").0);
+    }
+
+    #[test]
+    fn rotate_log_preserves_previous_session_log() {
+        let dir = temp_dir("log");
+        let log = dir.join("engine.log");
+        let prev = dir.join("engine.prev.log");
+        rotate_log(&log);
+        assert!(!prev.exists());
+        std::fs::write(&log, "crash line 1\n").unwrap();
+        rotate_log(&log);
+        assert!(!log.exists());
+        assert_eq!(std::fs::read_to_string(&prev).unwrap(), "crash line 1\n");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn load_settings_reads_saved_file_and_falls_back_cleanly() {
+        let dir = temp_dir("settings");
+        let saved_path = dir.join("settings.json");
+        let default_s = load_settings(&dir, &saved_path);
+        assert!(default_s.editable);
+        assert!(default_s.engine.ends_with("serve.py"));
+
+        let custom = Settings {
+            python: "/custom/python3".into(),
+            engine: "/custom/serve.py".into(),
+            cards: "/custom/cards".into(),
+            editable: false,
+        };
+        std::fs::write(&saved_path, serde_json::to_string(&custom).unwrap()).unwrap();
+        let loaded = load_settings(&dir, &saved_path);
+        assert!(loaded.editable);
+        assert_eq!(loaded.python, "/custom/python3");
+        assert_eq!(loaded.engine, "/custom/serve.py");
+        assert_eq!(loaded.cards, "/custom/cards");
+
+        // Corrupt JSON falls back to defaults without panicking
+        std::fs::write(&saved_path, "{broken json").unwrap();
+        let fallback = load_settings(&dir, &saved_path);
+        assert!(fallback.engine.ends_with("serve.py"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

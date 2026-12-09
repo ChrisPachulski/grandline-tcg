@@ -29,7 +29,14 @@ SERVER_DIR = Path(__file__).resolve().parents[1]
 PLAYABLE_FILE = SERVER_DIR / "playable.json"
 CENSUS_FILE = core.SPEC_DIR / "census.json"              # residue class and text_hash per card
 PROPERTY_FILE = core.SPEC_DIR / "property_results.json"  # effects-verify: {number: {pass, tests, failed}}
-SCHEMA = json.loads((core.SPEC_DIR / "schema.json").read_text(encoding="utf-8"))["$defs"]
+FULL_SCHEMA = json.loads((core.SPEC_DIR / "schema.json").read_text(encoding="utf-8"))
+SCHEMA = FULL_SCHEMA["$defs"]
+SCENARIO_SCHEMA = {"$schema": FULL_SCHEMA.get("$schema"), "$defs": SCHEMA, "$ref": "#/$defs/scenario"}
+try:
+    import jsonschema  # pyright: ignore[reportMissingImports]
+    SCENARIO_VALIDATOR: object = jsonschema.Draft202012Validator(SCENARIO_SCHEMA)
+except ImportError:
+    SCENARIO_VALIDATOR = None
 SCENARIOS = scenario.SCENARIOS
 SLICE_DECKS = ("ST-01", "ST-02")
 SLICE = sorted({n for d in SLICE_DECKS for n in core.deck_list(d)[0] + [core.deck_list(d)[1]]})
@@ -75,6 +82,11 @@ def shape_errors(test: dict) -> list[str]:
                 if (r if isinstance(r, str) else r["num"]) not in core.CARDS]
     out += [f"act {k}" for a in test["act"] for k in set(a) - keys_of(sc["act"]["items"])]
     out += [f"expect {k}" for e in test["expect"] for k in set(e) - keys_of(sc["expect"]["items"])]
+    if SCENARIO_VALIDATOR is not None and not out:
+        cleaned = {k: v for k, v in test.items() if k != "changed"}
+        for err in SCENARIO_VALIDATOR.iter_errors(cleaned):  # pyright: ignore[reportAttributeAccessIssue]
+            loc = ".".join(str(p) for p in err.absolute_path) or "root"
+            out.append(f"schema {loc}: {err.message}")
     return out
 
 
@@ -539,7 +551,7 @@ BAD = {g: [n for n, f in r.items() if f] for g, r in GROUPS}
 BAD["rules"] = [r["cr"] for r, f in ROWS if f]
 print(f"pilots {len(PILOTS)}, agent tests {len(AGENT)}, regression {len(REGRESSION)}, rules rows {len(ROWS)} "
       f"({dict(Counter(next(k for k in EVIDENCE_KEYS if k in r) for r, _ in ROWS))}), python checks {len(CHECKS)}; "
-      f"failing {dict((g, len(v)) for g, v in BAD.items())}")
+      f"failing {{{', '.join(f'{g!r}: {len(v)}' for g, v in BAD.items())}}}")
 LOADED_PILOT_TESTS = sum(len(s.get("tests", [])) for s in scenario.loaded_pilots())
 assert PILOTS and len(PILOTS) == LOADED_PILOT_TESTS, f"{len(PILOTS)} pilot tests run, {LOADED_PILOT_TESTS} loaded"
 assert not any(v for g, v in BAD.items() if g != "agent"), f"suite not green: {BAD}"

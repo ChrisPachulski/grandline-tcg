@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  fast:
+    name: Fast verification gate
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Sync Python dev environment
+        run: uv sync --group dev
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Install app dependencies
+        working-directory: app
+        run: npm ci
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Install TLA+ Tools (TLC)
+        run: |
+          mkdir -p .venv/share/tla
+          curl -fsSL -o .venv/share/tla/tla2tools.jar https://github.com/tlaplus/tlaplus/releases/latest/download/tla2tools.jar
+
+      - name: Run fast gate and property checks
+        run: |
+          ./check fast
+          ./check properties
+
+  engine-suite:
+    name: Engine scenarios and card smoke suite
+    runs-on: macos-latest
+    needs: fast
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --group dev
+      - name: Run suite.py and random-deck selfplay
+        run: |
+          .venv/bin/python engine/engine2/suite.py
+          .venv/bin/python engine/selfplay.py 3 fast random

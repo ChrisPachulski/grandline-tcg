@@ -1,9 +1,9 @@
 // A typed client for the engine: one request in flight at a time (the engine answers in order, one
 // reply per request), replies matched by id, failures raised as EngineError with the protocol's code.
 import {
-  parseEnvelope,
-  type ActReq, type AiLevel, type Answer, type DeckRef, type DraftSpec, type ErrorCode, type Op, type RequestOf, type Results,
-  type Seat, type SeatKind,
+  parseIncoming,
+  type ActReq, type AiLevel, type Answer, type DeckRef, type DraftSpec, type ErrorCode, type Notify, type Op,
+  type RequestOf, type Results, type Seat, type SeatKind,
 } from "./protocol";
 import type { Transport } from "./transport";
 
@@ -21,6 +21,7 @@ export class Engine {
   private inflight: Pending | null = null;
   private closed: string | null = null;
   onClose: (why: string) => void = () => {};
+  onNotify: (note: Notify) => void = () => {};
   log: (dir: "out" | "in", line: string) => void = () => {};
 
   constructor(private readonly transport: Transport) {}
@@ -49,7 +50,12 @@ export class Engine {
 
   private receive(line: string): void {
     this.log("in", line);
-    const env = parseEnvelope(line);
+    const msg = parseIncoming(line);
+    if (msg?.kind === "notify") {
+      this.onNotify(msg.note);
+      return;
+    }
+    const env = msg?.envelope ?? null;
     const p = this.inflight;
     if (!env || !p || env.id !== p.id) {
       console.warn("engine line with no matching request", line.slice(0, 200));
@@ -91,4 +97,10 @@ export class Engine {
   ai(game: string, level: AiLevel, repeat = false) { return this.request<"ai">({ op: "ai", game, level, repeat }); }
   events(game: string, seat: Seat, since: number) { return this.request<"events">({ op: "events", game, seat, since }); }
   end(game: string) { return this.request<"end">({ op: "end", game }); }
+  openTable(o: { name?: string; deck?: DeckRef; port?: number; local?: boolean } = {}) { return this.request<"open_table">({ op: "open_table", ...o }); }
+  closeTable() { return this.request<"close_table">({ op: "close_table" }); }
+  table() { return this.request<"table">({ op: "table" }); }
+  sit(o: { name?: string; deck?: DeckRef } = {}) { return this.request<"sit">({ op: "sit", ...o }); }
+  leave() { return this.request<"leave">({ op: "leave" }); }
+  startTable(o: { seed?: number; first?: Seat | null } = {}) { return this.request<"start_table">({ op: "start_table", ...o }); }
 }

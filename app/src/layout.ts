@@ -21,7 +21,6 @@ export const MAX_FIT = 1.7;
 export const CARD = { w: 112, h: 157 } as const;                             // what acts or is read
 export const PILE = { w: 72, h: 101 } as const;                              // piles and DON!!: what is counted
 export const DON_CARD = PILE;
-export const HAND_CARD = CARD;
 export const BACK_HAND = { w: 33, h: 46 } as const;                        // the opponent's hand, a tight fan
 const BACK_STEP = 13, BACK_FAN_W = 150;                                       // fan: 13 apart, at most 150 wide
 const EDGE_IN = 4;                                                            // their fan's clearance from the top edge

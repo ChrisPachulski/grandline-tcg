@@ -1,0 +1,13 @@
+{
+  "$schema": "https://unpkg.com/knip@5/schema.json",
+  "entry": ["tests/*.spec.ts", "src/protocol.ts"],
+  "project": ["src/**/*.ts", "bridge/**/*.ts", "tests/**/*.ts"],
+  "ignoreExportsUsedInFile": true,
+  "rules": {
+    "files": "error",
+    "dependencies": "error",
+    "exports": "error",
+    "types": "error",
+    "duplicates": "warn"
+  }
+}

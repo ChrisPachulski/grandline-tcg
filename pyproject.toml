@@ -1,0 +1,51 @@
+[project]
+name = "grandline"
+version = "0.1.0"
+description = "Grandline One Piece Card Game rules engine and desktop client"
+requires-python = ">=3.11"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "hypothesis>=6.120",
+    "jsonschema>=4.23",
+    "pyright>=1.1.390",
+    "ruff>=0.9",
+]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+src = ["engine", "tools"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "C4", "PIE", "SIM102", "RUF059", "ISC004", "BLE"]
+ignore = [
+    "E501",     # inline-comment alignment and readable tables exceed 120 chars occasionally
+    "E402",     # bare-script sys.path.insert before local imports
+    "B905",     # zip() without explicit strict=
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Intentional top-level boundary catches that report errors per request/game/ability/scenario without crashing the runner
+"engine/serve.py" = ["BLE001"]
+"engine/selfplay.py" = ["BLE001"]
+"engine/engine2/suite.py" = ["BLE001"]
+"engine/engine2/scenario.py" = ["BLE001"]
+
+[tool.pyright]
+pythonVersion = "3.11"
+venvPath = "."
+venv = ".venv"
+include = ["engine"]
+exclude = ["**/__pycache__", ".venv", "app", "trial"]
+extraPaths = ["engine"]
+typeCheckingMode = "basic"
+reportMissingImports = "error"
+reportUndefinedVariable = "error"
+reportGeneralTypeIssues = "warning"
+reportOptionalMemberAccess = "none"
+reportOptionalSubscript = "none"
+reportIndexIssue = "none"
+reportArgumentType = "warning"
+reportReturnType = "warning"

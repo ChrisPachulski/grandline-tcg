@@ -3,7 +3,7 @@
 // the engine does not call legal cannot be started; the screen says why in the engine's words.
 import { Catalog } from "../catalog";
 import { $, deckRow, el, setFace, type DeckView } from "../parts";
-import type { DeckCheck, DeckRef } from "../protocol";
+import type { DeckCheck, DeckRef, TableView } from "../protocol";
 import type { Screen } from "../shell";
 import { contentsKey, deckSize, draftOf } from "../store";
 import type { Ctx } from "./ctx";
@@ -14,6 +14,11 @@ export class PlayScreen implements Screen {
   readonly name = "play";
   readonly el = $<HTMLDivElement>("#start");
   readonly startButton = $<HTMLButtonElement>("#start-game");
+  readonly openTableButton = $<HTMLButtonElement>("#table-open");
+  readonly startTableButton = $<HTMLButtonElement>("#table-start");
+  readonly closeTableButton = $<HTMLButtonElement>("#table-close");
+  readonly tableStatus = $<HTMLElement>("#table-status");
+  tableView: TableView = { open: false };
   you = "preset:ST-01";
   ai = "preset:ST-02";
   testDecks = false;                                         // the page was given decks (tests): those play, unchecked
@@ -82,6 +87,43 @@ export class PlayScreen implements Screen {
   decks(): [DeckRef, DeckRef] | null {
     const a = this.ref(this.you), b = this.ref(this.ai);
     return a && b ? [a, b] : null;
+  }
+
+  yourDeck(): DeckRef | null {
+    return this.ref(this.you);
+  }
+
+  setTable(t: TableView): void {
+    this.tableView = t;
+    this.renderTable();
+  }
+
+  private renderTable(): void {
+    const t = this.tableView;
+    const canHost = this.ctx.engineUp && (this.testDecks || (this.legal(this.you) && this.yourDeck() !== null));
+    if (!t.open) {
+      this.tableStatus.textContent = "Network table: invite one guest on your network.";
+      this.openTableButton.hidden = false;
+      this.openTableButton.disabled = !canHost;
+      this.startTableButton.hidden = true;
+      this.closeTableButton.hidden = true;
+      return;
+    }
+    const addr = `${t.addresses[0] ?? "127.0.0.1"}:${t.port}`;
+    this.openTableButton.hidden = true;
+    this.closeTableButton.hidden = false;
+    if (!t.guest) {
+      this.tableStatus.textContent = `Table open at ${addr} — waiting for a guest.`;
+      this.startTableButton.hidden = true;
+    } else if (t.guest.connected) {
+      const lead = this.ctx.catalog?.name(t.guest.leader) ?? t.guest.leader;
+      this.tableStatus.textContent = `Table at ${addr} — ${t.guest.name} (${lead}) ready.`;
+      this.startTableButton.hidden = false;
+      this.startTableButton.disabled = false;
+    } else {
+      this.tableStatus.textContent = `Table at ${addr} — ${t.guest.name} disconnected.`;
+      this.startTableButton.hidden = true;
+    }
   }
 
   // The Leaders of the chosen decks and the matchup in words (the front screen's Play door).
@@ -163,6 +205,7 @@ export class PlayScreen implements Screen {
     }
     $("#pick-problems").replaceChildren(...lines);
     this.startButton.disabled = !this.ctx.engineUp || (!this.testDecks && !(this.legal(this.you) && this.legal(this.ai) && this.decks()));
+    this.renderTable();
   }
 }
 

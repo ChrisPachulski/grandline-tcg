@@ -1,8 +1,8 @@
-"""Self-play through serve.py's JSON-lines protocol (never the engine directly): N seeded AI-against-AI games of ST-01
-and ST-02. At every decision it tries each offered choice on a copy of the game, checks that each seat's view, waiting
-decision and events hide what that seat may not see (against the test-only truth request), then lets the AI play.
-Reports games finished, turns, refused choices, leaks and crashes. Usage: selfplay.py [games=20] [ai level=full]
-[decks=starter|wide]; wide gives both Leaders a 50-card deck of look, reveal, choose-one and you-may effects.
+"""Self-play through serve.py's JSON-lines protocol (never the engine directly): N seeded AI-against-AI games. At every
+decision it tries each offered choice on a copy of the game, checks that each seat's view, waiting decision and events
+hide what that seat may not see (against the test-only truth request), then lets the AI play. Usage: selfplay.py
+[games=20] [ai level=full] [decks=starter|wide|random|fuzz]; random samples legal 50-card decks across the full pool,
+fuzz stresses serve.py with malformed wire frames and invalid requests.
 """
 
 ###############
@@ -11,6 +11,8 @@ Reports games finished, turns, refused choices, leaks and crashes. Usage: selfpl
 
 import itertools
 import json
+import os
+import random
 import subprocess
 import sys
 import tempfile
@@ -39,8 +41,9 @@ OPEN_FROM = ("trash", "leader_area", "character_area", "stage_area", "cost_area"
 def open_server() -> tuple[subprocess.Popen, Path]:
     """serve.py as a child process; its stderr (engine self-checks) goes to a temp log."""
     log = Path(tempfile.mkstemp(prefix="selfplay-serve-", suffix=".log")[1])
+    env = {**os.environ, "GRANDLINE_SKIP_CHECKS": "1"}
     proc = subprocess.Popen([sys.executable, str(SERVE)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                            stderr=log.open("w", encoding="utf-8"), text=True, bufsize=1)
+                            stderr=log.open("w", encoding="utf-8"), text=True, bufsize=1, env=env)
     return proc, log
 
 
@@ -133,12 +136,73 @@ def event_problems(events: list[dict], truth: list[dict], numbers: dict[int, str
 ###############
 
 
-def play_game(proc: subprocess.Popen, ids: Iterator[int], seed: int) -> dict:
+def random_legal_deck(proc: subprocess.Popen, ids: Iterator[int], cards: list[dict], rng: random.Random) -> dict:
+    """Sample a legal 50-card deck across the full card pool and verify it with check_deck."""
+    leaders = [c for c in cards if c["category"] == "leader" and not c["banned"]]
+    for _ in range(40):
+        leader = rng.choice(leaders)
+        lcolors = set(leader["colors"])
+        pool = [c["number"] for c in cards if c["category"] != "leader" and not c["banned"]
+                and set(c["colors"]) <= lcolors]
+        if len(pool) < 15:
+            continue
+        rng.shuffle(pool)
+        picked: list[list] = []
+        total = 0
+        for num in pool:
+            take = min(4, 50 - total)
+            if take <= 0:
+                break
+            picked.append([num, take])
+            total += take
+        if total != 50:
+            continue
+        spec = {"leader": leader["number"], "cards": picked}
+        if result(call(proc, ids, "check_deck", deck=spec))["legal"]:
+            return spec
+    return {"leader": "ST01-001", "cards": WIDE_CARDS}
+
+
+def fuzz_protocol(proc: subprocess.Popen, ids: Iterator[int]) -> int:
+    """Send malformed JSON, wrong types, unknown ops, stale decisions, and unauthorized requests; assert clean errors."""
+    assert proc.stdin is not None and proc.stdout is not None
+    raw_bad = ["{broken json", "[]", "42", '"hello"', "null"]
+    for bad in raw_bad:
+        proc.stdin.write(bad + "\n")
+        proc.stdin.flush()
+        rep = json.loads(proc.stdout.readline())
+        assert not rep["ok"] and rep["error"]["code"] in ("bad_json", "bad_request"), (bad, rep)
+    cases = [
+        ({"op": "does_not_exist"}, "unknown_op"),
+        ({"op": "start", "decks": ["NO-SUCH", "ST-02"]}, "bad_request"),
+        ({"op": "start", "seed": "not-an-int"}, "bad_request"),
+        ({"op": "view", "game": "missing", "seat": 1}, "no_game"),
+        ({"op": "cards", "numbers": ["NO-SUCH"]}, "bad_request"),
+        ({"op": "sit", "deck": "ST-01"}, "not_allowed"),
+    ]
+    for req, want in cases:
+        rep = call(proc, ids, str(req["op"]), **{k: v for k, v in req.items() if k != "op"})
+        assert not rep["ok"] and rep["error"]["code"] == want, (req, rep)
+    g = result(call(proc, ids, "start", decks=["ST-01", "ST-02"], seats=["human", "ai"], seed=3, first=1))["game"]
+    assert call(proc, ids, "truth", game=g)["error"]["code"] == "truth_not_allowed"
+    assert call(proc, ids, "act", game=g, seat=1, choice=999)["error"]["code"] == "bad_choice"
+    assert call(proc, ids, "act", game=g, seat=1, choice=True)["error"]["code"] == "bad_choice"
+    assert call(proc, ids, "act", game=g, seat=1, choice=0, decision=99)["error"]["code"] == "stale_decision"
+    assert call(proc, ids, "act", game=g, seat=2, choice=0)["error"]["code"] == "not_your_decision"
+    assert call(proc, ids, "view", game=g, seat=3)["error"]["code"] == "bad_request"
+    result(call(proc, ids, "end", game=g))
+    return len(raw_bad) + len(cases) + 6
+
+
+def play_game(proc: subprocess.Popen, ids: Iterator[int], seed: int, catalog: list[dict] | None = None) -> dict:
     """One AI-against-AI game: every choice tried, every view and event checked, the AI's choice played."""
-    decks = ["ST-01", "ST-02"] if seed % 2 else ["ST-02", "ST-01"]
+    decks: list = ["ST-01", "ST-02"] if seed % 2 else ["ST-02", "ST-01"]
     if DECK_SET == "wide":
         decks = [{"leader": "ST01-001", "cards": WIDE_CARDS}, {"leader": "ST02-001", "cards": WIDE_CARDS}]
-    labels = [d if isinstance(d, str) else f"wide-{d['leader']}" for d in decks]
+    elif DECK_SET == "random" and catalog is not None:
+        rng = random.Random(f"selfplay-random:{seed}")
+        decks = [random_legal_deck(proc, ids, catalog, rng), random_legal_deck(proc, ids, catalog, rng)]
+    labels = [d if isinstance(d, str) else f"{DECK_SET}-{d['leader']}" for d in decks]
     began = time.perf_counter()
     game = result(call(proc, ids, "start", decks=decks, seats=["ai", "ai"], seed=seed, first=FIRSTS[seed % 4],
                        allow_truth=True))["game"]
@@ -181,10 +245,10 @@ def play_game(proc: subprocess.Popen, ids: Iterator[int], seed: int) -> dict:
             "tally": tally, "problems": problems, "kinds": kinds, "seconds": time.perf_counter() - began}
 
 
-def safe_game(proc: subprocess.Popen, ids: Iterator[int], seed: int) -> dict:
+def safe_game(proc: subprocess.Popen, ids: Iterator[int], seed: int, catalog: list[dict] | None = None) -> dict:
     """play_game, with a crash reported as that game's result."""
     try:
-        return play_game(proc, ids, seed)
+        return play_game(proc, ids, seed, catalog)
     except Exception as err:  # a crash is this game's finding; the next game still runs if the server lives
         return {"seed": seed, "decks": None, "finished": False, "winner": None, "reason": f"crash: {err!r}",
                 "turns": None, "tally": Counter(), "problems": [f"crash: {err!r}"], "kinds": Counter(),
@@ -198,9 +262,11 @@ def safe_game(proc: subprocess.Popen, ids: Iterator[int], seed: int) -> dict:
 PROC, LOG = open_server()
 IDS = itertools.count(1)
 HELLO = result(call(PROC, IDS, "hello"))
+FUZZED = fuzz_protocol(PROC, IDS) if DECK_SET == "fuzz" else 0
+CATALOG = result(call(PROC, IDS, "card_list"))["cards"] if DECK_SET == "random" else None
 RESULTS = []
-for SEED in range(1, GAMES + 1):
-    RESULTS.append(safe_game(PROC, IDS, SEED))
+for SEED in range(1, (0 if DECK_SET == "fuzz" else GAMES) + 1):
+    RESULTS.append(safe_game(PROC, IDS, SEED, CATALOG))
     R = RESULTS[-1]
     print(f"seed {SEED:>2} {'-'.join(R['decks'] or ['?'])}: {'finished' if R['finished'] else 'UNFINISHED'}, "
           f"winner seat {R['winner']} ({R['reason']}), turns {R['turns']}, decisions {R['tally']['decisions']}, "
@@ -224,5 +290,8 @@ print(f"decisions {TALLY['decisions']} ({dict(sum((r['kinds'] for r in RESULTS),
       f"{sum(len(r['problems']) for r in RESULTS)}; crashes {sum(r['reason'].startswith('crash') for r in RESULTS)}; "
       f"server exit {EXIT}; {sum(r['seconds'] for r in RESULTS):.0f} s in games")
 assert EXIT == 0, f"serve.py exited {EXIT}; its log: {LOG}"
-assert len(DONE) == GAMES and not TALLY["refused"] and not any(r["problems"] for r in RESULTS), "selfplay found faults"
-print("selfplay: self-check passed")
+if DECK_SET == "fuzz":
+    print(f"selfplay: protocol fuzz passed ({FUZZED} malformed/invalid cases cleanly rejected)")
+else:
+    assert len(DONE) == GAMES and not TALLY["refused"] and not any(r["problems"] for r in RESULTS), "selfplay found faults"
+    print("selfplay: self-check passed")

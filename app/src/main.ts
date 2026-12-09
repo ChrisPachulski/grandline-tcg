@@ -3,7 +3,7 @@
 import { Application, ImageSource, Texture } from "pixi.js";
 import { CardArt } from "./cards";
 import { Engine } from "./engine";
-import { AI_SEAT, Game, ME, type GameOptions, type Stats } from "./game";
+import { AI_SEAT, Game, ME, type GameOptions, type NetworkGameOptions, type Stats } from "./game";
 import { BASE, G, MARGIN, setViewport, shellBoxes } from "./layout";
 import { COLORS, fontsReady } from "./look";
 import type { DeckRef, Seat } from "./protocol";
@@ -211,6 +211,10 @@ async function main(): Promise<void> {
     ui.startButton.disabled = true;
   };
   if (closedEarly !== null) game.state = "closed";
+  engine.onNotify = (note) => {
+    if (note.notify === "table" && "table" in note) playScreen.setTable(note.table);
+    game.onNotify(note);
+  };
 
   // ---- the decision controls on the table ----
   game.presenter.onChange = (c) => {
@@ -277,26 +281,40 @@ async function main(): Promise<void> {
 
   // ---- start, game over, rematch, leave, quit ----
   let lastOptions: GameOptions | null = null;
+  const finishDuel = (result: Awaited<ReturnType<Game["run"]>>) => {
+    if (game.state === "over" && result) {
+      const reason = result.reason === "life" ? "Life ran out" : result.reason === "deck" || result.reason === "deck_out" ? "A deck ran out" : result.reason;
+      const kind = result.draw || result.winner === 0 ? "draw" : result.winner === game.seat ? "win" : "lose";
+      const leader = kind === "lose" ? game.view?.opponent.leader : game.view?.you.leader;
+      ui.showOver({
+        kind, title: kind === "draw" ? "DRAW" : kind === "win" ? "YOU WIN" : "YOU LOSE",
+        detail: `${reason}. Seed ${game.seed}.`, face: leader?.number ?? null, name: leader ? art.name(leader.number) : "",
+      });
+    } else if (game.state !== "closed") {
+      game.state = "start";
+      shell.show("play");
+    }
+  };
   const play = async (o: GameOptions) => {
     lastOptions = o;
     shell.show("duel");
     ui.showOver(null);
     try {
-      const result = await game.run(o);
-      if (game.state === "over" && result) {
-        const reason = result.reason === "life" ? "Life ran out" : result.reason === "deck" || result.reason === "deck_out" ? "A deck ran out" : result.reason;
-        const kind = result.draw || result.winner === 0 ? "draw" : result.winner === ME ? "win" : "lose";
-        const leader = kind === "lose" ? game.view?.opponent.leader : game.view?.you.leader;
-        ui.showOver({
-          kind, title: kind === "draw" ? "DRAW" : kind === "win" ? "YOU WIN" : "YOU LOSE",
-          detail: `${reason}. Seed ${game.seed}.`, face: leader?.number ?? null, name: leader ? art.name(leader.number) : "",
-        });
-      } else if (game.state !== "closed") {
-        game.state = "start";
-        shell.show("play");
-      }
+      finishDuel(await game.run(o));
     } catch (e) {
       say("The game stopped: " + String(e instanceof Error ? e.message : e));
+      game.state = "start";
+      shell.show("play");
+    }
+  };
+  const playNetwork = async (o: NetworkGameOptions) => {
+    lastOptions = null;
+    shell.show("duel");
+    ui.showOver(null);
+    try {
+      finishDuel(await game.runNetwork(o));
+    } catch (e) {
+      say("The table game stopped: " + String(e instanceof Error ? e.message : e));
       game.state = "start";
       shell.show("play");
     }
@@ -307,6 +325,31 @@ async function main(): Promise<void> {
     const decks = testDecks ?? playScreen.decks();
     if (!decks) return;
     void play({ decks, seed: v.seed, first, level: v.level, checkDecks: testDecks === null });
+  });
+  playScreen.openTableButton.addEventListener("click", () => {
+    const deck = playScreen.yourDeck();
+    if (!deck) return;
+    const local = params.get("local") === "1";
+    const port = local ? 0 : undefined;
+    void engine.openTable({ name: "Host", deck, port, local }).then((t) => {
+      playScreen.setTable(t);
+    }).catch((e: unknown) => say("Could not open table: " + String(e instanceof Error ? e.message : e)));
+  });
+  playScreen.closeTableButton.addEventListener("click", () => {
+    void engine.closeTable().then((t) => {
+      playScreen.setTable(t);
+    }).catch((e: unknown) => say("Could not close table: " + String(e instanceof Error ? e.message : e)));
+  });
+  playScreen.startTableButton.addEventListener("click", () => {
+    const deck = playScreen.yourDeck();
+    if (!deck) return;
+    const v = ui.startValues();
+    const first: Seat | null = v.first === "me" ? ME : v.first === "ai" ? AI_SEAT : null;
+    const guestName = playScreen.tableView.open && playScreen.tableView.guest ? playScreen.tableView.guest.name : "Guest";
+    void engine.startTable({ seed: v.seed ?? undefined, first }).then((started) => {
+      playScreen.setTable(started.table);
+      void playNetwork({ game: started.game, seed: started.seed, seat: started.seat, deck, opponentName: guestName });
+    }).catch((e: unknown) => say("Could not start table duel: " + String(e instanceof Error ? e.message : e)));
   });
   ui.rematchButton.addEventListener("click", () => {
     if (lastOptions) void play({ ...lastOptions, seed: null });
@@ -404,6 +447,7 @@ async function main(): Promise<void> {
     get stateLog() { return stateLog; },
     get leftAt() { return leftAt; },
     get catalogReady() { return ctx.catalog !== null; },
+    get tableView() { return playScreen.tableView; },
     // The shell as placed, in design points, for the screens' geometry audit: the boxes of the nameboard, the
     // column, the head row and the grid, every visible grid card, and any text cut by its own box.
     shellAudit() {

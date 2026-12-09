@@ -7,7 +7,7 @@ import { EngineError, type Engine } from "./engine";
 import { Presenter, type Pick } from "./present";
 import {
   asAnswerable, isKnownEvent,
-  type AiLevel, type DeckRef, type GameEvent, type GameResult, type Seat, type View, type WireDecision,
+  type AiLevel, type DeckRef, type GameEvent, type GameResult, type Notify, type Seat, type View, type WireDecision,
 } from "./protocol";
 import type { Table } from "./table";
 import type { Ui } from "./ui";
@@ -18,6 +18,7 @@ export const AI_SEAT: Seat = 2;
 
 // checkDecks: the engine refuses a deck check_deck would not call legal (always, except test decks).
 export interface GameOptions { decks: [DeckRef, DeckRef]; seed: number | null; first: Seat | null; level: AiLevel; checkDecks: boolean }
+export interface NetworkGameOptions { game: string; seed: number; seat: Seat; deck: DeckRef; opponentName: string }
 export type ScreenState = "booting" | "start" | "animating" | "thinking" | "deciding" | "over" | "closed";
 
 export interface Stats {
@@ -40,8 +41,11 @@ export class Game {
   view: View | null = null;
   game: string | null = null;
   seed = 0;
+  seat: Seat = ME;
   private lastSeq = 0;
   private leave: (() => void) | null = null;
+  private wakeChange: (() => void) | null = null;
+  private pendingChange = false;
   private gen = 0;  // the duel running now; work left over from a duel that was left checks it and stops
   private now = { turn: 0, phase: "Setup", seat: ME as Seat };
   onState: (s: ScreenState) => void = () => {};
@@ -72,7 +76,20 @@ export class Game {
   quitGame(): void {
     this.gen++;
     this.animator.skip();
+    this.wakeChange?.();
     this.leave?.();
+  }
+
+  // Push notification from serve.py: wakes a network duel waiting on the remote seat's move.
+  onNotify(note: Notify): void {
+    if (note.notify === "changed" && "game" in note && note.game === this.game) {
+      this.pendingChange = true;
+      const wake = this.wakeChange;
+      this.wakeChange = null;
+      wake?.();
+    } else if (note.notify === "table" && "table" in note && !note.table.open && this.game !== null) {
+      this.quitGame();
+    }
   }
 
   async run(o: GameOptions): Promise<GameResult | null> {
@@ -80,6 +97,7 @@ export class Game {
     left.catch(() => {});
     const race = <T>(p: Promise<T>): Promise<T> => Promise.race([p, left]);
     const gen = ++this.gen;
+    this.seat = ME;
     this.ui.clearLog();
     this.ui.setPlate(0, "Setup", "");
     this.ui.setSeed("");
@@ -87,31 +105,83 @@ export class Game {
     this.set("thinking");
     this.ui.waiting("Setting up the table...");
     const started = await this.engine.start({ decks: o.decks, seats: ["human", "ai"], seed: o.seed ?? undefined, first: o.first, check_decks: o.checkDecks || undefined });
-    this.game = started.game;
-    this.seed = started.seed;
+    return this.playLoop(started.game, started.seed, ME, o.decks, { kind: "ai", level: o.level }, gen, race, true);
+  }
+
+  async runNetwork(o: NetworkGameOptions): Promise<GameResult | null> {
+    const left = new Promise<never>((_, reject) => { this.leave = () => reject(new Left()); });
+    left.catch(() => {});
+    const race = <T>(p: Promise<T>): Promise<T> => Promise.race([p, left]);
+    const gen = ++this.gen;
+    this.seat = o.seat;
+    this.ui.clearLog();
+    this.ui.setPlate(0, "Setup", "");
+    this.ui.setSeed("");
+    this.presenter.clear();
+    this.set("thinking");
+    this.ui.waiting("Setting up the table...");
+    return this.playLoop(o.game, o.seed, o.seat, [o.deck], { kind: "network", opponentName: o.opponentName }, gen, race, false);
+  }
+
+  private waitForChange(): Promise<void> {
+    if (this.pendingChange) {
+      this.pendingChange = false;
+      return Promise.resolve();
+    }
+    return new Promise<void>((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        if (this.wakeChange === done) this.wakeChange = null;
+        this.pendingChange = false;
+        resolve();
+      };
+      const timer = setTimeout(done, 1000);
+      this.wakeChange = done;
+    });
+  }
+
+  private async playLoop(
+    gameId: string,
+    seed: number,
+    seat: Seat,
+    decks: DeckRef[],
+    mode: { kind: "ai"; level: AiLevel } | { kind: "network"; opponentName: string },
+    gen: number,
+    race: <T>(p: Promise<T>) => Promise<T>,
+    endOnLeave: boolean,
+  ): Promise<GameResult | null> {
+    this.game = gameId;
+    this.seed = seed;
     this.lastSeq = 0;
-    this.now = { turn: 0, phase: "Setup", seat: ME };
-    this.ui.setSeed(`seed ${started.seed}`);
-    const record = { seed: started.seed, result: null as GameResult | null, decisions: 0 };
+    this.pendingChange = false;
+    this.now = { turn: 0, phase: "Setup", seat };
+    this.ui.setSeed(`seed ${seed}`);
+    const record = { seed, result: null as GameResult | null, decisions: 0 };
     this.stats.games.push(record);
     try {
-      await this.learnDecks(o.decks);
-      const v0 = await this.engine.view(started.game, ME);
+      await this.learnDecks(decks);
+      const v0 = await this.engine.view(gameId, seat);
       await this.learn(v0, []);
       this.view = v0;
       await this.table.settle(v0, 0);
       this.platefromView(v0);
       let error = "";
       for (;;) {
-        const d: WireDecision = await race(this.engine.decision(started.game, ME));
+        this.pendingChange = false;
+        const d: WireDecision = await race(this.engine.decision(gameId, seat));
         if (d.kind === "waiting") {
           this.set("thinking");
-          this.ui.waiting("The opponent is thinking...", "waiting_on" in d ? String(d.waiting_on) : "");
-          await race(this.engine.ai(started.game, o.level));
-          await race(this.sync(started.game, gen));
+          if (mode.kind === "ai") {
+            this.ui.waiting("The opponent is thinking...", "waiting_on" in d ? String(d.waiting_on) : "");
+            await race(this.engine.ai(gameId, mode.level));
+          } else {
+            this.ui.waiting(`Waiting for ${mode.opponentName}...`, "waiting_on" in d ? String(d.waiting_on) : "");
+            await race(this.waitForChange());
+          }
+          await race(this.sync(gameId, seat, gen));
           continue;
         }
-        await race(this.sync(started.game, gen));
+        await race(this.sync(gameId, seat, gen));
         const known = asAnswerable(d);
         if (!known) {
           this.stats.unpresentable++;
@@ -122,7 +192,7 @@ export class Game {
           const dd = known;
           record.result = dd.result;
           this.set("over");
-          this.ui.waiting(resultWords(dd.result, ME));
+          this.ui.waiting(resultWords(dd.result, seat));
           return dd.result;
         }
         const view = this.view;
@@ -135,7 +205,7 @@ export class Game {
         this.set("thinking");
         if ("check" in pick) {
           this.stats.checked++;
-          const tr = await race(this.engine.try(started.game, ME, d.decision, { answer: pick.answer }));
+          const tr = await race(this.engine.try(gameId, seat, d.decision, { answer: pick.answer }));
           if (!tr.accepted) {
             this.stats.tryRefused++;
             error = `Not allowed: ${tr.error?.message ?? "the engine refused it"}.`;
@@ -143,7 +213,7 @@ export class Game {
           }
         }
         try {
-          await race(this.engine.act(started.game, ME, d.decision, "check" in pick ? { answer: pick.answer } : { choice: pick.choice }));
+          await race(this.engine.act(gameId, seat, d.decision, "check" in pick ? { answer: pick.answer } : { choice: pick.choice }));
         } catch (e) {
           if (!(e instanceof EngineError)) throw e;
           this.stats.refused++;
@@ -154,13 +224,14 @@ export class Game {
     } catch (e) {
       if (e instanceof Left) {
         this.presenter.clear();
-        await this.engine.end(started.game).catch(() => undefined);
+        if (endOnLeave) await this.engine.end(gameId).catch(() => undefined);
         return null;
       }
       this.fail(String(e instanceof Error ? e.message : e));
       throw e;
     } finally {
       this.leave = null;
+      this.wakeChange = null;
     }
   }
 
@@ -174,10 +245,10 @@ export class Game {
     this.now.turn = v.turn;
     this.now.phase = PHASE_WORDS[v.phase] ?? v.phase;
     this.now.seat = v.active_seat;
-    this.ui.setPlate(v.turn, this.now.phase, v.turn === 0 ? "" : v.active_seat === ME ? "Your turn" : "Opponent's turn");
+    this.ui.setPlate(v.turn, this.now.phase, v.turn === 0 ? "" : v.active_seat === this.seat ? "Your turn" : "Opponent's turn");
   }
 
-  private async learnDecks(decks: [DeckRef, DeckRef]): Promise<void> {
+  private async learnDecks(decks: DeckRef[]): Promise<void> {
     const numbers: string[] = [];
     for (const d of decks) {
       if (typeof d === "string") {
@@ -218,11 +289,11 @@ export class Game {
 
   // A sync still pending when its duel is left touches nothing afterwards: after every wait it checks that
   // its duel (gen) is still the one running.
-  private async sync(game: string, gen: number): Promise<void> {
+  private async sync(game: string, seat: Seat, gen: number): Promise<void> {
     const alive = () => gen === this.gen;
-    const ev = await this.engine.events(game, ME, this.lastSeq);
+    const ev = await this.engine.events(game, seat, this.lastSeq);
     if (!alive()) return;
-    const v = await this.engine.view(game, ME);
+    const v = await this.engine.view(game, seat);
     if (!alive()) return;
     this.lastSeq = ev.seq;
     const known = ev.events.filter(isKnownEvent);

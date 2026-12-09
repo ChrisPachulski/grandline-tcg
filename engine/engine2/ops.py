@@ -8,6 +8,7 @@ runner reads before an ability may start (CR 8-3-1-3). Each handler returns next
 ###############
 
 import json
+import os
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -122,26 +123,26 @@ def move_each(state: dict, ev: list[dict], ids: list[int], mover: Callable) -> l
     return [h[2]["iid"] for h in hits(state, ids) if mover(h)]
 
 
-def removable(state: dict, hit: tuple, cause: dict | None) -> bool:
+def removable(state: dict, hit: tuple[int, str, dict], cause: dict | None) -> bool:
     """False for a cost-area DON!! and a field card that 'cannot be removed' by this effect (as op_ko, CR 1-3-3)."""
     return hit[1] != "cost_area" and (hit[1] not in core.FIELD_ZONES
-                                      or not core.restricted(state, *hit, "remove", cause))
+                                      or not core.restricted(state, hit[0], hit[1], hit[2], "remove", cause))
 
 
 FITS: dict[str, Callable] = {  # what a targeted op may act on; its handler and its cost check share it (CR 1-3-3)
     "ko": lambda state, cause, h: h[1] in core.KO_ZONES and not core.barred(state, "ko", h, cause),
     "trash": lambda state, cause, h: h[1] not in ("leader", "trash") and removable(state, h, cause),
     "rest": lambda state, cause, h: h[1] in REST_ZONES and not h[2]["rested"] and not core.restricted(
-        state, *h, "rest", cause),
+        state, h[0], h[1], h[2], "rest", cause),
     "set_active": lambda state, cause, h: h[1] in REST_ZONES and h[2]["rested"] and not core.restricted(
-        state, *h, "become_active", cause),
+        state, h[0], h[1], h[2], "become_active", cause),
     "bounce": lambda state, cause, h: h[1] in ("characters", "stage") and removable(state, h, cause),
     "to_deck": lambda state, cause, h: h[1] != "leader" and removable(state, h, cause),
     "to_hand": lambda state, cause, h: h[1] not in ("leader", "hand") and removable(state, h, cause),
     "to_life": lambda state, cause, h: h[1] != "leader" and removable(state, h, cause),
     "power": lambda state, cause, h: h[1] in core.FIELD_ZONES,
     "play": lambda state, cause, h: core.category(h[2]) in ("character", "stage") and h[1] not in core.FIELD_ZONES
-    and not core.restricted(state, *h, "play_by_effect") and not core.player_restricted(
+    and not core.restricted(state, h[0], h[1], h[2], "play_by_effect") and not core.player_restricted(
         state, h[0], "play", h)}
 
 
@@ -299,7 +300,7 @@ def op_to_deck(state: dict, ev: list[dict], f: dict, step: dict) -> str:
 def op_to_hand(state: dict, ev: list[dict], f: dict, step: dict) -> str:
     """Add cards to their owner's hand; a card from a secret area is revealed first (CR 11-2-1)."""
     cause = core.cause_of(f)
-    ids = core.pick(state, f, step["target"], "t", default=FROM_ZONE.get(step.get("from"), "field"),
+    ids = core.pick(state, f, step["target"], "t", default=FROM_ZONE.get(step.get("from") or "", "field"),
                     fit=lambda h: FITS["to_hand"](state, cause, h))
     if ids is None:
         return "wait"
@@ -328,16 +329,16 @@ def play_selector(step: dict) -> dict:
 def op_play(state: dict, ev: list[dict], f: dict, step: dict) -> str:
     """Play Characters or Stages by effect (CR 3-7, 3-8): fifth-Character trash, Stage replacement, [On Play]."""
     cause = core.cause_of(f)
-    ids = core.pick(state, f, play_selector(step), "t", default=FROM_ZONE.get(step.get("from"), "hand"),
+    ids = core.pick(state, f, play_selector(step), "t", default=FROM_ZONE.get(step.get("from") or "", "hand"),
                     fit=lambda h: FITS["play"](state, cause, h))
     if ids is None:
         return "wait"
     a = f["answers"]
     for k, iid in enumerate(ids):
         hit = core.locate(state, iid)
-        if k >= a.get("_done", 0) and hit and hit[1] not in core.FIELD_ZONES:
-            if core.play_card(state, ev, f, hit[2], step.get("rested", False), True, f"sixth{k}") == "wait":
-                return "wait"
+        if (k >= a.get("_done", 0) and hit and hit[1] not in core.FIELD_ZONES
+                and core.play_card(state, ev, f, hit[2], step.get("rested", False), True, f"sixth{k}") == "wait"):
+            return "wait"
         a["_done"] = k + 1
     core.bind(f, step, ids)
     return "next"
@@ -346,7 +347,7 @@ def op_play(state: dict, ev: list[dict], f: dict, step: dict) -> str:
 @core.op("play_event")
 def op_play_event(state: dict, ev: list[dict], f: dict, step: dict) -> str:
     """Activate Events' [Main] effects without paying their cost; each Event goes to the trash and resolves."""
-    ids = core.pick(state, f, step["target"], "t", default=FROM_ZONE.get(step.get("from"), "hand"),
+    ids = core.pick(state, f, step["target"], "t", default=FROM_ZONE.get(step.get("from") or "", "hand"),
                     fit=lambda h: core.category(h[2]) == "event" and core.window_ability(h[2]["num"], "main"))
     if ids is None:
         return "wait"
@@ -1003,7 +1004,7 @@ def op_mode(state: dict, ev: list[dict], f: dict, step: dict) -> str:
     picks = list(range(count)) if count <= k else core.asked(state, f, "mode", {
         "seat": chooser_of(f, step), "kind": "mode", "purpose": "mode", "count": count, "pick": k,
         "options": list(range(count)), "source": f["src"][0], "ability": f["ab"]})
-    if picks is None:
+    if not isinstance(picks, list):
         return "wait"
     base, cur = core.here(f), f["stack"][-1]
     cur["i"] += 1
@@ -1148,9 +1149,6 @@ core.PAYABLE.update(discard=discard_payable, rest_don=rest_don_payable, reveal=r
 # Self-check: slice abilities run as frames on a scratch state, decisions answered by hand
 ###############
 
-CHECK_SAVED = core.overlay(*core.SELF_CHECK)  # cards as the checks were written against them (D38), restored after
-
-
 def settle(state: dict, ev: list[dict], answers: list[dict]) -> None:
     """Run frames, answering each decision with the next given answer (else the first listed one)."""
     core.run_frames(state, ev)
@@ -1161,133 +1159,135 @@ def settle(state: dict, ev: list[dict], answers: list[dict]) -> None:
         core.run_frames(state, ev)
 
 
-(DECK_1, LEADER_1), (DECK_2, LEADER_2) = core.deck_list("ST-01"), core.deck_list("ST-02")
-SC = core.new_state(DECK_1, DECK_2, LEADER_1, LEADER_2, 11)
-SC.update(phase="main", turn=4, active=2, first=1, turns={"1": 2, "2": 2})
-P1, P2 = core.player(SC, 1), core.player(SC, 2)
-for _ in range(5):
-    core.add_don(SC, [], 2, 1, False)
-core.add_don(SC, [], 1, 2, True)
-PREY = core.grab(SC, 1, "ST01-006")
-PREY["rested"] = True
-KILLER = core.grab(SC, 2, "ST02-005")
-EV = []
-core.push_frame(SC, 2, KILLER, "ST02-005#1")
-settle(SC, EV, [{"kind": "choose", "targets": [PREY["iid"]]}])
-assert any(e["type"] == "ko" and e["iid"] == PREY["iid"] for e in EV) and P1["trash"][-1]["iid"] == PREY["iid"]
-BONNEY = core.grab(SC, 2, "ST02-007")
-TOP5 = [c["iid"] for c in P2["deck"][:5]]
-WANTED = next(c["iid"] for c in P2["deck"][:5] if "Supernovas" in core.info(c["num"])["types"])
-HAND = len(P2["hand"])
-core.push_frame(SC, 2, BONNEY, "ST02-007#1")
-settle(SC, EV, [{"kind": "choose", "targets": [WANTED]}])
-assert BONNEY["rested"] and len(P2["hand"]) == HAND + 1 and P2["hand"][-1]["iid"] == WANTED
-assert [c["iid"] for c in P2["deck"][-4:]] == [i for i in TOP5 if i != WANTED], "the rest at the bottom, in order"
-assert sum(d["rested"] for d in P2["cost_area"]) == 1, "Bonney's (1) rests one DON!!"
-KID = P2["leader"][0]
-KID["rested"] = True
-HAND = len(P2["hand"])
-core.push_frame(SC, 2, KID, "ST02-001#1")
-settle(SC, EV, [])
-assert not KID["rested"] and len(P2["hand"]) == HAND - 1 and sum(d["rested"] for d in P2["cost_area"]) == 4
-assert KID["opt"]["ST02-001#1"] == SC["turn"] and not core.can_pay(SC, core.ctx_of(2, KID), core.ABILITY[
-    "ST02-001#1"]["cost"]), "Kid: (3) rested 3 DON!!, 1 left active"
-GIVEN = core.player(SC, 2)["characters"][0]
-core.attach(SC, 2, GIVEN, 1)
-DONS_BEFORE = len(P2["don_deck"])
-core.push_frame(SC, 2, KID, steps=[{"op": "_noop"}], cost=[{"op": "don_minus", "n": 2}])
-settle(SC, EV, [])
-assert SC["choice"] is None and len(P2["don_deck"]) == DONS_BEFORE + 2, "DON!! -2 returned two DON!!"
-SC["active"] = 1
-SCALPEL_DONS = sum(d["rested"] for d in P1["cost_area"])
-core.push_frame(SC, 1, P1["leader"][0], "ST02-015#2")
-settle(SC, EV, [])
-assert SCALPEL_DONS == 2 and sum(d["rested"] for d in P1["cost_area"]) == 0, "up to 2 DON!! set active (first answer)"
-BROOK = core.grab(SC, 1, "ST01-011")
-for DON_ in P1["cost_area"]:
-    DON_["rested"] = True
-core.push_frame(SC, 1, BROOK, "ST01-011#1")
-settle(SC, EV, [{"kind": "choose", "targets": [P1["leader"][0]["iid"]]}, {"kind": "number", "value": 2}])
-assert len(P1["leader"][0]["attached_don"]) == 2, "Brook gives up to 2 rested DON!! to the Leader"
-LEAD = P1["leader"][0]
-MAY = [{"op": "may", "steps": [{"op": "draw", "n": 1}]}, {"op": "if", "cond": [{"op": "did"}],
-                                                            "then": [{"op": "draw", "n": 1}]}]
-HAND = len(P1["hand"])
-core.push_frame(SC, 1, LEAD, steps=MAY)
-settle(SC, EV, [{"kind": "answer", "yes": True}])
-core.push_frame(SC, 1, LEAD, steps=MAY)
-settle(SC, EV, [{"kind": "answer", "yes": False}])
-assert len(P1["hand"]) == HAND + 2, "may: yes draws, then 'If you do' draws; no does neither"
-TRASH = len(P1["trash"])
-core.push_frame(SC, 1, LEAD, steps=[{"op": "mode", "pick": 1, "options": [[{"op": "draw", "n": 1}],
-                                                                          [{"op": "mill", "side": "you", "n": 1}]]}])
-settle(SC, EV, [{"kind": "mode", "picks": [1]}])
-assert len(P1["trash"]) == TRASH + 1 and len(P1["hand"]) == HAND + 2, "mode: the second option ran"
-TOP3 = [c["iid"] for c in P1["deck"][:3]]
-core.push_frame(SC, 1, LEAD, steps=[{"op": "look", "zone": "deck_top", "side": "you", "n": 3},
-                                    {"op": "to_deck", "pos": "choose", "target": {"ref": "rest"}}])
-settle(SC, EV, [{"kind": "top_bottom", "top": [TOP3[2]], "bottom": TOP3[:2]}])
-assert P1["deck"][0]["iid"] == TOP3[2] and [c["iid"] for c in P1["deck"][-2:]] == TOP3[:2], "top or bottom split"
-core.push_frame(SC, 1, LEAD, steps=[{"op": "draw", "n": 2, "up_to": True}])
-settle(SC, EV, [{"kind": "number", "value": 1}])
-assert len(P1["hand"]) == HAND + 3, "draw up to 2: the number decision picked 1 (CR 4-5-4)"
-TOP2 = [c["iid"] for c in P1["deck"][:2]]
-core.push_frame(SC, 1, LEAD, steps=[{"op": "look", "zone": "deck_top", "side": "you", "n": 2},
-                                    {"op": "to_deck", "pos": "top_or_bottom", "target": {"ref": "rest"}}])
-core.run_frames(SC, EV)
-assert not core.valid_answer(SC, {"kind": "top_bottom", "top": TOP2[:1], "bottom": TOP2[1:]}), "one end for all"
-settle(SC, EV, [{"kind": "top_bottom", "top": [], "bottom": TOP2}])
-assert [c["iid"] for c in P1["deck"][-2:]] == TOP2, "top_or_bottom: both went to the bottom"
-CARD = P1["hand"][0]
-CUT = {"side": "you", "zone": "hand", "names": core.names_of(CARD["num"])}
-PRICE = core.play_cost(SC, 1, "hand", CARD)
-core.push_frame(SC, 1, LEAD, steps=[{"op": "next_play_cost", "target": CUT, "amount": -1, "until": "this_turn"}])
-settle(SC, EV, [])
-assert core.play_cost(SC, 1, "hand", CARD) == max(0, PRICE - 1) and core.cost_at(SC, 1, "hand", CARD) == max(
-    0, PRICE), "a price cut, not a cost change"
-spend_price_cuts(SC, EV, 1, {"obj": CARD, "by_effect": False})
-assert core.play_cost(SC, 1, "hand", CARD) == PRICE and not core.rows(SC, "next_play_cost"), "one play uses it"
-TARGET = core.grab(SC, 2, "ST02-002")
-core.push_frame(SC, 1, BROOK, steps=[{"op": "remember", "target": {"ref": "it"}, "as": "given"}])
-SC["frames"][-1]["last"]["it"] = [TARGET["iid"]]
-settle(SC, EV, [])
-core.attach(SC, 2, TARGET, 2)
-GIVEN_TO = {"count": {"zone": "don_given", "side": "opponent", "of": {"kept": "given"}}}
-assert core.num(SC, core.ctx_of(1, BROOK), GIVEN_TO) == 2, "DON!! given to the card this card remembered"
-core.push_frame(SC, 1, BROOK, steps=[{"op": "attribute", "target": {"ref": "self"}, "attribute": "Wisdom"}])
-settle(SC, EV, [])
-assert core.obj_ok(SC, core.ctx_of(1, BROOK), {"attribute": ["Wisdom"]}, 1, "characters", BROOK)
-SC["active"] = 2
-GIVEN_N, RESTED_N = core.zone_count(SC, 2, "don_given"), core.zone_count(SC, 2, "don_rested")
-core.push_frame(SC, 2, KID, steps=[{"op": "_noop"}], cost=[{"op": "don_return", "side": "you", "n": 2,
-                                                            "rested_to_cost_area": True}])
-settle(SC, EV, [])
-assert (core.zone_count(SC, 2, "don_given"), core.zone_count(SC, 2, "don_rested")) == (
-    GIVEN_N - 2, RESTED_N + 2), "two given DON!! went to the cost area rested"
-for _ in range(2):
-    core.move(SC, [], P2["deck"][0], "life", "setup")
-LIFE = P2["life"]
-LIFE[0]["face_up"], LIFE[-1]["face_up"] = True, False
-core.push_frame(SC, 2, KID, steps=[{"op": "life_face", "target": {"n": 1}, "face_up": True, "pos": "choose"}])
-settle(SC, EV, [])
-assert LIFE[-1]["face_up"], "top or bottom: only the bottom card could turn face-up, no prompt"
-for DON_ in P2["cost_area"]:
-    DON_["rested"] = False
-ACTIVE_N = core.zone_count(SC, 2, "don_active")
-GIVE = [{"op": "don_give", "n": 1, "rested": False, "to": {"ref": "your_leader"}}]
-assert ACTIVE_N >= 1 and core.can_pay(SC, core.ctx_of(2, KID), GIVE, ACTIVE_N - 1) and not core.can_pay(
-    SC, core.ctx_of(2, KID), GIVE, ACTIVE_N), "an Event's price leaves too few active DON!! to give (CR 8-3-1-3)"
-HAND = len(P2["hand"])
-core.push_frame(SC, 2, KID, steps=[{"op": "draw", "n": 1}],
-                cost=[{"op": "don_give", "n": ACTIVE_N + 1, "rested": False, "to": {"ref": "your_leader"}}])
-settle(SC, EV, [])
-assert len(P2["hand"]) == HAND, "a DON!! give cost paid short resolves nothing (CR 8-3-1-3-1)"
-core.check_invariants(SC)
-core.overlay(*CHECK_SAVED)
-COST_OPS = {s["op"] for rec in core.SPECS.values() for ab in rec.get("abilities", []) for s in ab.get("cost", [])}
-assert COST_OPS <= set(core.PAYABLE), f"spec cost ops with no payable check: {sorted(COST_OPS - set(core.PAYABLE))}"
-print(f"engine2.ops: self-check passed; {len([o for o in core.OPS if not o.startswith('_')])} ops, "
-      f"{len(core.PAYABLE)} cost checks; Killer, Bonney, Kid, DON!! -2, Scalpel, Brook ran as frames; "
-      f"yes_no, mode, top_bottom, number and choose decisions answered; one-end top_or_bottom, next_play_cost, "
-      f"remember + of/kept, attribute, given DON!! to the cost area, a top-or-bottom Life face and a DON!! give "
-      f"cost short of active DON!! checked")
+if os.environ.get("GRANDLINE_SKIP_CHECKS") != "1":
+    CHECK_SAVED = core.overlay(*core.SELF_CHECK)  # cards as the checks were written against them (D38), restored after
+    (DECK_1, LEADER_1), (DECK_2, LEADER_2) = core.deck_list("ST-01"), core.deck_list("ST-02")
+    SC = core.new_state(DECK_1, DECK_2, LEADER_1, LEADER_2, 11)
+    SC.update(phase="main", turn=4, active=2, first=1, turns={"1": 2, "2": 2})
+    P1, P2 = core.player(SC, 1), core.player(SC, 2)
+    for _ in range(5):
+        core.add_don(SC, [], 2, 1, False)
+    core.add_don(SC, [], 1, 2, True)
+    PREY = core.grab(SC, 1, "ST01-006")
+    PREY["rested"] = True
+    KILLER = core.grab(SC, 2, "ST02-005")
+    EV = []
+    core.push_frame(SC, 2, KILLER, "ST02-005#1")
+    settle(SC, EV, [{"kind": "choose", "targets": [PREY["iid"]]}])
+    assert any(e["type"] == "ko" and e["iid"] == PREY["iid"] for e in EV) and P1["trash"][-1]["iid"] == PREY["iid"]
+    BONNEY = core.grab(SC, 2, "ST02-007")
+    TOP5 = [c["iid"] for c in P2["deck"][:5]]
+    WANTED = next(c["iid"] for c in P2["deck"][:5] if "Supernovas" in core.info(c["num"])["types"])
+    HAND = len(P2["hand"])
+    core.push_frame(SC, 2, BONNEY, "ST02-007#1")
+    settle(SC, EV, [{"kind": "choose", "targets": [WANTED]}])
+    assert BONNEY["rested"] and len(P2["hand"]) == HAND + 1 and P2["hand"][-1]["iid"] == WANTED
+    assert [c["iid"] for c in P2["deck"][-4:]] == [i for i in TOP5 if i != WANTED], "the rest at the bottom, in order"
+    assert sum(d["rested"] for d in P2["cost_area"]) == 1, "Bonney's (1) rests one DON!!"
+    KID = P2["leader"][0]
+    KID["rested"] = True
+    HAND = len(P2["hand"])
+    core.push_frame(SC, 2, KID, "ST02-001#1")
+    settle(SC, EV, [])
+    assert not KID["rested"] and len(P2["hand"]) == HAND - 1 and sum(d["rested"] for d in P2["cost_area"]) == 4
+    assert KID["opt"]["ST02-001#1"] == SC["turn"] and not core.can_pay(SC, core.ctx_of(2, KID), core.ABILITY[
+        "ST02-001#1"]["cost"]), "Kid: (3) rested 3 DON!!, 1 left active"
+    GIVEN = core.player(SC, 2)["characters"][0]
+    core.attach(SC, 2, GIVEN, 1)
+    DONS_BEFORE = len(P2["don_deck"])
+    core.push_frame(SC, 2, KID, steps=[{"op": "_noop"}], cost=[{"op": "don_minus", "n": 2}])
+    settle(SC, EV, [])
+    assert SC["choice"] is None and len(P2["don_deck"]) == DONS_BEFORE + 2, "DON!! -2 returned two DON!!"
+    SC["active"] = 1
+    SCALPEL_DONS = sum(d["rested"] for d in P1["cost_area"])
+    core.push_frame(SC, 1, P1["leader"][0], "ST02-015#2")
+    settle(SC, EV, [])
+    assert SCALPEL_DONS == 2 and sum(d["rested"] for d in P1["cost_area"]) == 0, "up to 2 DON!! set active (first answer)"
+    BROOK = core.grab(SC, 1, "ST01-011")
+    for DON_ in P1["cost_area"]:
+        DON_["rested"] = True
+    core.push_frame(SC, 1, BROOK, "ST01-011#1")
+    settle(SC, EV, [{"kind": "choose", "targets": [P1["leader"][0]["iid"]]}, {"kind": "number", "value": 2}])
+    assert len(P1["leader"][0]["attached_don"]) == 2, "Brook gives up to 2 rested DON!! to the Leader"
+    LEAD = P1["leader"][0]
+    MAY = [{"op": "may", "steps": [{"op": "draw", "n": 1}]}, {"op": "if", "cond": [{"op": "did"}],
+                                                                "then": [{"op": "draw", "n": 1}]}]
+    HAND = len(P1["hand"])
+    core.push_frame(SC, 1, LEAD, steps=MAY)
+    settle(SC, EV, [{"kind": "answer", "yes": True}])
+    core.push_frame(SC, 1, LEAD, steps=MAY)
+    settle(SC, EV, [{"kind": "answer", "yes": False}])
+    assert len(P1["hand"]) == HAND + 2, "may: yes draws, then 'If you do' draws; no does neither"
+    TRASH = len(P1["trash"])
+    core.push_frame(SC, 1, LEAD, steps=[{"op": "mode", "pick": 1, "options": [[{"op": "draw", "n": 1}],
+                                                                              [{"op": "mill", "side": "you", "n": 1}]]}])
+    settle(SC, EV, [{"kind": "mode", "picks": [1]}])
+    assert len(P1["trash"]) == TRASH + 1 and len(P1["hand"]) == HAND + 2, "mode: the second option ran"
+    TOP3 = [c["iid"] for c in P1["deck"][:3]]
+    core.push_frame(SC, 1, LEAD, steps=[{"op": "look", "zone": "deck_top", "side": "you", "n": 3},
+                                        {"op": "to_deck", "pos": "choose", "target": {"ref": "rest"}}])
+    settle(SC, EV, [{"kind": "top_bottom", "top": [TOP3[2]], "bottom": TOP3[:2]}])
+    assert P1["deck"][0]["iid"] == TOP3[2] and [c["iid"] for c in P1["deck"][-2:]] == TOP3[:2], "top or bottom split"
+    core.push_frame(SC, 1, LEAD, steps=[{"op": "draw", "n": 2, "up_to": True}])
+    settle(SC, EV, [{"kind": "number", "value": 1}])
+    assert len(P1["hand"]) == HAND + 3, "draw up to 2: the number decision picked 1 (CR 4-5-4)"
+    TOP2 = [c["iid"] for c in P1["deck"][:2]]
+    core.push_frame(SC, 1, LEAD, steps=[{"op": "look", "zone": "deck_top", "side": "you", "n": 2},
+                                        {"op": "to_deck", "pos": "top_or_bottom", "target": {"ref": "rest"}}])
+    core.run_frames(SC, EV)
+    assert not core.valid_answer(SC, {"kind": "top_bottom", "top": TOP2[:1], "bottom": TOP2[1:]}), "one end for all"
+    settle(SC, EV, [{"kind": "top_bottom", "top": [], "bottom": TOP2}])
+    assert [c["iid"] for c in P1["deck"][-2:]] == TOP2, "top_or_bottom: both went to the bottom"
+    CARD = P1["hand"][0]
+    CUT = {"side": "you", "zone": "hand", "names": core.names_of(CARD["num"])}
+    PRICE = core.play_cost(SC, 1, "hand", CARD)
+    core.push_frame(SC, 1, LEAD, steps=[{"op": "next_play_cost", "target": CUT, "amount": -1, "until": "this_turn"}])
+    settle(SC, EV, [])
+    assert core.play_cost(SC, 1, "hand", CARD) == max(0, PRICE - 1) and core.cost_at(SC, 1, "hand", CARD) == max(
+        0, PRICE), "a price cut, not a cost change"
+    spend_price_cuts(SC, EV, 1, {"obj": CARD, "by_effect": False})
+    assert core.play_cost(SC, 1, "hand", CARD) == PRICE and not core.rows(SC, "next_play_cost"), "one play uses it"
+    TARGET = core.grab(SC, 2, "ST02-002")
+    core.push_frame(SC, 1, BROOK, steps=[{"op": "remember", "target": {"ref": "it"}, "as": "given"}])
+    SC["frames"][-1]["last"]["it"] = [TARGET["iid"]]
+    settle(SC, EV, [])
+    core.attach(SC, 2, TARGET, 2)
+    GIVEN_TO = {"count": {"zone": "don_given", "side": "opponent", "of": {"kept": "given"}}}
+    assert core.num(SC, core.ctx_of(1, BROOK), GIVEN_TO) == 2, "DON!! given to the card this card remembered"
+    core.push_frame(SC, 1, BROOK, steps=[{"op": "attribute", "target": {"ref": "self"}, "attribute": "Wisdom"}])
+    settle(SC, EV, [])
+    assert core.obj_ok(SC, core.ctx_of(1, BROOK), {"attribute": ["Wisdom"]}, 1, "characters", BROOK)
+    SC["active"] = 2
+    GIVEN_N, RESTED_N = core.zone_count(SC, 2, "don_given"), core.zone_count(SC, 2, "don_rested")
+    core.push_frame(SC, 2, KID, steps=[{"op": "_noop"}], cost=[{"op": "don_return", "side": "you", "n": 2,
+                                                                "rested_to_cost_area": True}])
+    settle(SC, EV, [])
+    assert (core.zone_count(SC, 2, "don_given"), core.zone_count(SC, 2, "don_rested")) == (
+        GIVEN_N - 2, RESTED_N + 2), "two given DON!! went to the cost area rested"
+    for _ in range(2):
+        core.move(SC, [], P2["deck"][0], "life", "setup")
+    LIFE = P2["life"]
+    LIFE[0]["face_up"], LIFE[-1]["face_up"] = True, False
+    core.push_frame(SC, 2, KID, steps=[{"op": "life_face", "target": {"n": 1}, "face_up": True, "pos": "choose"}])
+    settle(SC, EV, [])
+    assert LIFE[-1]["face_up"], "top or bottom: only the bottom card could turn face-up, no prompt"
+    for DON_ in P2["cost_area"]:
+        DON_["rested"] = False
+    ACTIVE_N = core.zone_count(SC, 2, "don_active")
+    GIVE = [{"op": "don_give", "n": 1, "rested": False, "to": {"ref": "your_leader"}}]
+    assert ACTIVE_N >= 1 and core.can_pay(SC, core.ctx_of(2, KID), GIVE, ACTIVE_N - 1) and not core.can_pay(
+        SC, core.ctx_of(2, KID), GIVE, ACTIVE_N), "an Event's price leaves too few active DON!! to give (CR 8-3-1-3)"
+    HAND = len(P2["hand"])
+    core.push_frame(SC, 2, KID, steps=[{"op": "draw", "n": 1}],
+                    cost=[{"op": "don_give", "n": ACTIVE_N + 1, "rested": False, "to": {"ref": "your_leader"}}])
+    settle(SC, EV, [])
+    assert len(P2["hand"]) == HAND, "a DON!! give cost paid short resolves nothing (CR 8-3-1-3-1)"
+    core.check_invariants(SC)
+    core.overlay(*CHECK_SAVED)
+    COST_OPS = {s["op"] for rec in core.SPECS.values() for ab in rec.get("abilities", []) for s in ab.get("cost", [])}
+    assert COST_OPS <= set(core.PAYABLE), f"spec cost ops with no payable check: {sorted(COST_OPS - set(core.PAYABLE))}"
+    print(f"engine2.ops: self-check passed; {len([o for o in core.OPS if not o.startswith('_')])} ops, "
+          f"{len(core.PAYABLE)} cost checks; Killer, Bonney, Kid, DON!! -2, Scalpel, Brook ran as frames; "
+          f"yes_no, mode, top_bottom, number and choose decisions answered; one-end top_or_bottom, next_play_cost, "
+          f"remember + of/kept, attribute, given DON!! to the cost area, a top-or-bottom Life face and a DON!! give "
+          f"cost short of active DON!! checked")

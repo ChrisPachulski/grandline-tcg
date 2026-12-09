@@ -10,12 +10,16 @@ The registries below are the extension points; ops.py, game.py and any engine2/e
 
 import importlib.util
 import json
+import os
 import random
 import sys
 from collections.abc import Callable
 from itertools import combinations, islice, permutations
 from pathlib import Path
 from types import ModuleType
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # bare run: engine/ holds engine2
+from engine2.types import Hit
 
 ROOT = Path(__file__).resolve().parents[1]                                     # engine/ (holds data/, cards/)
 CARD_FILE = ROOT / "data" / "corpus" / "cards.json"                            # every card number (corpus B7)
@@ -482,7 +486,7 @@ def until_of(state: dict, duration: str | None, controller: int) -> dict:
              "end_of_your_next_turn": {"at": "end", "stage": "turn", "seat": controller, "n": me_next},
              "end_of_opponents_next_turn": {"at": "end", "stage": "turn", "seat": opp, "n": opp_next},
              "end_of_opponents_next_end_phase": {"at": "end", "stage": "end_phase", "seat": opp, "n": opp_next}}
-    return table.get(duration, {"at": "end", "stage": "turn", "seat": tp, "n": turns[str(tp)]})
+    return table.get(duration or "", {"at": "end", "stage": "turn", "seat": tp, "n": turns[str(tp)]})
 
 
 def add_row(state: dict, row: dict) -> dict:
@@ -532,9 +536,10 @@ def fire_delayed(state: dict, point: str, seat: int = 0) -> None:
            and (not seat or r["seat"] == seat)]
     state["effects"] = [r for r in state["effects"] if r not in due]
     for row in due:
-        def same(v: object) -> object:
+        oids = row.get("oids", {})
+
+        def same(v: object, oids: dict = oids) -> object:
             """A bound card list without the cards that became new objects since (CR 3-1-6), else the value."""
-            oids = row.get("oids", {})
             return [i for i in v if str(i) not in oids or alive(state, [i, oids[str(i)]])] if isinstance(v, list) else v
         state["queue"][str(row["controller"])].append(
             {"qid": next_qid(state), "batch": state["batch"], "seat": row["controller"], "src": row["source"],
@@ -729,7 +734,7 @@ def restricted(state: dict, seat: int, zone: str, obj: dict, what: str, cause: d
                for m, ctx in mods(state, frozenset({"restrict"}), seat, zone, obj, depth))
 
 
-def barred(state: dict, process: str, hit: tuple, cause: dict | None) -> bool:
+def barred(state: dict, process: str, hit: Hit, cause: dict | None) -> bool:
     """True when a restriction stops process on hit; 'cannot be removed' stops a K.O. too (CR 4-11-2)."""
     return any(restricted(state, *hit, what, cause) for what in BARS.get(process, ()))
 
@@ -741,7 +746,7 @@ def permitted(state: dict, seat: int, zone: str, obj: dict, what: str, depth: in
     return any(m["what"] == what for m, _ in mods(state, frozenset({"permit"}), seat, zone, obj, depth))
 
 
-def player_restricted(state: dict, seat: int, what: str, hit: tuple | None = None, depth: int = 0) -> bool:
+def player_restricted(state: dict, seat: int, what: str, hit: Hit | None = None, depth: int = 0) -> bool:
     """True when a player restriction forbids seat's action (with an optional card filter, its zone included)."""
     for r in rows(state, "restrict_player"):
         sel = r.get("filter")
@@ -1115,7 +1120,7 @@ def f_of(state: dict, ctx: dict, want: str | dict, seat: int, zone: str, obj: di
     if zone != "attached":
         return False
     carrier = locate(state, carrier_of(player(state, seat), obj["iid"])["iid"])
-    return covers(state, ctx, {"ref": want} if isinstance(want, str) else want, *carrier, depth)
+    return carrier is not None and covers(state, ctx, {"ref": want} if isinstance(want, str) else want, *carrier, depth)
 
 
 ###############
@@ -1662,9 +1667,9 @@ def replaced(state: dict, ev: list[dict], process: str, obj: dict, cause: dict |
     return any(fn(state, ev, obj, cause) for fn in REPLACE.get(process, []))
 
 
-def prevented(state: dict, process: str, hit: tuple, cause: dict | None) -> bool:
+def prevented(state: dict, process: str, hit: Hit, cause: dict | None) -> bool:
     """True when the process cannot happen to hit at all, so nothing can replace it (CR 1-3-3)."""
-    seat, zone, obj = hit
+    _seat, zone, obj = hit
     if zone not in PROCESS_ZONES[process]:
         return True
     if process == "remove" and not (cause and cause["kind"] in ("effect", "battle")):
@@ -2248,8 +2253,8 @@ def run_damage(state: dict, ev: list[dict], f: dict, step: dict) -> str:
 ###############
 
 
-def check_invariants(state: dict) -> None:
-    """Card and DON!! conservation, area limits, unique contiguous iids, JSON round trip (rules_gap 5.2)."""
+def check_invariants_fast(state: dict) -> None:
+    """Card and DON!! conservation, area limits, unique contiguous iids, game-over and choice coherence (no JSON dump)."""
     iids = []
     for p in state["players"]:
         seat = str(p["seat"])
@@ -2263,6 +2268,11 @@ def check_invariants(state: dict) -> None:
     assert sorted(iids) == list(range(1, state["next_iid"])), "iids not unique and contiguous"
     assert (state["phase"] == "game_over") == (bool(state["winner"]) or state["draw"]), "game-over flags"
     assert state["choice"] is None or state["choice"]["frame"] < len(state["frames"]), "choice without its frame"
+
+
+def check_invariants(state: dict) -> None:
+    """Card and DON!! conservation, area limits, unique contiguous iids, JSON round trip (rules_gap 5.2)."""
+    check_invariants_fast(state)
     assert json.loads(json.dumps(state)) == state, "state is not JSON round-trippable"
 
 
@@ -2289,85 +2299,86 @@ def attach(state: dict, seat: int, card: dict, n: int) -> None:
 # Self-check: data, queries, permanents, rows, rule processing, queue order (no op handlers needed)
 ###############
 
-CHECK_SAVED = overlay(*SELF_CHECK)  # cards as the checks were written against them (D38), restored at the end
-SNAPSHOT = [json.dumps(x, sort_keys=True, default=sorted) for x in (CARDS, SPECS, INDEX, ALIASES, PERM_NUMS,
-                                                                     PERM_AWAY, AUTO_AWAY, REPL_NUMS, REPL_AWAY)]
-DRAKE_GONE = overlay({"ST02-014": None}, {"ST02-014": {**CARDS["ST02-014"], "power": 1}})  # out and back: as it was
-assert "ST02-014" not in SPECS and "ST02-014" not in PERM_NUMS and "ST02-014#1" not in ABILITY
-assert info("ST02-014")["power"] == 1
-overlay(*DRAKE_GONE)
-assert "ST02-014" in SPECS and "ST02-014" in PERM_NUMS and "ST02-014#1" in MOD_OPS
-assert SNAPSHOT == [json.dumps(x, sort_keys=True, default=sorted) for x in (CARDS, SPECS, INDEX, ALIASES, PERM_NUMS,
-                                                                            PERM_AWAY, AUTO_AWAY, REPL_NUMS, REPL_AWAY)]
-FIX_FROZEN = {"A": {"text_hash": "h", "spec": None, "card": {"power": 1}},  # fixture_changes on made-up cards
-              "B": {"text_hash": "h", "spec": {"v": 1}, "card": {"power": 1}}}
-assert fixture_changes(FIX_FROZEN, {"A": {"power": 1, "new_field": 0}, "B": {"power": 2}},
-                       {"A": {"v": 2}, "B": {"v": 2}}, {"A": "new", "B": "h"}) == ({"A": None}, {"B": {"power": 1}}), (
-    "a text change brings the frozen record back (even no spec); a compiler change on the same text, or a field the "
-    "rows gained, does not")
-(CHECK_DECK_1, CHECK_LEADER_1), (CHECK_DECK_2, CHECK_LEADER_2) = deck_list("ST-01"), deck_list("ST-02")
-CHECK = new_state(CHECK_DECK_1, CHECK_DECK_2, CHECK_LEADER_1, CHECK_LEADER_2, 7)
-CHECK.update(phase="main", turn=3, active=1, first=1, turns={"1": 2, "2": 1})
-check_invariants(CHECK)
-ZORO = grab(CHECK, 1, "ST01-013")
-attach(CHECK, 1, ZORO, 1)
-ZORO_POWERS = [power(CHECK, ZORO["iid"])]
-CHECK["active"] = 2
-ZORO_POWERS.append(power(CHECK, ZORO["iid"]))
-CHECK["active"] = 1
-assert ZORO_POWERS == [7000, 6000], f"Zoro [DON!! x1] +1000 on both turns: {ZORO_POWERS}"
-SANJI = grab(CHECK, 1, "ST01-004")
-RUSH = ["Rush" in keywords(CHECK, SANJI["iid"])]
-attach(CHECK, 1, SANJI, 2)
-RUSH.append("Rush" in keywords(CHECK, SANJI["iid"]))
-assert RUSH == [False, True], f"Sanji [DON!! x2] gains [Rush]: {RUSH}"
-CHECK["active"] = 2
-UROUGE, HEAT, DRAKE = (grab(CHECK, 2, n) for n in ("ST02-003", "ST02-011", "ST02-014"))
-attach(CHECK, 2, UROUGE, 1)
-attach(CHECK, 2, DRAKE, 1)
-DRAKE["rested"] = True
-AURAS = tuple(power(CHECK, c["iid"]) for c in (UROUGE, DRAKE, HEAT))
-assert AURAS == (7000, 7000, 4000), f"Urouge/Drake/Heat {AURAS}"
-CHECK["active"] = 1
-OLD = dict(ZORO)
-ROW = add_row(CHECK, {"kind": "power", "amount": 2000, "targets": [[ZORO["iid"], ZORO["oid"]]], "source": [1, 0],
-                      "controller": 1, "until": until_of(CHECK, "this_turn", 1)})
-assert power(CHECK, ZORO["iid"]) == 9000
-expire(CHECK, "end", 1, "end_phase")
-assert power(CHECK, ZORO["iid"]) == 9000, "a 'during this turn' row outlives the end-phase stage (CR 6-6-1-3)"
-expire(CHECK, "end", 1, "turn")
-assert power(CHECK, ZORO["iid"]) == 7000 and not CHECK["effects"]
-MOVED = move(CHECK, [], ZORO, "hand", "test")
-assert MOVED["oid"] == OLD["oid"] + 1 and not MOVED["attached_don"] and len(player(CHECK, 1)["cost_area"]) == 1
-CHECK["queue"] = {"1": [{"qid": 1, "batch": 5, "ab": "a"}], "2": [{"qid": 2, "batch": 5, "ab": "b"}]}
-assert queue_seat(CHECK) == 1, "simultaneous: the turn player resolves first (CR 8-6-1)"
-CHECK["queue"]["1"] = [{"qid": 3, "batch": 6, "ab": "c"}]
-assert queue_seat(CHECK) == 2, "a newer turn-player effect waits for the pending non-turn one (CR 8-6-1)"
-CHECK["queue"] = {"1": [], "2": []}
-assert leader_rules("OP15-058")["don_deck_size"] == 6 and leader_rules("OP03-040")["deck_out"] == "win"
-assert leader_rules("OP15-022")["deck_out"] == "lose_at_end_of_turn" and leader_rules("ST01-001")["deck_out"] == "lose"
-TO_LIFE = player(CHECK, 1)["deck"][0]
-move(CHECK, [], TO_LIFE, "life", "test", top=True, face_up=True)
-assert len(player(CHECK, 1)["life"]) == 1
-check_invariants(CHECK)                                      # Life above the printed value is no fault
-DECKOUT = json.loads(json.dumps(CHECK))
-DECKOUT_EV = []
-for CARD in list(player(DECKOUT, 2)["deck"]):
-    move(DECKOUT, DECKOUT_EV, CARD, "trash", "test")
-assert DECKOUT["winner"] == 1 and DECKOUT["reason"] == "deck_out" and len(player(DECKOUT, 2)["deck"]) == 0
-assert DECKOUT_EV[-1]["type"] == "game_over", "0 cards in deck loses at once (CR 9-2-1-2)"
-DRAWN = {**json.loads(json.dumps(CHECK)), "phase": "setup"}  # setup: no rule processing yet
-for CARD in list(player(DRAWN, 2)["deck"]):
-    move(DRAWN, [], CARD, "trash", "test")
-DRAWN.update(phase="main", lost={"1": "life"})
-rule_check(DRAWN, [])
-assert DRAWN["draw"] and DRAWN["winner"] == 0 and DRAWN["phase"] == "game_over", "both defeated: a draw (9-2-1)"
-check_invariants(DRAWN)
-overlay(*CHECK_SAVED)
-assert SPEC_FILES[0].name == "compiled_specs.json"
-assert not {s["number"] for s in STALE_SPECS if s["won_by"]} - set(SPECS), "a fresh record wins over a stale one"
-assert not {s["number"] for s in STALE_SPECS if not s["won_by"]} & set(SPECS), "a card with only stale records plays"
-print(f"engine2.core: self-check passed; {len(CARDS)} cards, {len(SPECS)} specs, {len(ABILITY)} abilities, "
-      f"{len(TIMINGS)} timings, {len(CONDITIONS)} conditions, {len(FILTERS)} filters; stale records held back "
-      f"{len(STALE_SPECS)}; self-checks ran on {len(SELF_CHECK[0])} frozen records and {len(SELF_CHECK[1])} frozen "
-      f"rows of {len(FROZEN)} frozen cards")
+if os.environ.get("GRANDLINE_SKIP_CHECKS") != "1":
+    CHECK_SAVED = overlay(*SELF_CHECK)  # cards as the checks were written against them (D38), restored at the end
+    SNAPSHOT = [json.dumps(x, sort_keys=True, default=sorted) for x in (CARDS, SPECS, INDEX, ALIASES, PERM_NUMS,
+                                                                         PERM_AWAY, AUTO_AWAY, REPL_NUMS, REPL_AWAY)]
+    DRAKE_GONE = overlay({"ST02-014": None}, {"ST02-014": {**CARDS["ST02-014"], "power": 1}})  # out and back: as it was
+    assert "ST02-014" not in SPECS and "ST02-014" not in PERM_NUMS and "ST02-014#1" not in ABILITY
+    assert info("ST02-014")["power"] == 1
+    overlay(*DRAKE_GONE)
+    assert "ST02-014" in SPECS and "ST02-014" in PERM_NUMS and "ST02-014#1" in MOD_OPS
+    assert SNAPSHOT == [json.dumps(x, sort_keys=True, default=sorted) for x in (CARDS, SPECS, INDEX, ALIASES, PERM_NUMS,
+                                                                                PERM_AWAY, AUTO_AWAY, REPL_NUMS, REPL_AWAY)]
+    FIX_FROZEN = {"A": {"text_hash": "h", "spec": None, "card": {"power": 1}},  # fixture_changes on made-up cards
+                  "B": {"text_hash": "h", "spec": {"v": 1}, "card": {"power": 1}}}
+    assert fixture_changes(FIX_FROZEN, {"A": {"power": 1, "new_field": 0}, "B": {"power": 2}},
+                           {"A": {"v": 2}, "B": {"v": 2}}, {"A": "new", "B": "h"}) == ({"A": None}, {"B": {"power": 1}}), (
+        "a text change brings the frozen record back (even no spec); a compiler change on the same text, or a field the "
+        "rows gained, does not")
+    (CHECK_DECK_1, CHECK_LEADER_1), (CHECK_DECK_2, CHECK_LEADER_2) = deck_list("ST-01"), deck_list("ST-02")
+    CHECK = new_state(CHECK_DECK_1, CHECK_DECK_2, CHECK_LEADER_1, CHECK_LEADER_2, 7)
+    CHECK.update(phase="main", turn=3, active=1, first=1, turns={"1": 2, "2": 1})
+    check_invariants(CHECK)
+    ZORO = grab(CHECK, 1, "ST01-013")
+    attach(CHECK, 1, ZORO, 1)
+    ZORO_POWERS = [power(CHECK, ZORO["iid"])]
+    CHECK["active"] = 2
+    ZORO_POWERS.append(power(CHECK, ZORO["iid"]))
+    CHECK["active"] = 1
+    assert ZORO_POWERS == [7000, 6000], f"Zoro [DON!! x1] +1000 on both turns: {ZORO_POWERS}"
+    SANJI = grab(CHECK, 1, "ST01-004")
+    RUSH = ["Rush" in keywords(CHECK, SANJI["iid"])]
+    attach(CHECK, 1, SANJI, 2)
+    RUSH.append("Rush" in keywords(CHECK, SANJI["iid"]))
+    assert RUSH == [False, True], f"Sanji [DON!! x2] gains [Rush]: {RUSH}"
+    CHECK["active"] = 2
+    UROUGE, HEAT, DRAKE = (grab(CHECK, 2, n) for n in ("ST02-003", "ST02-011", "ST02-014"))
+    attach(CHECK, 2, UROUGE, 1)
+    attach(CHECK, 2, DRAKE, 1)
+    DRAKE["rested"] = True
+    AURAS = tuple(power(CHECK, c["iid"]) for c in (UROUGE, DRAKE, HEAT))
+    assert AURAS == (7000, 7000, 4000), f"Urouge/Drake/Heat {AURAS}"
+    CHECK["active"] = 1
+    OLD = dict(ZORO)
+    ROW = add_row(CHECK, {"kind": "power", "amount": 2000, "targets": [[ZORO["iid"], ZORO["oid"]]], "source": [1, 0],
+                          "controller": 1, "until": until_of(CHECK, "this_turn", 1)})
+    assert power(CHECK, ZORO["iid"]) == 9000
+    expire(CHECK, "end", 1, "end_phase")
+    assert power(CHECK, ZORO["iid"]) == 9000, "a 'during this turn' row outlives the end-phase stage (CR 6-6-1-3)"
+    expire(CHECK, "end", 1, "turn")
+    assert power(CHECK, ZORO["iid"]) == 7000 and not CHECK["effects"]
+    MOVED = move(CHECK, [], ZORO, "hand", "test")
+    assert MOVED["oid"] == OLD["oid"] + 1 and not MOVED["attached_don"] and len(player(CHECK, 1)["cost_area"]) == 1
+    CHECK["queue"] = {"1": [{"qid": 1, "batch": 5, "ab": "a"}], "2": [{"qid": 2, "batch": 5, "ab": "b"}]}
+    assert queue_seat(CHECK) == 1, "simultaneous: the turn player resolves first (CR 8-6-1)"
+    CHECK["queue"]["1"] = [{"qid": 3, "batch": 6, "ab": "c"}]
+    assert queue_seat(CHECK) == 2, "a newer turn-player effect waits for the pending non-turn one (CR 8-6-1)"
+    CHECK["queue"] = {"1": [], "2": []}
+    assert leader_rules("OP15-058")["don_deck_size"] == 6 and leader_rules("OP03-040")["deck_out"] == "win"
+    assert leader_rules("OP15-022")["deck_out"] == "lose_at_end_of_turn" and leader_rules("ST01-001")["deck_out"] == "lose"
+    TO_LIFE = player(CHECK, 1)["deck"][0]
+    move(CHECK, [], TO_LIFE, "life", "test", top=True, face_up=True)
+    assert len(player(CHECK, 1)["life"]) == 1
+    check_invariants(CHECK)                                      # Life above the printed value is no fault
+    DECKOUT = json.loads(json.dumps(CHECK))
+    DECKOUT_EV = []
+    for CARD in list(player(DECKOUT, 2)["deck"]):
+        move(DECKOUT, DECKOUT_EV, CARD, "trash", "test")
+    assert DECKOUT["winner"] == 1 and DECKOUT["reason"] == "deck_out" and len(player(DECKOUT, 2)["deck"]) == 0
+    assert DECKOUT_EV[-1]["type"] == "game_over", "0 cards in deck loses at once (CR 9-2-1-2)"
+    DRAWN = {**json.loads(json.dumps(CHECK)), "phase": "setup"}  # setup: no rule processing yet
+    for CARD in list(player(DRAWN, 2)["deck"]):
+        move(DRAWN, [], CARD, "trash", "test")
+    DRAWN.update(phase="main", lost={"1": "life"})
+    rule_check(DRAWN, [])
+    assert DRAWN["draw"] and DRAWN["winner"] == 0 and DRAWN["phase"] == "game_over", "both defeated: a draw (9-2-1)"
+    check_invariants(DRAWN)
+    overlay(*CHECK_SAVED)
+    assert SPEC_FILES[0].name == "compiled_specs.json"
+    assert not {s["number"] for s in STALE_SPECS if s["won_by"]} - set(SPECS), "a fresh record wins over a stale one"
+    assert not {s["number"] for s in STALE_SPECS if not s["won_by"]} & set(SPECS), "a card with only stale records plays"
+    print(f"engine2.core: self-check passed; {len(CARDS)} cards, {len(SPECS)} specs, {len(ABILITY)} abilities, "
+          f"{len(TIMINGS)} timings, {len(CONDITIONS)} conditions, {len(FILTERS)} filters; stale records held back "
+          f"{len(STALE_SPECS)}; self-checks ran on {len(SELF_CHECK[0])} frozen records and {len(SELF_CHECK[1])} frozen "
+          f"rows of {len(FROZEN)} frozen cards")

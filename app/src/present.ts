@@ -123,7 +123,7 @@ export class Presenter {
         if (d.kind === "yes_no" && d.source) c.marks.set(ck(d.source.id), "source");
         break;
       }
-      case "main": return this.main(c);
+      case "main": { this.main(c); return; }
       case "block": {
         // Who attacks whom is the attack line on the table.
         for (const ch of d.choices) {
@@ -135,16 +135,16 @@ export class Presenter {
         }
         break;
       }
-      case "counter": return this.counter(c, null);
-      case "pick_cards": return this.pickCards(c, []);
-      case "order": return this.order(c, []);
-      case "top_or_bottom": return this.topOrBottom(c, [], []);
+      case "counter": { this.counter(c, null); return; }
+      case "pick_cards": { this.pickCards(c, []); return; }
+      case "order": { this.order(c, []); return; }
+      case "top_or_bottom": { this.topOrBottom(c, [], []); return; }
       case "pick_number": {
         const sorted = [...d.choices].sort((a, b) => a.value - b.value);
         for (const ch of sorted) c.buttons.push({ key: "n" + ch.value, label: String(ch.value), run: () => this.choose(ch, `Number ${ch.value}`) });
         break;
       }
-      case "pick_modes": return this.pickModes(c, []);
+      case "pick_modes": { this.pickModes(c, []); return; }
     }
     this.show(c);
   }

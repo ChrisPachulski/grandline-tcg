@@ -704,10 +704,10 @@ def check_handlers() -> list[str]:
     assert match["battle"]["target"] == bege["iid"], "redirect_attack: the attack now targets Bege"
     settle(match)
     core.check_invariants(match)
-    return ["30 more op handlers ran once each with their effect asserted (bounce, trash, damage, to_life, life_face, "
-            "life_to_hand, life_trash, reveal, choose_hidden, shuffle, don_add, don_return, base_cost, set_cost, cost, "
-            "base_power, set_power_zero, swap_base_power, keyword, negate, permit, delayed, restrict_player, "
-            "add_replacement, number, custom, play_event, win, lose, redirect_attack)"]
+    return [("30 more op handlers ran once each with their effect asserted (bounce, trash, damage, to_life, life_face, "
+             "life_to_hand, life_trash, reveal, choose_hidden, shuffle, don_add, don_return, base_cost, set_cost, cost, "
+             "base_power, set_power_zero, swap_base_power, keyword, negate, permit, delayed, restrict_player, "
+             "add_replacement, number, custom, play_event, win, lose, redirect_attack)")]
 
 
 def logic_modules() -> list[ModuleType]:

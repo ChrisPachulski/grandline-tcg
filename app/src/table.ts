@@ -6,7 +6,7 @@
 // legal target of the choice being asked gets four sea-foam sight brackets; a card already picked gets
 // a red tack and lifts. Motion moves cards by position, rotation, scale and alpha only.
 import {
-  Application, Container, SmoothGraphics as Graphics, Sprite, Text, Texture, TilingSprite, ImageSource,
+  type Application, Container, SmoothGraphics as Graphics, Sprite, Text, Texture, TilingSprite, ImageSource,
 } from "pixi.js";
 import { PAD, type CardArt } from "./cards";
 import {

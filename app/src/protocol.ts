@@ -18,7 +18,8 @@ export type BattleStep = "attack" | "block" | "counter" | "damage" | OpenString;
 
 export type ErrorCode =
   | "bad_json" | "bad_request" | "unknown_op" | "no_game" | "game_over" | "not_your_decision" | "stale_decision"
-  | "bad_choice" | "illegal_choice" | "not_ai_seat" | "truth_not_allowed" | "illegal_deck" | "internal" | OpenString;
+  | "bad_choice" | "illegal_choice" | "not_ai_seat" | "truth_not_allowed" | "illegal_deck" | "not_allowed" | "internal"
+  | OpenString;
 
 // ---- requests -------------------------------------------------------------------------------------------
 
@@ -50,10 +51,16 @@ export interface AiReq { op: "ai"; game: string; repeat?: boolean; level?: AiLev
 export interface EventsReq { op: "events"; game: string; seat: Seat; since: number }
 export interface EndReq { op: "end"; game: string }
 export interface TruthReq { op: "truth"; game: string }
+export interface OpenTableReq { op: "open_table"; name?: string; deck?: DeckRef; port?: number; local?: boolean }
+export interface CloseTableReq { op: "close_table" }
+export interface TableReq { op: "table" }
+export interface SitReq { op: "sit"; name?: string; deck?: DeckRef }
+export interface LeaveReq { op: "leave" }
+export interface StartTableReq { op: "start_table"; seed?: number; first?: Seat | null }
 
 export type Request =
   | HelloReq | DecksReq | CardsReq | CardListReq | CheckDeckReq | StartReq | ViewReq | DecisionReq | ActReq | TryReq | AiReq | EventsReq | EndReq
-  | TruthReq;
+  | TruthReq | OpenTableReq | CloseTableReq | TableReq | SitReq | LeaveReq | StartTableReq;
 export type Op = Request["op"];
 
 // ---- replies --------------------------------------------------------------------------------------------
@@ -116,6 +123,20 @@ export interface TruthSeat {
   resolving: TruthCard[]; given_don: TruthCard[];
 }
 export interface Truth { seats: TruthSeat[] }
+export interface TableHost { name: string; leader: CardNumber }
+export interface TableGuest { name: string; leader: CardNumber; connected: boolean }
+export type TableView =
+  | { open: false }
+  | { open: true; port: number; addresses: string[]; game: string | null; host: TableHost; guest: TableGuest | null };
+export type SatResult = Extract<TableView, { open: true }> & { seat: Seat };
+export interface TableStarted extends Started { seat: Seat; table: TableView }
+
+export type TableNotify = { notify: "table"; table: TableView };
+export type StartedNotify = { notify: "started"; game: string; seat: Seat; table: TableView };
+export type ChangedNotify = { notify: "changed"; game: string; seq: number };
+export type UnknownNotify = { notify: OpenString };
+export type Notify = TableNotify | StartedNotify | ChangedNotify | UnknownNotify;
+export const NOTIFY_KINDS = ["table", "started", "changed"] as const;
 
 export interface Results {
   hello: Hello;
@@ -132,6 +153,12 @@ export interface Results {
   events: EventsResult;
   end: Ended;
   truth: Truth;
+  open_table: TableView;
+  close_table: { open: false };
+  table: TableView;
+  sit: SatResult;
+  leave: TableView;
+  start_table: TableStarted;
 }
 export type RequestOf<K extends Op> = Extract<Request, { op: K }>;
 
@@ -342,6 +369,31 @@ export function parseEnvelope(line: string): Envelope | null {
     id,
     ok: false,
     error: { code: typeof err.code === "string" ? err.code : "internal", message: String(err.message ?? "") },
+  };
+}
+
+export type Incoming = { kind: "reply"; envelope: Envelope } | { kind: "notify"; note: Notify };
+
+export function parseIncoming(line: string): Incoming | null {
+  let v: unknown;
+  try {
+    v = JSON.parse(line);
+  } catch {
+    return null;
+  }
+  if (!isRecord(v)) return null;
+  if (typeof v.notify === "string") return { kind: "notify", note: v as Notify };
+  if (typeof v.ok !== "boolean") return null;
+  const id = typeof v.id === "number" || typeof v.id === "string" ? v.id : null;
+  if (v.ok) return { kind: "reply", envelope: { id, ok: true, result: v.result } };
+  const err = isRecord(v.error) ? v.error : {};
+  return {
+    kind: "reply",
+    envelope: {
+      id,
+      ok: false,
+      error: { code: typeof err.code === "string" ? err.code : "internal", message: String(err.message ?? "") },
+    },
   };
 }
 

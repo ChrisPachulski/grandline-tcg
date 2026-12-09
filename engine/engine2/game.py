@@ -16,7 +16,8 @@ from collections.abc import Callable
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # bare run: OP/server holds engine2
-from engine2 import core, ops                                 # ops registers the step handlers
+from engine2 import core
+from engine2 import ops as _ops  # noqa: F401 - registers step handlers
 
 STEP_CAP = 20000       # driver steps per apply
 FIRST_BATTLE_TURN = 2  # a seat's own turn count, CR 6-5-6-1
@@ -219,7 +220,7 @@ def declare_attack(state: dict, ev: list[dict], seat: int, iid: int, target: int
     core.hook(state, ev, "attack", seat, {"attacker": iid, "target": target})
 
 
-def attack_costs(state: dict, hit: tuple) -> list[list[dict]]:
+def attack_costs(state: dict, hit: tuple[int, str, dict]) -> list[list[dict]]:
     """Cost step lists an attacker pays to attack (attack_cost rows: effects.md 2.7 attack_tax)."""
     return [r["steps"] for r in core.rows(state, "attack_cost") if core.row_covers(state, r, *hit, 0)]
 
@@ -405,7 +406,7 @@ def op_play_hand(state: dict, ev: list[dict], f: dict, step: dict) -> str:
     return core.play_card(state, ev, f, card, False, False, "sixth")
 
 
-def attackers(state: dict, seat: int) -> list[tuple[tuple, bool]]:
+def attackers(state: dict, seat: int) -> list[tuple[tuple[int, str, dict], bool]]:
     """(hit, may attack the Leader) for each card that can attack now (CR 3-7-4, 6-5-6-1, 10-1-1, 10-1-6)."""
     if state["turns"][str(seat)] < FIRST_BATTLE_TURN:
         return []

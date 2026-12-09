@@ -1,1 +1,0 @@
-{"candidate":"web","error":"watchdog: no result after 40 s","stage":"loop","debug":{"renders":0,"lastT":-1,"marks":{"script":102.00000000000001,"config":111,"fit":112,"init":129,"fonts":169,"assets":220,"renderer":251,"scene":251,"warm-up":259,"loop":848,"raf1":851,"raf2":859}},"now":40114.00000000001,"visibility":"hidden"}

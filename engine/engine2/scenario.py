@@ -264,12 +264,18 @@ def check_one(state: dict, names: dict, ev: list[dict], want: dict) -> str | Non
     for key in ("power", "cost", "rested", "keyword", "attribute", "face_up"):
         if key in want:
             hit = core.find(state, field_iid(state, names, want[key]))
-            got = {"power": lambda: core.power_at(state, *hit), "cost": lambda: core.cost_at(state, *hit),
-                   "rested": lambda: hit[2]["rested"], "keyword": lambda: want["eq"] in core.keywords_at(state, *hit),
-                   "attribute": lambda: core.obj_ok(state, core.ctx_of(hit[0], hit[2]), {"attribute": [want["eq"]]},
-                                                    *hit),
-                   "face_up": lambda: hit[2]["face_up"]}
-            value = got[key]()
+            if key == "power":
+                value: object = core.power_at(state, *hit)
+            elif key == "cost":
+                value = core.cost_at(state, *hit)
+            elif key == "rested":
+                value = hit[2]["rested"]
+            elif key == "keyword":
+                value = want["eq"] in core.keywords_at(state, *hit)
+            elif key == "attribute":
+                value = core.obj_ok(state, core.ctx_of(hit[0], hit[2]), {"attribute": [want["eq"]]}, *hit)
+            else:
+                value = hit[2]["face_up"]
             ok = value is True if key in ("keyword", "attribute") else value == want["eq"]
             return None if ok else f"{key} of {want[key]} = {value}"
     return f"expectation not understood: {want}"
@@ -301,8 +307,8 @@ def run_scenario(test: dict) -> list[str]:
         ev += pass_spent_counter(state)
         return [f"{want}: {got}" for want in test["expect"] if (got := check_one(state, names, ev, want))]
     except Exception as err:  # a crash is a failure of this test, reported with its place
-        return [f"raised {err!r} at {traceback.extract_tb(err.__traceback__)[-1].lineno}: "
-                f"{traceback.format_exc().splitlines()[-3].strip()}"]
+        return [(f"raised {err!r} at {traceback.extract_tb(err.__traceback__)[-1].lineno}: "
+                 f"{traceback.format_exc().splitlines()[-3].strip()}")]
 
 
 def scenery(num: str) -> tuple[dict[str, dict | None], dict[str, dict]]:

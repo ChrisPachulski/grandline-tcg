@@ -67,6 +67,14 @@
           </div>
           <div class="actions"><button type="button" id="start-game" class="primary">Start the duel</button></div>
           <p id="engine-status">Loading...</p>
+          <div class="table-bar" id="table-bar">
+            <span class="table-label" id="table-status">Network table: invite one guest on your network.</span>
+            <div class="table-acts">
+              <button type="button" id="table-open">Host table</button>
+              <button type="button" id="table-start" class="primary" hidden>Start table duel</button>
+              <button type="button" id="table-close" hidden>Close table</button>
+            </div>
+          </div>
         </section>
         <aside class="column sheet pick right" id="pick-ai"><h2 class="section">The AI's deck</h2><div class="deck-list" role="listbox" aria-label="The AI's deck"></div></aside>
       </div>

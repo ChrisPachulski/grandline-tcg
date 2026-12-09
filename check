@@ -1,0 +1,108 @@
+#!/usr/bin/env bash
+# Unified tiered verification gate for Grandline.
+# Usage: ./check [fast|properties|full]
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$ROOT"
+
+MODE="${1:-fast}"
+PY="$ROOT/.venv/bin/python"
+RUFF="$ROOT/.venv/bin/ruff"
+PYRIGHT="$ROOT/.venv/bin/pyright"
+
+if [[ ! -x "$PY" ]]; then
+  echo "error: .venv missing; run 'uv sync --group dev' first" >&2
+  exit 1
+fi
+
+step() {
+  printf '\n==> %s\n' "$1"
+}
+
+run_rust_checks() {
+  if [[ -x "${HOME}/.claude/tools/heavy/heavy" && -z "${CI:-}" ]]; then
+    (cd "$ROOT/app/src-tauri" && bash "${HOME}/.claude/tools/heavy/heavy" suite -- bash -c 'cargo test && cargo clippy --all-targets -- -D warnings')
+  else
+    (cd "$ROOT/app/src-tauri" && cargo test && cargo clippy --all-targets -- -D warnings)
+  fi
+}
+
+run_fast() {
+  step "Python lint (ruff)"
+  "$RUFF" check engine/ tools/
+
+  step "Python typecheck (pyright)"
+  "$PYRIGHT"
+
+  step "TypeScript typecheck, lint, deadcode (tsc-rs, biome, knip)"
+  (cd "$ROOT/app" && npm run typecheck && npm run lint && npm run deadcode)
+
+  step "Rust unit tests and clippy"
+  run_rust_checks
+
+  step "Silent fast engine2 import (GRANDLINE_SKIP_CHECKS=1)"
+  OUT="$(GRANDLINE_SKIP_CHECKS=1 "$PY" -c 'import sys, time; t0=time.perf_counter(); sys.path.insert(0, "engine"); import engine2; dt=time.perf_counter()-t0; assert dt < 2.0, f"slow import {dt:.2f}s"')"
+  if [[ -n "$OUT" ]]; then
+    echo "error: GRANDLINE_SKIP_CHECKS=1 import emitted stdout: $OUT" >&2
+    exit 1
+  fi
+  echo "import engine2: silent and <2s"
+
+  step "Python <-> TypeScript wire contract"
+  "$PY" engine/check_contract.py
+
+  step "Network table formal model (TLA+ TLC)"
+  TLC_JAR="$ROOT/.venv/share/tla/tla2tools.jar"
+  if [[ -f "$TLC_JAR" ]] && command -v java >/dev/null 2>&1; then
+    TLC_META="$(mktemp -d)"
+    trap 'rm -rf "$TLC_META"' RETURN
+    java -XX:+UseParallelGC -cp "$TLC_JAR" tlc2.TLC -deadlock -metadir "$TLC_META" \
+      -config "$ROOT/docs/formal/NetworkTable.cfg" "$ROOT/docs/formal/NetworkTable.tla" | grep -E "Model checking completed|states generated|Error:"
+  else
+    echo "skip: tla2tools.jar or java not installed (see docs/formal/NetworkTable.tla)"
+  fi
+
+  step "Network table concurrency & safety invariants"
+  "$PY" engine/check_network_table.py
+
+  step "Deterministic transcript replay roundtrip"
+  GRANDLINE_SKIP_CHECKS=1 "$PY" engine/replay.py
+
+  step "Wire protocol fuzzer"
+  "$PY" engine/selfplay.py 0 fast fuzz
+}
+
+run_properties() {
+  step "JSON Schema (2,693 specs) + Hypothesis property checks"
+  "$PY" engine/cards/effects/verify_properties.py
+}
+
+run_full() {
+  run_fast
+  run_properties
+
+  step "Engine scenarios, rules, and 2,969-card smoke suite"
+  "$PY" engine/engine2/suite.py
+
+  step "Engine spec audit, zero-card-number check, and 24 seeded AI games"
+  "$PY" engine/engine2/check.py
+
+  step "Random legal-deck self-play (3 games)"
+  "$PY" engine/selfplay.py 3 fast random
+
+  step "Playwright E2E tests"
+  (cd "$ROOT/app" && npm run test:e2e)
+}
+
+case "$MODE" in
+  fast) run_fast ;;
+  properties) run_properties ;;
+  full) run_full ;;
+  *)
+    echo "usage: $0 [fast|properties|full]" >&2
+    exit 2
+    ;;
+esac
+
+printf '\nALL CHECKS PASSED (%s)\n' "$MODE"

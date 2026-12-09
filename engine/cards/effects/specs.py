@@ -12,6 +12,7 @@ of other project code; each call reads the files. Import it by path (importlib) 
 ###############
 
 import json
+import os
 from pathlib import Path
 
 SPEC_DIR = Path(__file__).resolve().parent  # OP/cards/effects
@@ -78,18 +79,19 @@ def stale_records() -> list[dict]:
 # Self-check: load order and staleness on in-memory fixtures (no file read)
 ###############
 
-FIX_HASHES = {"A": "h1", "B": "h2", "C": "h3"}
-FIX_FILES = [(Path("compiled_specs.json"), [{"number": "A", "text_hash": "h1", "status": "template"}]),
-             (Path("pilot_specs.json"), [{"number": "B", "text_hash": "h2", "status": "custom"}]),
-             (Path("w01.json"), [{"number": "A", "text_hash": "old", "status": "agent"},
-                                 {"number": "C", "text_hash": "old", "status": "agent"},
-                                 {"number": "D", "text_hash": "h4", "status": "agent"}]),
-             (Path("w02.json"), [{"number": "B", "text_hash": "h2", "status": "agent"}])]
-FIX_SPECS, FIX_STALE = resolve(FIX_FILES, FIX_HASHES)
-assert {n: s["status"] for n, s in FIX_SPECS.items()} == {"A": "template", "B": "agent"}, FIX_SPECS
-assert [(s["number"], s["file"], s["won_by"]) for s in FIX_STALE] == [
-    ("A", "w01.json", "template"), ("C", "w01.json", None), ("D", "w01.json", None)], FIX_STALE
-assert FIX_STALE[2]["census_hash"] is None, "a record of a card the census lacks is stale too"
-assert spec_files()[:2] == (COMPILED_FILE, PILOT_FILE) and BATCH_LIST not in {p.name for p in spec_files()}
-print("specs: self-check ok; a stale later record never replaces a fresh one, a card with only stale records has "
-      "no spec, a later fresh record wins, batches.json is no spec file")
+if os.environ.get("GRANDLINE_SKIP_CHECKS") != "1":
+    FIX_HASHES = {"A": "h1", "B": "h2", "C": "h3"}
+    FIX_FILES = [(Path("compiled_specs.json"), [{"number": "A", "text_hash": "h1", "status": "template"}]),
+                 (Path("pilot_specs.json"), [{"number": "B", "text_hash": "h2", "status": "custom"}]),
+                 (Path("w01.json"), [{"number": "A", "text_hash": "old", "status": "agent"},
+                                     {"number": "C", "text_hash": "old", "status": "agent"},
+                                     {"number": "D", "text_hash": "h4", "status": "agent"}]),
+                 (Path("w02.json"), [{"number": "B", "text_hash": "h2", "status": "agent"}])]
+    FIX_SPECS, FIX_STALE = resolve(FIX_FILES, FIX_HASHES)
+    assert {n: s["status"] for n, s in FIX_SPECS.items()} == {"A": "template", "B": "agent"}, FIX_SPECS
+    assert [(s["number"], s["file"], s["won_by"]) for s in FIX_STALE] == [
+        ("A", "w01.json", "template"), ("C", "w01.json", None), ("D", "w01.json", None)], FIX_STALE
+    assert FIX_STALE[2]["census_hash"] is None, "a record of a card the census lacks is stale too"
+    assert spec_files()[:2] == (COMPILED_FILE, PILOT_FILE) and BATCH_LIST not in {p.name for p in spec_files()}
+    print("specs: self-check ok; a stale later record never replaces a fresh one, a card with only stale records has "
+          "no spec, a later fresh record wins, batches.json is no spec file")

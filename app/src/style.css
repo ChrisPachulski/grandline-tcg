@@ -227,6 +227,9 @@ button.small { font-size: var(--t-label); min-height: 30px; padding: 7px 20px 6p
 .actions { display: flex; justify-content: flex-end; gap: var(--s3); }
 .actions button.primary { order: 2; }
 #engine-status { font-size: var(--t-small); color: var(--ink-soft); min-height: 20px; margin: var(--s3) 0 0; text-align: right; }
+.table-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); margin-top: var(--s3); padding-top: var(--s3); border-top: 1px solid var(--ink-rule); }
+.table-label { font-size: var(--t-small); color: var(--ink-soft); }
+.table-acts { display: flex; gap: var(--s2); flex-shrink: 0; }
 
 #over { flex-direction: column; gap: var(--s5); }
 #over::before { content: ""; position: absolute; inset: 0; background: url("/navy_wash.png") 0 0 / 16px 16px repeat; opacity: 0.82; }
