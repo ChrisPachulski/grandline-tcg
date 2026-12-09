@@ -68,11 +68,14 @@
           <div class="actions"><button type="button" id="start-game" class="primary">Start the duel</button></div>
           <p id="engine-status">Loading...</p>
           <div class="table-bar" id="table-bar">
-            <span class="table-label" id="table-status">Network table: invite one guest on your network.</span>
+            <span class="table-label" id="table-status">Network table: host or join a table on your network.</span>
             <div class="table-acts">
               <button type="button" id="table-open">Host table</button>
+              <input id="table-addr" placeholder="host:port" size="15" aria-label="Host table address" />
+              <button type="button" id="table-join">Join table</button>
               <button type="button" id="table-start" class="primary" hidden>Start table duel</button>
               <button type="button" id="table-close" hidden>Close table</button>
+              <button type="button" id="table-leave" hidden>Leave table</button>
             </div>
           </div>
         </section>

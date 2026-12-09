@@ -12,7 +12,7 @@ export class Animator {
   constructor(
     private readonly table: Table,
     private readonly names: Names,
-    private readonly me: Seat,
+    public me: Seat,
     private readonly log: (line: string, cls?: string) => void,
     private readonly plate: (turn: number, phase: string, whose: string) => void,
     private readonly reveal: (title: string | null, numbers?: string[]) => void,

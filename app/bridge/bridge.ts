@@ -6,6 +6,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { createReadStream, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { createConnection } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, extname, join, normalize, resolve, sep } from "node:path";
 import { createInterface } from "node:readline";
@@ -97,12 +98,52 @@ const server = createServer((req, res) => {
 const engines = new Set<ChildProcessWithoutNullStreams>();
 const wss = new WebSocketServer({ noServer: true });
 server.on("upgrade", (req, socket, head) => {
-  if (new URL(req.url ?? "/", "http://localhost").pathname !== "/engine") {
-    socket.destroy();
+  const url = new URL(req.url ?? "/", "http://localhost");
+  if (url.pathname === "/engine") {
+    wss.handleUpgrade(req, socket, head, (ws) => attach(ws));
     return;
   }
-  wss.handleUpgrade(req, socket, head, (ws) => attach(ws));
+  if (url.pathname === "/table") {
+    const host = (url.searchParams.get("host") ?? "").trim();
+    const port = Number(url.searchParams.get("port") ?? "");
+    if (!host || !Number.isInteger(port) || port < 1 || port > 65535) {
+      socket.destroy();
+      return;
+    }
+    wss.handleUpgrade(req, socket, head, (ws) => attachTable(ws, host, port));
+    return;
+  }
+  socket.destroy();
 });
+
+function attachTable(ws: WebSocket, host: string, port: number): void {
+  const tcp = createConnection({ host, port });
+  let buf = "";
+  tcp.setEncoding("utf8");
+  tcp.on("data", (chunk: string) => {
+    buf += chunk;
+    for (;;) {
+      const idx = buf.indexOf("\n");
+      if (idx < 0) break;
+      const line = buf.slice(0, idx);
+      buf = buf.slice(idx + 1);
+      if (line.trim() && ws.readyState === ws.OPEN) ws.send(line);
+    }
+  });
+  tcp.on("error", (e) => {
+    if (ws.readyState === ws.OPEN) ws.close(1011, `table connection error: ${e.message}`);
+  });
+  tcp.on("close", () => {
+    if (ws.readyState === ws.OPEN) ws.close(1000, "host table closed");
+  });
+  ws.on("message", (data) => {
+    const line = String(data).replace(/\n/g, " ");
+    if (!tcp.destroyed && tcp.writable) tcp.write(line + "\n");
+  });
+  ws.on("close", () => {
+    tcp.destroy();
+  });
+}
 
 function attach(ws: WebSocket): void {
   const log = join(LOGS, `serve-${++served}.log`);

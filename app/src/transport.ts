@@ -11,10 +11,15 @@ export interface Settings {
   editable: boolean;  // the shell can save them; the bridge takes them from its command line
 }
 
-export interface Transport {
-  readonly kind: "app" | "browser";
+export interface LineChannel {
   open(onLine: (line: string) => void, onClose: (why: string) => void): Promise<void>;
   send(line: string): void;
+  close(): Promise<void>;
+}
+
+export interface Transport extends LineChannel {
+  readonly kind: "app" | "browser";
+  connectTable(host: string, port: number): LineChannel;
   cardUrl(file: string): string;
   thumbUrl(file: string): string;  // the 300-wide copy of a face, for grids
   cardFiles(): Promise<string[]>;  // the file names in the card image folder
@@ -23,6 +28,35 @@ export interface Transport {
   settings(): Promise<Settings>;
   saveSettings(s: Settings): Promise<void>;
   quit(): Promise<void>;
+}
+
+export const DEFAULT_TABLE_PORT = 1432;
+
+export function parseHostPort(input: string, defaultPort = DEFAULT_TABLE_PORT): { host: string; port: number } | null {
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+  let host = "";
+  let portText: string | null = null;
+  if (trimmed.startsWith("[")) {
+    const end = trimmed.indexOf("]");
+    if (end < 0) return null;
+    host = trimmed.slice(1, end);
+    const rest = trimmed.slice(end + 1);
+    if (rest.startsWith(":")) portText = rest.slice(1);
+    else if (rest.length > 0) return null;
+  } else {
+    const colon = trimmed.lastIndexOf(":");
+    if (colon >= 0) {
+      host = trimmed.slice(0, colon);
+      portText = trimmed.slice(colon + 1);
+    } else {
+      host = trimmed;
+    }
+  }
+  if (!host) return null;
+  const port = portText === null ? defaultPort : Number(portText);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) return null;
+  return { host, port };
 }
 
 type ShellMsg = { kind: "line"; line: string } | { kind: "exit"; code: number | null; log: string };
@@ -45,6 +79,30 @@ class ShellTransport implements Transport {
     this.sendChain = this.sendChain.then(() => invoke("engine_send", { line })).catch((e: unknown) => {
       console.error("engine_send failed", e);
     });
+  }
+  async close(): Promise<void> {
+    await this.quit();
+  }
+  connectTable(host: string, port: number): LineChannel {
+    let sendChain: Promise<unknown> = Promise.resolve();
+    return {
+      async open(onLine, onClose) {
+        const ch = new Channel<ShellMsg>();
+        ch.onmessage = (m) => {
+          if (m.kind === "line") onLine(m.line);
+          else onClose(m.log || "disconnected from host table");
+        };
+        await invoke("table_connect", { host, port, onMsg: ch });
+      },
+      send(line) {
+        sendChain = sendChain.then(() => invoke("table_send", { line })).catch((e: unknown) => {
+          console.error("table_send failed", e);
+        });
+      },
+      async close() {
+        await invoke("table_disconnect");
+      },
+    };
   }
   cardUrl(file: string): string {
     return convertFileSrc(file, "cards");
@@ -91,6 +149,41 @@ class BridgeTransport implements Transport {
   }
   send(line: string): void {
     this.ws?.send(line);
+  }
+  async close(): Promise<void> {
+    await this.quit();
+  }
+  connectTable(host: string, port: number): LineChannel {
+    let ws: WebSocket | null = null;
+    return {
+      open(onLine, onClose) {
+        const url = new URL("/table", location.href);
+        url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
+        url.searchParams.set("host", host);
+        url.searchParams.set("port", String(port));
+        const sock = new WebSocket(url.href);
+        ws = sock;
+        sock.onmessage = (e: MessageEvent<unknown>) => {
+          if (typeof e.data === "string") onLine(e.data);
+        };
+        return new Promise((resolve, reject) => {
+          let opened = false;
+          sock.onopen = () => { opened = true; resolve(); };
+          sock.onerror = () => { if (!opened) reject(new Error(`could not connect to ${host}:${port}`)); };
+          sock.onclose = (e) => {
+            if (!opened) reject(new Error(e.reason || `could not connect to ${host}:${port}`));
+            else onClose(e.reason || `host table closed (${e.code})`);
+          };
+        });
+      },
+      send(line) {
+        ws?.send(line);
+      },
+      async close() {
+        ws?.close(1000, "leave");
+        ws = null;
+      },
+    };
   }
   cardUrl(file: string): string {
     return new URL("/cards/" + encodeURIComponent(file), location.href).href;

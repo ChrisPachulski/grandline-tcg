@@ -5,7 +5,7 @@ import {
   type ActReq, type AiLevel, type Answer, type DeckRef, type DraftSpec, type ErrorCode, type Notify, type Op,
   type RequestOf, type Results, type Seat, type SeatKind,
 } from "./protocol";
-import type { Transport } from "./transport";
+import type { LineChannel } from "./transport";
 
 export class EngineError extends Error {
   constructor(readonly code: ErrorCode, message: string, readonly op: string) {
@@ -24,10 +24,14 @@ export class Engine {
   onNotify: (note: Notify) => void = () => {};
   log: (dir: "out" | "in", line: string) => void = () => {};
 
-  constructor(private readonly transport: Transport) {}
+  constructor(private readonly transport: LineChannel) {}
 
   async open(): Promise<void> {
     await this.transport.open((line) => this.receive(line), (why) => this.close(why));
+  }
+
+  async disconnect(): Promise<void> {
+    await this.transport.close();
   }
 
   request<K extends Op>(req: RequestOf<K>): Promise<Results[K]> {

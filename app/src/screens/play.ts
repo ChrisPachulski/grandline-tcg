@@ -10,15 +10,21 @@ import type { Ctx } from "./ctx";
 
 const REMEMBER = "grandline.pick";
 
+export interface GuestTableInfo { address: string; hostName: string; hostLeader: string }
+
 export class PlayScreen implements Screen {
   readonly name = "play";
   readonly el = $<HTMLDivElement>("#start");
   readonly startButton = $<HTMLButtonElement>("#start-game");
   readonly openTableButton = $<HTMLButtonElement>("#table-open");
+  readonly addrInput = $<HTMLInputElement>("#table-addr");
+  readonly joinTableButton = $<HTMLButtonElement>("#table-join");
   readonly startTableButton = $<HTMLButtonElement>("#table-start");
   readonly closeTableButton = $<HTMLButtonElement>("#table-close");
+  readonly leaveTableButton = $<HTMLButtonElement>("#table-leave");
   readonly tableStatus = $<HTMLElement>("#table-status");
   tableView: TableView = { open: false };
+  guestTable: GuestTableInfo | null = null;
   you = "preset:ST-01";
   ai = "preset:ST-02";
   testDecks = false;                                         // the page was given decks (tests): those play, unchecked
@@ -98,19 +104,42 @@ export class PlayScreen implements Screen {
     this.renderTable();
   }
 
+  setGuestTable(info: GuestTableInfo | null): void {
+    this.guestTable = info;
+    this.renderTable();
+  }
+
   private renderTable(): void {
     const t = this.tableView;
-    const canHost = this.ctx.engineUp && (this.testDecks || (this.legal(this.you) && this.yourDeck() !== null));
+    const g = this.guestTable;
+    const canPick = this.ctx.engineUp && (this.testDecks || (this.legal(this.you) && this.yourDeck() !== null));
+    if (g) {
+      const lead = this.ctx.catalog?.name(g.hostLeader) ?? g.hostLeader;
+      this.tableStatus.textContent = `Seated at ${g.address} against ${g.hostName} (${lead}) — waiting for host to start.`;
+      this.openTableButton.hidden = true;
+      this.addrInput.hidden = true;
+      this.joinTableButton.hidden = true;
+      this.startTableButton.hidden = true;
+      this.closeTableButton.hidden = true;
+      this.leaveTableButton.hidden = false;
+      return;
+    }
+    this.leaveTableButton.hidden = true;
     if (!t.open) {
-      this.tableStatus.textContent = "Network table: invite one guest on your network.";
+      this.tableStatus.textContent = "Network table: host or join a table on your network.";
       this.openTableButton.hidden = false;
-      this.openTableButton.disabled = !canHost;
+      this.openTableButton.disabled = !canPick;
+      this.addrInput.hidden = false;
+      this.joinTableButton.hidden = false;
+      this.joinTableButton.disabled = !canPick;
       this.startTableButton.hidden = true;
       this.closeTableButton.hidden = true;
       return;
     }
     const addr = `${t.addresses[0] ?? "127.0.0.1"}:${t.port}`;
     this.openTableButton.hidden = true;
+    this.addrInput.hidden = true;
+    this.joinTableButton.hidden = true;
     this.closeTableButton.hidden = false;
     if (!t.guest) {
       this.tableStatus.textContent = `Table open at ${addr} — waiting for a guest.`;

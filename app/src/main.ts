@@ -8,7 +8,7 @@ import { BASE, G, MARGIN, setViewport, shellBoxes } from "./layout";
 import { COLORS, fontsReady } from "./look";
 import type { DeckRef, Seat } from "./protocol";
 import { Table, type Mark } from "./table";
-import { inShell, makeTransport } from "./transport";
+import { inShell, makeTransport, parseHostPort } from "./transport";
 import { autoplay, type RunConfig } from "./autoplay";
 import { tour, watchPage } from "./tour";
 import { invoke } from "@tauri-apps/api/core";
@@ -257,7 +257,7 @@ async function main(): Promise<void> {
     if (v && game.state === "deciding" && game.presenter.clickCard(v.key)) return;
     // A trash that is not part of the decision opens for reading.
     if (v && v.t.area === "trash" && game.view) {
-      const mine = v.t.seat === ME;
+      const mine = v.t.seat === game.seat;
       const trash = mine ? game.view.you.trash : game.view.opponent.trash;
       ui.showPile(mine ? "Your trash" : "The opponent's trash", trash.map((c) => c.number));
       return;
@@ -350,6 +350,83 @@ async function main(): Promise<void> {
       playScreen.setTable(started.table);
       void playNetwork({ game: started.game, seed: started.seed, seat: started.seat, deck, opponentName: guestName });
     }).catch((e: unknown) => say("Could not start table duel: " + String(e instanceof Error ? e.message : e)));
+  });
+
+  // ---- join a remote host's table as seat 2 ----
+  let guestEngine: Engine | null = null;
+  let guestDeck: DeckRef | null = null;
+  let guestHostName = "Host";
+  const dropGuest = async (tellLeave: boolean) => {
+    const ge = guestEngine;
+    guestEngine = null;
+    guestDeck = null;
+    playScreen.setGuestTable(null);
+    if (ge) {
+      ge.onClose = () => {};
+      ge.onNotify = () => {};
+      if (tellLeave) await ge.leave().catch(() => undefined);
+      await ge.disconnect().catch(() => undefined);
+    }
+  };
+  playScreen.joinTableButton.addEventListener("click", () => {
+    const deck = playScreen.yourDeck();
+    if (!deck) return;
+    const parsed = parseHostPort(playScreen.addrInput.value);
+    if (!parsed) {
+      say("Enter a valid host:port address to join.");
+      return;
+    }
+    const address = `${parsed.host}:${parsed.port}`;
+    void dropGuest(false).then(async () => {
+      const remote = new Engine(transport.connectTable(parsed.host, parsed.port));
+      guestEngine = remote;
+      guestDeck = deck;
+      remote.onClose = (why) => {
+        if (guestEngine !== remote) return;
+        guestEngine = null;
+        guestDeck = null;
+        playScreen.setGuestTable(null);
+        say("Disconnected from host table: " + why);
+        if (shell.current === "duel") game.quitGame();
+      };
+      remote.onNotify = (note) => {
+        if (guestEngine !== remote) return;
+        if (note.notify === "table" && "table" in note) {
+          if (!note.table.open) {
+            void dropGuest(false);
+            if (shell.current === "duel") game.quitGame();
+          } else {
+            guestHostName = note.table.host.name;
+            playScreen.setGuestTable({ address, hostName: note.table.host.name, hostLeader: note.table.host.leader });
+          }
+          return;
+        }
+        if (note.notify === "started" && "game" in note && "seat" in note) {
+          const d = guestDeck ?? deck;
+          void playNetwork({
+            game: note.game,
+            seed: 0,
+            seat: note.seat,
+            deck: d,
+            opponentName: guestHostName,
+            remoteEngine: remote,
+          });
+          return;
+        }
+        game.onNotify(note);
+      };
+      await remote.open();
+      const sat = await remote.sit({ name: "Guest", deck });
+      guestHostName = sat.host.name;
+      playScreen.setGuestTable({ address, hostName: sat.host.name, hostLeader: sat.host.leader });
+      say(`Joined table at ${address}.`);
+    }).catch((e: unknown) => {
+      void dropGuest(false);
+      say("Could not join table: " + String(e instanceof Error ? e.message : e));
+    });
+  });
+  playScreen.leaveTableButton.addEventListener("click", () => {
+    void dropGuest(true).then(() => say("Left the host table."));
   });
   ui.rematchButton.addEventListener("click", () => {
     if (lastOptions) void play({ ...lastOptions, seed: null });

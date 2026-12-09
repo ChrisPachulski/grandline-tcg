@@ -7,6 +7,7 @@
 use serde::{Deserialize, Serialize};
 use std::fs::File;
 use std::io::{BufRead, BufReader, Write};
+use std::net::{Shutdown, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::{Arc, Mutex};
@@ -50,8 +51,15 @@ struct Engine {
     sink: Sink,
 }
 
+#[derive(Default)]
+struct RemoteTable {
+    stream: Option<TcpStream>,
+    sink: Sink,
+}
+
 struct Shell {
     engine: Mutex<Engine>,
+    remote: Mutex<RemoteTable>,
     settings: Mutex<Settings>,
     settings_path: PathBuf,
     log_path: PathBuf,
@@ -164,6 +172,91 @@ fn stop_engine(shell: &Shell) {
         }
     }
     *guard = None;
+}
+
+// Stops any open guest TCP connection to a remote host's table.
+fn disconnect_table(shell: &Shell) {
+    let Ok(mut remote) = shell.remote.lock() else { return };
+    if let Ok(mut sink) = remote.sink.lock() {
+        *sink = None;
+    }
+    if let Some(stream) = remote.stream.take() {
+        let _ = stream.shutdown(Shutdown::Both);
+    }
+}
+
+fn parse_host_port(addr: &str, default_port: u16) -> Result<(String, u16), String> {
+    let trimmed = addr.trim();
+    if trimmed.is_empty() {
+        return Err("enter host:port".into());
+    }
+    let (host, port_str) = if let Some(rest) = trimmed.strip_prefix('[') {
+        let (h, after) = rest.split_once(']').ok_or("missing closing ] in IPv6 address")?;
+        if after.is_empty() {
+            (h, None)
+        } else if let Some(p) = after.strip_prefix(':') {
+            (h, Some(p))
+        } else {
+            return Err("expected :port after ]".into());
+        }
+    } else if let Some((h, p)) = trimmed.rsplit_once(':') {
+        (h, Some(p))
+    } else {
+        (trimmed, None)
+    };
+    if host.is_empty() {
+        return Err("host is empty".into());
+    }
+    let port = match port_str {
+        Some(p) => p.parse::<u16>().map_err(|_| format!("invalid port {p:?}"))?,
+        None => default_port,
+    };
+    if port == 0 {
+        return Err("port must be 1..65535".into());
+    }
+    Ok((host.to_string(), port))
+}
+
+#[tauri::command]
+fn table_connect(shell: State<'_, Shell>, host: String, port: u16, on_msg: Channel<ShellMsg>) -> Result<(), String> {
+    disconnect_table(&shell);
+    let (clean_host, clean_port) = parse_host_port(&format!("{host}:{port}"), port)?;
+    let stream = TcpStream::connect((clean_host.as_str(), clean_port))
+        .map_err(|e| format!("could not connect to {clean_host}:{clean_port}: {e}"))?;
+    let reader = stream.try_clone().map_err(|e| e.to_string())?;
+    let mut remote = shell.remote.lock().map_err(|e| e.to_string())?;
+    *remote.sink.lock().map_err(|e| e.to_string())? = Some(on_msg);
+    remote.stream = Some(stream);
+    let sink = remote.sink.clone();
+    std::thread::spawn(move || {
+        for line in BufReader::new(reader).lines() {
+            let Ok(line) = line else { break };
+            if let Ok(guard) = sink.lock()
+                && let Some(ch) = guard.as_ref()
+            {
+                let _ = ch.send(ShellMsg::Line { line });
+            }
+        }
+        if let Ok(guard) = sink.lock()
+            && let Some(ch) = guard.as_ref()
+        {
+            let _ = ch.send(ShellMsg::Exit { code: None, log: "disconnected from host table".into() });
+        }
+    });
+    Ok(())
+}
+
+#[tauri::command]
+fn table_send(shell: State<'_, Shell>, line: String) -> Result<(), String> {
+    let mut remote = shell.remote.lock().map_err(|e| e.to_string())?;
+    let stream = remote.stream.as_mut().ok_or("not connected to a host table")?;
+    let one = line.replace('\n', " ");
+    stream.write_all(one.as_bytes()).and_then(|_| stream.write_all(b"\n")).and_then(|_| stream.flush()).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn table_disconnect(shell: State<'_, Shell>) {
+    disconnect_table(&shell);
 }
 
 #[tauri::command]
@@ -351,7 +444,13 @@ fn main() {
             let settings_path = app.path().app_config_dir()?.join("settings.json");
             let log_path = app.path().app_log_dir()?.join("engine.log");
             let settings = load_settings(&home, &settings_path);
-            app.manage(Shell { engine: Mutex::new(Engine::default()), settings: Mutex::new(settings), settings_path, log_path });
+            app.manage(Shell {
+                engine: Mutex::new(Engine::default()),
+                remote: Mutex::new(RemoteTable::default()),
+                settings: Mutex::new(settings),
+                settings_path,
+                log_path,
+            });
             app.manage(RunConfig { autoplay, out: out.clone(), seed, tour });
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.set_size(tauri::LogicalSize::new(1440.0, 900.0));
@@ -365,13 +464,14 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            engine_attach, engine_send, settings_get, settings_set, run_config, save_out, fit_viewport, card_files, engine_restart, app_quit,
+            engine_attach, engine_send, table_connect, table_send, table_disconnect, settings_get, settings_set, run_config, save_out, fit_viewport, card_files, engine_restart, app_quit,
             decks_load, decks_save
         ])
         .build(tauri::generate_context!())
         .expect("error while building Grandline");
     app.run(|handle, event| {
         if let RunEvent::Exit = event {
+            disconnect_table(&handle.state::<Shell>());
             stop_engine(&handle.state::<Shell>());
         }
     });
@@ -451,5 +551,16 @@ mod tests {
         let fallback = load_settings(&dir, &saved_path);
         assert!(fallback.engine.ends_with("serve.py"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn parse_host_port_accepts_ipv4_hostname_ipv6_and_rejects_bad_input() {
+        assert_eq!(parse_host_port("127.0.0.1:1432", 1432), Ok(("127.0.0.1".into(), 1432)));
+        assert_eq!(parse_host_port("imac.local", 1432), Ok(("imac.local".into(), 1432)));
+        assert_eq!(parse_host_port("[::1]:5555", 1432), Ok(("::1".into(), 5555)));
+        assert!(parse_host_port("", 1432).is_err());
+        assert!(parse_host_port("127.0.0.1:0", 1432).is_err());
+        assert!(parse_host_port("127.0.0.1:99999", 1432).is_err());
+        assert!(parse_host_port(":1432", 1432).is_err());
     }
 }

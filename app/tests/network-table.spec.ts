@@ -160,3 +160,96 @@ test("host opens a network table in Play, TCP guest joins and plays through mull
 
   expect(errors).toEqual([]);
 });
+
+test("two browser windows play each other via Host table and Join table", async ({ browser }) => {
+  test.setTimeout(60_000);
+  const hostCtx = await browser.newContext();
+  const guestCtx = await browser.newContext();
+  const hostPage = await hostCtx.newPage();
+  const guestPage = await guestCtx.newPage();
+  const errors: string[] = [];
+  for (const [tag, p] of [["host", hostPage], ["guest", guestPage]] as const) {
+    p.on("console", (m) => { if (m.type() === "error") errors.push(`${tag}: ${m.text()}`); });
+    p.on("pageerror", (e) => errors.push(`${tag} pageerror: ${e.message}`));
+  }
+
+  try {
+    await Promise.all([
+      hostPage.goto("/?speed=0.08&local=1"),
+      guestPage.goto("/?speed=0.08&local=1"),
+    ]);
+    await Promise.all([
+      hostPage.waitForFunction(() => (globalThis as { grandline?: NetHook }).grandline?.catalogReady === true, null, { timeout: 30_000 }),
+      guestPage.waitForFunction(() => (globalThis as { grandline?: NetHook }).grandline?.catalogReady === true, null, { timeout: 30_000 }),
+    ]);
+    await Promise.all([openPlay(hostPage), openPlay(guestPage)]);
+
+    // Host opens a table on an ephemeral localhost port
+    await hostPage.click("#table-open");
+    await expect(hostPage.locator("#table-close")).toBeVisible();
+    const opened = await hookEval<NetHook, NetHook["tableView"]>(hostPage, (h) => h.tableView);
+    expect(opened.open).toBe(true);
+    if (!opened.open) throw new Error("host table did not open");
+
+    // Guest browser joins host's TCP table through the Play screen Join table control
+    await guestPage.fill("#table-addr", `127.0.0.1:${opened.port}`);
+    await guestPage.click("#table-join");
+    await expect(guestPage.locator("#table-leave")).toBeVisible();
+    await expect(guestPage.locator("#table-status")).toContainText("waiting for host to start");
+
+    // Host sees Guest ready and starts the table duel
+    await expect(hostPage.locator("#table-start")).toBeVisible();
+    await hostPage.fill("#seed-input", "7");
+    await hostPage.selectOption("#first", "me");
+    await hostPage.click("#table-start");
+
+    // Host keeps opening hand in Chromium #1
+    await hostPage.waitForFunction(() => {
+      const h = (globalThis as { grandline?: NetHook }).grandline;
+      return h?.state === "deciding" && h.offers().some((o) => o.label === "Keep hand");
+    }, null, { timeout: 20_000 });
+    const hKeep = (await hookEval<NetHook, Offer[]>(hostPage, (h) => h.offers())).find((o) => o.label === "Keep hand");
+    if (!hKeep) throw new Error("host Keep hand missing");
+    await hostPage.mouse.click(hKeep.x, hKeep.y);
+
+    // Guest automatically enters the duel and keeps opening hand in Chromium #2
+    await guestPage.waitForFunction(() => {
+      const h = (globalThis as { grandline?: NetHook }).grandline;
+      return h?.state === "deciding" && h.offers().some((o) => o.label === "Keep hand");
+    }, null, { timeout: 20_000 });
+    const gKeep = (await hookEval<NetHook, Offer[]>(guestPage, (h) => h.offers())).find((o) => o.label === "Keep hand");
+    if (!gKeep) throw new Error("guest Keep hand missing");
+    await guestPage.mouse.click(gKeep.x, gKeep.y);
+
+    // Host wakes in Main Phase (turn 1) and ends turn
+    await hostPage.waitForFunction(() => {
+      const h = (globalThis as { grandline?: NetHook }).grandline;
+      return h?.state === "deciding" && h.offers().some((o) => o.label === "End turn");
+    }, null, { timeout: 20_000 });
+    const hEnd = (await hookEval<NetHook, Offer[]>(hostPage, (h) => h.offers())).find((o) => o.label === "End turn");
+    if (!hEnd) throw new Error("host End turn missing");
+    await hostPage.mouse.click(hEnd.x, hEnd.y);
+
+    // Guest wakes in seat 2's Main Phase (turn 2) with End turn offered in Chromium #2
+    await guestPage.waitForFunction(() => {
+      const h = (globalThis as { grandline?: NetHook }).grandline;
+      return h?.state === "deciding" && h.offers().some((o) => o.label === "End turn");
+    }, null, { timeout: 20_000 });
+    const gEnd = (await hookEval<NetHook, Offer[]>(guestPage, (h) => h.offers())).find((o) => o.label === "End turn");
+    if (!gEnd) throw new Error("guest End turn missing");
+    await guestPage.mouse.click(gEnd.x, gEnd.y);
+
+    // Host leaves and closes the table; Guest returns to Play with Join table available again
+    await hostPage.click("#leave");
+    await expect(hostPage.locator("#start")).toBeVisible();
+    await hostPage.click("#table-close");
+    await expect(hostPage.locator("#table-open")).toBeVisible();
+    await expect(guestPage.locator("#start")).toBeVisible();
+    await expect(guestPage.locator("#table-join")).toBeVisible();
+  } finally {
+    await hostCtx.close();
+    await guestCtx.close();
+  }
+
+  expect(errors).toEqual([]);
+});
