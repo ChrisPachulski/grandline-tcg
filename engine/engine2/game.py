@@ -9,6 +9,7 @@ STEP_WATCHERS is an extension point: each is called with (state, events so far) 
 ###############
 
 import json
+import os
 import random
 import sys
 from collections.abc import Callable
@@ -623,9 +624,6 @@ def apply(state: dict, seat: int, action: dict) -> list[dict]:
 # Self-check: two first-legal-action games under invariants, illegal actions, the fifth-Character trash
 ###############
 
-CHECK_SAVED = core.overlay(*core.SELF_CHECK)  # cards as the checks were written against them (D38), restored after
-
-
 def first_policy_game(seed: int) -> dict:
     """A game where every seat takes its first legal action, checked after every action."""
     (deck_1, leader_1), (deck_2, leader_2) = core.deck_list("ST-01"), core.deck_list("ST-02")
@@ -638,53 +636,55 @@ def first_policy_game(seed: int) -> dict:
     return state
 
 
-GAMES = [first_policy_game(seed) for seed in (1, 2)]
-assert all(g["winner"] in (1, 2) or g["draw"] for g in GAMES)
-(CHECK_DECK_1, CHECK_LEADER_1), (CHECK_DECK_2, CHECK_LEADER_2) = core.deck_list("ST-01"), core.deck_list("ST-02")
-REFUSED = new_game(CHECK_DECK_1, CHECK_DECK_2, CHECK_LEADER_1, CHECK_LEADER_2, 3)
-for BAD in ({"kind": "end_turn"}, {"kind": "keep", "extra": 1}):
+if os.environ.get("GRANDLINE_SKIP_CHECKS") != "1":
+    CHECK_SAVED = core.overlay(*core.SELF_CHECK)  # cards as the checks were written against them (D38), restored after
+    GAMES = [first_policy_game(seed) for seed in (1, 2)]
+    assert all(g["winner"] in (1, 2) or g["draw"] for g in GAMES)
+    (CHECK_DECK_1, CHECK_LEADER_1), (CHECK_DECK_2, CHECK_LEADER_2) = core.deck_list("ST-01"), core.deck_list("ST-02")
+    REFUSED = new_game(CHECK_DECK_1, CHECK_DECK_2, CHECK_LEADER_1, CHECK_LEADER_2, 3)
+    for BAD in ({"kind": "end_turn"}, {"kind": "keep", "extra": 1}):
+        try:
+            apply(REFUSED, 1, BAD)
+            raise AssertionError(f"accepted {BAD}")
+        except ValueError:
+            pass
+    FULL = new_game(CHECK_DECK_1, CHECK_DECK_2, CHECK_LEADER_1, CHECK_LEADER_2, 5)
+    apply(FULL, 1, {"kind": "keep"})
+    apply(FULL, 2, {"kind": "keep"})
+    for NUM in ("ST01-003", "ST01-008", "ST01-009", "ST01-010", "ST01-006"):
+        core.grab(FULL, 1, NUM)
+    core.add_don(FULL, [], 1, 1, False)
+    CHEAP = next(c for c in core.player(FULL, 1)["hand"] + core.player(FULL, 1)["deck"]
+                 if core.category(c) == "character" and (core.info(c["num"])["cost"] or 0) <= 2)
+    if CHEAP not in core.player(FULL, 1)["hand"]:
+        CHEAP = core.move(FULL, [], CHEAP, "hand", "test")
+    assert {"kind": "play", "iid": CHEAP["iid"], "from_zone": "hand"} in legal_actions(FULL, 1), "play at 5 offered"
+    apply(FULL, 1, {"kind": "play", "iid": CHEAP["iid"], "from_zone": "hand"})
+    SIXTH = pending(FULL)
+    assert SIXTH["kind"] == "choose" and SIXTH["purpose"] == "trash_for_sixth" and len(SIXTH["options"]) == 5
+    VICTIM = SIXTH["options"][0]
+    SIXTH_EV = apply(FULL, 1, {"kind": "choose", "targets": [VICTIM]})
+    assert core.find(FULL, VICTIM)[1] == "trash" and not any(e["type"] == "ko" for e in SIXTH_EV), "rule trash, no K.O."
+    assert core.find(FULL, CHEAP["iid"])[1] == "characters" and len(core.player(FULL, 1)["characters"]) == 5
+    core.add_don(FULL, [], 1, 2, False)
+    PICKED_DON = [d for d in core.player(FULL, 1)["cost_area"] if not d["rested"]][-1]
+    LEAD_1 = core.player(FULL, 1)["leader"][0]
+    assert not is_legal(FULL, 1, {"kind": "give_don", "target": LEAD_1["iid"], "don": -1})
+    apply(FULL, 1, {"kind": "give_don", "target": LEAD_1["iid"], "don": PICKED_DON["iid"]})
+    assert [d["iid"] for d in LEAD_1["attached_don"]] == [PICKED_DON["iid"]], "the named DON!! is the one given"
+    core.check_invariants(FULL)
+    # play-7: a watcher sees each turn phase step about to run, in CR 6 order, with the events so far
+    WATCHED: list[tuple[str, int]] = []
+    STEP_WATCHERS.append(lambda state, ev: WATCHED.append((state["phase"], len(ev))))
     try:
-        apply(REFUSED, 1, BAD)
-        raise AssertionError(f"accepted {BAD}")
-    except ValueError:
-        pass
-FULL = new_game(CHECK_DECK_1, CHECK_DECK_2, CHECK_LEADER_1, CHECK_LEADER_2, 5)
-apply(FULL, 1, {"kind": "keep"})
-apply(FULL, 2, {"kind": "keep"})
-for NUM in ("ST01-003", "ST01-008", "ST01-009", "ST01-010", "ST01-006"):
-    core.grab(FULL, 1, NUM)
-core.add_don(FULL, [], 1, 1, False)
-CHEAP = next(c for c in core.player(FULL, 1)["hand"] + core.player(FULL, 1)["deck"]
-             if core.category(c) == "character" and (core.info(c["num"])["cost"] or 0) <= 2)
-if CHEAP not in core.player(FULL, 1)["hand"]:
-    CHEAP = core.move(FULL, [], CHEAP, "hand", "test")
-assert {"kind": "play", "iid": CHEAP["iid"], "from_zone": "hand"} in legal_actions(FULL, 1), "play at 5 offered"
-apply(FULL, 1, {"kind": "play", "iid": CHEAP["iid"], "from_zone": "hand"})
-SIXTH = pending(FULL)
-assert SIXTH["kind"] == "choose" and SIXTH["purpose"] == "trash_for_sixth" and len(SIXTH["options"]) == 5
-VICTIM = SIXTH["options"][0]
-SIXTH_EV = apply(FULL, 1, {"kind": "choose", "targets": [VICTIM]})
-assert core.find(FULL, VICTIM)[1] == "trash" and not any(e["type"] == "ko" for e in SIXTH_EV), "rule trash, no K.O."
-assert core.find(FULL, CHEAP["iid"])[1] == "characters" and len(core.player(FULL, 1)["characters"]) == 5
-core.add_don(FULL, [], 1, 2, False)
-PICKED_DON = [d for d in core.player(FULL, 1)["cost_area"] if not d["rested"]][-1]
-LEAD_1 = core.player(FULL, 1)["leader"][0]
-assert not is_legal(FULL, 1, {"kind": "give_don", "target": LEAD_1["iid"], "don": -1})
-apply(FULL, 1, {"kind": "give_don", "target": LEAD_1["iid"], "don": PICKED_DON["iid"]})
-assert [d["iid"] for d in LEAD_1["attached_don"]] == [PICKED_DON["iid"]], "the named DON!! is the one given"
-core.check_invariants(FULL)
-# play-7: a watcher sees each turn phase step about to run, in CR 6 order, with the events so far
-WATCHED: list[tuple[str, int]] = []
-STEP_WATCHERS.append(lambda state, ev: WATCHED.append((state["phase"], len(ev))))
-try:
-    WATCH_EV = apply(FULL, 1, {"kind": "end_turn"})
-finally:
-    STEP_WATCHERS.pop()
-assert [p for p, _ in WATCHED][:9] == ["end", "end_b", "end_c", "end_d", "refresh", "refresh_b", "draw", "don",
-                                       "main_start"], WATCHED
-assert [n for _, n in WATCHED] == sorted(n for _, n in WATCHED) and WATCHED[-1][1] <= len(WATCH_EV), WATCHED
-assert not STEP_WATCHERS, "the self-check leaves no watcher behind"
-core.overlay(*CHECK_SAVED)
-print(f"engine2.game: self-check passed; first-legal games {[(g['winner'], g['reason'], g['turn']) for g in GAMES]}, "
-      f"illegal actions refused, fifth-Character trash (CR 3-7-6-1) is a rule trash, give_don names its DON!!; "
-      f"turn step watchers see {[p for p, _ in WATCHED]}")
+        WATCH_EV = apply(FULL, 1, {"kind": "end_turn"})
+    finally:
+        STEP_WATCHERS.pop()
+    assert [p for p, _ in WATCHED][:9] == ["end", "end_b", "end_c", "end_d", "refresh", "refresh_b", "draw", "don",
+                                           "main_start"], WATCHED
+    assert [n for _, n in WATCHED] == sorted(n for _, n in WATCHED) and WATCHED[-1][1] <= len(WATCH_EV), WATCHED
+    assert not STEP_WATCHERS, "the self-check leaves no watcher behind"
+    core.overlay(*CHECK_SAVED)
+    print(f"engine2.game: self-check passed; first-legal games {[(g['winner'], g['reason'], g['turn']) for g in GAMES]}, "
+          f"illegal actions refused, fifth-Character trash (CR 3-7-6-1) is a rule trash, give_don names its DON!!; "
+          f"turn step watchers see {[p for p, _ in WATCHED]}")

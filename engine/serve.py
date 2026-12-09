@@ -11,6 +11,7 @@ self-checks and any engine print go to stderr, so stdout holds replies and nothi
 import contextlib
 import io
 import json
+import os
 import random
 import re
 import socket
@@ -983,110 +984,111 @@ def ids_anywhere(node: object) -> set[int]:
 # Self-check: a scripted session through the line protocol, then serve stdin until it closes
 ###############
 
-CHECK = new_server()
-HELLO = ask(CHECK, {"id": "h", "op": "hello"})
-assert HELLO["id"] == "h" and HELLO["ok"] and "ST-01" in HELLO["result"]["decks"], HELLO
-assert ask(CHECK, {"id": 2, "op": "nope"})["error"]["code"] == "unknown_op"
-assert reply(CHECK, "{oops")["error"]["code"] == "bad_json"
-GAME = ask(CHECK, {"id": 3, "op": "start", "decks": ["ST-01", "ST-02"], "seats": ["human", "human"], "seed": 7,
-                   "allow_truth": True})["result"]["game"]
-MULL = ask(CHECK, {"id": 4, "op": "decision", "game": GAME, "seat": 1})["result"]
-assert MULL["kind"] == "mulligan" and [c["do"] for c in MULL["choices"]] == ["keep_hand", "redraw_hand"], MULL
-assert ask(CHECK, {"id": 5, "op": "act", "game": GAME, "seat": 2, "choice": 0})["error"]["code"] == "not_your_decision"
-assert ask(CHECK, {"id": 6, "op": "ai", "game": GAME})["error"]["code"] == "not_ai_seat"
-for CHECK_SEAT in (1, 2):
-    assert ask(CHECK, {"id": 7, "op": "act", "game": GAME, "seat": CHECK_SEAT, "answer": {"do": "keep_hand"}})["ok"]
-MAIN = ask(CHECK, {"id": 8, "op": "decision", "game": GAME, "seat": 1})["result"]
-TRIED = [ask(CHECK, {"id": 9, "op": "try", "game": GAME, "seat": 1, "choice": c["n"]})["result"]["accepted"]
-         for c in MAIN["choices"]]
-assert MAIN["kind"] == "main" and all(TRIED) and MAIN["choices"][-1]["do"] == "end_turn", MAIN
-assert ask(CHECK, {"id": 10, "op": "act", "game": GAME, "seat": 1, "choice": 0, "decision": 0})["error"]["code"] == (
-    "stale_decision")
-TRUTH = ask(CHECK, {"id": 11, "op": "truth", "game": GAME})["result"]["seats"]
-VIEW_1 = ask(CHECK, {"id": 12, "op": "view", "game": GAME, "seat": 1})["result"]
-HIDDEN_FROM_1 = {c["id"] for c in TRUTH[1]["hand"] + TRUTH[0]["deck"] + TRUTH[1]["deck"]
-                 + TRUTH[0]["life"] + TRUTH[1]["life"]}
-EVENTS_1 = ask(CHECK, {"id": 13, "op": "events", "game": GAME, "seat": 1, "since": 0})["result"]["events"]
-assert VIEW_1["opponent"]["hand"] is None and VIEW_1["opponent"]["hand_count"] == len(TRUTH[1]["hand"]) == 5
-assert not HIDDEN_FROM_1 & (ids_anywhere(VIEW_1) | ids_anywhere(EVENTS_1)), "seat 1 saw a hidden card's id"
-assert {c["id"] for c in VIEW_1["you"]["hand"]} == {c["id"] for c in TRUTH[0]["hand"]}
-assert EVENTS_1[0]["kind"] == "game_started" and any(e["kind"] == "turn_started" for e in EVENTS_1)
-END = ask(CHECK, {"id": 14, "op": "act", "game": GAME, "seat": 1, "answer": {"do": "end_turn"}})["result"]
-assert any(e["kind"] == "card_moved" and e["to"] == "hand" and e["card"] is None and e["seat"] == 2
-           for e in END["events"]), "seat 2's draw shows seat 1 no card"
-AI_GAME = ask(CHECK, {"id": 15, "op": "start", "seats": ["ai", "ai"], "seed": 11})["result"]["game"]
-AI_RUN = ask(CHECK, {"id": 16, "op": "ai", "game": AI_GAME, "repeat": True, "level": "fast"})["result"]
-AI_OVER = ask(CHECK, {"id": 17, "op": "decision", "game": AI_GAME, "seat": 2})["result"]
-assert AI_RUN["game_over"] and AI_OVER["kind"] == "game_over" and AI_OVER["result"]["winner"] in (0, 1, 2), AI_OVER
-assert ask(CHECK, {"id": 18, "op": "truth", "game": AI_GAME})["error"]["code"] == "truth_not_allowed"
-CARDS_ST01 = ask(CHECK, {"id": 19, "op": "cards", "deck": "ST-01"})["result"]["cards"]
-assert len(CARDS_ST01) == 17 and all(c["name"] for c in CARDS_ST01)
-ALL_CARDS = ask(CHECK, {"id": 20, "op": "card_list"})["result"]["cards"]
-assert len(ALL_CARDS) == HELLO["result"]["cards"] and sum(c["banned"] for c in ALL_CARDS) == len(BANNED) > 0
-assert [c["number"] for c in ALL_CARDS if c["copy_limit"] is None][:1] == ["OP01-075"], "any-number cards"
-ST01 = core.DECKS["ST-01"]
-DECK_CHECKS = {
-    "legal": {"deck": "ST-01"},
-    "size": {"deck": {"leader": ST01["leader"], "cards": ST01["cards"][:-1]}},
-    "leader": {"deck": {"leader": None, "cards": ST01["cards"]}},
-    "color": {"deck": {"leader": "ST02-001", "cards": ST01["cards"]}},
-    "copies": {"deck": {"leader": ST01["leader"], "cards": [["ST01-002", 6], *ST01["cards"][2:], ["ST01-003", 2]]}},
-    "any": {"deck": {"leader": "OP01-060", "cards": [["OP01-075", 50]]}},
-    "banned": {"deck": {"leader": ST01["leader"], "cards": [["OP02-024", 2], *ST01["cards"][:-1]]}},
-    "leader_rule": {"deck": {"leader": "OP12-001", "cards": ST01["cards"]}},
-    "category": {"deck": {"leader": ST01["leader"], "cards": [["ST01-001", 2], *ST01["cards"][:-1]]}},
-}
-CHECKED = {k: ask(CHECK, {"id": 21, "op": "check_deck", **v})["result"] for k, v in DECK_CHECKS.items()}
-CODES = {k: sorted(p["code"] for p in v["problems"]) for k, v in CHECKED.items()}
-assert CHECKED["legal"]["legal"] and CHECKED["legal"]["size"] == 50 and CHECKED["legal"]["don"] == 10, CHECKED["legal"]
-assert CODES == {"legal": [], "size": ["size"], "leader": ["leader"], "color": ["color"], "copies": ["copies"],
-                 "any": [], "banned": ["banned"], "leader_rule": ["leader_rule"], "category": ["category"]}, CODES
-assert CHECKED["leader_rule"]["problems"][0]["cards"] == ["ST01-012"], CHECKED["leader_rule"]
-assert not [n for n in (c["number"] for c in ALL_CARDS if c["category"] == "leader")
-            if any(r["bad"] is None for r in leader_deck_rules(n))], "a Leader deck rule the check cannot read"
-assert ask(CHECK, {"id": 22, "op": "start", "decks": [DECK_CHECKS["size"]["deck"], "ST-02"], "check_decks": True}
-           )["error"]["code"] == "illegal_deck"
-MODES = [mode_texts("OP06-093#1", 2), mode_texts("ST07-010#1", 2), mode_texts("OP05-096#2", 2), mode_texts(None, 2)]
-assert MODES[0] and MODES[0][0] == "Your opponent trashes 1 card from their hand." and len(MODES[0]) == 2, MODES
-assert MODES[1] and MODES[1][0].startswith("Trash 1 card") and MODES[2] is None and MODES[3] is None, MODES
-NET, HEARD, SEEN = new_server(), [], []
-HOST = sink_for(lambda text: HEARD.append(json.loads(text)), "host")
-NET["sinks"].append(HOST)
-TABLE = asks(NET, HOST, HEARD, {"id": 40, "op": "open_table", "name": "Host", "deck": "ST-01", "port": 0,
-                                "local": True})["result"]
-assert TABLE["open"] and TABLE["guest"] is None and TABLE["port"] > 0 and TABLE["host"]["leader"] == "ST01-001", TABLE
-GUEST = socket.create_connection(("127.0.0.1", TABLE["port"]), timeout=5)
-GUEST_LINES = GUEST.makefile("r", encoding="utf-8")
-assert wire(GUEST, GUEST_LINES, SEEN, {"id": 41, "op": "start"})["error"]["code"] == "not_allowed"
-SAT = wire(GUEST, GUEST_LINES, SEEN, {"id": 42, "op": "sit", "name": "Guest", "deck": "ST-02"})["result"]
-assert SAT["seat"] == GUEST_SEAT and SAT["guest"] == {"name": "Guest", "leader": "ST02-001", "connected": True}, SAT
-assert any(m.get("notify") == "table" and m["table"]["guest"]["name"] == "Guest" for m in HEARD), HEARD
-with socket.create_connection(("127.0.0.1", TABLE["port"]), timeout=5) as SECOND:
-    assert wire(SECOND, SECOND.makefile("r", encoding="utf-8"), [], {"id": 43, "op": "sit", "deck": "ST-01"}
-                )["error"]["code"] == "not_allowed", "a second guest sat down"
-BEGAN = asks(NET, HOST, HEARD, {"id": 44, "op": "start_table", "seed": 7, "first": 1})["result"]
-NET_GAME = BEGAN["game"]
-assert wire(GUEST, GUEST_LINES, SEEN, {"id": 45, "op": "decision", "game": NET_GAME, "seat": 1}
-            )["error"]["code"] == "not_allowed"
-assert [m["notify"] for m in SEEN if "notify" in m] == ["started", "changed"], SEEN
-assert wire(GUEST, GUEST_LINES, SEEN, {"id": 46, "op": "truth", "game": NET_GAME})["error"]["code"] == "not_allowed"
-assert asks(NET, HOST, HEARD, {"id": 47, "op": "act", "game": NET_GAME, "seat": 1, "answer": {"do": "keep_hand"}})["ok"]
-KEPT = wire(GUEST, GUEST_LINES, SEEN, {"id": 48, "op": "act", "game": NET_GAME, "seat": GUEST_SEAT,
-                                       "answer": {"do": "keep_hand"}})
-assert KEPT["ok"] and any(m.get("notify") == "changed" and m["seq"] == KEPT["result"]["seq"] for m in HEARD), KEPT
-assert sum(m.get("notify") == "changed" for m in SEEN) == 2, "the guest was not told of the host's move"
-GUEST_VIEW = wire(GUEST, GUEST_LINES, SEEN, {"id": 49, "op": "view", "game": NET_GAME, "seat": GUEST_SEAT})["result"]
-assert GUEST_VIEW["seat"] == GUEST_SEAT and GUEST_VIEW["opponent"]["hand"] is None, GUEST_VIEW
-assert len(GUEST_VIEW["you"]["hand"]) == 5, GUEST_VIEW["you"]
-assert asks(NET, HOST, HEARD, {"id": 50, "op": "close_table"})["result"] == {"open": False}
-assert json.loads(GUEST_LINES.readline()) == {"notify": "table", "table": {"open": False}}
-assert GUEST_LINES.readline() == "" and NET["table"] is None and not NET["games"], "the table did not close"
-GUEST.close()
-print(f"serve: self-check passed; protocol {PROTOCOL_VERSION}, {HELLO['result']['cards']} cards; seat 1 main "
-      f"decision {len(MAIN['choices'])} choices all accepted; {len(EVENTS_1)} events to seat 1 after the mulligans; "
-      f"fast AI game over in {AI_RUN['played']} decisions ({AI_RUN['seconds']} s), result {AI_OVER['result']}; "
-      f"a table on port {TABLE['port']}: one guest held to seat {GUEST_SEAT}, both sides told of each move",
-      file=sys.stderr)
+if os.environ.get("GRANDLINE_SKIP_CHECKS") != "1":
+    CHECK = new_server()
+    HELLO = ask(CHECK, {"id": "h", "op": "hello"})
+    assert HELLO["id"] == "h" and HELLO["ok"] and "ST-01" in HELLO["result"]["decks"], HELLO
+    assert ask(CHECK, {"id": 2, "op": "nope"})["error"]["code"] == "unknown_op"
+    assert reply(CHECK, "{oops")["error"]["code"] == "bad_json"
+    GAME = ask(CHECK, {"id": 3, "op": "start", "decks": ["ST-01", "ST-02"], "seats": ["human", "human"], "seed": 7,
+                       "allow_truth": True})["result"]["game"]
+    MULL = ask(CHECK, {"id": 4, "op": "decision", "game": GAME, "seat": 1})["result"]
+    assert MULL["kind"] == "mulligan" and [c["do"] for c in MULL["choices"]] == ["keep_hand", "redraw_hand"], MULL
+    assert ask(CHECK, {"id": 5, "op": "act", "game": GAME, "seat": 2, "choice": 0})["error"]["code"] == "not_your_decision"
+    assert ask(CHECK, {"id": 6, "op": "ai", "game": GAME})["error"]["code"] == "not_ai_seat"
+    for CHECK_SEAT in (1, 2):
+        assert ask(CHECK, {"id": 7, "op": "act", "game": GAME, "seat": CHECK_SEAT, "answer": {"do": "keep_hand"}})["ok"]
+    MAIN = ask(CHECK, {"id": 8, "op": "decision", "game": GAME, "seat": 1})["result"]
+    TRIED = [ask(CHECK, {"id": 9, "op": "try", "game": GAME, "seat": 1, "choice": c["n"]})["result"]["accepted"]
+             for c in MAIN["choices"]]
+    assert MAIN["kind"] == "main" and all(TRIED) and MAIN["choices"][-1]["do"] == "end_turn", MAIN
+    assert ask(CHECK, {"id": 10, "op": "act", "game": GAME, "seat": 1, "choice": 0, "decision": 0})["error"]["code"] == (
+        "stale_decision")
+    TRUTH = ask(CHECK, {"id": 11, "op": "truth", "game": GAME})["result"]["seats"]
+    VIEW_1 = ask(CHECK, {"id": 12, "op": "view", "game": GAME, "seat": 1})["result"]
+    HIDDEN_FROM_1 = {c["id"] for c in TRUTH[1]["hand"] + TRUTH[0]["deck"] + TRUTH[1]["deck"]
+                     + TRUTH[0]["life"] + TRUTH[1]["life"]}
+    EVENTS_1 = ask(CHECK, {"id": 13, "op": "events", "game": GAME, "seat": 1, "since": 0})["result"]["events"]
+    assert VIEW_1["opponent"]["hand"] is None and VIEW_1["opponent"]["hand_count"] == len(TRUTH[1]["hand"]) == 5
+    assert not HIDDEN_FROM_1 & (ids_anywhere(VIEW_1) | ids_anywhere(EVENTS_1)), "seat 1 saw a hidden card's id"
+    assert {c["id"] for c in VIEW_1["you"]["hand"]} == {c["id"] for c in TRUTH[0]["hand"]}
+    assert EVENTS_1[0]["kind"] == "game_started" and any(e["kind"] == "turn_started" for e in EVENTS_1)
+    END = ask(CHECK, {"id": 14, "op": "act", "game": GAME, "seat": 1, "answer": {"do": "end_turn"}})["result"]
+    assert any(e["kind"] == "card_moved" and e["to"] == "hand" and e["card"] is None and e["seat"] == 2
+               for e in END["events"]), "seat 2's draw shows seat 1 no card"
+    AI_GAME = ask(CHECK, {"id": 15, "op": "start", "seats": ["ai", "ai"], "seed": 11})["result"]["game"]
+    AI_RUN = ask(CHECK, {"id": 16, "op": "ai", "game": AI_GAME, "repeat": True, "level": "fast"})["result"]
+    AI_OVER = ask(CHECK, {"id": 17, "op": "decision", "game": AI_GAME, "seat": 2})["result"]
+    assert AI_RUN["game_over"] and AI_OVER["kind"] == "game_over" and AI_OVER["result"]["winner"] in (0, 1, 2), AI_OVER
+    assert ask(CHECK, {"id": 18, "op": "truth", "game": AI_GAME})["error"]["code"] == "truth_not_allowed"
+    CARDS_ST01 = ask(CHECK, {"id": 19, "op": "cards", "deck": "ST-01"})["result"]["cards"]
+    assert len(CARDS_ST01) == 17 and all(c["name"] for c in CARDS_ST01)
+    ALL_CARDS = ask(CHECK, {"id": 20, "op": "card_list"})["result"]["cards"]
+    assert len(ALL_CARDS) == HELLO["result"]["cards"] and sum(c["banned"] for c in ALL_CARDS) == len(BANNED) > 0
+    assert [c["number"] for c in ALL_CARDS if c["copy_limit"] is None][:1] == ["OP01-075"], "any-number cards"
+    ST01 = core.DECKS["ST-01"]
+    DECK_CHECKS = {
+        "legal": {"deck": "ST-01"},
+        "size": {"deck": {"leader": ST01["leader"], "cards": ST01["cards"][:-1]}},
+        "leader": {"deck": {"leader": None, "cards": ST01["cards"]}},
+        "color": {"deck": {"leader": "ST02-001", "cards": ST01["cards"]}},
+        "copies": {"deck": {"leader": ST01["leader"], "cards": [["ST01-002", 6], *ST01["cards"][2:], ["ST01-003", 2]]}},
+        "any": {"deck": {"leader": "OP01-060", "cards": [["OP01-075", 50]]}},
+        "banned": {"deck": {"leader": ST01["leader"], "cards": [["OP02-024", 2], *ST01["cards"][:-1]]}},
+        "leader_rule": {"deck": {"leader": "OP12-001", "cards": ST01["cards"]}},
+        "category": {"deck": {"leader": ST01["leader"], "cards": [["ST01-001", 2], *ST01["cards"][:-1]]}},
+    }
+    CHECKED = {k: ask(CHECK, {"id": 21, "op": "check_deck", **v})["result"] for k, v in DECK_CHECKS.items()}
+    CODES = {k: sorted(p["code"] for p in v["problems"]) for k, v in CHECKED.items()}
+    assert CHECKED["legal"]["legal"] and CHECKED["legal"]["size"] == 50 and CHECKED["legal"]["don"] == 10, CHECKED["legal"]
+    assert CODES == {"legal": [], "size": ["size"], "leader": ["leader"], "color": ["color"], "copies": ["copies"],
+                     "any": [], "banned": ["banned"], "leader_rule": ["leader_rule"], "category": ["category"]}, CODES
+    assert CHECKED["leader_rule"]["problems"][0]["cards"] == ["ST01-012"], CHECKED["leader_rule"]
+    assert not [n for n in (c["number"] for c in ALL_CARDS if c["category"] == "leader")
+                if any(r["bad"] is None for r in leader_deck_rules(n))], "a Leader deck rule the check cannot read"
+    assert ask(CHECK, {"id": 22, "op": "start", "decks": [DECK_CHECKS["size"]["deck"], "ST-02"], "check_decks": True}
+               )["error"]["code"] == "illegal_deck"
+    MODES = [mode_texts("OP06-093#1", 2), mode_texts("ST07-010#1", 2), mode_texts("OP05-096#2", 2), mode_texts(None, 2)]
+    assert MODES[0] and MODES[0][0] == "Your opponent trashes 1 card from their hand." and len(MODES[0]) == 2, MODES
+    assert MODES[1] and MODES[1][0].startswith("Trash 1 card") and MODES[2] is None and MODES[3] is None, MODES
+    NET, HEARD, SEEN = new_server(), [], []
+    HOST = sink_for(lambda text: HEARD.append(json.loads(text)), "host")
+    NET["sinks"].append(HOST)
+    TABLE = asks(NET, HOST, HEARD, {"id": 40, "op": "open_table", "name": "Host", "deck": "ST-01", "port": 0,
+                                    "local": True})["result"]
+    assert TABLE["open"] and TABLE["guest"] is None and TABLE["port"] > 0 and TABLE["host"]["leader"] == "ST01-001", TABLE
+    GUEST = socket.create_connection(("127.0.0.1", TABLE["port"]), timeout=5)
+    GUEST_LINES = GUEST.makefile("r", encoding="utf-8")
+    assert wire(GUEST, GUEST_LINES, SEEN, {"id": 41, "op": "start"})["error"]["code"] == "not_allowed"
+    SAT = wire(GUEST, GUEST_LINES, SEEN, {"id": 42, "op": "sit", "name": "Guest", "deck": "ST-02"})["result"]
+    assert SAT["seat"] == GUEST_SEAT and SAT["guest"] == {"name": "Guest", "leader": "ST02-001", "connected": True}, SAT
+    assert any(m.get("notify") == "table" and m["table"]["guest"]["name"] == "Guest" for m in HEARD), HEARD
+    with socket.create_connection(("127.0.0.1", TABLE["port"]), timeout=5) as SECOND:
+        assert wire(SECOND, SECOND.makefile("r", encoding="utf-8"), [], {"id": 43, "op": "sit", "deck": "ST-01"}
+                    )["error"]["code"] == "not_allowed", "a second guest sat down"
+    BEGAN = asks(NET, HOST, HEARD, {"id": 44, "op": "start_table", "seed": 7, "first": 1})["result"]
+    NET_GAME = BEGAN["game"]
+    assert wire(GUEST, GUEST_LINES, SEEN, {"id": 45, "op": "decision", "game": NET_GAME, "seat": 1}
+                )["error"]["code"] == "not_allowed"
+    assert [m["notify"] for m in SEEN if "notify" in m] == ["started", "changed"], SEEN
+    assert wire(GUEST, GUEST_LINES, SEEN, {"id": 46, "op": "truth", "game": NET_GAME})["error"]["code"] == "not_allowed"
+    assert asks(NET, HOST, HEARD, {"id": 47, "op": "act", "game": NET_GAME, "seat": 1, "answer": {"do": "keep_hand"}})["ok"]
+    KEPT = wire(GUEST, GUEST_LINES, SEEN, {"id": 48, "op": "act", "game": NET_GAME, "seat": GUEST_SEAT,
+                                           "answer": {"do": "keep_hand"}})
+    assert KEPT["ok"] and any(m.get("notify") == "changed" and m["seq"] == KEPT["result"]["seq"] for m in HEARD), KEPT
+    assert sum(m.get("notify") == "changed" for m in SEEN) == 2, "the guest was not told of the host's move"
+    GUEST_VIEW = wire(GUEST, GUEST_LINES, SEEN, {"id": 49, "op": "view", "game": NET_GAME, "seat": GUEST_SEAT})["result"]
+    assert GUEST_VIEW["seat"] == GUEST_SEAT and GUEST_VIEW["opponent"]["hand"] is None, GUEST_VIEW
+    assert len(GUEST_VIEW["you"]["hand"]) == 5, GUEST_VIEW["you"]
+    assert asks(NET, HOST, HEARD, {"id": 50, "op": "close_table"})["result"] == {"open": False}
+    assert json.loads(GUEST_LINES.readline()) == {"notify": "table", "table": {"open": False}}
+    assert GUEST_LINES.readline() == "" and NET["table"] is None and not NET["games"], "the table did not close"
+    GUEST.close()
+    print(f"serve: self-check passed; protocol {PROTOCOL_VERSION}, {HELLO['result']['cards']} cards; seat 1 main "
+          f"decision {len(MAIN['choices'])} choices all accepted; {len(EVENTS_1)} events to seat 1 after the mulligans; "
+          f"fast AI game over in {AI_RUN['played']} decisions ({AI_RUN['seconds']} s), result {AI_OVER['result']}; "
+          f"a table on port {TABLE['port']}: one guest held to seat {GUEST_SEAT}, both sides told of each move",
+          file=sys.stderr)
 with contextlib.redirect_stdout(sys.stderr):
     SERVED = serve(new_server(), sys.stdin, REPLY_OUT)
 print(f"serve: stdin closed after {SERVED} requests", file=sys.stderr)

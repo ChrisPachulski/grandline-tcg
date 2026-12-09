@@ -12,6 +12,7 @@ follows D9 through LIMITS. It never reads a card number.
 import itertools
 import json
 import math
+import os
 import random
 import statistics
 import sys
@@ -545,9 +546,6 @@ def ai_choose(state: dict, seat: int, limits: dict | None = None) -> dict:
 # Self-check: evaluator symmetry, D8 sampling, counter and block solver, a timed main decision, one AI game
 ###############
 
-CHECK_SAVED = core.overlay(*core.SELF_CHECK)  # cards as the checks were written against them (D38), restored after
-
-
 def match(deck: str, hand_2: list[str], chars_2: list[str], life_2: int, don_1: int = 1, don_2: int = 0) -> dict:
     """ST-01 with don_1 DON!! attacks deck's Leader on turn 3; seat 2 has hand_2, chars_2, life_2 Life, don_2 DON!!."""
     (deck_1, leader_1), (deck_2, leader_2) = core.deck_list("ST-01"), core.deck_list(deck)
@@ -592,69 +590,71 @@ def ai_game(seed: int, limits: dict) -> tuple[dict, dict, set[str]]:
     return state, mid, kinds
 
 
-(DECK_1, LEADER_1), (DECK_2, LEADER_2) = core.deck_list("ST-01"), core.deck_list("ST-01")
-MIRROR = game.new_game(DECK_1, DECK_2, LEADER_1, LEADER_2, 1)
-assert evaluate(MIRROR, 1) == -evaluate(MIRROR, 2), "the evaluator is antisymmetric"
-SAMPLE = determinize(MIRROR, 1)
-assert core.player(SAMPLE, 1)["hand"] == core.player(MIRROR, 1)["hand"], "the AI keeps its own hand"
-assert [c["iid"] for c in core.player(SAMPLE, 2)["hand"]] == [c["iid"] for c in core.player(MIRROR, 2)["hand"]]
-assert sorted(c["num"] for z in ("hand", "deck", "life") for c in core.player(SAMPLE, 2)[z]) == sorted(
-    c["num"] for z in ("hand", "deck", "life") for c in core.player(MIRROR, 2)[z]), "the hidden multiset is kept"
-assert core.player(SAMPLE, 2)["hand"] != core.player(MIRROR, 2)["hand"], "the opponent's hand is resampled"
-core.check_invariants(SAMPLE)
-CALM, CALM_FAST = {**LIMITS, **NO_RUSH}, {**FAST, **NO_RUSH}
-END, MID, KINDS = ai_game(SELF_CHECK_SEED, CALM_FAST)
-assert {"mulligan", "first_player", "main", "counter"} <= KINDS, f"decision kinds seen {KINDS}"
-SHUFFLED = copy_state(MID)
-HIDDEN = [c for z in ("hand", "deck", "life") for c in core.player(SHUFFLED, core.other(MID["active"]))[z]
-          if not c["face_up"]]
-for CARD, NUM in zip(HIDDEN, reversed([c["num"] for c in HIDDEN])):
-    CARD["num"] = NUM
-assert SHUFFLED != MID and determinize(SHUFFLED, MID["active"], 1) == determinize(MID, MID["active"], 1), "D8"
-assert ai_choose(SHUFFLED, MID["active"], CALM_FAST) == ai_choose(MID, MID["active"], CALM_FAST), "D8: one decision"
-BEFORE, STARTED, CPU_STARTED = copy_state(MID), time.perf_counter(), time.process_time()
-MAIN_ACT = ai_choose(MID, MID["active"])
-MAIN_SECONDS, MAIN_CPU = time.perf_counter() - STARTED, time.process_time() - CPU_STARTED
-# D9's think time is held by ai_choose's own deadlines; the check is on the work done (CPU seconds): the wall clock
-# of an import on a busy machine says nothing about the code
-assert game.is_legal(MID, MID["active"], MAIN_ACT) and MAIN_CPU < 2.0, f"{MAIN_ACT} in {MAIN_CPU:.2f} CPU s"
-assert MID == BEFORE, "the AI reads the state it is given and never writes it"
-CUT, CUT_SEAT = copy_state(MID), MID["active"]  # a 'the next time you play' price cut (game.apply: core.play_cost)
-CHEAP = min((c for c in core.player(CUT, CUT_SEAT)["hand"]
-             if core.category(c) == "character" and (core.info(c["num"])["cost"] or 0) >= 1),
-            key=lambda c: core.info(c["num"])["cost"])
-core.add_don(CUT, [], CUT_SEAT, core.cost_at(CUT, CUT_SEAT, "hand", CHEAP), False)
-core.push_frame(CUT, CUT_SEAT, core.player(CUT, CUT_SEAT)["leader"][0], steps=[
-    {"op": "next_play_cost", "target": {"side": "you", "zone": "hand", "names": core.names_of(CHEAP["num"])},
-     "amount": -1, "until": "this_turn"}])
-game.advance(CUT, [])
-assert core.play_cost(CUT, CUT_SEAT, "hand", CHEAP) < core.cost_at(CUT, CUT_SEAT, "hand", CHEAP) <= core.zone_count(
-    CUT, CUT_SEAT, "don_active"), "the cut lowers the price and the full cost is payable"
-CUT_SIM = copy_state(CUT)
-sim_apply(CUT_SIM, CUT_SEAT, {"kind": "play", "iid": CHEAP["iid"], "from_zone": "hand"})
-game.apply(CUT, CUT_SEAT, {"kind": "play", "iid": CHEAP["iid"], "from_zone": "hand"})
-assert CUT_SIM == CUT, "sim_apply pays the cut price, as game.apply does"
-PEEK, OPP = copy_state(MID), core.other(MID["active"])
-SECRET = next(c for c in core.player(PEEK, OPP)["life"] if not c["face_up"])
-LOOK = core.push_frame(PEEK, OPP, core.player(PEEK, OPP)["leader"][0], steps=[])  # the opponent's private look
-LOOK.update(looked=[SECRET["iid"]], vars={"pick": [SECRET["iid"]]}, last={"it": [SECRET["iid"]], "revealed": []})
-SWAP = copy_state(PEEK)
-TWIN = next(c for z in ("life", "deck") for c in core.player(SWAP, OPP)[z]
-            if not c["face_up"] and c["num"] != SECRET["num"])
-SWAP_SECRET = core.find(SWAP, SECRET["iid"])[2]
-SWAP_SECRET["num"], TWIN["num"] = TWIN["num"], SWAP_SECRET["num"]
-assert determinize(SWAP, MID["active"]) == determinize(PEEK, MID["active"]), "D8: the opponent's look stays secret"
-COUNTER = match("ST-02", ["ST02-008", "ST02-002", "ST02-012"], [], 0)
-assert game.pending(COUNTER)["kind"] == "counter"
-COUNTER_ACT = ai_choose(COUNTER, 2, CALM)
-assert core.find(COUNTER, COUNTER_ACT.get("iid", 0))[2]["num"] == "ST02-008", f"one 2000 Counter saves: {COUNTER_ACT}"
-EVENTS = match("ST-01", ["ST01-014", "ST01-014"], [], 0, 4, 2)  # 9000 against 5000: one +3000 Guard Point falls short
-while game.pending(EVENTS)["seat"] == 2:
-    game.apply(EVENTS, 2, ai_choose(EVENTS, 2, CALM))
-assert EVENTS["phase"] != "game_over" and not core.player(EVENTS, 2)["hand"], "two Counter Events save the Leader"
-BLOCK = match("ST-02", [], ["ST02-004"], 0)
-assert game.pending(BLOCK)["kind"] == "block" and ai_choose(BLOCK, 2, CALM)["kind"] == "block", "a block saves"
-core.overlay(*CHECK_SAVED)
-print(f"engine2.ai: self-check passed; AI game {(END['winner'], END['reason'], END['turn'])}, kinds {sorted(KINDS)}; "
-      f"turn-5 main decision {MAIN_ACT['kind']} in {MAIN_SECONDS:.2f} s; counter (two Events too) and block solver "
-      f"save the Leader; the opponent's private look stays secret; a price cut is simulated as played")
+if os.environ.get("GRANDLINE_SKIP_CHECKS") != "1":
+    CHECK_SAVED = core.overlay(*core.SELF_CHECK)  # cards as the checks were written against them (D38), restored after
+    (DECK_1, LEADER_1), (DECK_2, LEADER_2) = core.deck_list("ST-01"), core.deck_list("ST-01")
+    MIRROR = game.new_game(DECK_1, DECK_2, LEADER_1, LEADER_2, 1)
+    assert evaluate(MIRROR, 1) == -evaluate(MIRROR, 2), "the evaluator is antisymmetric"
+    SAMPLE = determinize(MIRROR, 1)
+    assert core.player(SAMPLE, 1)["hand"] == core.player(MIRROR, 1)["hand"], "the AI keeps its own hand"
+    assert [c["iid"] for c in core.player(SAMPLE, 2)["hand"]] == [c["iid"] for c in core.player(MIRROR, 2)["hand"]]
+    assert sorted(c["num"] for z in ("hand", "deck", "life") for c in core.player(SAMPLE, 2)[z]) == sorted(
+        c["num"] for z in ("hand", "deck", "life") for c in core.player(MIRROR, 2)[z]), "the hidden multiset is kept"
+    assert core.player(SAMPLE, 2)["hand"] != core.player(MIRROR, 2)["hand"], "the opponent's hand is resampled"
+    core.check_invariants(SAMPLE)
+    CALM, CALM_FAST = {**LIMITS, **NO_RUSH}, {**FAST, **NO_RUSH}
+    END, MID, KINDS = ai_game(SELF_CHECK_SEED, CALM_FAST)
+    assert {"mulligan", "first_player", "main", "counter"} <= KINDS, f"decision kinds seen {KINDS}"
+    SHUFFLED = copy_state(MID)
+    HIDDEN = [c for z in ("hand", "deck", "life") for c in core.player(SHUFFLED, core.other(MID["active"]))[z]
+              if not c["face_up"]]
+    for CARD, NUM in zip(HIDDEN, reversed([c["num"] for c in HIDDEN])):
+        CARD["num"] = NUM
+    assert SHUFFLED != MID and determinize(SHUFFLED, MID["active"], 1) == determinize(MID, MID["active"], 1), "D8"
+    assert ai_choose(SHUFFLED, MID["active"], CALM_FAST) == ai_choose(MID, MID["active"], CALM_FAST), "D8: one decision"
+    BEFORE, STARTED, CPU_STARTED = copy_state(MID), time.perf_counter(), time.process_time()
+    MAIN_ACT = ai_choose(MID, MID["active"])
+    MAIN_SECONDS, MAIN_CPU = time.perf_counter() - STARTED, time.process_time() - CPU_STARTED
+    # D9's think time is held by ai_choose's own deadlines; the check is on the work done (CPU seconds): the wall clock
+    # of an import on a busy machine says nothing about the code
+    assert game.is_legal(MID, MID["active"], MAIN_ACT) and MAIN_CPU < 2.0, f"{MAIN_ACT} in {MAIN_CPU:.2f} CPU s"
+    assert MID == BEFORE, "the AI reads the state it is given and never writes it"
+    CUT, CUT_SEAT = copy_state(MID), MID["active"]  # a 'the next time you play' price cut (game.apply: core.play_cost)
+    CHEAP = min((c for c in core.player(CUT, CUT_SEAT)["hand"]
+                 if core.category(c) == "character" and (core.info(c["num"])["cost"] or 0) >= 1),
+                key=lambda c: core.info(c["num"])["cost"])
+    core.add_don(CUT, [], CUT_SEAT, core.cost_at(CUT, CUT_SEAT, "hand", CHEAP), False)
+    core.push_frame(CUT, CUT_SEAT, core.player(CUT, CUT_SEAT)["leader"][0], steps=[
+        {"op": "next_play_cost", "target": {"side": "you", "zone": "hand", "names": core.names_of(CHEAP["num"])},
+         "amount": -1, "until": "this_turn"}])
+    game.advance(CUT, [])
+    assert core.play_cost(CUT, CUT_SEAT, "hand", CHEAP) < core.cost_at(CUT, CUT_SEAT, "hand", CHEAP) <= core.zone_count(
+        CUT, CUT_SEAT, "don_active"), "the cut lowers the price and the full cost is payable"
+    CUT_SIM = copy_state(CUT)
+    sim_apply(CUT_SIM, CUT_SEAT, {"kind": "play", "iid": CHEAP["iid"], "from_zone": "hand"})
+    game.apply(CUT, CUT_SEAT, {"kind": "play", "iid": CHEAP["iid"], "from_zone": "hand"})
+    assert CUT_SIM == CUT, "sim_apply pays the cut price, as game.apply does"
+    PEEK, OPP = copy_state(MID), core.other(MID["active"])
+    SECRET = next(c for c in core.player(PEEK, OPP)["life"] if not c["face_up"])
+    LOOK = core.push_frame(PEEK, OPP, core.player(PEEK, OPP)["leader"][0], steps=[])  # the opponent's private look
+    LOOK.update(looked=[SECRET["iid"]], vars={"pick": [SECRET["iid"]]}, last={"it": [SECRET["iid"]], "revealed": []})
+    SWAP = copy_state(PEEK)
+    TWIN = next(c for z in ("life", "deck") for c in core.player(SWAP, OPP)[z]
+                if not c["face_up"] and c["num"] != SECRET["num"])
+    SWAP_SECRET = core.find(SWAP, SECRET["iid"])[2]
+    SWAP_SECRET["num"], TWIN["num"] = TWIN["num"], SWAP_SECRET["num"]
+    assert determinize(SWAP, MID["active"]) == determinize(PEEK, MID["active"]), "D8: the opponent's look stays secret"
+    COUNTER = match("ST-02", ["ST02-008", "ST02-002", "ST02-012"], [], 0)
+    assert game.pending(COUNTER)["kind"] == "counter"
+    COUNTER_ACT = ai_choose(COUNTER, 2, CALM)
+    assert core.find(COUNTER, COUNTER_ACT.get("iid", 0))[2]["num"] == "ST02-008", f"one 2000 Counter saves: {COUNTER_ACT}"
+    EVENTS = match("ST-01", ["ST01-014", "ST01-014"], [], 0, 4, 2)  # 9000 against 5000: one +3000 Guard Point falls short
+    while game.pending(EVENTS)["seat"] == 2:
+        game.apply(EVENTS, 2, ai_choose(EVENTS, 2, CALM))
+    assert EVENTS["phase"] != "game_over" and not core.player(EVENTS, 2)["hand"], "two Counter Events save the Leader"
+    BLOCK = match("ST-02", [], ["ST02-004"], 0)
+    assert game.pending(BLOCK)["kind"] == "block" and ai_choose(BLOCK, 2, CALM)["kind"] == "block", "a block saves"
+    core.overlay(*CHECK_SAVED)
+    print(f"engine2.ai: self-check passed; AI game {(END['winner'], END['reason'], END['turn'])}, kinds {sorted(KINDS)}; "
+          f"turn-5 main decision {MAIN_ACT['kind']} in {MAIN_SECONDS:.2f} s; counter (two Events too) and block solver "
+          f"save the Leader; the opponent's private look stays secret; a price cut is simulated as played")

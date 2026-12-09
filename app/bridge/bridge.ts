@@ -19,8 +19,10 @@ const arg = (name: string, fallback: string): string => {
   return i >= 0 && process.argv[i + 1] ? process.argv[i + 1] : fallback;
 };
 const PORT = Number(arg("port", process.env.GRANDLINE_BRIDGE_PORT ?? "1430"));
+const PYTHONS = [join(homedir(), "anaconda3", "bin", "python3"), "/opt/homebrew/bin/python3", "/usr/local/bin/python3"];
+const DEFAULT_PYTHON = PYTHONS.find((p) => existsSync(p)) ?? PYTHONS[0];
 const SETTINGS = {
-  python: arg("python", process.env.GRANDLINE_PYTHON ?? join(homedir(), "anaconda3", "bin", "python3")),
+  python: arg("python", process.env.GRANDLINE_PYTHON ?? DEFAULT_PYTHON),
   engine: arg("engine", process.env.GRANDLINE_ENGINE ?? resolve(APP, "..", "engine", "serve.py")),
   cards: arg("cards", process.env.GRANDLINE_CARDS ?? join(homedir(), "grandline-game", "assets", "cards")),
 };
@@ -104,7 +106,10 @@ server.on("upgrade", (req, socket, head) => {
 
 function attach(ws: WebSocket): void {
   const log = join(LOGS, `serve-${++served}.log`);
-  const child = spawn(SETTINGS.python, [SETTINGS.engine], { stdio: ["pipe", "pipe", openSync(log, "w")] }) as unknown as ChildProcessWithoutNullStreams;
+  const child = spawn(SETTINGS.python, [SETTINGS.engine], {
+    stdio: ["pipe", "pipe", openSync(log, "w")],
+    env: { GRANDLINE_SKIP_CHECKS: "1", ...process.env },
+  }) as unknown as ChildProcessWithoutNullStreams;
   engines.add(child);
   const lines = createInterface({ input: child.stdout });
   lines.on("line", (line) => {

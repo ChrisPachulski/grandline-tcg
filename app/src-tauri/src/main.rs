@@ -94,11 +94,15 @@ fn spawn_engine(shell: &Shell, engine: &mut Engine) -> Result<(), String> {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
     let log = File::create(&shell.log_path).map_err(|e| e.to_string())?;
-    let mut child = Command::new(&settings.python)
-        .arg(&settings.engine)
+    let mut cmd = Command::new(&settings.python);
+    cmd.arg(&settings.engine)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::from(log))
+        .stderr(Stdio::from(log));
+    if std::env::var_os("GRANDLINE_SKIP_CHECKS").is_none() {
+        cmd.env("GRANDLINE_SKIP_CHECKS", "1");
+    }
+    let mut child = cmd
         .spawn()
         .map_err(|e| format!("could not start {} {}: {e}", settings.python, settings.engine))?;
     let stdout = child.stdout.take().ok_or("the engine has no stdout")?;

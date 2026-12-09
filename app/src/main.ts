@@ -102,7 +102,24 @@ async function main(): Promise<void> {
   await art.init();
   await store.load();
   if (store.problem) say(store.problem);
+  else say("Starting the rules engine...");
+  ui.startButton.disabled = true;
   shell.show("home");
+
+  // Start spawning the engine right away so Python loads in parallel with WebGPU and table setup.
+  let engineUp = false;
+  let closedEarly: string | null = null;
+  engine.onClose = (why) => {
+    engineUp = false;
+    ctx.engineUp = false;
+    closedEarly = why;
+    say("The engine stopped: " + why);
+    ui.startButton.disabled = true;
+  };
+  const engineBoot = engine.open().then(() => engine.hello()).then(
+    (hello) => ({ ok: true as const, hello }),
+    (error: unknown) => ({ ok: false as const, error }),
+  );
 
   const app = new Application();
   await app.init({
@@ -186,7 +203,6 @@ async function main(): Promise<void> {
     stateLog.push({ s, t: performance.now() });
     if (stateLog.length > 400) stateLog.splice(0, 200);
   };
-  let engineUp = false;
   engine.onClose = (why) => {
     engineUp = false;
     ctx.engineUp = false;
@@ -194,6 +210,7 @@ async function main(): Promise<void> {
     say("The engine stopped: " + why);
     ui.startButton.disabled = true;
   };
+  if (closedEarly !== null) game.state = "closed";
 
   // ---- the decision controls on the table ----
   game.presenter.onChange = (c) => {
@@ -344,12 +361,11 @@ async function main(): Promise<void> {
 
   // ---- the engine ----
   let warmed = false;
-  game.state = "booting";
-  say("Starting the rules engine (about 6 seconds)...");
-  ui.startButton.disabled = true;
+  if (game.state !== "closed") game.state = "booting";
   try {
-    await engine.open();
-    const hello = await engine.hello();
+    const booted = await engineBoot;
+    if (!booted.ok) throw booted.error;
+    const hello = booted.hello;
     engineUp = true;
     ctx.engineUp = true;
     game.state = "start";
@@ -370,7 +386,7 @@ async function main(): Promise<void> {
     table.warm(numbers);
     warmed = true;
   } catch (e) {
-    ui.status.textContent = "Could not start the engine: " + String(e instanceof Error ? e.message : e);
+    say("Could not start the engine: " + String(e instanceof Error ? e.message : e));
   }
 
   // ---- what the browser test reads: the state, the stats, and every control the screen offers ----

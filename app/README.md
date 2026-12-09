@@ -19,7 +19,7 @@ npm run tauri build -- --target x86_64-apple-darwin
 open "src-tauri/target/x86_64-apple-darwin/release/bundle/macos/Grandline.app"
 ```
 
-The app starts the engine when it opens (about 6 s of engine self-checks, shown on the start screen), and stops it
+The app starts the engine in parallel with UI setup when it opens (setting `GRANDLINE_SKIP_CHECKS=1` so boot takes under a second; running `engine/serve.py` directly still runs its full self-checks), and stops it
 when it quits (stdin closed, killed after 2 s if it lingers; also on Cmd-Q and closing the window). The engine's
 stderr goes to `~/Library/Logs/dev.grandline.client/engine.log`.
 
