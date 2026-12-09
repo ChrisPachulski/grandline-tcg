@@ -1,7 +1,7 @@
 // The world's palette and faces (DESIGN.md). Each colour is a material: two seas meet at the Red Line,
 // timber and pitch carry the rail and tags, sailcloth and parchment carry what is read, ink outlines
 // everything. Vermilion is paint and wax only: the primary plank, the Red Line, the red tack, a seal.
-export const HEX = {
+export const CSS = {
   ink: "#0f1b2d",                                                             // chart ink: outlines, text on pale
   foam: "#eef6f7",                                                            // sea foam: text on dark and red
   sail: "#efe3c6",                                                            // sailcloth: sheets
@@ -20,9 +20,8 @@ export const HEX = {
   driftwood: "#8c8578",
   brass: "#f6d48a",
 } as const;
-type Hex = typeof HEX;
-export const COLORS = Object.fromEntries(Object.entries(HEX).map(([k, v]) => [k, parseInt(v.slice(1), 16)])) as { [K in keyof Hex]: number };
-export const CSS = HEX;
+type Hex = typeof CSS;
+export const COLORS = Object.fromEntries(Object.entries(CSS).map(([k, v]) => [k, parseInt(v.slice(1), 16)])) as { [K in keyof Hex]: number };
 export const FONT = {
   name: '"Fondamento", serif',
   label: '"Stardos Stencil", serif',

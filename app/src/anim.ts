@@ -1,6 +1,6 @@
 // What happened, shown in order from the event list: each event gets a short motion on the table and
 // its line in the log; the table then settles on the engine's view. A click skips the rest.
-import { CARD, DON_CARD, areaAnchor, sideOf, lifeSlot, leaderPos, type Point } from "./layout";
+import { CARD, PILE, areaAnchor, sideOf, lifeSlot, leaderPos, type Point } from "./layout";
 import type { GameEvent, Seat, View } from "./protocol";
 import { layoutView, type Table, type Target } from "./table";
 import { PHASE_WORDS, eventWords, type Names } from "./words";
@@ -78,7 +78,7 @@ export class Animator {
         const from = t.pos(key) ?? areaAnchor(side, e.from);
         const to: Point & { rot?: number } = lands && fin ? { x: fin.x, y: fin.y, rot: fin.rot } : areaAnchor(side, e.to);
         const number = e.card?.number ?? null;
-        const shape = lands && fin ? fin : this.place(key, e.seat, e.to, number, to, e.to === "cost_area" || e.to === "don_deck" ? DON_CARD.w : CARD.w);
+        const shape = lands && fin ? fin : this.place(key, e.seat, e.to, number, to, e.to === "cost_area" || e.to === "don_deck" ? PILE.w : CARD.w);
         const temporary = !lands;
         const quick = QUICK_REASONS.has(e.reason);
         const flight = t.fly(key, { ...shape, face: number ? { kind: "face", number } : shape.face }, from, to, fast ? 0 : quick ? 220 : 300, temporary);

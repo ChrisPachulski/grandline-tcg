@@ -10,7 +10,7 @@ import {
 } from "pixi.js";
 import { PAD, type CardArt } from "./cards";
 import {
-  BACK_HAND, CARD, CELL, DON_CARD, G, GRID_W, GUTTER, MARGIN, PILE, charSlot, colLeft, costSlot,
+  BACK_HAND, CARD, CELL, G, GRID_W, GUTTER, MARGIN, PILE, charSlot, colLeft, costSlot,
   deckPos, donDeckPos, handLift, handPose, leaderPos, lifeSlot, oppFanW, resolvingPos, stagePos, trashPos, zones, type Point,
   type Side, type Zone,
 } from "./layout";
@@ -341,7 +341,7 @@ export function layoutView(v: View): Map<string, Target> {
       // Given DON!! lie under their card, hidden; the card's DON!! plate counts them.
       (c.don ?? []).forEach((d) => add({
         ...base, key: "c" + d, id: d, number: "DON", area: "given_don", seat, side, x: p.x, y: p.y, rot: 0,
-        w: DON_CARD.w * 0.8, z: z - 1, face: { kind: "face", number: "DON" },
+        w: PILE.w * 0.8, z: z - 1, face: { kind: "face", number: "DON" },
       }));
     };
     fieldCard(s.leader, "leader_area", leaderPos(side), 30);
@@ -349,12 +349,12 @@ export function layoutView(v: View): Map<string, Target> {
     s.stage_area.forEach((c, i) => fieldCard(c, "stage_area", stagePos(side, i), 30 + i));
     s.cost_area.forEach((d, i) => add({
       ...base, key: "c" + d.id, id: d.id, number: "DON", area: "cost_area", seat, side, ...costSlot(side, i, s.cost_area.length),
-      rot: d.rested ? RESTED : 0, w: DON_CARD.w, z: 20 + i, face: { kind: "face", number: "DON" },
+      rot: d.rested ? RESTED : 0, w: PILE.w, z: 20 + i, face: { kind: "face", number: "DON" },
     }));
     // Piles: one back for the deck, every trash card stacked with the newest on top.
     add({ ...base, key: `deck${seat}`, id: null, number: null, area: "deck", seat, side, ...deckPos(side), rot: 0, w: PILE.w, z: 12, face: { kind: "back" } });
     if (s.don_deck_count > 0) {
-      add({ ...base, key: `dondeck${seat}`, id: null, number: null, area: "don_deck", seat, side, ...donDeckPos(side), rot: 0, w: DON_CARD.w, z: 12, face: { kind: "donback" } });
+      add({ ...base, key: `dondeck${seat}`, id: null, number: null, area: "don_deck", seat, side, ...donDeckPos(side), rot: 0, w: PILE.w, z: 12, face: { kind: "donback" } });
     }
     s.trash.forEach((c, i) => add({
       ...base, key: "c" + c.id, id: c.id, number: c.number, area: "trash", seat, side, ...trashPos(side), rot: 0, w: PILE.w,
