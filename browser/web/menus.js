@@ -61,10 +61,10 @@ window.hub = (() => {
   const filters={owned:'',search:'',type:'',color:'',set:'',rarity:'',favorites:false,page:0};
   let catalog,route,index=0,lesson=0;
   const read=(key,fallback)=>{
-    try{return JSON.parse(localStorage.getItem('grandline.'+key))??fallback;}catch{return fallback;}
+    return localRecords.read('grandline.'+key,fallback);
   };
   function write(key,value) {
-    try {localStorage.setItem('grandline.'+key,JSON.stringify(value));return true;}
+    try {localRecords.write('grandline.'+key,value);return true;}
     catch {return false;}
   }
   const favorites=new Set(read('favorites',[]));
@@ -153,6 +153,7 @@ window.hub = (() => {
       '<button data-inspect="'+n+'"><small>Featured card · '+n+'</small>'+name(n)+'</button>'+
       '<button data-step="1" aria-label="Next">›</button></div>';
   }
+  let temporaryWarningShown=false;
   function home(){
     const current=harbor.profile?harbor.solo:!catalog.guest&&(match ? (!match.view.result && {turn:match.view.turn,you:match.view.you.leader.number}):read('current',null));
     app.innerHTML='<div class="landing">'+crew.badge()+'<div class="utilities">'+crew.packLink()+audioDeck.button()+link('guide')+link('settings')+
@@ -163,6 +164,10 @@ window.hub = (() => {
       (lobby.active()?'<a href="#lobby">'+icon('people')+'Resume battle</a>':link('lobby'))+link('decks')+link('collection')+link('voyage',voyage.badge())+link('history')+'</div></section><section id="showcase"></section></div>';
     carousel();
     if(catalog.desktop){
+      if(catalog.temporaryProfile&&!temporaryWarningShown){
+        temporaryWarningShown=true;
+        show('<h2 id="title">Temporary profile</h2><p>The usual Grandline port is busy. Your main profile is separate. This window cannot resume or save solo matches.</p><p>Return to the original window or quit and reopen Grandline when the port is free.</p>');
+      }
       // A covered WKWebView can pause animation frames indefinitely.
       const menu=document.querySelector('.destinations');
       if(menu?.offsetWidth && menu.querySelector('[data-solo]') && menu.querySelector('a[href="#lobby"]'))

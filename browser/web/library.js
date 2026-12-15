@@ -5,8 +5,7 @@ const decks = (() => {
   const perPage=36;
   const saved=()=>{
     if(harbor.profile)return Object.values(harbor.profile.decks).map(d=>structuredClone(d));
-    try { return JSON.parse(localStorage.getItem(key)) || []; }
-    catch { return []; }
+    return localRecords.read(key,[]);
   };
   const specs=()=>saved().filter(d=>d.legal);
   const card=n=>library.cards[n];
@@ -156,7 +155,7 @@ const decks = (() => {
     const index=sets.findIndex(d=>d.id===entry.id);
     if(index>=0) sets[index]=entry;
     else sets.push(entry);
-    try{localStorage.setItem(key,JSON.stringify(sets));}
+    try{localRecords.write(key,sets);}
     catch {$('#validation').textContent='Browser storage is unavailable. You can still play this deck.';return;}
     working.dirty=false;
     $('#base').innerHTML=sources();

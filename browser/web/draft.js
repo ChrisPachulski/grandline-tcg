@@ -4,9 +4,9 @@
 const draftRun=(()=>{
   const names={'OP-01':'Romance Dawn','OP-04':'Kingdoms of Intrigue'};
   const key=id=>'grandline.draft.'+id;
-  const read=id=>{if(harbor.profile)return structuredClone(harbor.profile.drafts?.[id]||null);try{return JSON.parse(localStorage.getItem(key(id)))}catch{return null}};
+  const read=id=>{if(harbor.profile)return structuredClone(harbor.profile.drafts?.[id]||null);return localRecords.read(key(id),null);};
   const fresh=edition=>({edition,seed:crypto.getRandomValues(new Uint32Array(1))[0],picks:[],results:{},chosen:[]});
-  const save=data=>{if(!harbor.profile)localStorage.setItem(key(data.edition),JSON.stringify(data));};
+  const save=data=>{if(!harbor.profile)localRecords.write(key(data.edition),data);};
   let edition,run,catalog,pool,pending=false,selected=-1;
   const wins=r=>Object.values(r.results).filter(Boolean).length;
   const losses=r=>Object.values(r.results).filter(result=>result===false).length;

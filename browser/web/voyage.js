@@ -1,7 +1,7 @@
 'use strict';
 const voyage=(()=>{
   const key='grandline.voyage.v1';
-  const read=()=>{if(harbor.profile)return harbor.voyage();try{return JSON.parse(localStorage.getItem(key))||{}}catch{return {}}};
+  const read=()=>{if(harbor.profile)return harbor.voyage();return localRecords.read(key,{});};
   const classes=['Pirate','Supernova','Warlord','Emperor','Pirate King'];
   const tier=step=>step>=96?classes[4]:classes[Math.floor(step/24)]+' '+(4-Math.floor(step/6)%4);
   const rank=kind=>tier(read()[kind]||0);
@@ -18,7 +18,7 @@ const voyage=(()=>{
       const rival=match.players?.[2-match.view.seat];
       state.receipts[id]={mode,won,kind,after,before,you:match.view.you.leader.number,turn:match.view.turn,
         completed:Date.now(),draw:result.draw,opponent:rival?.name,face:rival?.face,conceded:result.reason==='concession'};
-      try{localStorage.setItem(key,JSON.stringify(state));}catch{}
+      try{localRecords.write(key,state);}catch{}
     }
     match.receipt=state.receipts[id];
   }
@@ -98,7 +98,7 @@ const voyage=(()=>{
       if(id===swap.dataset.swapBounty&&allowed&&n<max&&confirm('Swap today’s bounty? You can do this once per day.')){
         if(harbor.profile){try{await harbor.change('swap',{});page();}catch{}return;}
         const state=read();state.swap=stamp(new Date());
-        localStorage.setItem(key,JSON.stringify(state));
+        localRecords.write(key,state);
       }
       page();return;
     }

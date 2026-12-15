@@ -5,6 +5,46 @@ const icon = id => '<svg aria-hidden="true"><use href="#'+id+'"/></svg>';
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({
   '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
 }[c]));
+// A failed read must never turn into permission to replace the only copy of a save.
+const localRecords=(()=>{
+  function decode(key,raw){
+    const value=JSON.parse(raw);
+    const list=['grandline.decks.v1','grandline.matches','grandline.favorites'].includes(key);
+    if(value===null&&key==='grandline.current')return null;
+    if(!value||typeof value!=='object'||Array.isArray(value)!==list)throw Error('Unexpected save format');
+    if(key.startsWith('grandline.draft.')&&(!Array.isArray(value.picks)||!value.results||!Array.isArray(value.chosen)))
+      throw Error('Incomplete draft');
+    return value;
+  }
+  function read(key,fallback){
+    try{
+      const raw=localStorage.getItem(key);
+      return raw===null?fallback:decode(key,raw);
+    }catch{return fallback;}
+  }
+  function write(key,value){
+    const next=JSON.stringify(value);
+    const previous=localStorage.getItem(key);
+    if(previous!==null){
+      try{decode(key,previous);}
+      catch{
+        // Keep every damaged generation. If storage is full, leave the original in place.
+        const prefix=key+'.unreadable.';
+        let i=1;
+        while(localStorage.getItem(prefix+i)!==null&&localStorage.getItem(prefix+i)!==previous)i++;
+        localStorage.setItem(prefix+i,previous);
+        if(localStorage.getItem(prefix+i)!==previous)throw Error('Backup failed');
+        const notice=$('#notice');
+        notice.textContent='An unreadable save was backed up on this device.';
+        notice.hidden=false;
+        setTimeout(()=>{if(notice.textContent==='An unreadable save was backed up on this device.')notice.hidden=true;},6000);
+      }
+    }
+    if(localStorage.getItem(key)!==previous)throw Error('Save changed in another window');
+    localStorage.setItem(key,next);
+  }
+  return {read,write};
+})();
 let match, busy = false;
 const info = c => match.cards[c.number] || (c.number==='DON' ? {name:'DON!!',category:'DON!!'} : null);
 const image = c => '<img draggable="false" src="/art/'+c.number+'" alt="'+esc(info(c).name)+'">';

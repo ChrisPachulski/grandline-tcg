@@ -10,13 +10,19 @@ import threading
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
-import roster_store
+if __package__:
+    from . import roster_store
+else:
+    import roster_store
 if __name__=='__main__':
     roster_store.desktop_release()
 
-import gui
-import play
-import roster
+if __package__:
+    from . import gui, play, roster
+else:
+    import gui
+    import play
+    import roster
 import time
 
 
@@ -31,13 +37,24 @@ def local_address():
     raise ValueError('Connect to a private network first.')
 
 
-def server_for(address, port, handler):
-    try:
-        server = ThreadingHTTPServer((address, port), handler)
-    except OSError as err:
-        if err.errno != errno.EADDRINUSE:
-            raise
-        server = ThreadingHTTPServer((address, 0), handler)
+PRIMARY_PORT = 48787
+
+
+def server_for(address, port, handler, *, retries=0):
+    # WebKit partitions local storage by port. A quitting window may still be
+    # closing its socket while the next window starts.
+    while True:
+        try:
+            server = ThreadingHTTPServer((address, port), handler)
+            break
+        except OSError as err:
+            if err.errno != errno.EADDRINUSE:
+                raise
+            if not retries:
+                server = ThreadingHTTPServer((address, 0), handler)
+                break
+            retries -= 1
+            time.sleep(0.1)
     server.authority = f'{address}:{server.server_port}'
     return server
 
@@ -128,7 +145,7 @@ class DesktopHandler(gui.Handler):
 
 def serve_window():
     gui.ART = Path(os.environ['GRANDLINE_CARDS'])
-    with server_for('127.0.0.1', 48787, DesktopHandler) as server:
+    with server_for('127.0.0.1', PRIMARY_PORT, DesktopHandler, retries=15) as server:
         server.share_lock=threading.Lock()
         server.check_lock=threading.Lock()
         server.guest=None
@@ -137,15 +154,16 @@ def serve_window():
                 return workers.enter_context(play.open_server(log))
             checkpoint=Path.home()/'Library/Application Support/dev.grandline.client/solo.json'
             # An extra window on a fallback port must never replace the primary save.
-            server.table = gui.Table(launch(),checkpoint if server.server_port==48787 else None,restart=launch,
-                                     friend_file=checkpoint.with_name("friends.json") if server.server_port==48787 else None)
-            server.local_catalog=json.dumps({**json.loads(server.table.catalog),'desktop':True}).encode()
+            server.table = gui.Table(launch(),checkpoint if server.server_port==PRIMARY_PORT else None,restart=launch,
+                                     friend_file=checkpoint.with_name("friends.json") if server.server_port==PRIMARY_PORT else None)
+            server.local_catalog=json.dumps({**json.loads(server.table.catalog),'desktop':True,
+                                          'temporaryProfile':server.server_port!=PRIMARY_PORT}).encode()
 
             def parent_closed():
                 sys.stdin.buffer.read()
                 server.shutdown()
 
-            if server.server_port==48787:
+            if server.server_port==PRIMARY_PORT:
                 threading.Thread(target=scheduled_checks,args=(server,),daemon=True).start()
             threading.Thread(target=parent_closed, daemon=True).start()
             print(server.server_port, flush=True)

@@ -1,0 +1,67 @@
+// An interrupted write must not erase the only copy when a new captain or deck is saved.
+const {chromium}=require('playwright');
+const {spawn}=require('node:child_process');
+const {once}=require('node:events');
+const path=require('node:path');
+const assert=require('node:assert/strict');
+
+async function run(){
+  const server=spawn('python3',['-Bu',path.join(__dirname,'gui.py'),'--port','0']);
+  server.stderr.pipe(process.stderr);
+  let browser;
+  try{
+    const url=String((await once(server.stdout,'data'))[0]).match(/http:\/\/\S+/)[0];
+    browser=await chromium.launch();
+    const page=await browser.newPage({reducedMotion:'reduce'});
+    page.setDefaultTimeout(10000);
+    const errors=[];
+    page.on('pageerror',e=>errors.push(e.message));
+    const keys=['grandline.captain.v1','grandline.decks.v1','grandline.draft.OP-01'];
+    await page.addInitScript(keys=>{
+      if(localStorage.seeded)return;
+      localStorage.seeded='1';
+      for(const key of keys){
+        localStorage.setItem(key,'{"partial":"'+key);
+        localStorage.setItem(key+'.unreadable.1','older copy');
+      }
+    },keys);
+    await page.goto(url+'#decks');
+    await page.click('[data-build="ST-02"]');
+    await page.waitForSelector('#playDeck:enabled');
+    await page.fill('#deckName','Recovered');
+    await page.click('#saveDeck');
+    await page.click('#closeDialog');
+    await page.goto(url+'#play');
+    await page.click('[data-group=events]');
+    await page.click('[data-event="OP-01"]');
+    await page.click('[data-auto]');
+    await page.waitForFunction(key=>JSON.parse(localStorage.getItem(key)).picks.length===1,keys[2]);
+    await page.reload();
+    await page.waitForSelector('[data-auto]');
+    const copy=await page.evaluate(()=>({...localStorage}));
+    for(const key of keys){
+      assert.equal(copy[key+'.unreadable.1'],'older copy');
+      assert.equal(copy[key+'.unreadable.2'],'{"partial":"'+key);
+      assert.equal(copy[key+'.unreadable.3'],undefined);
+    }
+    assert.equal(JSON.parse(copy[keys[1]])[0].name,'Recovered');
+    assert.equal(JSON.parse(copy[keys[2]]).picks.length,1);
+    const retained=await page.evaluate(()=>{
+      const key='grandline.matches',old='[{"unfinished":';
+      localStorage.setItem(key,old);
+      const put=Storage.prototype.setItem;
+      Storage.prototype.setItem=function(k,v){
+        if(k.includes('.unreadable.'))throw new DOMException('Full','QuotaExceededError');
+        return put.call(this,k,v);
+      };
+      try{localRecords.write(key,[]);}
+      catch(error){return error.name==='QuotaExceededError'&&localStorage.getItem(key)===old;}
+      finally{Storage.prototype.setItem=put;}
+      return false;
+    });
+    assert(retained);
+    assert.deepEqual(errors,[]);
+    console.log('Captain, deck and draft backups survived reload. Full storage preserved original history.');
+  }finally{await browser?.close();server.kill('SIGINT');}
+}
+run().catch(e=>{console.error(e);process.exitCode=1;});

@@ -8,10 +8,10 @@ window.crew=(()=>{
   const empty={name:'Captain',face:faces[0],xp:0,packs:1,owned:{},awards:{},sky:0,mat:0,sleeve:0};
   let catalog, state=read(), panel='profile';
   function read(){
-    try{return {...empty,...JSON.parse(localStorage.getItem(key))};}catch{return {...empty};}
+    return {...empty,...localRecords.read(key,{})};
   }
   function save(){
-    try{localStorage.setItem(key,JSON.stringify(state));}
+    try{localRecords.write(key,state);}
     catch{const notice=$('#notice');notice.hidden=false;notice.textContent='Storage unavailable. Changes last for this tab.';}
   }
   function apply(){

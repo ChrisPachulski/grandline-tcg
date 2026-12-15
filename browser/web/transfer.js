@@ -67,8 +67,8 @@ const transfer=(()=>{
           const owned={...state.owned};
           for(const [n,q] of incoming)owned[n]=Math.max(owned[n]||0,q);
           try{
-            localStorage.setItem(library,JSON.stringify(saved));
-            localStorage.setItem(captain,JSON.stringify({...state,name,face,sky,mat,sleeve,owned}));
+            localRecords.write(library,saved);
+            localRecords.write(captain,{...state,name,face,sky,mat,sleeve,owned});
           }catch{
             if(previous[1]===null)localStorage.removeItem(library);
             else localStorage.setItem(library,previous[1]);
