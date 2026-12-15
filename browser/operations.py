@@ -221,7 +221,7 @@ def health(table,art):
                           protocol=hello.get('protocol'))
         except (OSError,RuntimeError,ValueError):
             status['engine']='unavailable'
-        status.update(rooms=len(table.rooms.rooms),solo=table.game is not None)
+        status.update(rooms=table.rooms.active_count(),solo=table.game is not None)
     return status
 
 

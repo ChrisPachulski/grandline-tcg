@@ -192,6 +192,9 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
+        # A shared matchmaking link can preselect a format. The engine checks the deck on find.
+        if self.path.startswith('/?format='):
+            self.path='/'
         files = {'/': ('index.html', 'text/html; charset=utf-8'), '/table.css': ('table.css', 'text/css'),
                  '/table.js': ('table.js', 'text/javascript'), '/chart.svg': ('chart.svg', 'image/svg+xml')}
         for name in ('motion.js', 'library.js', 'menus.js', 'interface.css', 'crew.js', 'sound.js', 'lobby.js', 'crew.css'):

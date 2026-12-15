@@ -14,7 +14,7 @@ const guides=[
   ['Defend','ST01-014','Protect your Leader','Drag a blocker to the attacker, or a counter from your hand to the defending card. Raise its power above the attacker. A Life card may offer a Trigger.'],
   ['Decks','ST02-001','Choose a Leader','Open Decks to edit a starter or build from scratch. Choose a Leader and 50 cards. The engine checks your list. Saved decks stay in this browser.'],
   ['Packs','EB05-061','Grow your collection','Open a free welcome pack, then earn a pack and 100 XP per completed match. Wins add 50 XP. Each pack contains five cards. All legal cards are playable from day one.'],
-  ['Multiplayer','EB03-062','Invite another player','Choose Multiplayer and create a room. Have a friend open the same server in a separate browser and enter the six-character code. Both players choose decks. The host starts the match.']
+  ['Multiplayer','EB03-062','Invite another player','Choose a format and deck, then Find match. Two players on the same server pair automatically. Use Play a friend for a private invitation code.']
 ];
 $('#help').onclick=()=>{
   show('<h2 id="title">How to play</h2><div class="guideTabs">'+guides.slice(0,5).map(([name],i)=>
@@ -55,7 +55,7 @@ $('#preferences').onclick=()=>{
 window.hub = (() => {
   const app=$('#app');
   const screens={home:'Main menu',decks:'My decks',collection:'Card collection',history:'Match history',
-    play:'Play',events:'Draft',voyage:'Voyage',health:'Maintenance',audio:'Audio',duel:'Multiplayer table',profile:'Captain profile',style:'Customize',packs:'Packs',lobby:'Multiplayer',settings:'Settings',guide:'How to play',table:'Table'};
+    play:'Play',events:'Draft',voyage:'Voyage',health:'Maintenance',audio:'Audio',duel:'Multiplayer table',profile:'Captain profile',style:'Customize',packs:'Packs',lobby:'Multiplayer',friends:'Play a friend',settings:'Settings',guide:'How to play',table:'Table'};
   const routes={voyage:'sail',lobby:'people',decks:'stack',collection:'tiles',history:'time',guide:'book',settings:'gear'};
   const spotlight=['EB02-061','EB03-062','EB05-061','OP01-120','EB04-061','OP01-001'];
   const filters={owned:'',search:'',type:'',color:'',set:'',rarity:'',favorites:false,page:0};
@@ -113,6 +113,7 @@ window.hub = (() => {
     }finally{button.disabled=false;}
   }
   function enter(id) {
+    lobby.depart();
     lobby.stop();
     dialog.close();
     if(match?.players && id!=='duel')match=null;
@@ -150,7 +151,7 @@ window.hub = (() => {
       '<div class="destinations">'+(current?'<a href="#table" class="continue">'+icon('sail')+
       '<span>Resume match<small>'+name(current.you)+' · '+(current.turn?'Turn '+current.turn:'Opening hand')+'</small></a>':'')+
       '<button class="'+(current?'':'gold')+'" data-solo>'+icon(current?'plus':'sail')+(current?'New match':'Set sail')+'</button>'+
-      (lobby.active()?'<a href="#lobby">'+icon('people')+'Return to room</a>':link('lobby'))+link('decks')+link('collection')+link('voyage')+link('history')+'</div></section><section id="showcase"></section></div>';
+      (lobby.active()?'<a href="#lobby">'+icon('people')+'Resume battle</a>':link('lobby'))+link('decks')+link('collection')+link('voyage')+link('history')+'</div></section><section id="showcase"></section></div>';
     carousel();
     if(catalog.desktop){
       // A covered WKWebView can pause animation frames indefinitely.
@@ -282,14 +283,14 @@ window.hub = (() => {
       if(route!==id) return;
       crew.init(catalog);
       if(id==='home') return home();
-      if(id==='play')return await selection.render(catalog);
+      if(id==='play'||(id==='lobby'&&!lobby.active()))return await selection.render(catalog,id==='lobby');
       if(id==='events')return draftRun.render(catalog);
       app.innerHTML=mast()+'<main id="pageBody"></main>';
       if(['profile','style','packs'].includes(id)) return crew.page(id);
       if(id==='voyage')return voyage.page(catalog);
       if(id==='health')return maintenance.page(catalog);
       if(id==='audio')return audioDeck.screen();
-      if(id==='lobby')return lobby.open(catalog);
+      if(id==='lobby'||id==='friends')return lobby.open(catalog);
       ({decks:deckPage,collection,history:logbook,settings,guide})[id]();
     }catch(e){
       if(route===id) app.innerHTML='<div class="quiet"><p>'+esc(e.message)+'</p><button data-retry>Try again</button></div>';

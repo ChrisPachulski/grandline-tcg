@@ -158,6 +158,7 @@ class TableTests(unittest.TestCase):
         room=self.table.rooms.update
         old=room(dict(op='find',mode='extra',deck='ST-02'))
         with patch.object(gui.rooms.time,'monotonic',return_value=10**12):
+            self.assertEqual(self.table.rooms.active_count(),0)
             new=room(dict(op='find',mode='extra',deck='ST-01'))
             self.assertFalse(new['started'])
             self.assertNotEqual(old['code'],new['code'])

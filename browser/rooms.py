@@ -33,14 +33,22 @@ class Rooms:
         if room.get('game'):
             self.table.call('end', game=room['game'])
 
+    def expired(self, now):
+        for code, room in self.rooms.items():
+            ttl = QUEUE_TTL if room.get('queue') and not room['game'] else 7200
+            if (now-max(p['seen'] for p in room['players'])>=ttl
+                    or now-room.get('finished_at',now)>300):
+                yield code
+
+    def active_count(self):
+        return len(self.rooms)-len(list(self.expired(time.monotonic())))
+
     def update(self, data):
         now = time.monotonic()
         op = data.get('op')
         code = str(data.get('code', '')).upper()
-        for old, room in list(self.rooms.items()):
-            ttl = QUEUE_TTL if room.get('queue') and not room['game'] else 7200
-            if now-max(p['seen'] for p in room['players']) >= ttl:
-                self.drop(old)
+        for expired in list(self.expired(now)):
+            self.drop(expired)
         waiting = {r['queue']:k for k,r in self.rooms.items() if r.get('queue') and not r['game']}
         if op=='available':
             return dict(waiting={mode:int(mode in waiting) for mode in QUEUES})
@@ -104,7 +112,12 @@ class Rooms:
             # A simultaneous match takes priority over a stale waiting-screen cancel.
             op='poll'
         if op == 'leave':
-            if seat == 1 or room['game']:
+            if 'finished_at' in room and room.get('queue'):
+                # Keep the final view available until the other player has collected it.
+                viewer['released']=True
+                if all(p.get('released') for p in players):
+                    self.drop(code)
+            elif seat == 1 or room['game']:
                 self.drop(code)
             else:
                 players.pop()
@@ -135,6 +148,8 @@ class Rooms:
             self.table.call('act', **args, decision=data['decision'], choice=data['choice'])
         ask = self.table.call('decision', **args)
         out['finished'] = ask['kind']=='game_over'
+        if out['finished'] and room.get('queue'):
+            room.setdefault('finished_at',now)
         if op=='poll' and data.get('decision')==ask['decision']:
             return out
         view = self.table.call('view', **args)

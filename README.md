@@ -4,7 +4,7 @@
 
 Grandline.app 0.2.0 opens the ocean menu inside the Mac window. The bundle contains the web UI, local service and rules engine. It uses your existing Python 3.11+ interpreter and local card art folder. No terminal or separately started web server is needed.
 
-In **Multiplayer**, create a room and choose **Share on Wi-Fi** to show a phone address. Use the displayed address and six-character room code on the same trusted private network. Sharing stops when the app quits. The app uses its own local storage, separate from external browsers. The old desktop interface and its deck file are preserved. See the [Mac build and launch notes](app/README.md).
+Choose **Multiplayer**, a deck, then **Find match**. On a trusted Wi-Fi network the desktop search opens a guest listener and displays the address for a second device. Open that link on the phone, choose a deck and press **Find match**. Only private friend invitations use codes. Sharing stops when the app quits. The app uses its own local storage, separate from external browsers. The old desktop interface and its deck file are preserved. See the [Mac build and launch notes](app/README.md).
 
 ## Standalone browser
 
@@ -33,7 +33,11 @@ Both starter decks are included in your inventory. Open **Packs** for the welcom
 
 ## Multiplayer
 
-Use separate browser profiles or browsers so each person has an independent collection. On the same computer use the local link above. Choose **Multiplayer**, select a legal deck and create a room. The other player enters that room code in **Join a table** on the same server. The host can choose who starts or let the roll decide. Return to the room via the helm. Reloading the same tab keeps its seat. Closing the tab can lose it. Rooms expire after two hours of inactivity or when the server stops.
+Use separate browsers or profiles for independent collections. Everyone must connect to the same Grandline server. Two independent desktop windows hosting their own servers do not share a queue. On a second Mac open the address shown by the first Mac.
+
+Green markers on Play and Ranked show where a human is waiting. Standard and Extra each have an unranked and a ranked queue. Friendly Battle opens the unranked Extra queue. The first two players to press **Find match** with valid decks in the same queue automatically start a best-of-one game. The server validates each deck and the game decides who gets first choice. Discovery exposes only queue availability. **Cancel** leaves a search. A disconnected search expires after 15 seconds without a heartbeat. Reload the same tab to resume. To play solo choose **Play against AI** or Bot Match. An empty queue never silently switches to a bot.
+
+**Play a friend** opens a private challenge. Choose **Get friend code** or enter an invitation on the same server. The host can choose who starts. No private table appears in discovery. Active games expire after two idle hours or when the server stops.
 
 For two devices on a trusted private network, the host can optionally start the app with its own private IPv4 address. For example, if the host address is 192.168.1.25, run
 
@@ -116,14 +120,14 @@ Run `node browser/test_interactions.cjs` with the same module path to exercise m
 Run `node browser/test_menus.cjs` with the same module path for menu navigation, saved settings, favorites, deck drafts, resume, history and replay.
 
 
-Run `node browser/test_crew.cjs` for profile persistence, preferences, pack acquisition, audio output and mobile layouts. Run `node browser/test_multiplayer.cjs` to drive two isolated browsers through a private match, reload and progression checks. Use the same Node module path as above.
+Run `node browser/test_crew.cjs` for profile persistence, preferences, pack acquisition, audio output and mobile layouts. Run `node browser/test_multiplayer.cjs` for discovery, cancellation, reload and a complete automatic match. Append `--friends` to test the separate invitation path. Run `node browser/test_discovery.cjs` for live format markers and automatic ranked pairing. Use the same Node module path as above.
 
 ## Play and formats
 
 Version 0.3 opens Set sail as a full-window screen. Select a format, pick either Leader to browse the corresponding deck shelf, or swap the crews. Back and Escape return to the previous page. The interface lists the owner's 36 starter and 108 preconstructed recipes alongside saved decks. Each is evaluated against the engine and a dated restriction snapshot. The first two starters are Extra-only.
 
 - Bot Match is open practice using constructed decks. Standard uses the 2026–27 rotation and includes eligible reprints. Extra allows every block. Each uses the dated restrictions in `browser/web/formats.json`. The standalone format policy calls the engine for deck composition and Leader restrictions, replacing the older individual ban flags with the November 27 snapshot and enforcing banned pairs. The classic app and engine protocol remain unchanged.
-- Standard Ranked and Extra Ranked use the AI with a local Deck Rank. Friendly Battle opens the multiplayer lobby. Guided First Game marks one legal move at a time through a fixed beginner match, without paying rewards.
+- Standard Ranked and Extra Ranked support human and AI opponents with a local Deck Rank. Friendly Battle matches humans under Extra rules. Guided First Game marks one legal move at a time through a fixed beginner match, without paying rewards.
 - Events offers Romance Dawn and Kingdoms of Intrigue drafts. Six twelve-card packs pass around three bots and one player. The picks and draft results are saved locally. Choose a set Leader and 30 matching cards from your pool. The run ends at three wins or two losses. Only the bots can receive on-color filler if their pool falls short. Draft Rank and Deck Rank are separate.
 - Voyage lists ranks and one-time bounties. Completed games and rank changes are stored per browser origin. There is no online ladder or commercial economy.
 
