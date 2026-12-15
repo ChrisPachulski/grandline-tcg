@@ -179,9 +179,9 @@ class Rooms:
         if op=='move' and room.get('conceded'):
             raise ValueError('The battle has ended.')
         if op=='move':
-            if data.get('token')!=room['token'] or type(data.get('choice')) is not int or type(data.get('decision')) is not int:
+            if data.get('token')!=room['token'] or type(data.get('decision')) is not int:
                 raise ValueError('Refresh the match before choosing.')
-            self.table.call('act', **args, decision=data['decision'], choice=data['choice'])
+            self.table.call('act', **args, decision=data['decision'], **play.move_args(data))
         ask = self.table.call('decision', **args)
         if room.get('conceded'):
             result=dict(winner=3-room['conceded'],reason='concession',draw=False)

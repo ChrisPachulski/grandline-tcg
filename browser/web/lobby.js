@@ -396,7 +396,8 @@ const lobby=(()=>{
     dialog.close();busy=true;
     $('#game').inert=true;
     try{
-      await change('move',{choice,decision:match.ask.decision,token:match.token,since:match.view.seq});
+      const selection=typeof choice==='number'?{choice}:{answer:choice};
+      await change('move',{...selection,decision:match.ask.decision,token:match.token,since:match.view.seq});
     }finally{busy=false;$('#game').inert=false;}
   }
   return {remember:id=>{remembered=id;},open,stop,depart,resume,move,find,available:async()=> (await send('available')).waiting,active:()=>!!seat};

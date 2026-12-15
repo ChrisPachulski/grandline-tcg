@@ -397,6 +397,11 @@ tests, and for a client that wants to check a free-form `answer` before sending 
 ```
 
 ### ai
+Local hosts can request `capture: true` to save a private `trace` array. Each entry contains the AI's
+`seat`, the pre-action `decision`, and an `answer` to replay through `act` in order. Full search has
+a time budget and can choose differently on a later run. Never include the trace in player-facing
+responses. It can describe cards in a hidden hand. Without capture, the reply is unchanged.
+
 Lets the engine's AI answer for AI seats: one decision, or with `"repeat": true` every decision until a human seat
 decides or the game ends. `level`: `"full"` (default: the AI's normal think time, up to about 1.5 s for a Main Phase
 decision) or `"fast"` (smaller searches bounded by counts only, so repeatable; for tests). The reply says how many

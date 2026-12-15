@@ -55,7 +55,12 @@ class Table:
         for key,game in self.games.items():
             gid=play.call(candidate,self.ids,'start',**game['setup'])['game']
             for op,args,proof in game['moves']:
-                outcome=play.call(candidate,self.ids,op,game=gid,**args)
+                if op=='ai' and 'trace' in args:
+                    for move in args['trace']:
+                        play.call(candidate,self.ids,'act',game=gid,**move)
+                    outcome=play.call(candidate,self.ids,'view',game=gid,seat=1)
+                else:
+                    outcome=play.call(candidate,self.ids,op,game=gid,**args)
                 if self.action_proof(outcome)!=proof:
                     raise RuntimeError('Recovered actions differ. Restart the app to restore the solo save.')
             for (query,seat),proof in game['observed'].items():
@@ -103,7 +108,12 @@ class Table:
             key='g'+str(next(self.next_game))
             self.games[key]=dict(engine_id=result['game'],setup=dict(args,seed=result['seed']),moves=[],observed={})
         elif op in ('act','ai'):
-            self.games[key]['moves'].append((op,args,self.action_proof(result)))
+            if op=='ai' and 'trace' in result:
+                args=dict(trace=result['trace'])
+                observed=play.call(self.process,self.ids,'view',game=self.games[key]['engine_id'],seat=1)
+            else:
+                observed=result
+            self.games[key]['moves'].append((op,args,self.action_proof(observed)))
             self.games[key]['observed'].clear()
         elif op in ('view','decision'):
             self.games[key]['observed'][op,args['seat']]=self.action_proof(result)
@@ -168,6 +178,7 @@ class Table:
             self.settings['draft']=data['draft']
         self.moves=[]
         self.lesson_step=0
+        self.ai_turns={}
         self.history = []
         self.seq = 0
 
@@ -184,11 +195,15 @@ class Table:
             raise ValueError('Unrecognized match save')
         self.start(saved['settings'])
         self.token=saved['token']
+        self.ai_turns=saved.get('ai_turns',{})
+        if not isinstance(self.ai_turns,dict):
+            raise ValueError('Invalid AI history')
         state=self.step(dict(op='state'))
         for choice in saved['moves']:
             if state['view']['result']:
                 raise ValueError('Match ended before final move')
-            state=self.step(dict(op='move',token=self.token,decision=state['ask']['decision'],choice=choice))
+            move={'answer':choice} if isinstance(choice,dict) else {'choice':choice}
+            state=self.step(dict(op='move',token=self.token,decision=state['ask']['decision'],**move))
         if self.fingerprint(state)!=saved['fingerprint']:
             raise ValueError('The engine replay differs from the saved table')
         self.moves=saved['moves']
@@ -214,11 +229,11 @@ class Table:
             result=self.step(data)
             self.finished=bool(result['view']['result'])
             if op=='move':
-                self.moves.append(data['choice'])
+                self.moves.append(data.get('answer',data.get('choice')))
             if self.checkpoint and op in ('move','new'):
                 try:
                     operations.publish(dict(schema=1,token=self.token,settings=self.settings,
-                                       moves=self.moves,fingerprint=self.fingerprint(result)),self.checkpoint)
+                                       moves=self.moves,ai_turns=self.ai_turns,fingerprint=self.fingerprint(result)),self.checkpoint)
                     self.recovery='saved'
                 except OSError:
                     self.recovery='save failed'
@@ -240,15 +255,22 @@ class Table:
         if op == 'new' or not self.game:
             self.start(data if op == 'new' else {})
         if op == 'move':
-            if type(data.get('choice')) is not int:
-                raise ValueError('Choose a listed move.')
-            if self.settings['mode']=='guided' and data['choice']!=formats.RULES['lesson'][self.lesson_step]:
+            move=play.move_args(data)
+            if self.settings['mode']=='guided' and move.get('choice')!=formats.RULES['lesson'][self.lesson_step]:
                 raise ValueError('Follow the marked lesson move.')
-            self.call('act', game=self.game, seat=1, choice=data['choice'], decision=data['decision'])
+            self.call('act', game=self.game, seat=1, decision=data['decision'],**move)
             self.lesson_step+=1
         ask = self.call('decision', game=self.game, seat=1)
         if ask['kind'] == 'waiting':
-            self.call('ai', game=self.game, repeat=True, level=self.settings['level'])
+            index=str(self.lesson_step)
+            if index in self.ai_turns:
+                for move in self.ai_turns[index]:
+                    if move['seat']!=2:
+                        raise ValueError('Invalid AI seat')
+                    self.call('act',game=self.game,**move)
+            else:
+                turn=self.call('ai',game=self.game,repeat=True,level=self.settings['level'],capture=True)
+                self.ai_turns[index]=turn['trace']
             ask = self.call('decision', game=self.game, seat=1)
         if self.settings['mode']=='guided' and ask.get('choices'):
             step = formats.RULES['lesson'][self.lesson_step]

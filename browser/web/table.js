@@ -18,7 +18,7 @@ function lookup(id) {
 }
 
 async function update(data, origin) {
-  if(location.hash==='#duel' && data.op==='move') return lobby.move(data.choice);
+  if(location.hash==='#duel' && data.op==='move') return lobby.move(data.answer??data.choice);
   if (busy) return;
   busy = true;
   dialog.close();
@@ -169,6 +169,52 @@ function lessonHint(ask){
   };
   return 'Lesson '+ask.lesson+' · '+(instruction[ask.choices[0].do]||'Follow the marked action.');
 }
+// The protocol bounds the example list. Compose any remaining order/selection by ID.
+function composeAnswer(ask){
+  const split=ask.kind==='top_or_bottom', pick=ask.kind==='pick_cards';
+  const items=ask.effects?.map(e=>({id:e.effect,label:e.text||e.ability}))||
+    (ask.options||ask.cards).map(c=>({id:c.id,label:c.number?info(c)?.name||c.number:'Face-down card'}));
+  const parts=split?['top','bottom']:[pick?'cards':'order'];
+  let target=parts[0];
+  const selected=new Map();
+  show('<h2 id="title">'+(pick?'Choose cards':'Arrange cards or effects')+'</h2>'+
+    '<p>'+(pick?'Select '+ask.min+'–'+ask.max+'.':'Choose in order, first to last.')+' Select again to remove.</p>'+
+    (split?'<div id="answerSide"><button data-side="top">Top</button> <button data-side="bottom">Bottom</button></div>':'')+
+    '<div id="answerItems">'+items.map(item=>'<button data-option="'+item.id+'"><b></b> '+esc(item.label)+' · #'+item.id+'</button>').join('')+
+    '</div><p role="status" id="answerCount"></p><button id="clearAnswer">Reset</button> <button class="gold" id="confirmAnswer">Confirm</button>');
+  const group=part=>[...selected].filter(([,side])=>part===side).map(([id])=>id);
+  function paint(){
+    for(const b of dialog.querySelectorAll('#answerSide button')){
+      b.setAttribute('aria-pressed',b.dataset.side===target);
+      b.disabled=ask.one_end_for_all&&selected.size>0&&b.dataset.side!==target;
+    }
+    for(const b of dialog.querySelectorAll('#answerItems button')){
+      const id=Number(b.dataset.option),side=selected.get(id);
+      b.setAttribute('aria-pressed',!!side);
+      b.firstChild.textContent=side?(split?side+' ':'')+(group(side).indexOf(id)+1):'';
+      b.disabled=pick&&!side&&selected.size>=ask.max;
+    }
+    $('#answerCount').textContent=selected.size+' of '+items.length+' selected';
+    $('#confirmAnswer').disabled=pick?selected.size<ask.min:selected.size!==items.length;
+  }
+  for(const b of dialog.querySelectorAll('#answerSide button'))b.onclick=()=>{target=b.dataset.side;paint();};
+  $('#answerItems').onclick=e=>{
+    const b=e.target.closest('[data-option]');
+    if(!b)return;
+    const id=Number(b.dataset.option);
+    if(!selected.delete(id))selected.set(id,target);
+    paint();
+  };
+  $('#clearAnswer').onclick=()=>{selected.clear();paint();};
+  $('#confirmAnswer').onclick=()=>{
+    if(match.ask!==ask)return dialog.close();
+    const answer={do:ask.kind};
+    for(const part of parts)answer[part]=group(part);
+    update({op:'move',answer});
+  };
+  paint();
+}
+
 function actions() {
   const {ask,view} = match;
   if (view.result) {
@@ -184,6 +230,9 @@ function actions() {
   if(ask.target?.number && info(ask.target)) detail += ' Target: '+title(ask.target)+' #'+ask.target.id;
   for(const e of ask.effects||[]) detail += '<br>Effect '+e.effect+' · '+esc(e.text);
   if(ask.lesson) detail=lessonHint(ask)+' '+(ask.text?esc(ask.text):'');
+  const cap={order:24,pick_cards:256,top_or_bottom:256}[ask.kind];
+  const custom=cap&&ask.choices.length>=cap&&!ask.lesson?
+    '<button id="composeAnswer" class="gold">'+(ask.kind==='pick_cards'?'Choose a different set':'Choose a different order')+'</button>':'';
   const moves = [...ask.choices];
   if (ask.kind === 'counter') {
     // Keep counters for the current defender together, above other legal targets.
@@ -192,7 +241,7 @@ function actions() {
   }
   const pass = m => ['end_turn','no_block','no_counter'].includes(m.do);
   return '<h2>'+prompts[ask.kind]+'</h2><div class="moves">'+source+
-    (detail?'<p>'+detail+'</p>':'')+choiceGallery(ask)+moves.filter(m=>!pass(m)).map(m=>move(m)).join('')+
+    (detail?'<p>'+detail+'</p>':'')+custom+choiceGallery(ask)+moves.filter(m=>!pass(m)).map(m=>move(m)).join('')+
     '</div>'+ask.choices.filter(pass).map(m=>move(m,null,'gold')).join('');
 }
 
@@ -282,6 +331,7 @@ document.addEventListener('click', e=>{
   const b=e.target.closest('button');
   if(!b || busy) return;
   const d=b.dataset;
+  if (b.id==='composeAnswer')composeAnswer(match.ask);
   if (d.move!==undefined) update({op:'move',choice:Number(d.move)});
   if (d.card) inspect(Number(d.card));
   if (d.trash) show('<h2 id="title">'+(d.trash==='you'?'Your':'Computer')+' trash</h2><div class="pile">'+

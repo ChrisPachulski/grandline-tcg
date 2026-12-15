@@ -47,7 +47,7 @@ export interface ViewReq { op: "view"; game: string; seat: Seat }
 export interface DecisionReq { op: "decision"; game: string; seat: Seat }
 export interface ActReq { op: "act"; game: string; seat: Seat; decision?: number; choice?: number; answer?: Answer }
 export interface TryReq { op: "try"; game: string; seat: Seat; decision?: number; choice?: number; answer?: Answer }
-export interface AiReq { op: "ai"; game: string; repeat?: boolean; level?: AiLevel }
+export interface AiReq { op: "ai"; game: string; repeat?: boolean; level?: AiLevel; capture?: boolean }
 export interface EventsReq { op: "events"; game: string; seat: Seat; since: number }
 export interface EndReq { op: "end"; game: string }
 export interface TruthReq { op: "truth"; game: string }
@@ -112,7 +112,7 @@ export interface DeckCheck { legal: boolean; leader: CardNumber | null; size: nu
 export interface Started { game: string; seed: number; seats: [SeatKind, SeatKind]; first_seat: Seat | null; seq: number }
 export interface ActResult { decision: number; seq: number; events: WireEvent[] }
 export interface TryResult { accepted: boolean; error: ProtocolError | null }
-export interface AiResult { played: number; decision: number; seq: number; game_over: boolean; seconds: number }
+export interface AiResult { played: number; decision: number; seq: number; game_over: boolean; seconds: number; trace?: { seat: Seat; decision: number; answer: Answer }[] }
 export interface EventsResult { seq: number; events: WireEvent[] }
 export interface Ended { ended: string }
 export interface TruthCard { id: CardId; number: CardNumber; face_up: boolean }

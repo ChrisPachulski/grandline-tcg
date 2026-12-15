@@ -294,6 +294,7 @@ class Store:
             solo=copy.copy(self.table)
             solo.game=solo.token=solo.checkpoint=solo.summary=None
             solo.call=self.table.call
+            solo.ai_turns={}
             self.solos[owner]=solo
         return self.solos[owner]
 

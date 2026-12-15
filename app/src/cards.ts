@@ -157,7 +157,7 @@ export class CardArt {
 
   name(number: string | null): string {
     if (!number) return "a face-down card";
-    return this.records.get(number)?.name ?? number;
+    return this.shown(number)?.name ?? number;
   }
 
   faceUrl(number: string): string {
@@ -166,6 +166,7 @@ export class CardArt {
 
   // The face if loaded, else the placeholder while it loads (onLoaded fires when a face arrives).
   face(number: string): Texture {
+    if (this.missing.has(number)) return this.placeholder(number);
     const t = this.faces.get(number);
     if (t) return t;
     if (!this.loading.has(number)) this.loading.set(number, this.load(number));

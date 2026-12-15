@@ -861,6 +861,7 @@ def ai_play(g: dict, req: dict) -> dict:
     level = req.get("level", "full")
     if level not in AI_LEVELS:
         fail("bad_request", f"level is one of {sorted(AI_LEVELS)}")
+    trace: list[dict] = []
     played, started = 0, time.perf_counter()
     while True:
         pend = game.pending(g["state"])
@@ -869,12 +870,14 @@ def ai_play(g: dict, req: dict) -> dict:
         action = ai.ai_choose(g["state"], pend["seat"], AI_LEVELS[level])
         if not game.is_legal(g["state"], pend["seat"], action):
             fail("internal", f"the AI chose an illegal action {action}")
+        if req.get("capture") is True:
+            trace.append({"seat": pend["seat"], "decision": g["step"], "answer": choice_out(g, pend["seat"], action)})
         apply_and_check(g, pend["seat"], action)
         played += 1
     if not played and pend["kind"] != "game_over":
         fail("not_ai_seat", f"seat {pend['seat']} is deciding and is not an AI seat")
     return {"played": played, "decision": g["step"], "seq": g["seq"], "game_over": pend["kind"] == "game_over",
-            "seconds": round(time.perf_counter() - started, 3)}
+            "seconds": round(time.perf_counter() - started, 3), **({"trace": trace} if req.get("capture") is True else {})}
 
 
 def truth(g: dict) -> dict:
