@@ -146,7 +146,15 @@ def build(folder, report):
         version=operations.roster_store.identity(preview)
         operations.roster_store.check(preview,version)
         preview.rename(folder/'preview')
-        return dict(ready=ready, held=sorted(held), version=version)
+        return dict(ready=ready, held=sorted(held), version=version,
+                    collection=collection(fresh,held))
+
+
+def collection(fresh,held):
+    """Read-only collection rows never go to the engine, packs or deck picker."""
+    fields=(*roster_source.CARD_FIELDS,'number','set','rarity')
+    return {n:{**{k:fresh[n][k] for k in fields},'category':fresh[n]['category'].lower(),'held':True}
+            for n in sorted(held)}
 
 
 def refresh(folder, offline=None, validate=False, publish=False):
@@ -159,6 +167,8 @@ def refresh(folder, offline=None, validate=False, publish=False):
         if validate:
             report.update(build(folder, report))
         save(folder/'result.json', report)
+        if validate and publish:
+            operations.publish(report, operations.report_path().with_name('review.json'))
         return report
     except Exception as exc:
         report.update(ok=False, error=str(exc))

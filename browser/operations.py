@@ -123,6 +123,21 @@ def publish(result,dest):
     return result
 
 
+def reviewed_additions(report, path):
+    """Only show trial results for the same baseline and exact source candidate."""
+    try:
+        review=json.loads(path.with_name('review.json').read_text())
+        if (not report.get('candidate') or report['candidate']!=review['candidate']
+                or review['corpus_sha256']!=report['corpus_sha256'] or review['ok'] is not True
+                or report['restrictions_changed'] or review['restrictions_changed']
+                or not isinstance(review['version'],str) or not re.fullmatch('[0-9a-f]{64}',review['version'])
+                or sorted(review['held']+review['ready'])!=sorted(report['new_cards'])):
+            return {}
+        return dict(ready=review['ready'],held=review['held'],version=review['version'])
+    except (OSError,ValueError,KeyError,TypeError):
+        return {}
+
+
 def source_report(digest, path=None):
     if path is None:
         full=report_path().with_name('full.json')
@@ -156,12 +171,35 @@ def source_report(digest, path=None):
         reason=(f"{report['series']} sets · {len(report['new_cards'])} new cards · "
                 f"{len(report['errata'])} text or stat edits · {len(report['removed_cards'])} removed. "
                 + ('Restrictions changed.' if report['restrictions_changed'] else 'Restrictions match.'))
-        if changed:
+        trial=reviewed_additions(report,path)
+        if not trial and report['new_cards'] and set(report['new_cards'])==collection_only().keys():
+            trial=dict(ready=[],held=report['new_cards'],version=roster_store.VERSION)
+            reason=f"{report['series']} sets · {report['printings']} printings · {len(report['new_cards'])} collection only. "
+            reason+=('Restrictions changed.' if report['restrictions_changed'] else 'Restrictions match.')
+        if trial and trial['ready']:
+            reason+=f" Trial · {len(trial['ready'])} passed, {len(trial['held'])} held."
+        elif changed:
             reason+=' Review required.'
-        return dict(status='review' if changed else 'checked',checked=checked,reason=reason,
+        return dict(status='review' if changed else 'checked',checked=checked,reason=reason,trial=trial,
                     **{k:report[k] for k in (*keys,'errata','restrictions_changed','series','printings')})
     except (OSError, ValueError, AttributeError, TypeError, KeyError):
         return dict(status='unknown',reason='No verified source report. Freshness unknown.')
+
+
+def collection_only():
+    if not re.fullmatch('[0-9a-f]{64}',roster_store.VERSION):
+        return {}
+    try:
+        review=json.loads((roster_store.STORE/roster_store.VERSION/'review.json').read_text())
+        cards=review['collection']
+        if (review['version']!=roster_store.VERSION or review['ok'] is not True
+                or sorted(cards)!=sorted(review['held'])
+                or any(n!=c['number'] or c['held'] is not True or not re.fullmatch(r'[A-Z0-9]+-\d{3}',n)
+                       for n,c in cards.items())):
+            return {}
+        return cards
+    except (OSError,ValueError,TypeError,KeyError,AttributeError):
+        return {}
 
 
 def inventory(art):
@@ -170,7 +208,7 @@ def inventory(art):
     missing=sorted(n for n in cards if not confirmed.get(n,{}).get('engine_ok'))
     files={f.stem for f in art.glob('*.jpg')}
     rules=json.loads((roster_store.ACTIVE/roster_store.RULES).read_text())
-    return dict(version=roster_store.VERSION,cards=len(cards),digest=digest,held=len(missing),art=len(files & cards.keys()),
+    return dict(version=roster_store.VERSION,cards=len(cards),digest=digest,held=len(set(missing) | collection_only().keys()),art=len(files & cards.keys()),
                 season=rules['seasons'][0]['id'],restrictions=rules['asOf'],source=source_report(digest))
 
 

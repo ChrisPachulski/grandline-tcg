@@ -254,3 +254,7 @@
  #health p{line-height:1.15}
  #health button{min-height:32px;line-height:1.1}
 }
+#health details{grid-column:1/-1;border-top:1px solid #ffffff25;padding-top:6px;overflow-wrap:anywhere}
+#health summary{cursor:pointer;color:var(--gold);font-weight:bold}
+#health details p{margin-top:9px;line-height:1.4}
+@media(orientation:landscape) and (max-height:440px){#health summary{font-size:13px}}

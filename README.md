@@ -155,13 +155,15 @@ Inspect `scan.json`, `conflicts.json`, `held.json` and `result.json`. The compar
 
 ### Selecting a reviewed preview
 
-Transfer only the verified `preview` directory and its reviewed `version` from `result.json` to a Mac with the matching engine. The version is a content checksum, not a signature. Only use locally trusted builds. From the matching checkout, run the following commands individually as needed.
+Transfer the verified `preview` directory and its `result.json` review file to a Mac with the matching engine. The version is a content checksum, not a signature. Only use locally trusted builds. From the matching checkout, run the following commands individually as needed.
 
 ```sh
 python3 -B browser/roster_store.py status
-python3 -B browser/roster_store.py activate --preview "$run/preview" --id "$reviewed_version"
+python3 -B browser/roster_store.py activate --preview "$run/preview" --id "$reviewed_version" --review "$run/result.json"
 python3 -B browser/roster_store.py rollback
 ```
+
+Use the reviewed `version` from the verifier for `reviewed_version`. The optional review file makes held cards searchable in Card collection → Collection only. These entries never enter the engine, packs, draft or deck builder.
 
 Selection under `~/grandline-game/maintenance/rosters` takes effect on the next launch of the browser, packaged desktop or browser/play.py terminal client. Finish games before relaunching. Already running processes keep their original data. Each process uses the bundled engine code with seven data files from its verified selection. An incompatible or damaged selection falls back to the bundled roster. The classic client remains independent. No scheduled system job or global MCP configuration is required.
 

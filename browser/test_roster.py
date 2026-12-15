@@ -63,7 +63,16 @@ class Updates(unittest.TestCase):
         store.copy_data(store.ROOT,source)
         (source/'engine/serve.py').write_text('invalid executable')
         version=store.identity(source)
-        store.select(area,source,version)
+        record=self.root/'result.json'
+        sample=dict(number='ZZ99-001',held=True)
+        receipt=dict(ok=True,version='bad',collection={sample['number']:sample},held=[sample['number']])
+        roster.save(record,receipt)
+        with self.assertRaises(ValueError):
+            store.select(area,source,version,record)
+        roster.save(record,dict(receipt,version=version))
+        store.select(area,source,version,record)
+        with patch.object(store,'VERSION',version), patch.object(store,'STORE',area):
+            self.assertEqual(operations.collection_only(),receipt['collection'])
         dest,tmp,active=store.resolve(area)
         self.assertEqual(active,version)
         with tmp:
@@ -78,3 +87,12 @@ class Updates(unittest.TestCase):
         with self.assertRaises(ValueError):
             store.select(area)
         self.assertEqual(store.selection(area)['current'],'bundled')
+
+    def test_verified_report_requires_same_live_candidate(self):
+        scan=dict(ok=True,candidate='first',corpus_sha256=self.digest,new_cards=['A','B'],restrictions_changed=False)
+        result=dict(scan,held=['A'],ready=['B'],version='a'*64)
+        operations.publish(result,self.root/'review.json')
+        self.assertEqual(operations.reviewed_additions(scan,self.root/'full.json')['held'],['A'])
+        for change in [dict(candidate='next'),dict(corpus_sha256='old'),dict(restrictions_changed=True),
+                       dict(new_cards=['A','C'])]:
+            self.assertFalse(operations.reviewed_additions(dict(scan,**change),self.root/'full.json'))

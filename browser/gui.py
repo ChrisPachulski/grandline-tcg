@@ -35,7 +35,8 @@ class Table:
         self.starters = self.call('decks')['decks']
         for n, card in self.library.items():
             card.update(standard=n not in formats.ROTATED, banned=n in formats.BANNED)
-        self.catalog = json.dumps(dict(cards=self.library, starters=self.starters, formats=formats.library(self))).encode()
+        self.held = {n:c for n,c in operations.collection_only().items() if n not in self.library}
+        self.catalog = json.dumps(dict(cards=self.library, held=self.held, starters=self.starters, formats=formats.library(self))).encode()
 
     def call(self, op, **args):
         return play.call(self.process, self.ids, op, **args)
@@ -211,9 +212,9 @@ class Handler(BaseHTTPRequestHandler):
             self.send((WEB / file).read_bytes(), mime)
         elif self.path.startswith(('/art/', '/thumb/')):
             _, folder, number = self.path.split('/', 2)
-            if number not in self.server.table.library and number != 'DON':
+            if number not in self.server.table.library and number not in self.server.table.held and number != 'DON':
                 return self.send_error(404)
-            self.send(*card_image(ART, folder, number, self.server.table.library.get(number, {})))
+            self.send(*card_image(ART, folder, number, self.server.table.library.get(number) or self.server.table.held.get(number, {})))
         else:
             self.send_error(404)
 

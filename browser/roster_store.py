@@ -55,7 +55,7 @@ def selection(store):
         return dict(current='bundled',previous=None)
 
 
-def select(store, folder=None, expected=None):
+def select(store, folder=None, expected=None, review=None):
     store.mkdir(parents=True,exist_ok=True)
     current=selection(store)['current']
     if folder is None:
@@ -71,12 +71,24 @@ def select(store, folder=None, expected=None):
         new={c['number']:c for c in json.loads((folder/CORPUS).read_text())}
         if any(new.get(n)!=card for n,card in old.items()):
             raise ValueError('Automatic selection only supports additive updates')
+        if review:
+            receipt=json.loads(review.read_text())
+            if (receipt['version']!=expected or receipt.get('ok') is not True
+                    or sorted(receipt['collection'])!=sorted(receipt['held'])
+                    or new.keys() & receipt['collection'].keys()):
+                raise ValueError('Review file does not match this preview')
         if not (store/expected).exists():
             with tempfile.TemporaryDirectory(dir=store) as scratch:
                 stage=Path(scratch)/'data'
                 copy_data(folder,stage)
                 check(stage,expected)
                 stage.rename(store/expected)
+        if review:
+            with tempfile.NamedTemporaryFile(mode='w',dir=store,delete=False) as tmp:
+                json.dump(receipt,tmp)
+                tmp.flush()
+                os.fsync(tmp.fileno())
+            os.replace(tmp.name,store/expected/'review.json')
     if expected!='bundled':
         check(store/expected,expected)
     if current!=expected:
@@ -115,11 +127,12 @@ if __name__=='__main__':
     parser.add_argument('action',choices=['activate','rollback','status'])
     parser.add_argument('--preview',type=Path)
     parser.add_argument('--id')
+    parser.add_argument('--review',type=Path,help='Verified result.json for collection-only cards')
     args=parser.parse_args()
     if args.action=='activate':
         if not args.preview or not args.id:
             parser.error('Provide the verified --preview directory and its reviewed --id')
-        print(select(STORE,args.preview,args.id))
+        print(select(STORE,args.preview,args.id,args.review))
     elif args.action=='rollback':
         print(select(STORE))
     else:

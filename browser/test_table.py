@@ -116,3 +116,17 @@ class TableTests(unittest.TestCase):
             self.assertIn(b'Monkey.D.Luffy', data)
             (root / 'ST01-001.jpg').write_bytes(b'full size')
             self.assertEqual(gui.card_image(root, 'thumb', card['number'], card), (b'full size', 'image/jpeg'))
+
+    def test_collection_only_never_reaches_engine(self):
+        from unittest.mock import patch
+        number='ZZ99-001'
+        held={number:dict(number=number,held=True)}
+        with patch.object(gui.operations,'collection_only',return_value=held):
+            table=gui.Table(self.table.process)
+        self.assertIn(number,table.held)
+        self.assertNotIn(number,table.library)
+        deck=dict(leader='ST01-001',cards=[[number,1]])
+        with self.assertRaises(ValueError):
+            table.deck_spec(deck)
+        with self.assertRaises(ValueError):
+            table.rooms.player(dict(deck=deck))
