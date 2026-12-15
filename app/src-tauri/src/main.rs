@@ -57,6 +57,27 @@ struct RemoteTable {
     sink: Sink,
 }
 
+struct Desktop {
+    child: Mutex<Option<Child>>,
+}
+
+impl Desktop {
+    fn stop(&self) {
+        let Ok(mut slot) = self.child.lock() else { return };
+        if let Some(mut child) = slot.take() {
+            drop(child.stdin.take());
+            let start = Instant::now();
+            while matches!(child.try_wait(), Ok(None)) && start.elapsed() < Duration::from_secs(3) {
+                std::thread::sleep(Duration::from_millis(30));
+            }
+            if matches!(child.try_wait(), Ok(None)) {
+                let _ = child.kill();
+            }
+            let _ = child.wait();
+        }
+    }
+}
+
 struct Shell {
     engine: Mutex<Engine>,
     remote: Mutex<RemoteTable>,
@@ -427,6 +448,52 @@ fn card_response(app: &AppHandle, path: &str) -> tauri::http::Response<Vec<u8>> 
     .unwrap_or_else(|_| tauri::http::Response::new(Vec::new()))
 }
 
+// Only a server started by this application can supply its navigation target.
+#[tauri::command]
+async fn desktop_start(app: AppHandle) -> Result<Option<String>, String> {
+    if std::env::args().any(|a| a == "--classic") || std::env::var_os("GL_TOUR").is_some()
+        || std::env::var_os("GL_AUTOPLAY").is_some() {
+        return Ok(None);
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let shell = app.state::<Shell>();
+        let desktop = app.state::<Desktop>();
+        let settings = shell.settings.lock().map_err(|e| e.to_string())?.clone();
+        let root = app.path().resource_dir().map_err(|e| e.to_string())?;
+        let script = root.join("browser/desktop.py");
+        let script = if script.is_file() { script } else {
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../browser/desktop.py")
+        };
+        let dir = app.path().app_log_dir().map_err(|e| e.to_string())?;
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let path = dir.join("desktop.log");
+        let log = File::create(&path).map_err(|e| e.to_string())?;
+        let mut child = Command::new(&settings.python)
+            .args(["-B", "-u"]).arg(&script)
+            .env("GRANDLINE_CARDS", &settings.cards)
+            .env("GRANDLINE_DECKS", decks_path(&shell))
+            .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::from(log))
+            .spawn().map_err(|e| format!("Could not start {}: {e}", settings.python))?;
+        let stdout = child.stdout.take().ok_or("Missing desktop output")?;
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut line = String::new();
+            let _ = BufReader::new(stdout).read_line(&mut line);
+            let _ = tx.send(line);
+        });
+        let port = rx.recv_timeout(Duration::from_secs(25)).ok()
+            .and_then(|s| s.trim().parse::<u16>().ok()).filter(|n| *n > 0);
+        if let Some(port) = port {
+            *desktop.child.lock().map_err(|e| e.to_string())? = Some(child);
+            Ok(Some(format!("http://127.0.0.1:{port}/")))
+        } else {
+            let _ = child.kill();
+            let _ = child.wait();
+            Err(format!("Could not start the local table. See {}", path.display()))
+        }
+    }).await.map_err(|e| e.to_string())?
+}
+
 fn main() {
     let autoplay = std::env::var("GL_AUTOPLAY").ok().and_then(|v| v.parse::<u32>().ok());
     let out = std::env::var("GL_OUT").ok().filter(|s| !s.is_empty());
@@ -444,6 +511,7 @@ fn main() {
             let settings_path = app.path().app_config_dir()?.join("settings.json");
             let log_path = app.path().app_log_dir()?.join("engine.log");
             let settings = load_settings(&home, &settings_path);
+            app.manage(Desktop { child: Mutex::new(None) });
             app.manage(Shell {
                 engine: Mutex::new(Engine::default()),
                 remote: Mutex::new(RemoteTable::default()),
@@ -465,12 +533,13 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             engine_attach, engine_send, table_connect, table_send, table_disconnect, settings_get, settings_set, run_config, save_out, fit_viewport, card_files, engine_restart, app_quit,
-            decks_load, decks_save
+            desktop_start, decks_load, decks_save
         ])
         .build(tauri::generate_context!())
         .expect("error while building Grandline");
     app.run(|handle, event| {
         if let RunEvent::Exit = event {
+            handle.state::<Desktop>().stop();
             disconnect_table(&handle.state::<Shell>());
             stop_engine(&handle.state::<Shell>());
         }
