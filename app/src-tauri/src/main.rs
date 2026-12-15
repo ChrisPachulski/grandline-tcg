@@ -434,17 +434,24 @@ fn card_path_safe(path: &str) -> (bool, String) {
     (safe, name)
 }
 
-// cards://localhost/<card number>.jpg -> the file in the card image folder, and
-// cards://localhost/thumbs/<card number>.jpg -> its small copy in the folder's thumbs/; 404 otherwise (the
-// page then draws a named placeholder).
-fn card_response(app: &AppHandle, path: &str) -> tauri::http::Response<Vec<u8>> {
+// An image library can contain full faces without a separate thumbnail cache.
+fn card_file(dir: &Path, path: &str) -> Option<PathBuf> {
     let (safe, name) = card_path_safe(path);
+    if !safe { return None; }
+    let file = dir.join(&name);
+    if let Some(leaf) = name.strip_prefix("thumbs/") && !file.is_file() {
+        return Some(dir.join(leaf));
+    }
+    Some(file)
+}
+
+fn card_response(app: &AppHandle, path: &str) -> tauri::http::Response<Vec<u8>> {
     let dir = app.state::<Shell>().settings.lock().map(|s| s.cards.clone()).unwrap_or_default();
-    let file = Path::new(&dir).join(&name);
+    let file = card_file(Path::new(&dir), path);
     let builder = tauri::http::Response::builder().header("Access-Control-Allow-Origin", "*");
-    match (safe, std::fs::read(&file)) {
-        (true, Ok(bytes)) => {
-            let kind = if name.ends_with(".png") { "image/png" } else { "image/jpeg" };
+    match file.and_then(|p| std::fs::read(p).ok()) {
+        Some(bytes) => {
+            let kind = if path.ends_with(".png") { "image/png" } else { "image/jpeg" };
             builder.status(200).header("Content-Type", kind).body(bytes)
         }
         _ => builder.status(404).header("Content-Type", "text/plain").body(b"no such card picture".to_vec()),
@@ -592,6 +599,21 @@ mod tests {
         assert!(!card_path_safe("/thumbs/").0);
         assert!(!card_path_safe("/").0);
         assert!(!card_path_safe("/a\\b.jpg").0);
+    }
+
+    #[test]
+    fn thumbnail_prefers_cache_and_falls_back_to_face() {
+        let dir = temp_dir("thumbs");
+        let request = "/thumbs/ST01-001.jpg";
+        let face = dir.join("ST01-001.jpg");
+        std::fs::write(&face, b"full").unwrap();
+        assert_eq!(card_file(&dir, request), Some(face));
+        std::fs::create_dir(dir.join("thumbs")).unwrap();
+        let thumb = dir.join("thumbs/ST01-001.jpg");
+        std::fs::write(&thumb, b"small").unwrap();
+        assert_eq!(card_file(&dir, request), Some(thumb));
+        assert!(card_file(&dir, "/thumbs/nested/card.jpg").is_none());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

@@ -173,6 +173,7 @@ run_full() {
     sandbox="$(mktemp -d)"
     trap 'rm -rf -- "$sandbox"' EXIT
     export GRANDLINE_DECKS="$sandbox/decks.json" GRANDLINE_CARDS="$ROOT/assets/cards"
+    export GRANDLINE_PYTHON="$PY" TMPDIR="$sandbox/"
     cd "$ROOT/app"
     npm run test:e2e
   )

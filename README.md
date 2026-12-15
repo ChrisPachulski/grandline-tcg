@@ -103,12 +103,17 @@ Choose whether to keep or redraw your opening hand. On your main turn, select fr
 | --- | --- |
 | A listed number | Make that choice. Card IDs marked with # identify individual copies. |
 | `t #194` or `t 194` | Inspect a currently visible card by ID. Printed numbers such as `t ST01-004` also work. |
+| `a 31 42 9` or `a 31 / 42 9` | Supply card IDs in order or split them between top and bottom when the numbered choices are only examples. |
 | `v` | Show the table and current choices again. |
 | `trash` | Inspect both public trash piles. |
 | `p` | End your main phase, decline blocking, or finish countering. Acts immediately. |
 | `q` | Quit without saving. |
 
 ## Verification
+
+Use `./tools/check_snapshot.sh HEAD` to check a committed release in a temporary directory.
+It runs `./check fast` and `./check full` and compares both regenerated roster files with the commit.
+Uncommitted edits are excluded. See the [verification prerequisites](docs/RELEASE.md#verification-gates).
 
 Run `./check client` for the Python integration tests and all browser scenarios, including private friend
 challenges. It uses a disposable home directory and starts its own loopback tables. It looks for Playwright

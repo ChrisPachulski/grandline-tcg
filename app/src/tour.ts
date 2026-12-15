@@ -88,7 +88,7 @@ export async function tour(cfg: RunConfig, watch: PageWatch, game: Game, ui: Ui,
   let deckId = "";
 
   await step("collection", async (s) => {
-    await waitFor("the card list", () => q("#door-collection .fact")?.textContent?.includes("all owned"), 60000);
+    await waitFor("the card list", () => q("#door-collection .fact")?.textContent?.includes("cards available"), 60000);
     click("#go-collection");
     const cells = () => [...document.querySelectorAll<HTMLElement>("#collection-grid .grid-row:not([hidden]) .cell:not([hidden])")];
     await waitFor("grid cells", () => cells().length > 0);

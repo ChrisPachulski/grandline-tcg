@@ -39,6 +39,24 @@ async function newDeckWithLeader(page: Page, leader: string): Promise<void> {
   await expect(page.locator("#builder .leader-block .name")).not.toHaveText("No Leader yet");
 }
 
+test("the collection draws named stand-ins when no scans are installed", async ({ page }) => {
+  const errors = watch(page);
+  await page.route("**/cards/", (route) => route.fulfill({ json: [] }));
+  await page.addInitScript(`
+    const original = OffscreenCanvasRenderingContext2D.prototype.fillText;
+    OffscreenCanvasRenderingContext2D.prototype.fillText = function (text, x, y, ...rest) {
+      if (text === "Unknown card") throw new Error("missing catalog name");
+      return original.call(this, text, x, y, ...rest);
+    };
+  `);
+  await boot(page);
+  await page.click("#go-collection");
+  const first = page.locator("#collection-grid .cell img").first();
+  await expect(first).toHaveAttribute("src", /^blob:/);
+  await expect(first).toHaveAttribute("alt", /.+/);
+  expect(errors).toEqual([]);
+});
+
 test("the collection shows every card, and filters and a search show the counts card_list gives", async ({ page }) => {
   const errors = watch(page);
   const [list] = (await engineAsk(base(), [{ op: "card_list" }])) as [{ cards: Listed[] }];

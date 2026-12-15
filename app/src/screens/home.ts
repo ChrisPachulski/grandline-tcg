@@ -38,7 +38,7 @@ export class HomeScreen implements Screen {
     const faces = (sel: string, numbers: (string | null)[]) => {
       const box = $(sel + " .pics");
       box.replaceChildren(...numbers.map((n) => {
-        if (!n) return el("div", "slot");
+        if (!n || (!this.ctx.catalog && !this.ctx.art.hasFace(n))) return el("div", "slot");
         const img = el("img");
         setFace(img, n, this.ctx.art, (x) => this.ctx.thumb(x), true);
         return img;
@@ -54,6 +54,6 @@ export class HomeScreen implements Screen {
     $("#door-decks .fact").textContent = n === 0 ? "No saved decks yet" : n === 1 ? "1 saved deck" : `${n} saved decks`;
     faces("#door-collection", FAN);
     const all = this.ctx.catalog?.cards.length;
-    $("#door-collection .fact").textContent = all ? `${all.toLocaleString("en-US")} cards, all owned` : "Loading the cards...";
+    $("#door-collection .fact").textContent = all ? `${all.toLocaleString("en-US")} cards available` : "Loading the cards...";
   }
 }

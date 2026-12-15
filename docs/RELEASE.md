@@ -34,4 +34,21 @@ Run the host as a dedicated unprivileged user. Keep the friend file and roster d
 
 ## Verification gates
 
-Run `./check fast`, `./check full`, `python3 -B -m unittest discover -s browser`, all `browser/test_*.cjs` and `node browser/test_multiplayer.cjs --friends`. Use the project development environment. This Mac lacked the repository virtual environment. The available subchecks ran individually, including separate schema and Hypothesis runs using existing local tools. The exact locked wrappers, Pyright and TLC were not verified here. The classic suite used the locally available Chromium build. Its eight optional screenshot tests were skipped.
+Use a machine with the Python 3.11+ development environment from `uv.lock`, Java, TLC,
+Node, `app/node_modules` from the npm lock, both Playwright Chromium builds, Rust with Clippy,
+and cached Cargo dependencies. The environment is ignored by Git. Set `GRANDLINE_VENV` to an
+existing environment and `GRANDLINE_TLC_JAR` to an existing JAR if they live outside the
+default `.venv` and `.venv/share/tla/tla2tools.jar`. Use absolute paths and put Java on PATH.
+
+Run `./tools/check_snapshot.sh HEAD` from the checkout. It uses existing dependencies, sets
+offline mode for Cargo, npm and uv, and exercises committed files with only the bundled
+images. Set `GRANDLINE_TEST_PORT` to a free loopback port if 1431 is occupied. Each classic
+test run gets its own deck file and bridge log directory. The full gate includes the Python
+tests, each browser scenario, a second friend challenge and the classic Playwright tests.
+The eight optional design captures require a separate run with `GL_SHOTS=1`.
+
+Record the revision, tool versions, JAR checksum and both exit results. The workflow checks
+fast, properties, mutations, Python integration, browser syntax, the engine suite and AI games.
+Graphical runs remain a separate local requirement. Check Actions for the exact pushed SHA
+before reporting a hosted result. Keep running hosts pinned until a separate rollout with
+a verified roster, drained matches and backups.
