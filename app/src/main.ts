@@ -523,6 +523,7 @@ async function startClassic(): Promise<void> {
     say(`Engine ready: ${hello.engine}, protocol ${hello.protocol}, ${hello.cards} cards.`);
     // The card list (asked once) and the engine's own decks, for the screens before a duel.
     const [list, presets] = await Promise.all([engine.cardList(), engine.decks()]);
+    art.listCards(list.cards);
     ctx.catalog = new Catalog(list.cards);
     ctx.presets = presets.decks;
     shell.ready();
