@@ -7,17 +7,46 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT"
 
 MODE="${1:-fast}"
-PY="$ROOT/.venv/bin/python"
-RUFF="$ROOT/.venv/bin/ruff"
-PYRIGHT="$ROOT/.venv/bin/pyright"
+DEV="${GRANDLINE_VENV:-$ROOT/.venv}"
+PY="$DEV/bin/python"
+RUFF="$DEV/bin/ruff"
+PYRIGHT="$DEV/bin/pyright"
+TLC_JAR="${GRANDLINE_TLC_JAR:-$DEV/share/tla/tla2tools.jar}"
+# Verification must never use an installed game's settings, deck store or replay directory.
+unset GRANDLINE_ENGINE GRANDLINE_CARDS GRANDLINE_PYTHON GRANDLINE_DECKS GRANDLINE_REPLAY_DIR GRANDLINE_SKIP_CHECKS
+unset PYTHONOPTIMIZE
+export PYTHONDONTWRITEBYTECODE=1
+
 
 if [[ "$MODE" == client || "$MODE" == client-python ]]; then
   if [[ ! -x "$PY" ]]; then
     PY=python3
   fi
-elif [[ ! -x "$PY" ]]; then
-  echo "error: .venv missing. For independent client checks use './check client' or './check client-python'." >&2
-  exit 1
+else
+  missing=0
+  require_file() {
+    if [[ ! -f "$1" ]]; then
+      printf 'Missing %s: %s\n' "$2" "$1" >&2
+      missing=1
+    fi
+  }
+  require_file "$PY" "development Python (set GRANDLINE_VENV to an existing environment)"
+  case "$MODE" in
+    fast|full)
+      require_file "$RUFF" "Ruff"
+      require_file "$PYRIGHT" "Pyright"
+      require_file "$TLC_JAR" "TLC (set GRANDLINE_TLC_JAR to an existing JAR)"
+      if ! java -version >/dev/null 2>&1; then
+        echo "Missing Java runtime. Put an existing JDK on PATH." >&2
+        missing=1
+      fi
+      ;;
+  esac
+  if [[ "$missing" != 0 ]]; then
+    echo "Gate blocked. Independent checks: ./check client or ./check client-python" >&2
+    exit 1
+  fi
+  export PATH="$DEV/bin:$PATH"
 fi
 
 step() {
@@ -37,8 +66,8 @@ run_client() (
   fi
   export HOME="$sandbox" PYTHONDONTWRITEBYTECODE=1
   unset GRANDLINE_UPDATE_REPORT GRANDLINE_CAPTURE GL_SHOTS_DIR GRANDLINE_SKIP_CHECKS GRANDLINE_REPLAY_DIR
-  if [[ -x "$ROOT/.venv/bin/python3" ]]; then
-    export PATH="$ROOT/.venv/bin:$PATH"
+  if [[ -x "$DEV/bin/python3" ]]; then
+    export PATH="$DEV/bin:$PATH"
   fi
   step "Release client, terminal, rules integration and private host"
   "$PY" -B -c 'import sys; sys.exit("Python 3.11 or newer is required") if sys.version_info < (3,11) else None'
@@ -67,7 +96,7 @@ run_fast() {
   "$RUFF" check engine/ tools/
 
   step "Python typecheck (pyright)"
-  "$PYRIGHT"
+  "$PYRIGHT" --pythonpath "$PY"
 
   step "TypeScript typecheck, lint, deadcode (tsc-rs, biome, knip)"
   (cd "$ROOT/app" && npm run typecheck && npm run lint && npm run deadcode)
@@ -87,15 +116,16 @@ run_fast() {
   "$PY" engine/check_contract.py
 
   step "Network table formal model (TLA+ TLC)"
-  TLC_JAR="$ROOT/.venv/share/tla/tla2tools.jar"
-  if [[ -f "$TLC_JAR" ]] && command -v java >/dev/null 2>&1; then
-    TLC_META="$(mktemp -d)"
-    trap 'rm -rf "$TLC_META"' RETURN
-    java -XX:+UseParallelGC -cp "$TLC_JAR" tlc2.TLC -deadlock -metadir "$TLC_META" \
-      -config "$ROOT/docs/formal/NetworkTable.cfg" "$ROOT/docs/formal/NetworkTable.tla" | grep -E "Model checking completed|states generated|Error:"
-  else
-    echo "skip: tla2tools.jar or java not installed (see docs/formal/NetworkTable.tla)"
-  fi
+  (
+    meta="$(mktemp -d)"
+    trap 'rm -rf -- "$meta"' EXIT
+    java -XX:+UseParallelGC -cp "$TLC_JAR" tlc2.TLC -deadlock -metadir "$meta" \
+      -config "$ROOT/docs/formal/NetworkTable.cfg" "$ROOT/docs/formal/NetworkTable.tla" >"$meta/report" 2>&1 ||
+      { cat "$meta/report" >&2; exit 1; }
+    grep -F 'Model checking completed. No error has been found.' "$meta/report" ||
+      { cat "$meta/report" >&2; exit 1; }
+    grep 'states generated' "$meta/report"
+  )
 
   step "Network table concurrency & safety invariants"
   "$PY" engine/check_network_table.py
@@ -129,17 +159,23 @@ run_full() {
   run_eval
 
   step "Engine scenarios, rules, and roster smoke suite"
-  "$PY" engine/engine2/suite.py
+  "$PY" -P engine/engine2/suite.py
 
   step "Engine spec audit, zero-card-number check, and 24 seeded AI games"
-  "$PY" engine/engine2/check.py
+  "$PY" -P engine/engine2/check.py
 
   step "Random legal-deck self-play (3 games)"
   "$PY" engine/selfplay.py 3 fast random
 
   run_client
   step "Classic client Playwright E2E tests"
-  (cd "$ROOT/app" && npm run test:e2e)
+  (
+    sandbox="$(mktemp -d)"
+    trap 'rm -rf -- "$sandbox"' EXIT
+    export GRANDLINE_DECKS="$sandbox/decks.json" GRANDLINE_CARDS="$ROOT/assets/cards"
+    cd "$ROOT/app"
+    npm run test:e2e
+  )
 }
 
 case "$MODE" in
