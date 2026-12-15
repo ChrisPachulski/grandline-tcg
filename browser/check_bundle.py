@@ -44,7 +44,9 @@ def check(app):
         raise ValueError('Wrong application version')
     binary=contents/'MacOS'/info['CFBundleExecutable']
     subprocess.run(['codesign','--verify','--deep',str(app)],check=True)
-    subprocess.run(['lipo',str(binary),'-verify_arch','x86_64','arm64'],check=True)
+    archs=subprocess.check_output(['lipo','-archs',str(binary)],text=True).split()
+    if not {'x86_64','arm64'}.issubset(archs):
+        raise ValueError('Expected both Mac architectures')
     resources=contents/'Resources'
     count=compare(resources)
     return dict(version=info['CFBundleShortVersionString'],files=count,
