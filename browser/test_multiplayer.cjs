@@ -13,6 +13,7 @@ async function run(){
     const url=String(ready).match(/http:\/\/\S+/)[0];
     browser=await chromium.launch();
     const players=[],states=[],errors=[];
+    const privateMatch=process.argv.includes('--friends');
     async function snap(page,file){
       if(!process.env.GRANDLINE_CAPTURE)return;
       await page.waitForTimeout(170);
@@ -32,24 +33,52 @@ async function run(){
       await p.fill('#nickname',n);
       await p.click('#rename button');
       await p.click('a[href="#lobby"]');
-      await p.selectOption('#roomDeck',i?'ST-02':'ST-01');
+      await p.waitForSelector('#findMatch');
+      assert.equal(await p.locator('#roomCode').count(),0);
+      if(privateMatch){
+        await p.click('#friendChallenge');
+        await p.selectOption('#roomDeck',i?'ST-02':'ST-01');
+      }else if(i){
+        await p.click('[data-side=you]');
+        await p.click('[data-pick="ST-02"]');
+      }
     }
     const [host,guest]=players;
-    await host.selectOption('#roomFirst','host');
-    await snap(host,'lobby');
-    await host.click('#hostRoom');
-    const code=await host.textContent('.invite strong');
-    await snap(host,'waiting');
-    await guest.fill('#roomCode',code);
-    await guest.click('#joinRoom');
-    await host.waitForSelector('#beginRoom:enabled');
-    await snap(host,'seats');
-    await host.click('#beginRoom');
-    await host.waitForSelector('.fan');
-    await guest.waitForSelector('.waiting');
-    await guest.reload();
-    await guest.waitForSelector('.waiting');
-    console.log('Both seats joined. Guest resumed after reload.');
+    if(privateMatch){
+      await host.selectOption('#roomFirst','host');
+      await snap(host,'lobby');
+      await host.click('#hostRoom');
+      const code=await host.textContent('.invite strong');
+      await snap(host,'waiting');
+      await guest.fill('#roomCode',code);
+      await guest.click('#joinRoom');
+      await host.waitForSelector('#beginRoom:enabled');
+      await snap(host,'seats');
+      await host.click('#beginRoom');
+      await host.waitForSelector('.fan');
+      await guest.waitForSelector('.waiting');
+      await guest.reload();
+      await guest.waitForSelector('.waiting');
+      console.log('Both seats joined. Guest resumed after reload.');
+    }else{
+      await snap(host,'friendly');
+      await host.click('#findMatch');
+      await host.click('#cancelSearch');
+      await host.waitForSelector('#findMatch');
+      assert.equal((await (await host.request.get(url+'health')).json()).rooms,0);
+      await host.click('#findMatch');
+      await host.waitForSelector('#cancelSearch');
+      await host.reload();
+      await host.waitForSelector('#cancelSearch');
+      await snap(host,'queue');
+      await guest.waitForSelector('.guestSeat .occupied');
+      await snap(guest,'discovered');
+      await guest.click('#findMatch');
+      await Promise.all(players.map(p=>p.waitForURL('**/#duel')));
+      await guest.reload();
+      await Promise.all(players.map(p=>p.waitForSelector('main .opening, main [data-move]')));
+      console.log('Both players matched. Guest resumed after reload.');
+    }
     let count=0;
     while(count<260){
       const i=states.findIndex(s=>s?.ask.yours && s.ask.decision===count);

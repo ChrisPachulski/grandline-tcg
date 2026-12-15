@@ -258,3 +258,45 @@
 #health summary{cursor:pointer;color:var(--gold);font-weight:bold}
 #health details p{margin-top:9px;line-height:1.4}
 @media(orientation:landscape) and (max-height:440px){#health summary{font-size:13px}}
+#courses .poolBadge{display:block;text-transform:none;color:#abc5cd;font:14px Crew;letter-spacing:0}
+#courses .poolBadge:not(.occupied){display:none}
+#courses .occupied,.sailPage .occupied{color:#88efd2}
+.occupied:before{content:"";display:inline-block;width:.52em;height:.52em;background:currentColor;box-shadow:0 0 7px currentColor;border-radius:50%;margin-right:.45em;vertical-align:.08em}
+.unknownCrew{display:grid;place-items:center;background:radial-gradient(#23607899,#071b2d),url(/chart.svg) center/cover;border:2px solid #d9b673;border-radius:6%;box-shadow:inset 0 0 0 5px #042433,inset 0 0 0 6px #d9b67388}
+.guestSeat .unknownCrew svg{width:58%;height:auto;color:var(--brass)}
+.friendlyFoot{width:100%;display:flex;justify-content:space-between;align-items:center;gap:10px}
+.friendlyFoot a{color:#f8deaa!important;text-decoration:underline;text-underline-offset:4px}
+#playFoot #roomStatus{margin:0;font:16px Crew}
+#playFoot #findMatch svg{width:1.1em}
+#playFoot .dualPlay{gap:1.5vw}
+#playTabs .hasPlayer:after{content:"";display:inline-block;width:.5em;height:.5em;margin-left:.38em;border-radius:50%;background:#88efd2;vertical-align:.12em;box-shadow:0 0 6px #88efd288}
+.searchSea{height:100dvh;display:grid;place-items:center;background:linear-gradient(90deg,#00192733,#031726df);color:#f6e9cb;text-shadow:0 3px 8px #001822}
+.searchSea .searchCrew{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:6vw;width:min(88vw,940px)}
+.searchCrew .stackFace{width:min(31vw,51dvh,290px)}
+.searchCrew small{color:#efc77f;font:clamp(14px,2vw,23px) Stencil}
+.searchCrew h1{font:clamp(27px,4.5vw,64px)/1.12 Logbook;margin:2vh 0 0}
+.searchCrew p,.searchCrew .queueAddress{font:clamp(15px,2vw,24px) Crew;margin:0}
+.searchCrew #roomStatus{font:clamp(14px,1.8vw,20px) Crew;margin:0}
+.queueAddress{display:block;overflow-wrap:anywhere}
+.searchCrew button{margin-top:3vh;min-width:145px;border-color:#e6bf79;background:#112d3e}
+.tideLine{height:2px;margin:3vh 0;background:linear-gradient(90deg,#f3cf841a,#ffd485,#f3cf841a) 0 0 / 50% 100%;animation:tide 2s linear infinite}
+@keyframes tide{to{background-position:100% 0}}
+@media(prefers-reduced-motion:reduce){.tideLine{animation:none}}
+@media(max-width:980px){
+ #playFoot .dualPlay .seedField{display:none}
+ #playFoot .dualPlay{gap:8px}
+ #playFoot .dualPlay #findMatch{padding:7px 12px}
+ #playFoot [data-opponent]{font:15px Crew;padding:7px}
+ .friendlyFoot a,#playFoot #roomStatus{font-size:14px}
+}
+@media(orientation:landscape) and (max-height:440px){
+ #courses .poolBadge{font-size:11px;line-height:1}
+ #courses button{line-height:1}
+ #courses button:has(.occupied) img{box-shadow:0 0 0 2px #88efd2}
+ #courses button .poolBadge.occupied{display:none}
+ #courses button:has(.occupied) span:after{content:' ●';color:#88efd2}
+}
+@media(max-width:600px) and (orientation:portrait){
+ .friendlyFoot{flex-wrap:wrap}
+ .searchSea .searchCrew{grid-template-columns:1fr;justify-items:center;text-align:center}
+}

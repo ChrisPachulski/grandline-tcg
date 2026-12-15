@@ -74,11 +74,14 @@ async function run(){
   console.log('Lesson won',state.view.turn);
   await p.goto(url+'#play');
   await click('[data-mode=friendly]');
-  await click('[href="#lobby"]');
+  await p.waitForSelector('#findMatch');
+  assert.equal(await p.locator('#roomCode').count(),0);
+  await click('#friendChallenge');
   await p.waitForSelector('#hostRoom');
   await p.goto(url+'#play');
   await click('[data-group=ranked]');
   await click('[data-mode=extra_ranked]');
+  await click('[data-opponent=computer]');
   state=await play('new');
   assert.equal(state.settings.mode,'extra_ranked');
   for(let i=0;i<300&&!state.view.result;i++)state=await play('move');
@@ -92,6 +95,7 @@ async function run(){
   assert.equal(await p.locator('[data-claim="First voyage"]').count(),0);
   await p.goto(url+'#play');
   await click('[data-mode=standard]');
+  await click('[data-opponent=computer]');
   state=await play('new');
   assert.equal(state.settings.mode,'standard');
   for(let i=0;i<300&&!state.view.result;i++)state=await play('move');

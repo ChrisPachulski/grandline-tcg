@@ -8,14 +8,18 @@ else:
     import play, formats
 
 
+QUEUES = ('standard', 'extra', 'standard_ranked', 'extra_ranked')
+QUEUE_TTL = 15
+
+
 class Rooms:
     def __init__(self, table):
         self.table = table
         self.rooms = {}
 
-    def player(self, data):
+    def player(self, data, mode='extra'):
         deck = self.table.deck_spec(data.get('deck'))
-        check = formats.verdict(self.table,deck)
+        check = formats.verdict(self.table,deck,mode)
         if not check['legal']:
             raise ValueError('Choose a legal deck.')
         face = data.get('face')
@@ -29,14 +33,47 @@ class Rooms:
         if room.get('game'):
             self.table.call('end', game=room['game'])
 
+    def expired(self, now):
+        for code, room in self.rooms.items():
+            ttl = QUEUE_TTL if room.get('queue') and not room['game'] else 7200
+            if (now-max(p['seen'] for p in room['players'])>=ttl
+                    or now-room.get('finished_at',now)>300):
+                yield code
+
+    def active_count(self):
+        return len(self.rooms)-len(list(self.expired(time.monotonic())))
+
     def update(self, data):
         now = time.monotonic()
         op = data.get('op')
         code = str(data.get('code', '')).upper()
-        for old, room in list(self.rooms.items()):
-            if now-max(p['seen'] for p in room['players']) > 7200:
-                self.drop(old)
-        if op == 'create':
+        for expired in list(self.expired(now)):
+            self.drop(expired)
+        waiting = {r['queue']:k for k,r in self.rooms.items() if r.get('queue') and not r['game']}
+        if op=='available':
+            return dict(waiting={mode:int(mode in waiting) for mode in QUEUES})
+        if op=='find':
+            mode=data.get('mode')
+            if mode not in QUEUES:
+                raise ValueError('Select a matchmaking format.')
+            player=self.player(data,mode)
+            if mode in waiting:
+                code=waiting[mode]
+                room=self.rooms[code]
+                # Commit the pair only once the engine has accepted both decks.
+                game=self.table.call('start',seats=['human','human'],first=None,check_decks=False,
+                                     decks=[room['players'][0]['deck'],player['deck']])
+                room['players'].append(player)
+                room.update(game=game['game'],token=secrets.token_hex(12))
+                seat=2
+            else:
+                if len(self.rooms)>=32:
+                    raise ValueError('This server is full.')
+                code=secrets.token_hex(16).upper()
+                room=dict(players=[player],first='roll',game=None,queue=mode)
+                self.rooms[code]=room
+                seat=1
+        elif op == 'create':
             if len(self.rooms) >= 32:
                 raise ValueError('This server is full.')
             code = ''
@@ -53,6 +90,8 @@ class Rooms:
             if not room:
                 raise ValueError('Room closed or code not found.')
             if op == 'join':
+                if room.get('queue'):
+                    raise ValueError('Only private challenges accept codes.')
                 if len(room['players']) != 1:
                     raise ValueError('Both seats are taken.')
                 room['players'].append(self.player(data))
@@ -64,8 +103,21 @@ class Rooms:
         players = room['players']
         viewer = players[seat-1]
         viewer['seen'] = now
+        if op=='cancel':
+            if not room.get('queue'):
+                raise ValueError('Not queued.')
+            if not room['game']:
+                self.drop(code)
+                return {'left':True}
+            # A simultaneous match takes priority over a stale waiting-screen cancel.
+            op='poll'
         if op == 'leave':
-            if seat == 1 or room['game']:
+            if 'finished_at' in room and room.get('queue'):
+                # Keep the final view available until the other player has collected it.
+                viewer['released']=True
+                if all(p.get('released') for p in players):
+                    self.drop(code)
+            elif seat == 1 or room['game']:
                 self.drop(code)
             else:
                 players.pop()
@@ -76,12 +128,14 @@ class Rooms:
             game = self.table.call('start', seats=['human','human'], decks=[p['deck'] for p in players],
                                    check_decks=False, first={'host':1,'guest':2,'roll':None}[room['first']])
             room.update(game=game['game'], token=secrets.token_hex(12))
-        if op not in ('create','join','start','poll','move'):
+        if op not in ('create','join','start','poll','move','find'):
             raise ValueError('Unknown room action.')
         out = dict(code=code, seat=seat, first=room['first'], started=bool(room['game']),
                    players=[dict(name=p['name'],face=p['face'],leader=p['leader'],online=now-p['seen']<15)
                             for p in players])
-        if op in ('create','join'):
+        if room.get('queue'):
+            out['queue']=room['queue']
+        if op in ('create','join','find'):
             out['key'] = viewer['key']
         if not room['game']:
             if op=='move':
@@ -94,6 +148,8 @@ class Rooms:
             self.table.call('act', **args, decision=data['decision'], choice=data['choice'])
         ask = self.table.call('decision', **args)
         out['finished'] = ask['kind']=='game_over'
+        if out['finished'] and room.get('queue'):
+            room.setdefault('finished_at',now)
         if op=='poll' and data.get('decision')==ask['decision']:
             return out
         view = self.table.call('view', **args)
@@ -113,6 +169,6 @@ class Rooms:
                 history.append(line.replace(f'seat {seat}','You').replace(f'seat {3-seat}','Opponent').strip('- '))
         since = data.get('since')
         cues = [e for e in events if e['seq']>since] if type(since) is int else []
-        out['state'] = dict(token=room['token'],settings={'level':'human'},view=view,ask=ask,cards=cards,
+        out['state'] = dict(token=room['token'],settings=dict(level='human',mode=room['queue']) if room.get('queue') else {'level':'human'},view=view,ask=ask,cards=cards,
                             events=cues,history=history[-150:],players=out['players'])
         return out

@@ -3,12 +3,24 @@
 // is sufficient to join an empty seat, never to read an occupied one.
 const lobby=(()=>{
   const key='grandline.room';
-  let sharedAddress=null;
+  let sharedAddress=null, remembered;
   let seat=null,room=null,clock,version=0,changing=false,library;
   try{seat=JSON.parse(sessionStorage.getItem(key));}catch{}
   function store(value){
     seat=value;
     try{sessionStorage.setItem(key,JSON.stringify(value));}catch{}
+  }
+  function depart(){
+    if(!seat||!room?.queue||changing)return;
+    if(room.finished){
+      send('leave').catch(()=>{});
+      store(null);room=null;
+    }else if(!room.started && !['#lobby','#duel'].includes(location.hash)){
+      const previous=seat;
+      send('cancel').then(result=>{
+        if(previous===seat&&result.left){store(null);room=null;}
+      }).catch(()=>{});
+    }
   }
   function stop(){
     clearTimeout(clock);
@@ -16,7 +28,7 @@ const lobby=(()=>{
   }
   async function send(op,data={}){
     const response=await fetch('/room',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({...seat,op,...data})});
+      body:JSON.stringify({key:seat?.key,code:seat?.code,op,...data})});
     const result=await response.json();
     if(!response.ok)throw Error(result.error);
     return result;
@@ -33,22 +45,28 @@ const lobby=(()=>{
     }
   }
   function form(){
-    const options=library.starters.map(s=>decks.option(s.id,s.id+' · '+library.cards[s.leader].name))
+    const eligible=library.formats.decks.filter(d=>!d.problems.length);
+    const options=eligible.map(s=>decks.option(s.id,s.id+' · '+library.cards[s.leader].name))
       .concat(decks.specs().map(d=>decks.option(d.id,d.name))).join('');
-    $('#pageBody').innerHTML='<div class="pageTitle"><h1>Multiplayer</h1><a href="#profile" class="roomIdentity">'+
+    $('#pageBody').innerHTML='<div class="pageTitle"><h1>Play a friend</h1><a href="#lobby">Find match</a><a href="#profile" class="roomIdentity">'+
       esc(crew.identity().name)+' · Edit profile</a></div>'+
       '<form class="roomPanel"><section><img id="roomArt" alt=""><div><label>Your deck<select id="roomDeck">'+options+
-      '</select></label><p id="roomStatus" role="status">Two players · One shared server</p></div></section>'+
-      '<div class="roomActions"><div><h3>Host a table</h3><label>First turn<select id="roomFirst">'+decks.option('roll','Roll for choice')+
-      decks.option('host','Host')+decks.option('guest','Guest')+'</select></label><button type="button" class="gold" id="hostRoom">Create room</button></div>'+
-      '<div><h3>Join a table</h3><label>Room code<input id="roomCode" required maxlength="6" placeholder="6 letters or digits" autocomplete="off"></label>'+
-      '<button id="joinRoom">Join room</button></div></div></form>';
-    const deck=()=>decks.specs().find(d=>d.id===$('#roomDeck').value)?.deck||$('#roomDeck').value;
+      '</select></label><p id="roomStatus" role="status">Private challenge · Extra</p></div></section>'+
+      '<div class="roomActions"><div><h3>Invite a friend</h3><label>First turn<select id="roomFirst">'+decks.option('roll','Roll for choice')+
+      decks.option('host','Host')+decks.option('guest','Guest')+'</select></label><button type="button" class="gold" id="hostRoom">Get friend code</button></div>'+
+      '<div><h3>Accept invitation</h3><label>Friend code<input id="roomCode" required maxlength="6" placeholder="6 letters or digits" autocomplete="off"></label>'+
+      '<button id="joinRoom">Join friend</button></div></div></form>';
+    const deck=()=>{
+      const id=$('#roomDeck').value;
+      const preset=eligible.find(d=>d.id===id);
+      return preset?{leader:preset.leader,cards:preset.cards}:decks.specs().find(d=>d.id===id).deck;
+    };
     $('#roomDeck').onchange=()=>{
       const spec=deck();
       const n=spec.leader||library.starters.find(d=>d.id===spec).leader;
       $('#roomArt').src='/art/'+n;
     };
+    if(remembered && [...$('#roomDeck').options].some(o=>o.value===remembered))$('#roomDeck').value=remembered;
     $('#roomDeck').onchange();
     $('#hostRoom').onclick=()=>change('create',{...crew.identity(),deck:deck(),first:$('#roomFirst').value});
     $('.roomPanel').onsubmit=e=>{
@@ -56,7 +74,73 @@ const lobby=(()=>{
       change('join',{...crew.identity(),deck:deck(),code:$('#roomCode').value.trim().toUpperCase()});
     };
   }
+  async function share(){
+    const response=await fetch('/desktop/share',{method:'POST',headers:{'Content-Type':'application/json'}});
+    const result=await response.json();
+    if(!response.ok)throw Error(result.error);
+    sharedAddress=result.url;
+    try{sessionStorage.setItem('grandline.share',sharedAddress);}catch{}
+  }
+  async function find(catalog,mode,deck,selection){
+    if(seat){
+      if(location.hash==='#lobby')open(catalog);
+      else location.hash='lobby';
+      return;
+    }
+    if(changing)return;
+    library=catalog;
+    const button=$('#findMatch');
+    const current=version;
+    changing=true;
+    button.disabled=true;
+    try{
+      if(catalog.desktop)await share();
+      if(current!==version)return;
+      const response=await send('find',{...crew.identity(),mode,deck});
+      store({key:response.key,code:response.code,selection});
+      room=null;
+      if(current!==version){
+        const result=await send('cancel');
+        if(result.left)store(null);
+        return;
+      }
+      if(response.started)location.hash='duel';
+      else if(location.hash==='#lobby')showSearch(response);
+      else location.hash='lobby';
+    }catch(error){
+      button.disabled=false;
+      const status=$('#roomStatus');
+      if(status)status.textContent=error.message;
+      else button.textContent=error.message;
+    }finally{changing=false;schedule();}
+  }
+  function showSearch(data){
+    room=data;
+    const who=room.players[room.seat-1];
+    const title=(selection.modes[seat.selection?.mode]||selection.modes[room.queue])[0];
+    if(!sharedAddress && library.desktop)try{sharedAddress=sessionStorage.getItem('grandline.share');}catch{}
+    const address=sharedAddress?.replace('#lobby',room.queue==='extra'?'#lobby':'?format='+room.queue+'#lobby');
+    const host=address && library.desktop?'<span class="queueAddress">Same Wi-Fi · '+esc(address)+'</span>':'';
+    $('#app').innerHTML='<main class="searchSea"><div class="seats searchCrew"><div class="stackFace"><img src="/art/'+who.leader+'" alt=""></div>'+
+      '<div><small>'+esc(title)+' · Best of one</small><h1>Finding a player</h1><p>'+esc(library.cards[who.leader].name)+'</p>'+
+      '<div class="tideLine"></div><p id="roomStatus" role="status">Waiting for another player in this format.</p>'+host+
+      '<button id="cancelSearch">Cancel</button></div></div></main>';
+    $('#cancelSearch').onclick=()=>change('cancel');
+  }
+  function reset(previous){
+    if(location.hash==='#friends')form();
+    else if(location.hash==='#lobby')selection.render(library,true,previous);
+    else location.hash='lobby';
+  }
   function waiting(){
+    if(room.queue){
+      if(!room.started)return showSearch(room);
+      if(!room.finished){
+        $('#pageBody').innerHTML='<div class="quiet seats"><h2>Battle in progress</h2><a href="#duel">Resume battle</a><button id="leaveRoom">Leave battle</button></div>';
+        $('#leaveRoom').onclick=()=>{if(confirm('End the battle for both players?'))change('leave');};
+      }else change('leave');
+      return;
+    }
     const panels=[0,1].map(i=>{
       const p=room.players[i];
       const badge=i===0?'Host':'Guest';
@@ -67,7 +151,7 @@ const lobby=(()=>{
     const ready=room.players.length===2&&room.players.every(p=>p.online);
     const start=room.started?'<a class="roomReturn" href="#duel">Return to match</a>':
       room.seat===1?'<button id="beginRoom" class="gold" '+(ready?'':'disabled')+'>Start match</button>':'<span>Waiting for host</span>';
-    $('#pageBody').innerHTML='<div class="pageTitle"><h1>Private table</h1><div class="invite"><small>Room code</small><strong>'+
+    $('#pageBody').innerHTML='<div class="pageTitle"><h1>Private table</h1><div class="invite"><small>Friend code</small><strong>'+
       esc(room.code)+'</strong></div></div><div class="seats">'+panels+'</div><div class="roomFoot"><button id="leaveRoom">'+
       (room.started?'End table':room.seat===1?'Close room':'Leave room')+'</button><span id="roomStatus" role="status">'+
       (ready?'First turn · '+esc(room.first):'Open this server in another browser and enter the code.')+'</span>'+start+'</div>';
@@ -80,15 +164,12 @@ const lobby=(()=>{
       note.textContent='For trusted networks. Sharing ends when you quit Grandline.';
       function showAddress(url){
         button.hidden=true;
-        note.textContent='Open '+url+' on your phone and enter '+room.code+'.';
+        note.textContent='Open '+url.replace('#lobby','#friends')+' and enter '+room.code+'.';
       }
       button.onclick=async()=>{
         button.disabled=true;
         try{
-          const response=await fetch('/desktop/share',{method:'POST',headers:{'Content-Type':'application/json'}});
-          const result=await response.json();
-          if(!response.ok)throw Error(result.error);
-          sharedAddress=result.url;
+          await share();
           showAddress(sharedAddress);
         }catch(error){note.textContent=error.message;button.disabled=false;}
       };
@@ -101,7 +182,7 @@ const lobby=(()=>{
   }
   function schedule(){
     clearTimeout(clock);
-    if(seat && ['#lobby','#duel'].includes(location.hash)) clock=setTimeout(poll,document.hidden?2400:650);
+    if(seat && ['#lobby','#duel','#friends'].includes(location.hash)) clock=setTimeout(poll,document.hidden?2400:650);
   }
   async function present(state){
     if(!state || location.hash!=='#duel')return;
@@ -139,13 +220,13 @@ const lobby=(()=>{
         if(room.players.some(p=>!p.online)){
           notice.hidden=false;notice.textContent='Opponent disconnected. Waiting for them to return…';
         }else notice.hidden=true;
-      }else if(started){location.hash='duel';}
+      }else if(started&&!room.finished){location.hash='duel';}
       else if(changed||!$('.seats'))waiting();
     }catch(error){
       if(current!==version)return;
       if(/closed|Rejoin/.test(error.message)){
         store(null);room=null;
-        if(live)location.hash='lobby';else form();
+        reset();return;
       }
       report(error);
     }finally{schedule();}
@@ -158,12 +239,13 @@ const lobby=(()=>{
     try{
       const response=await send(op,data);
       if(response.key)store({key:response.key,code:response.code});
+      const previous=seat?.selection;
       if(response.left){store(null);room=null;}
       if(current!==version)return;
-      if(response.left){form();return;}
+      if(response.left){reset(previous);return;}
       const {key:unused,state,...meta}=response;
       room=meta;
-      if(op==='start')location.hash='duel';
+      if(op==='start'||(op==='cancel'&&room.started))location.hash='duel';
       else if(op==='move')await present(state);
       else waiting();
     }catch(error){report(error);}
@@ -187,5 +269,5 @@ const lobby=(()=>{
       await change('move',{choice,decision:match.ask.decision,token:match.token,since:match.view.seq});
     }finally{busy=false;$('#game').inert=false;}
   }
-  return {open,stop,resume,move,active:()=>!!seat};
+  return {remember:id=>{remembered=id;},open,stop,depart,resume,move,find,available:async()=> (await send('available')).waiting,active:()=>!!seat};
 })();
