@@ -15,3 +15,8 @@ trial/SPEC.md
 assets/cards/*
 tools/faces_source.txt
 /maintenance/series.json
+/maintenance/full.json
+/maintenance/review.json
+/maintenance/auto.json
+/maintenance/rosters/
+/maintenance/runs/
