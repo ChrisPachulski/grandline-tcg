@@ -12,6 +12,8 @@ from pathlib import Path
 
 import gui
 import play
+import roster
+import time
 
 
 def local_address():
@@ -57,31 +59,71 @@ def server_for(address, port, handler):
     return server
 
 
+PREFERENCE = gui.operations.report_path().with_name('auto.json')
+FULL = PREFERENCE.with_name('full.json')
+
+
+def automatic():
+    try:
+        return json.loads(PREFERENCE.read_text()) is True
+    except (OSError, ValueError):
+        return False
+
+
+def start_scan(server):
+    if not server.check_lock.acquire(blocking=False):
+        return False
+
+    def run():
+        try:
+            with tempfile.TemporaryDirectory() as scratch:
+                roster.refresh(Path(scratch)/'scan',publish=True)
+        except Exception as error:
+            print('Roster check failed',error,file=sys.stderr,flush=True)
+        finally:
+            server.check_lock.release()
+
+    threading.Thread(target=run,daemon=True).start()
+    return True
+
+
+def scheduled_checks(server):
+    while True:
+        if automatic():
+            try:
+                due = time.time()-FULL.stat().st_mtime >= 12*3600
+            except FileNotFoundError:
+                due = True
+            if due:
+                start_scan(server)
+        time.sleep(60)
+
+
 class DesktopHandler(gui.Handler):
     def do_GET(self):
         if self.path=='/':
             print('Grandline.app: loading packaged interface',file=sys.stderr,flush=True)
+        if self.path=='/desktop/scan':
+            return self.send(json.dumps(dict(running=self.server.check_lock.locked(),auto=automatic())).encode())
         if self.path=='/catalog':
             return self.send(self.server.local_catalog)
         super().do_GET()
 
     def do_POST(self):
-        if self.path not in ('/desktop/share','/desktop/ready','/desktop/series'):
+        if self.path not in ('/desktop/share','/desktop/ready','/desktop/scan','/desktop/automatic/on','/desktop/automatic/off'):
             return super().do_POST()
         if (self.headers.get('Host')!=self.server.authority or
                 self.headers.get('Origin')!='http://'+self.server.authority or
                 self.headers.get('Content-Type')!='application/json'):
             return self.send_error(403)
-        if self.path=='/desktop/series':
-            if not self.server.check_lock.acquire(blocking=False):
-                return self.send(b'{"error":"Check already running."}',status=409)
+        if self.path=='/desktop/scan':
+            return self.send(json.dumps(dict(started=start_scan(self.server))).encode())
+        if self.path.startswith('/desktop/automatic/'):
             try:
-                result=gui.operations.refresh_report()
-                return self.send(json.dumps({'ok':result['ok']}).encode())
+                gui.operations.publish(self.path.endswith('/on'),PREFERENCE)
+                return self.send(b'{}')
             except OSError:
-                return self.send(b'{"error":"Could not store the report."}',status=500)
-            finally:
-                self.server.check_lock.release()
+                return self.send(b'{"error":"Could not save preference."}',status=500)
         if self.path=='/desktop/ready':
             print('Grandline.app 0.3.0: main menu rendered', file=sys.stderr, flush=True)
             return self.send(b'{}')
@@ -111,6 +153,7 @@ def serve_window():
                 sys.stdin.buffer.read()
                 server.shutdown()
 
+            threading.Thread(target=scheduled_checks,args=(server,),daemon=True).start()
             threading.Thread(target=parent_closed, daemon=True).start()
             print(server.server_port, flush=True)
             try:

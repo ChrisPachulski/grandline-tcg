@@ -15,7 +15,12 @@ import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 
-SERVE = Path(__file__).resolve().parent.parent / "engine" / "serve.py"
+if __package__:
+    from . import roster_store
+else:
+    import roster_store
+
+SERVE = roster_store.ACTIVE / "engine" / "serve.py"
 YOU, AI_SEAT = 1, 2
 QUIET_EVENTS = ("effect_ended", "battle_step", "battle_ended", "game_over")  # shown to clients that animate, not worth a line here
 

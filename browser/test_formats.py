@@ -38,6 +38,9 @@ class Formats(unittest.TestCase):
         self.start(mode='standard',deck=preset['ST-21'],opponent=preset['ST-22'])
         pair=formats.verdict(self.table,{'leader':'OP11-040','cards':[['OP11-067',2]]})
         self.assertIn('pair',[p['code'] for p in pair['problems']])
+        for number in ('OP13-001','OP01-002'):
+            pair=formats.verdict(self.table,{'leader':'EB05-001','cards':[[number,1]]})
+            self.assertIn('pair',[p['code'] for p in pair['problems']])
 
     def test_lesson(self):
         s=self.start(mode='guided')
@@ -82,7 +85,7 @@ class Formats(unittest.TestCase):
         init,listing,result,error=map(json.loads,output.splitlines())
         self.assertEqual(init['result']['serverInfo']['name'],'grandline-maintenance')
         self.assertEqual(len(listing['result']['tools']),3)
-        self.assertEqual(json.loads(result['result']['content'][0]['text'])['cards'],2969)
+        self.assertEqual(json.loads(result['result']['content'][0]['text'])['cards'],len(self.table.library))
         self.assertEqual(error['error']['code'],-32601)
 
     def test_result_count_changes_are_checked(self):

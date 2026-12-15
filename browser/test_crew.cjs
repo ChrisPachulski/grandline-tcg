@@ -57,7 +57,18 @@ async function run(){
   await p.selectOption('[data-filter=owned]','owned');
   assert.equal(await p.textContent('.pager span'),'39 cards');
   await p.selectOption('[data-filter=owned]','missing');
-  assert.equal(await p.textContent('.pager span'),'2,930 cards');
+  const catalog=await (await p.request.get(url+'catalog')).json();
+  const held=Object.keys(catalog.held);
+  const missing=Object.keys(catalog.cards).length+held.length-39;
+  assert.equal(await p.textContent('.pager span'),missing.toLocaleString('en-US')+' cards');
+  if(held.length){
+    await p.selectOption('[data-filter=owned]','held');
+    assert.equal(await p.textContent('.pager span'),held.length.toLocaleString('en-US')+' cards');
+    await click('#binder [data-inspect]');
+    await p.waitForSelector('.inspect');
+    assert.equal(await p.locator('.inspect [data-found]').count(),0);
+    await p.keyboard.press('Escape');
+  }
   await go('audio');
   await p.check('#enableAudio');
   await click('[data-preview-sound="victory"]');

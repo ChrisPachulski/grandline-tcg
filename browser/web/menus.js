@@ -71,7 +71,9 @@ window.hub = (() => {
   const defaults=()=>read('defaults',{first:'you',level:'fast'});
   const link=(id,extra='')=>'<a href="#'+id+'" '+(route===id?'aria-current="page"':'')+
     ' aria-label="'+screens[id]+'" title="'+screens[id]+'">'+icon(routes[id])+'<span>'+screens[id]+'</span>'+extra+'</a>';
-  const name=n=>esc(catalog.cards[n]?.name||n);
+  const entry=n=>catalog.cards[n]||catalog.held?.[n];
+  const archive=()=>[...Object.values(catalog.cards),...Object.values(catalog.held||{})];
+  const name=n=>esc(entry(n)?.name||n);
   const thumb=n=>'<img loading="lazy" src="/thumb/'+n+'" alt="'+name(n)+'">';
   const full=n=>'<img src="/art/'+n+'" alt="'+name(n)+'">';
   const option=decks.option;
@@ -183,21 +185,21 @@ window.hub = (() => {
     return '<button class="star" data-star="'+n+'" aria-label="Favorite '+name(n)+'" aria-pressed="'+favorites.has(n)+'">'+icon('star')+'</button>';
   }
   function inspectCard(n){
-    const c=catalog.cards[n];
+    const c=entry(n);
     const stats=['power','cost','counter','life'].filter(k=>c[k]!=null).map(k=>'<div><small>'+k+'</small><b>'+c[k]+'</b></div>').join('');
-    show('<section class="inspect archive">'+full(n)+'<div><small>'+decks.colors(c)+' '+n+' · '+c.rarity+
+    show('<section class="inspect archive">'+full(n)+'<div><small>'+decks.colors(c)+' '+n+' · '+esc(c.rarity)+
       '</small><h2 id="title">'+name(n)+'</h2><strong>'+esc(c.category)+' · '+esc(c.types.join(' / '))+
       '</strong><div class="printed"><div><small>Owned</small><b>'+crew.count(n)+'</b></div>'+stats+'</div><p>'+esc(c.effect||'')+'</p><p>'+esc(c.trigger||'')+
-      '</p><p>'+(c.banned?'Banned':c.category==='leader'?'Leader':c.copy_limit?'Up to '+c.copy_limit+' copies':'Unlimited copies')+
-      '</p><div class="pair">'+star(n)+(!c.banned?'<button class="gold" data-found="'+n+'">Start a deck</button>':'')+'</div></div></section>');
+      '</p><p>'+(c.held?'Collection only · Effect verification pending':c.banned?'Banned':c.category==='leader'?'Leader':c.copy_limit?'Up to '+c.copy_limit+' copies':'Unlimited copies')+
+      '</p><div class="pair">'+star(n)+(!c.banned&&!c.held?'<button class="gold" data-found="'+n+'">Start a deck</button>':'')+'</div></div></section>');
   }
   function collection(){
     const choose=(key,title,field)=>'<select aria-label="'+title+'" data-filter="'+key+'">'+option('',title)+
-      [...new Set(Object.values(catalog.cards).flatMap(c=>c[field]))].filter(Boolean).sort().map(v=>option(v,v)).join('')+'</select>';
+      [...new Set(archive().flatMap(c=>c[field]))].filter(Boolean).sort().map(v=>option(v,v)).join('')+'</select>';
     $('#pageBody').innerHTML=heading('Card collection','<div class="collectionTools">'+crew.packLink()+'<button id="stars" aria-pressed="'+filters.favorites+'">'+
       icon('star')+'Favorites</button></div>')+'<div class="refine"><input type="search" data-filter="search" placeholder="Search cards…" aria-label="Search collection">'+
       choose('type','Type','category')+choose('color','Color','colors')+choose('set','Set','set')+choose('rarity','Rarity','rarity')+
-      '<select data-filter="owned" aria-label="Ownership"><option value="">All cards</option><option value="owned">Owned</option><option value="missing">Missing</option></select><button id="clear">Reset</button></div><div class="pager"></div><div id="binder"></div>';
+      '<select data-filter="owned" aria-label="Ownership"><option value="">All cards</option><option value="owned">Owned</option><option value="missing">Missing</option>'+(Object.keys(catalog.held||{}).length?'<option value="held">Collection only</option>':'')+'</select><button id="clear">Reset</button></div><div class="pager"></div><div id="binder"></div>';
     for(const el of app.querySelectorAll('[data-filter]')){
       el.value=filters[el.dataset.filter];
       el.oninput=()=>{filters[el.dataset.filter]=el.value;filters.page=0;results();};
@@ -209,8 +211,8 @@ window.hub = (() => {
   function results(){
     const {search,type,color,set,rarity}=filters;
     const words=search.toLowerCase().trim().split(/\s+/);
-    const cards=Object.values(catalog.cards).filter(c=>{
-      if(filters.owned && (filters.owned==='owned')!==!!crew.count(c.number)) return false;
+    const cards=archive().filter(c=>{
+      if(filters.owned==='held' ? !c.held : filters.owned && (filters.owned==='owned')!==!!crew.count(c.number)) return false;
       if(filters.favorites && !favorites.has(c.number)) return false;
       if(type && c.category!==type || color && !c.colors.includes(color) || set && c.set!==set || rarity && c.rarity!==rarity) return false;
       const text=[c.number,c.name,...c.types,c.effect,c.trigger].join(' ').toLowerCase();
@@ -222,7 +224,7 @@ window.hub = (() => {
     $('.pager').innerHTML='<span>'+cards.length.toLocaleString()+' cards</span><button data-page="-1" '+(!page?'disabled':'')+
       '>Previous</button> '+(page+1)+' / '+pages+' <button data-page="1" '+(page+1>=pages?'disabled':'')+'>Next</button>';
     $('#binder').innerHTML=cards.slice(page*36,(page+1)*36).map(c=>'<article><button data-inspect="'+c.number+'">'+thumb(c.number)+
-      (crew.count(c.number)?'<span class="copies">×'+crew.count(c.number)+'</span>':'')+'<b>'+name(c.number)+'</b><small>'+decks.colors(c)+c.number+' · '+esc(c.rarity)+'</small></button>'+star(c.number)+'</article>').join('')||
+      (c.held?'<span class="copies">Collection only</span>':crew.count(c.number)?'<span class="copies">×'+crew.count(c.number)+'</span>':'')+'<b>'+name(c.number)+'</b><small>'+decks.colors(c)+c.number+' · '+esc(c.rarity)+'</small></button>'+star(c.number)+'</article>').join('')||
       '<p class="empty">No cards here yet. Reset the filters or star a card to find it here.</p>';
   }
   function logbook(){

@@ -13,7 +13,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT=Path(__file__).resolve().parent
-ENGINE=ROOT.parent/'engine'
+if __package__:
+    from . import roster_store
+else:
+    import roster_store
+
+ENGINE=roster_store.ACTIVE/'engine'
 ROSTER=ENGINE/'data/corpus/cards.json'
 
 
@@ -104,7 +109,11 @@ def report_path():
 def refresh_report():
     """Publish only the latest diagnostic, including failures. Leave installed cards alone."""
     result=check_index()
-    dest=report_path()
+    publish(result,report_path())
+    return result
+
+
+def publish(result,dest):
     dest.parent.mkdir(parents=True,exist_ok=True)
     with tempfile.NamedTemporaryFile(mode='w',dir=dest.parent,delete=False) as f:
         json.dump(result,f,indent=2)
@@ -114,9 +123,25 @@ def refresh_report():
     return result
 
 
+def reviewed_additions(report, path):
+    """Only show trial results for the same baseline and exact source candidate."""
+    try:
+        review=json.loads(path.with_name('review.json').read_text())
+        if (not report.get('candidate') or report['candidate']!=review['candidate']
+                or review['corpus_sha256']!=report['corpus_sha256'] or review['ok'] is not True
+                or report['restrictions_changed'] or review['restrictions_changed']
+                or not isinstance(review['version'],str) or not re.fullmatch('[0-9a-f]{64}',review['version'])
+                or sorted(review['held']+review['ready'])!=sorted(report['new_cards'])):
+            return {}
+        return dict(ready=review['ready'],held=review['held'],version=review['version'])
+    except (OSError,ValueError,KeyError,TypeError):
+        return {}
+
+
 def source_report(digest, path=None):
     if path is None:
-        path=Path(os.environ.get('GRANDLINE_UPDATE_REPORT',report_path()))
+        full=report_path().with_name('full.json')
+        path=Path(os.environ.get('GRANDLINE_UPDATE_REPORT',full if full.exists() else report_path()))
     try:
         report=json.loads(path.read_text())
         if not isinstance(report,dict):
@@ -136,14 +161,45 @@ def source_report(digest, path=None):
             reason=('Review '+', '.join(added+removed)+f' · {new} new numbers.' if added or removed else 'No changed series names.')
             return dict(status='review' if added or removed else 'index only',checked=checked,
                         reason=reason+' Series index only. Errata and bans not checked.')
-        keys=('new_cards','removed_cards','errata','card_changes','new_printings','removed_printings','printing_changes','new_series','removed_series')
-        if any(not isinstance(report.get(k),list) for k in keys):
+        keys=('new_cards','removed_cards','card_changes','new_printings','removed_printings',
+              'printing_changes','new_series','removed_series')
+        if (report.get('kind')!='full' or any(not isinstance(report.get(k),list) for k in keys)
+                or any(type(report.get(k))!=int or report[k]<=0 for k in ('series','printings'))
+                or not isinstance(report.get('errata'),dict) or type(report.get('restrictions_changed'))!=bool):
             raise ValueError
-        changes=sum(len(report[k]) for k in keys)
-        return dict(status='review' if changes else 'checked',checked=checked,changes=changes,
-                    reason=f'{changes} reported differences. Check restrictions separately.')
+        changed=any(report[k] for k in keys) or report['restrictions_changed'] or report['errata']
+        reason=(f"{report['series']} sets · {len(report['new_cards'])} new cards · "
+                f"{len(report['errata'])} text or stat edits · {len(report['removed_cards'])} removed. "
+                + ('Restrictions changed.' if report['restrictions_changed'] else 'Restrictions match.'))
+        trial=reviewed_additions(report,path)
+        if not trial and report['new_cards'] and set(report['new_cards'])==collection_only().keys():
+            trial=dict(ready=[],held=report['new_cards'],version=roster_store.VERSION)
+            reason=f"{report['series']} sets · {report['printings']} printings · {len(report['new_cards'])} collection only. "
+            reason+=('Restrictions changed.' if report['restrictions_changed'] else 'Restrictions match.')
+        if trial and trial['ready']:
+            reason+=f" Trial · {len(trial['ready'])} passed, {len(trial['held'])} held."
+        elif changed:
+            reason+=' Review required.'
+        return dict(status='review' if changed else 'checked',checked=checked,reason=reason,trial=trial,
+                    **{k:report[k] for k in (*keys,'errata','restrictions_changed','series','printings')})
     except (OSError, ValueError, AttributeError, TypeError, KeyError):
         return dict(status='unknown',reason='No verified source report. Freshness unknown.')
+
+
+def collection_only():
+    if not re.fullmatch('[0-9a-f]{64}',roster_store.VERSION):
+        return {}
+    try:
+        review=json.loads((roster_store.STORE/roster_store.VERSION/'review.json').read_text())
+        cards=review['collection']
+        if (review['version']!=roster_store.VERSION or review['ok'] is not True
+                or sorted(cards)!=sorted(review['held'])
+                or any(n!=c['number'] or c['held'] is not True or not re.fullmatch(r'[A-Z0-9]+-\d{3}',n)
+                       for n,c in cards.items())):
+            return {}
+        return cards
+    except (OSError,ValueError,TypeError,KeyError,AttributeError):
+        return {}
 
 
 def inventory(art):
@@ -151,8 +207,8 @@ def inventory(art):
     confirmed=json.loads((ENGINE/'playable.json').read_text())['cards']
     missing=sorted(n for n in cards if not confirmed.get(n,{}).get('engine_ok'))
     files={f.stem for f in art.glob('*.jpg')}
-    rules=json.loads((ROOT/'web/formats.json').read_text())
-    return dict(cards=len(cards),digest=digest,held=len(missing),art=len(files & cards.keys()),
+    rules=json.loads((roster_store.ACTIVE/roster_store.RULES).read_text())
+    return dict(version=roster_store.VERSION,cards=len(cards),digest=digest,held=len(set(missing) | collection_only().keys()),art=len(files & cards.keys()),
                 season=rules['seasons'][0]['id'],restrictions=rules['asOf'],source=source_report(digest))
 
 
