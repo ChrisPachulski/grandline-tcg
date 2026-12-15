@@ -104,7 +104,11 @@ def report_path():
 def refresh_report():
     """Publish only the latest diagnostic, including failures. Leave installed cards alone."""
     result=check_index()
-    dest=report_path()
+    publish(result,report_path())
+    return result
+
+
+def publish(result,dest):
     dest.parent.mkdir(parents=True,exist_ok=True)
     with tempfile.NamedTemporaryFile(mode='w',dir=dest.parent,delete=False) as f:
         json.dump(result,f,indent=2)
@@ -116,7 +120,8 @@ def refresh_report():
 
 def source_report(digest, path=None):
     if path is None:
-        path=Path(os.environ.get('GRANDLINE_UPDATE_REPORT',report_path()))
+        full=report_path().with_name('full.json')
+        path=Path(os.environ.get('GRANDLINE_UPDATE_REPORT',full if full.exists() else report_path()))
     try:
         report=json.loads(path.read_text())
         if not isinstance(report,dict):
@@ -136,12 +141,19 @@ def source_report(digest, path=None):
             reason=('Review '+', '.join(added+removed)+f' · {new} new numbers.' if added or removed else 'No changed series names.')
             return dict(status='review' if added or removed else 'index only',checked=checked,
                         reason=reason+' Series index only. Errata and bans not checked.')
-        keys=('new_cards','removed_cards','errata','card_changes','new_printings','removed_printings','printing_changes','new_series','removed_series')
-        if any(not isinstance(report.get(k),list) for k in keys):
+        keys=('new_cards','removed_cards','card_changes','new_printings','removed_printings',
+              'printing_changes','new_series','removed_series')
+        if (report.get('kind')!='full' or any(not isinstance(report.get(k),list) for k in keys)
+                or not isinstance(report.get('errata'),dict) or type(report.get('restrictions_changed'))!=bool):
             raise ValueError
-        changes=sum(len(report[k]) for k in keys)
-        return dict(status='review' if changes else 'checked',checked=checked,changes=changes,
-                    reason=f'{changes} reported differences. Check restrictions separately.')
+        changed=any(report[k] for k in keys) or report['restrictions_changed'] or report['errata']
+        reason=(f"{report['series']} sets · {len(report['new_cards'])} new cards · "
+                f"{len(report['errata'])} text or stat edits · {len(report['removed_cards'])} removed. "
+                + ('Restrictions changed.' if report['restrictions_changed'] else 'Restrictions match.'))
+        if changed:
+            reason+=' Review required.'
+        return dict(status='review' if changed else 'checked',checked=checked,reason=reason,
+                    **{k:report[k] for k in (*keys,'errata','restrictions_changed','series','printings')})
     except (OSError, ValueError, AttributeError, TypeError, KeyError):
         return dict(status='unknown',reason='No verified source report. Freshness unknown.')
 

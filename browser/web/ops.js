@@ -16,18 +16,39 @@ const maintenance={
     }catch{box.innerHTML='<p>Health check failed. The engine or roster is unavailable.</p>';}
     box.insertAdjacentHTML('beforeend','<button id="againHealth">Recheck local status</button>');
     box.querySelector('button').onclick=()=>maintenance.page(catalog);
-    if(catalog.desktop){
-      box.insertAdjacentHTML('beforeend','<button id="sourceCheck">Check official set index</button>');
-      box.querySelector('#sourceCheck').onclick=async e=>{
-        const button=e.currentTarget;
-        button.disabled=true;
-        button.textContent='Checking sets…';
-        try{
-          const result=await fetch('/desktop/series',{method:'POST',headers:{'Content-Type':'application/json'}});
-          if(!result.ok) throw Error('Could not check. Retry.');
-          if(box.isConnected)maintenance.page(catalog);
-        }catch(error){button.textContent=error.message;button.disabled=false;}
+    if(!catalog.desktop)return;
+    const post=async path=>{
+      const result=await fetch('/desktop/'+path,{method:'POST',headers:{'Content-Type':'application/json'}});
+      if(!result.ok)throw Error('Could not save. Retry.');
+      if(box.isConnected)maintenance.page(catalog);
+    };
+    try{
+      const state=await (await fetch('/desktop/scan',{cache:'no-store'})).json();
+      if(!box.isConnected)return;
+      box.insertAdjacentHTML('beforeend','<button id="sourceCheck">Check all cards &amp; restrictions</button>'+
+        '<button id="autoCheck" aria-pressed="'+state.auto+'">Every 12h while open · '+(state.auto?'On':'Off')+'</button>'+
+        '<small>Checks only. Your roster stays in play.</small>');
+      const button=box.querySelector('#sourceCheck');
+      const auto=box.querySelector('#autoCheck');
+      const run=async (el,path)=>{
+        el.disabled=true;
+        try{await post(path);}catch(error){el.textContent=error.message;el.disabled=false;}
       };
-    }
+      button.onclick=()=>run(button,'scan');
+      auto.onclick=()=>run(auto,'automatic/'+(state.auto?'off':'on'));
+      if(state.running){
+        button.disabled=true;
+        button.textContent='Checking all sets…';
+        const poll=async()=>{
+          if(!box.isConnected)return;
+          try{
+            const next=await (await fetch('/desktop/scan',{cache:'no-store'})).json();
+            if(next.running)setTimeout(poll,3000);
+            else if(box.isConnected)maintenance.page(catalog);
+          }catch{button.textContent='Connection lost';}
+        };
+        setTimeout(poll,3000);
+      }
+    }catch{box.insertAdjacentHTML('beforeend','<p>Roster checks unavailable.</p>');}
   }
 };

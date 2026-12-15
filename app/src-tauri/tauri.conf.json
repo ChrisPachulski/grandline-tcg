@@ -39,6 +39,8 @@
       "../../browser/play.py": "browser/play.py",
       "../../browser/operations.py": "browser/operations.py",
       "../../browser/formats.py": "browser/formats.py",
+      "../../browser/roster.py": "browser/roster.py",
+      "../../browser/roster_source.py": "browser/roster_source.py",
       "../../browser/rooms.py": "browser/rooms.py",
       "../../engine/": "engine/"
     },

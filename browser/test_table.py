@@ -42,7 +42,7 @@ class TableTests(unittest.TestCase):
 
     def test_custom_deck_checked_before_replacing_match(self):
         catalog = self.table.library
-        self.assertEqual(len(catalog), 2969)
+        self.assertEqual(set(catalog), set(gui.operations.roster(gui.operations.ROSTER)[0]))
         deck = self.table.starters[0]
         args = dict(op='new', token=self.initial['token'], decision=self.initial['ask']['decision'])
         with self.assertRaises((RuntimeError, ValueError)):
