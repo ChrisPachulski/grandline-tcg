@@ -2,7 +2,7 @@
 
 ## macOS app
 
-Grandline.app 0.2.0 opens the ocean menu inside the Mac window. The bundle contains the web UI, local service and rules engine. It uses your existing Python 3.11+ interpreter and local card art folder. No terminal or separately started web server is needed.
+Grandline.app 0.3.0 opens the ocean menu inside the Mac window. The bundle contains the web UI, local service and rules engine. It uses your existing Python 3.11+ interpreter and local card art folder. No terminal or separately started web server is needed.
 
 Choose **Multiplayer**, a deck, then **Find match**. On a trusted Wi-Fi network the desktop search opens a guest listener and displays the address for a second device. Open that link on the phone, choose a deck and press **Find match**. Only private friend invitations use codes. Sharing stops when the app quits. The app uses its own local storage, separate from external browsers. The old desktop interface and its deck file are preserved. See the [Mac build and launch notes](app/README.md).
 
@@ -21,7 +21,7 @@ This browser client runs alongside the [native desktop app](app/README.md) and u
 ## Main menu
 The app opens on the main menu. **Play solo** opens match setup. **My decks** lists starter decks, drafts and playable decks. Browse **Card collection** to inspect, favorite or start a deck from any eligible card. **Settings** controls motion, water and new match defaults. **How to play** has seven illustrated lessons.
 
-Select the helm in a match to return to the menu. **Resume match** requests the server’s current table. The server must still be running to continue the same match. **Match history** stores the most recent 100 completed results locally. Replay setup reuses the decks and seed, not the move sequence.
+Select the helm in a match to return to the menu. **Resume match** requests the server’s current table. In the primary desktop window a solo match is saved after each accepted decision. The rules engine replays the seed and decisions on demand after a restart. It verifies the board and legal choices before resuming. Unreadable saves are kept beside the original path. Standalone browser sessions and live multiplayer require the original server. **Match history** stores the most recent 100 completed results locally. Replay setup reuses the decks and seed, not the move sequence.
 
 ## Captain and collection
 
@@ -61,7 +61,7 @@ Keep or redraw the opening hand. Select any visible card to enlarge it. The acti
 
 Use the sliders icon to change card animation speed or pause the water. The device's reduced motion setting takes priority. The chart remains visible if WebGL is unavailable.
 
-**New match** controls both decks, turn order, AI strength and the optional seed. Each local server holds one shared solo game alongside its private multiplayer rooms. Reload to resume. Stopping the server or starting another match discards that game.
+**New match** controls both decks, turn order, AI strength and the optional seed. Each local server holds one shared solo game alongside its private multiplayer rooms. Reload to resume. Starting another match replaces the solo game. The browser-only server keeps no save after shutdown.
 
 ## Deck builder
 
@@ -129,7 +129,7 @@ Version 0.3 opens Set sail as a full-window screen. Select a format, pick either
 - Bot Match is open practice using constructed decks. Standard uses the 2026–27 rotation and includes eligible reprints. Extra allows every block. Each uses the dated restrictions in `browser/web/formats.json`. The standalone format policy calls the engine for deck composition and Leader restrictions, replacing the older individual ban flags with the November 27 snapshot and enforcing banned pairs. The classic app and engine protocol remain unchanged.
 - Standard Ranked and Extra Ranked support human and AI opponents with a local Deck Rank. Friendly Battle matches humans under Extra rules. Guided First Game marks one legal move at a time through a fixed beginner match, without paying rewards.
 - Events offers Romance Dawn and Kingdoms of Intrigue drafts. Six twelve-card packs pass around three bots and one player. The picks and draft results are saved locally. Choose a set Leader and 30 matching cards from your pool. The run ends at three wins or two losses. Only the bots can receive on-color filler if their pool falls short. Draft Rank and Deck Rank are separate.
-- Voyage lists ranks and one-time bounties. Completed games and rank changes are stored per browser origin. There is no online ladder or commercial economy.
+- Voyage shows recent opponents, one-time achievements, rotating daily bounties, a weekly win chest and a monthly goal. One daily swap is allowed. Local calendar periods reset at midnight, with Monday beginning each week. Claim earned packs before reset. Completed games and rank changes are stored per browser origin. There is no online ladder or commercial economy.
 
 ## Maintenance and MCP
 
@@ -165,6 +165,7 @@ Transfer the verified `preview` directory and its `result.json` review file to a
 python3 -B browser/roster_store.py status
 python3 -B browser/roster_store.py activate --preview "$run/preview" --id "$reviewed_version" --review "$run/result.json"
 python3 -B browser/roster_store.py rollback
+python3 -B browser/roster_store.py bundled
 ```
 
 Use the reviewed `version` from the verifier for `reviewed_version`. The optional review file makes held cards searchable in Card collection → Collection only. These entries never enter the engine, packs, draft or deck builder.
@@ -172,3 +173,9 @@ Use the reviewed `version` from the verifier for `reviewed_version`. The optiona
 Selection under `~/grandline-game/maintenance/rosters` takes effect on the next launch of the browser, packaged desktop or browser/play.py terminal client. Finish games before relaunching. Already running processes keep their original data. Each process uses the bundled engine code with seven data files from its verified selection. An incompatible or damaged selection falls back to the bundled roster. The classic client remains independent. No scheduled system job or global MCP configuration is required.
 
 Run `node browser/test_formats.cjs` with the same module path as above for full-screen Play, Standard, ranked results, a complete lesson, Friendly Battle navigation and a draft including reload and deck construction.
+
+## Private release checks
+
+Run `python3 -B browser/check_bundle.py /path/to/Grandline.app` against each assembled copy. It checks the two Mac architectures, code signature, app version and runtime files against the checkout. It does not certify notarization, data rights or visual quality. The [release checklist](docs/RELEASE.md) covers those separately.
+
+Run `python3 -B -m unittest discover -s browser` and `node browser/test_voyage.cjs` in addition to the preceding browser checks. The desktop save lives at `~/Library/Application Support/dev.grandline.client/solo.json`. A second desktop process on a fallback port uses session-only play to protect the primary save.

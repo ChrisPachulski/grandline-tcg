@@ -45,6 +45,8 @@ class Updates(unittest.TestCase):
             roster.refresh(self.root/'good',publish=True)
         self.assertEqual(operations.source_report(self.digest)['status'],'checked')
         self.assertEqual(operations.source_report('other')['status'],'stale')
+        with patch.object(operations,'formats_digest',return_value='different'):
+            self.assertEqual(operations.source_report(self.digest)['status'],'stale')
         with self.assertRaises(ValueError):
             roster.refresh(self.root/'replay',self.root/'good',publish=True)
         self.assertEqual(operations.roster(operations.ROSTER)[1],self.digest)
@@ -89,10 +91,58 @@ class Updates(unittest.TestCase):
         self.assertEqual(store.selection(area)['current'],'bundled')
 
     def test_verified_report_requires_same_live_candidate(self):
-        scan=dict(ok=True,candidate='first',corpus_sha256=self.digest,new_cards=['A','B'],restrictions_changed=False)
+        scan=dict(ok=True,formats_sha256='format',candidate='first',corpus_sha256=self.digest,new_cards=['A','B'],restrictions_changed=False)
         result=dict(scan,held=['A'],ready=['B'],version='a'*64)
         operations.publish(result,self.root/'review.json')
         self.assertEqual(operations.reviewed_additions(scan,self.root/'full.json')['held'],['A'])
-        for change in [dict(candidate='next'),dict(corpus_sha256='old'),dict(restrictions_changed=True),
+        for change in [dict(formats_sha256='changed'),dict(candidate='next'),dict(corpus_sha256='old'),dict(restrictions_changed=True),
                        dict(new_cards=['A','C'])]:
             self.assertFalse(operations.reviewed_additions(dict(scan,**change),self.root/'full.json'))
+
+    def test_new_engine_can_recover_without_a_compatible_previous_version(self):
+        store=operations.roster_store
+        source=self.root/'trial'
+        area=self.root/'versions'
+        store.copy_data(store.ROOT,source)
+        version=store.identity(source)
+        store.save_selection(area,'a'*64,'b'*64)
+        self.assertIn('unavailable',store.resolve(area)[2])
+        store.select(area,source,version)
+        self.assertEqual(store.selection(area),dict(current=version,previous='bundled'))
+        self.assertEqual(store.use_bundled(area),'bundled')
+        self.assertEqual(store.select(area),version)
+        (area/'selection.json').write_text('bad json')
+        self.assertEqual(store.use_bundled(area),'bundled')
+
+    def test_index_scope_and_future_product_numbers(self):
+        page='''<select name="other"><option value="1234">Ignored</option></select>
+            <select id="s" name="series"><option value>No filter</option>
+            <option selected value="5700001">Future [PRB-03]</option></select>'''
+        self.assertEqual(operations.series_index(page),{'PRB-03':'5700001'})
+        with self.assertRaises(ValueError):
+            operations.series_index(page.replace('5700001','bad'))
+
+    def test_season_boundary_and_unpublished_future(self):
+        select=operations.roster_store.current_season
+        self.assertEqual(select(self.rules,'2027-03-31')['first_block'],2)
+        self.assertEqual(select(self.rules,'2027-04-01')['first_block'],3)
+        self.assertFalse(select(self.rules,'2028-04-01')['published'])
+
+    def test_blocked_preview_preserves_successful_comparison(self):
+        bans=dict(self.bans,banned=[])
+        with patch.object(roster_source,'collect',return_value=(list(self.cards.values()),[],bans)):
+            with self.assertRaisesRegex(ValueError,'Review changes'):
+                roster.refresh(self.root/'blocked',validate=True,publish=True)
+        source=operations.source_report(self.digest)
+        self.assertEqual(source['status'],'review')
+        self.assertTrue(source['restrictions_changed'])
+        self.assertIn('Preview blocked',source['reason'])
+
+    def test_banned_section_cannot_silently_disappear(self):
+        page="""<main class="mainCol"><h3>Banned/Restricted Cards effective from November 27, 2026</h3>
+        <h4>Announced on November 17, 2026</h4><h3>Cards with Active Restrictions</h3>
+        <h4>Banned Cards</h4>Loading
+        <h4>Restricted Cards</h4>There are currently no cards in this category
+        <h4>Banned Pair Cards</h4>There are currently no cards in this category</main>"""
+        with self.assertRaisesRegex(ValueError,'banned section'):
+            roster_source.parse_bans(page)

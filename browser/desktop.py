@@ -88,10 +88,12 @@ def start_scan(server):
 
 
 def scheduled_checks(server):
+    digest=gui.operations.roster_store.digest(gui.operations.ROSTER)
     while True:
         if automatic():
             try:
-                due = time.time()-FULL.stat().st_mtime >= 12*3600
+                due = (time.time()-FULL.stat().st_mtime >= 12*3600
+                       or gui.operations.source_report(digest,FULL)["status"]=="stale")
             except FileNotFoundError:
                 due = True
             if due:
@@ -145,17 +147,20 @@ def serve_window():
         server.share_lock=threading.Lock()
         server.check_lock=threading.Lock()
         server.guest=None
-        with tempfile.TemporaryFile() as log, play.open_server(log) as process:
+        with tempfile.TemporaryFile() as log, gui.ExitStack() as workers:
+            def launch():
+                return workers.enter_context(play.open_server(log))
             checkpoint=Path.home()/'Library/Application Support/dev.grandline.client/solo.json'
             # An extra window on a fallback port must never replace the primary save.
-            server.table = gui.Table(process,checkpoint if server.server_port==48787 else None)
+            server.table = gui.Table(launch(),checkpoint if server.server_port==48787 else None,restart=launch)
             server.local_catalog=json.dumps({**json.loads(server.table.catalog),'desktop':True}).encode()
 
             def parent_closed():
                 sys.stdin.buffer.read()
                 server.shutdown()
 
-            threading.Thread(target=scheduled_checks,args=(server,),daemon=True).start()
+            if server.server_port==48787:
+                threading.Thread(target=scheduled_checks,args=(server,),daemon=True).start()
             threading.Thread(target=parent_closed, daemon=True).start()
             print(server.server_port, flush=True)
             try:

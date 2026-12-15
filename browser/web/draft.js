@@ -9,7 +9,7 @@ const draftRun=(()=>{
   const save=data=>localStorage.setItem(key(data.edition),JSON.stringify(data));
   let edition,run,catalog,pool,pending=false,selected=-1;
   const wins=r=>Object.values(r.results).filter(Boolean).length;
-  const losses=r=>Object.keys(r.results).length-wins(r);
+  const losses=r=>Object.values(r.results).filter(result=>result===false).length;
   const finished=r=>wins(r)>=3||losses(r)>=2;
   const title=r=>r.picks.length<72?'Resume · '+r.picks.length+' / 72':wins(r)+' wins · '+losses(r)+' losses';
   function events(){
@@ -116,7 +116,7 @@ const draftRun=(()=>{
     const session=state.settings.draft;
     const current=read(session.edition);
     if(!current||current.seed!==session.seed||Object.hasOwn(current.results,state.token))return;
-    current.results[state.token]=state.view.result.winner===state.view.seat;
+    current.results[state.token]=state.view.result.draw?null:state.view.result.winner===state.view.seat;
     save(current);
   }
   return {events,open,render,record};

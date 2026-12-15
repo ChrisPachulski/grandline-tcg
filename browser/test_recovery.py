@@ -55,3 +55,27 @@ class Restart(unittest.TestCase):
         recovered=self.open().update(dict(op='state'))
         self.assertEqual(recovered['saveWarning'],'incompatible')
         self.assertEqual(json.loads(next(self.save.parent.glob('*.unreadable')).read_text()),row)
+
+    def test_worker_recovery_with_two_live_tables(self):
+        def launch():
+            log=self.enterContext(tempfile.TemporaryFile())
+            return self.enterContext(gui.play.open_server(log))
+        table=gui.Table(launch(),self.save,restart=launch)
+        state=table.update(dict(op='state'))
+        state=self.change(table,state,'new',mode='guided')
+        for _ in range(8):
+            state=self.change(table,state,choice=state['ask']['choices'][0]['n'])
+        room=table.rooms.update
+        host=room(dict(op='create',deck='ST-02',first='host'))
+        guest=room(dict(op='join',deck='ST-01',code=host['code']))
+        def request(p,op,**params):
+            return room(dict(op=op,key=p['key'],code=host['code'],**params))['state']
+        opening=request(host,'start')
+        request(host,'move',token=opening['token'],decision=0,choice=0)
+        other=request(guest,'poll')
+        table.process.stdin.close()
+        table.process.wait(timeout=5)
+        self.assertEqual(other,request(guest,'poll'))
+        self.assertEqual(table.restarts,1)
+        self.assertEqual(table.fingerprint(state),table.fingerprint(table.update(dict(op='state'))))
+        self.assertEqual(request(guest,'move',token=other['token'],decision=1,choice=0)['ask']['decision'],2)

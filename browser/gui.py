@@ -1,4 +1,5 @@
 """Local Grandline table. Run python3 browser/gui.py and open the printed URL."""
+from contextlib import ExitStack
 import argparse
 import hashlib
 import itertools
@@ -25,7 +26,11 @@ ART = ROOT.parent / 'assets' / 'cards'
 class Table:
     """One shared local match. Only the human seat's view crosses the HTTP boundary."""
 
-    def __init__(self, process, checkpoint=None):
+    def __init__(self, process, checkpoint=None, restart=None):
+        self.restart=restart
+        self.restarts=0
+        self.games={}
+        self.next_game=itertools.count(1)
         self.checkpoint = checkpoint
         self.recovery = None
         self.finished = False
@@ -43,8 +48,65 @@ class Table:
         self.held = {n:c for n,c in operations.collection_only().items() if n not in self.library}
         self.catalog = json.dumps(dict(cards=self.library, held=self.held, starters=self.starters, formats=formats.library(self))).encode()
 
+    def recover_worker(self):
+        """Replay only accepted actions in a fresh worker before serving another choice."""
+        candidate=self.restart()
+        mapping={}
+        try:
+            for key,game in self.games.items():
+                gid=play.call(candidate,self.ids,'start',**game['setup'])['game']
+                for op,args,proof in game['moves']:
+                    outcome=play.call(candidate,self.ids,op,game=gid,**args)
+                    if self.action_proof(outcome)!=proof:
+                        raise RuntimeError('Recovered actions differ. Restart the app to restore the solo save.')
+                for (query,seat),proof in game['observed'].items():
+                    state=play.call(candidate,self.ids,query,game=gid,seat=seat)
+                    if self.action_proof(state)!=proof:
+                        raise RuntimeError('Recovered board differs from the last visible state.')
+                mapping[key]=gid
+            for key,gid in mapping.items():
+                self.games[key]['engine_id']=gid
+        except Exception:
+            candidate.stdin.close()
+            candidate.wait(timeout=5)
+            raise
+        self.process=candidate
+        self.restarts+=1
+
+    @staticmethod
+    def action_proof(outcome):
+        return hashlib.sha256(json.dumps({k:v for k,v in outcome.items() if k not in ('game','seconds')},sort_keys=True).encode()).digest()
+
     def call(self, op, **args):
-        return play.call(self.process, self.ids, op, **args)
+        if self.restart is None:
+            return play.call(self.process,self.ids,op,**args)
+        key=args.pop('game',None)
+        def request():
+            if key is None:
+                return play.call(self.process,self.ids,op,**args)
+            return play.call(self.process,self.ids,op,game=self.games[key]['engine_id'],**args)
+        if self.process.poll() is not None:
+            self.recover_worker()
+        try:
+            result=request()
+        except (BrokenPipeError,RuntimeError):
+            if self.process.poll() is None:
+                raise
+            self.recover_worker()
+            result=request()
+        if op=='start':
+            key='g'+str(next(self.next_game))
+            self.games[key]=dict(engine_id=result['game'],setup=dict(args,seed=result['seed']),moves=[],observed={})
+        elif op in ('act','ai'):
+            self.games[key]['moves'].append((op,args,self.action_proof(result)))
+            self.games[key]['observed'].clear()
+        elif op in ('view','decision'):
+            self.games[key]['observed'][op,args['seat']]=self.action_proof(result)
+        elif op=='end':
+            del self.games[key]
+        if key and 'game' in result:
+            result['game']=key
+        return result
 
     def deck_spec(self, deck):
         """Bound client input before the engine expands copy counts."""
@@ -223,18 +285,33 @@ def card_image(root, size, number, record):
     for path in ((thumb, full) if size == 'thumb' else (full, thumb)):
         if path.is_file():
             return path.read_bytes(), 'image/jpeg'
-    lines = textwrap.wrap(record.get('name') or number, width=17)
-    name = ''.join(f'<text x="150" y="{128+i*29}">{html.escape(line)}</text>' for i,line in enumerate(lines[:4]))
-    stats = ' · '.join(f'{field.title()} {record[field]}' for field in ('cost','power','life')
-                       if record.get(field) is not None)
-    image = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 407" width="300" height="407">'
-             '<rect width="300" height="407" fill="#0b2438"/>'
-             '<rect x="9" y="9" width="282" height="389" rx="14" fill="none" stroke="#f3cc86" stroke-width="2"/>'
-             '<g text-anchor="middle" fill="#ffe4aa" font-family="serif" font-size="23">'
-             f'<text x="150" y="62">{html.escape(number)}</text>{name}</g>'
-             '<g text-anchor="middle" fill="#f4fafc" font-family="sans-serif" font-size="16">'
-             f'<text x="150" y="275">{html.escape(record.get("category","").title())}</text>'
-             f'<text x="150" y="315">{html.escape(stats)}</text></g></svg>')
+    palette={'red':'#ab383b','blue':'#23549b','green':'#196850','purple':'#6f4182',
+             'black':'#303340','yellow':'#b37b20'}
+    colors=[palette.get(c.lower(),'#24516a') for c in record.get('colors',[])] or ['#24516a']
+    def label(x,y,value,size=16,fill='#fff1d1',weight='normal'):
+        return (f'<text x="{x}" y="{y}" font-size="{size}" fill="{fill}" font-weight="{weight}"'
+                f' text-anchor="middle">{html.escape(str(value))}</text>')
+    title=record.get('name') or number
+    lines=textwrap.wrap(title,width=18)[:4]
+    stats=[(k,record[k]) for k in ('cost','life','power','counter') if record.get(k) is not None]
+    image=('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 407" font-family="Georgia,serif">'
+           '<defs><linearGradient id="sea" x2="1" y2="1">'
+           f'<stop stop-color="{colors[0]}"/><stop offset="1" stop-color="{colors[-1]}"/>'
+           '</linearGradient></defs><rect width="300" height="407" rx="16" fill="#071c2b"/>'
+           '<rect x="8" y="8" width="284" height="391" rx="12" fill="url(#sea)" stroke="#e7be76" stroke-width="2"/>'
+           '<path d="M17 59H283V337H17Z" fill="#041b2d" fill-opacity=".76"/>'
+           '<g fill="none" stroke="#efcd90" opacity=".65">'
+           '<circle cx="150" cy="132" r="51"/><circle cx="150" cy="132" r="45" stroke-dasharray="1 5"/>'
+           '<path d="M150 72L160 122L210 132L160 142L150 192L140 142L90 132L140 122Z"/>'
+           '<path d="M150 72L150 132L160 122ZM210 132H150L160 142ZM150 192V132L140 142ZM90 132H150L140 122Z" fill="#f2ca80"/>'
+           '<path d="M36 292H264"/></g>'+label(150,42,number,23,weight='bold'))
+    for i,line in enumerate(lines):
+        image+=label(150,248+(i-(len(lines)-1)/2)*22,line,20,weight='bold')
+    image+=label(150,320,record.get('category','').upper(),17,'#efca82')
+    for i,(key,value) in enumerate(stats):
+        x=round(18+(i+.5)*264/len(stats))
+        image+=label(x,357,key.upper(),11)+label(x,384,value,21,weight='bold')
+    image+='</svg>'
     return image.encode(), 'image/svg+xml'
 
 
@@ -249,7 +326,11 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('Cache-Control', 'public, max-age=86400' if mime == 'image/jpeg' else 'no-store')
         self.send_header('Content-Security-Policy', "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'")
         self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.wfile.write(body)
+        except (BrokenPipeError,ConnectionResetError):
+            # Switching pages can cancel an in-flight thumbnail or poll.
+            self.close_connection=True
 
     def do_GET(self):
         # A shared matchmaking link can preselect a format. The engine checks the deck on find.
@@ -317,8 +398,10 @@ def main():
         address = str(ip)
     with ThreadingHTTPServer((address, args.port), Handler) as server:
         server.authority = f'{address}:{server.server_port}'
-        with tempfile.TemporaryFile() as log, play.open_server(log) as process:
-            server.table = Table(process)
+        with tempfile.TemporaryFile() as log, ExitStack() as workers:
+            def launch():
+                return workers.enter_context(play.open_server(log))
+            server.table = Table(launch(),restart=launch)
             print(f'Grandline  http://{server.authority}/  (Ctrl+C to stop)', flush=True)
             try:
                 server.serve_forever()

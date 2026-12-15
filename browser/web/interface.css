@@ -394,3 +394,14 @@ body[data-screen=home] #app{background:linear-gradient(180deg,#02182942,transpar
  #pageBody .preferences h2{font-size:20px;margin-bottom:12px}
  .preferences p{font-size:12px}
 }
+.crewSearch{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:18px}
+.crewSearch input{flex:1;min-width:170px}
+.crewSearch input,.crewSearch select{padding:10px;font-size:16px}
+#deckShelves h2{font:23px Logbook;color:var(--gold);margin:22px 0 12px}
+#moreDecks{display:block;margin:20px auto}
+.setMeter{display:flex;align-items:center;gap:8px}
+.setMeter progress{width:80px;height:8px;accent-color:#efc675}
+@media(max-width:850px){.crewSearch input,.crewSearch select{padding:7px;font-size:14px}.pager{flex-wrap:wrap}.setMeter progress{display:none}}
+#pageBody .crewSearch{display:grid;grid-template-columns:minmax(100px,1fr) auto auto}
+#pageBody .crewSearch>*{width:auto;min-width:0}
+@media(max-width:540px){#pageBody .crewSearch{grid-template-columns:1fr 1fr}#crewQuery{grid-column:1/-1}}

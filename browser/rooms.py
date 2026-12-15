@@ -103,6 +103,12 @@ class Rooms:
         players = room['players']
         viewer = players[seat-1]
         viewer['seen'] = now
+        if op=='release_guest':
+            if (seat!=1 or room['game'] or room.get('queue') or len(players)!=2
+                    or now-players[1]['seen']<QUEUE_TTL):
+                raise ValueError('Only a disconnected guest can be released before play.')
+            players.pop()
+            op='poll'
         if op=='cancel':
             if not room.get('queue'):
                 raise ValueError('Not queued.')
@@ -110,6 +116,10 @@ class Rooms:
                 self.drop(code)
                 return {'left':True}
             # A simultaneous match takes priority over a stale waiting-screen cancel.
+            op='poll'
+        if op=='leave' and room.get('queue') and room['game'] and 'finished_at' not in room:
+            # Concession is a table result independent of whose decision is pending.
+            room['conceded']=seat
             op='poll'
         if op == 'leave':
             if 'finished_at' in room and room.get('queue'):
@@ -122,6 +132,18 @@ class Rooms:
             else:
                 players.pop()
             return {'left': True}
+        if op=='rematch':
+            if room.get('queue') or not room.get('complete') or len(players)!=2:
+                raise ValueError('Complete the current friend challenge first.')
+            viewer['ready']=True
+            if all(p.get('ready') and now-p['seen']<15 for p in players):
+                next_game=self.table.call('start',seats=['human','human'],decks=[p['deck'] for p in players],
+                                          check_decks=False,first={'host':1,'guest':2,'roll':None}[room['first']])
+                self.table.call('end',game=room['game'])
+                room.update(game=next_game['game'],token=secrets.token_hex(12),complete=False)
+                for player in players:
+                    player.pop('ready',None)
+            op='poll'
         if op == 'start':
             if seat != 1 or len(players) != 2 or room['game'] or now-players[1]['seen']>15:
                 raise ValueError('The host needs two connected players to start.')
@@ -142,17 +164,28 @@ class Rooms:
                 raise ValueError('The game has not started.')
             return out
         args = dict(game=room['game'],seat=seat)
+        if op=='move' and room.get('conceded'):
+            raise ValueError('The battle has ended.')
         if op=='move':
             if data.get('token')!=room['token'] or type(data.get('choice')) is not int or type(data.get('decision')) is not int:
                 raise ValueError('Refresh the match before choosing.')
             self.table.call('act', **args, decision=data['decision'], choice=data['choice'])
         ask = self.table.call('decision', **args)
+        if room.get('conceded'):
+            result=dict(winner=3-room['conceded'],reason='concession',draw=False)
+            ask=dict(game=room['game'],kind='game_over',decision=ask['decision']+1,seq=ask['seq'],
+                     yours=False,deciding_seat=0,result=result)
         out['finished'] = ask['kind']=='game_over'
+        room['complete']=out['finished']
+        if out['finished'] and not room.get('queue'):
+            out['rematch']=[bool(p.get('ready')) for p in players]
         if out['finished'] and room.get('queue'):
             room.setdefault('finished_at',now)
-        if op=='poll' and data.get('decision')==ask['decision']:
+        if op=='poll' and data.get('token')==room['token'] and data.get('decision')==ask['decision']:
             return out
         view = self.table.call('view', **args)
+        if room.get('conceded'):
+            view.update(result=ask['result'],decision=ask['decision'],phase='game_over',battle=None)
         # Public card records only. Never send either deck list or the shuffle seed.
         shown = play.visible_numbers(view, ask)
         cards = {n:self.table.library[n] for n in set(shown.values()) if n in self.table.library}

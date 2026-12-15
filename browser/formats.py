@@ -8,7 +8,7 @@ else:
     import roster_store
 
 RULES = json.loads((roster_store.ACTIVE / roster_store.RULES).read_text())
-SEASON = RULES['seasons'][0]
+SEASON = roster_store.current_season(RULES)
 ROTATED = set(SEASON['rotated'])
 BANNED = set(RULES['banned'])
 MODES = ('bot','guided','standard','extra','standard_ranked','extra_ranked','draft')
@@ -29,6 +29,8 @@ def verdict(table, spec, mode='extra'):
     for pair in RULES['pairs']:
         if numbers.issuperset(pair):
             problems.append(dict(code='pair', message='These cards cannot be used together.', cards=pair))
+    if mode.startswith('standard_ranked') and not SEASON['published']:
+        problems.append(dict(code='season', message='Update the format rules before ranked play.', cards=[]))
     if mode.startswith('standard') and numbers & ROTATED:
         problems.append(dict(code='rotation', message='Rotated out of Standard. Try Extra.', cards=sorted(numbers & ROTATED)))
     return dict(result, legal=not problems, problems=problems)

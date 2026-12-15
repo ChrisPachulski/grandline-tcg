@@ -162,3 +162,34 @@ class TableTests(unittest.TestCase):
             new=room(dict(op='find',mode='extra',deck='ST-01'))
             self.assertFalse(new['started'])
             self.assertNotEqual(old['code'],new['code'])
+
+    def test_ranked_concession_preserves_results_for_both_seats(self):
+        room=self.table.rooms.update
+        seats=[room(dict(op='find',mode='extra_ranked',deck=d)) for d in ('ST-01','ST-02')]
+        def act(i,op,**args):
+            return room(dict(op=op,code=seats[i]['code'],key=seats[i]['key'],**args))
+        loss=act(0,'leave')['state']
+        self.assertEqual(loss['view']['result'],dict(draw=False,winner=2,reason='concession'))
+        self.assertEqual(loss['ask']['kind'],'game_over')
+        with self.assertRaises(ValueError):
+            act(1,'move',token=loss['token'],decision=0,choice=0)
+        act(0,'leave')
+        win=act(1,'poll')['state']
+        self.assertEqual(win['token'],loss['token'])
+        self.assertEqual(win['view']['result'],loss['view']['result'])
+        self.assertIsNone(win['view']['opponent']['hand'])
+        act(1,'leave')
+        self.assertEqual(self.table.rooms.active_count(),0)
+
+    def test_only_host_can_release_offline_guest_before_play(self):
+        room=self.table.rooms.update
+        host=room(dict(op='create',deck='ST-01'))
+        guest=room(dict(op='join',code=host['code'],deck='ST-02'))
+        release=dict(op='release_guest',code=host['code'],key=host['key'])
+        with self.assertRaises(ValueError):
+            room(release)
+        self.table.rooms.rooms[host['code']]['players'][1]['seen']-=30
+        self.assertEqual(len(room(release)['players']),1)
+        self.assertEqual(room(dict(op='join',code=host['code'],deck='ST-02'))['seat'],2)
+        with self.assertRaises(ValueError):
+            room(dict(op='poll',code=host['code'],key=guest['key']))

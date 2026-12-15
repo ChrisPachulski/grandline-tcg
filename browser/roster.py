@@ -95,7 +95,7 @@ def scan(folder, offline=None):
     rules = json.loads((operations.roster_store.ACTIVE/operations.roster_store.RULES).read_text())
     save(folder/'conflicts.json', conflicts)
     return dict(kind='full', checked=datetime.now(timezone.utc).isoformat(), ok=True,
-                corpus_sha256=digest, candidate=candidate, conflicts=len(conflicts),
+                corpus_sha256=digest, formats_sha256=operations.formats_digest(), candidate=candidate, conflicts=len(conflicts),
                 **differences(old, fresh, rules, bans))
 
 
@@ -104,7 +104,8 @@ def build(folder, report):
     old, digest = operations.roster(operations.ROSTER)
     fresh, candidate = operations.roster(folder/'candidate.json')
     rules = json.loads((operations.roster_store.ACTIVE/operations.roster_store.RULES).read_text())
-    if digest != report['corpus_sha256'] or candidate != report['candidate']:
+    if (digest != report['corpus_sha256'] or candidate != report['candidate']
+            or operations.formats_digest()!=report.get('formats_sha256')):
         raise ValueError('Inputs changed since scan')
     if any(report[k] for k in ('removed_cards','removed_printings','removed_series','card_changes','restrictions_changed')):
         raise ValueError('Review changes to existing records or restrictions before building')
@@ -171,7 +172,11 @@ def refresh(folder, offline=None, validate=False, publish=False):
             operations.publish(report, operations.report_path().with_name('review.json'))
         return report
     except Exception as exc:
-        report.update(ok=False, error=str(exc))
+        if report['ok']:
+            report.update(preview_error=str(exc))
+            save(folder/'result.json',report)
+        else:
+            report.update(error=str(exc))
         raise
     finally:
         if publish:

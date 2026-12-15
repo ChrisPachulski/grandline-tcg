@@ -25,11 +25,11 @@ const decks = (() => {
   }
   function sources(){
     return option('','Choose a base…')+option('blank','Empty deck')+
-      library.starters.map(s=>option(s.id,'Copy '+s.id+' · '+card(s.leader).name)).join('')+
+      library.formats.decks.map(s=>option(s.id,'Copy '+s.id+' · '+s.name)).join('')+
       saved().map(s=>option(s.id,s.name+(s.legal?'':' · draft'))).join('');
   }
   function selectBase(id){
-    const starter=library.starters.find(s=>s.id===id);
+    const starter=library.formats.decks.find(s=>s.id===id);
     const existing=saved().find(d=>d.id===id);
     working=existing || {name:starter?card(starter.leader).name+' crew':'New crew',
       deck:{leader:starter?.leader||null,cards:starter?starter.cards.map(row=>row.slice()):[]}};

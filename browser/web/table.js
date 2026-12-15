@@ -33,6 +33,13 @@ async function update(data, origin) {
       body:JSON.stringify({...data, token:match?.token, decision:match?.ask.decision})});
     const result = await response.json();
     if (!response.ok) throw Error(result.error);
+    if(data.expected && data.expected!==result.token){
+      clearTimeout(pending);
+      notice.hidden=false;
+      notice.innerHTML='This session ended or the table changed. <button id="reload">Open current table</button>';
+      $('#reload').onclick=()=>update({op:'state'});
+      return;
+    }
     clearTimeout(pending);
     notice.hidden=true;
     if (previous && data.op==='move') await window.motion?.combat(result.events || []);
