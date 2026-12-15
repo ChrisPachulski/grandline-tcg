@@ -104,7 +104,10 @@ const lobby=(()=>{
         if(!room.started){location.hash='lobby';return;}
         if(state){
           changing=true;
-          try{await present(state);}finally{changing=false;}
+          // A remote decision can render a new hand before the card flights finish.
+          // Block input until the visible controls can actually accept the next move.
+          $('#game').inert=true;
+          try{await present(state);}finally{changing=false;$('#game').inert=false;}
         }
         const notice=$('#notice');
         if(room.players.some(p=>!p.online)){
