@@ -1,0 +1,111 @@
+# Grandline browser and terminal clients
+
+Play solo or invite a friend to a private browser table. The terminal client supports solo play. The Python engine and card data run locally using the standard library. Run from the repository root with Python 3.11 or newer.
+
+```sh
+python3 browser/gui.py --port 8787
+```
+
+Open [the main menu](http://127.0.0.1:8787/). If the port is busy, use `python3 browser/gui.py --port 0` and open the address printed by the server.
+
+This browser client runs alongside the [native desktop app](app/README.md) and uses the same rules process. The full local art library goes in `assets/cards/` with small images in `assets/cards/thumbs/`. Those private art files are not included in the browser release commit.
+
+## Main menu
+The app opens on the main menu. **Play solo** opens match setup. **My decks** lists starter decks, drafts and playable decks. Browse **Card collection** to inspect, favorite or start a deck from any eligible card. **Settings** controls motion, water and new match defaults. **How to play** has seven illustrated lessons.
+
+Select the helm in a match to return to the menu. **Resume match** requests the server’s current table. The server must still be running to continue the same match. **Match history** stores the most recent 100 completed results locally. Replay setup reuses the decks and seed, not the move sequence.
+
+## Captain and collection
+
+Select the portrait to choose a name and avatar. Your browser keeps one local captain for this address. Every 250 XP raises your level. A completed match grants 100 XP and a pack, with 50 extra XP for a win. Returning to a completed result does not grant another reward. On first use, previous results in this browser count toward progress.
+
+Both starter decks are included in your inventory. Open **Packs** for the welcome pack, then choose from three color pairs. Each free pack adds five different cards and prioritizes cards missing from the collection. Inspect your last pull again from Packs. Choose **Owned** or **Missing** in Card collection to track copies. Deck building remains unrestricted except for the engine's normal legality checks.
+
+**Customize** changes the water, mat and sleeves. Select **Settings → Audio** to enable the original soundtrack and surf, adjust master, music, ambience and effects levels, or preview cues. Audio is off initially. The music note on the home screen toggles the mix.
+
+## Multiplayer
+
+Use separate browser profiles or browsers so each person has an independent collection. On the same computer use the local link above. Choose **Multiplayer**, select a legal deck and create a room. The other player enters that room code in **Join a table** on the same server. The host can choose who starts or let the roll decide. Return to the room via the helm. Reloading the same tab keeps its seat. Closing the tab can lose it. Rooms expire after two hours of inactivity or when the server stops.
+
+For two devices on a trusted private network, the host can optionally start the app with its own private IPv4 address. For example, if the host address is 192.168.1.25, run
+
+```sh
+python3 browser/gui.py --lan-address 192.168.1.25 --port 8787
+```
+
+Both players open the exact printed address. The default launch stays on loopback. The optional LAN server uses plain HTTP and exposes the shared solo table as well. Keep it off the public internet. Browser data at a LAN address is separate from data at 127.0.0.1. There is no public matchmaking or cloud profile.
+
+## At the table
+
+Keep or redraw the opening hand. Select any visible card to enlarge it. The action list includes every legal move. On phones, rotate sideways for a move panel beside the board or use the controls under the hand in portrait.
+
+| Gesture | Result |
+| --- | --- |
+| Drag a playable hand card onto your field | Play it and pay its cost. |
+| Drag the gold DON!! stack to your Leader or Character | Attach one DON!!. You can also tap the stack and then the recipient. |
+| Drag an attacker onto a highlighted enemy | Attack. Alternatively select the attacker, choose **Choose attack target**, then pick the enemy. |
+| Drag a blocker to the attacker or a counter to a defender | Respond to an attack. The attacker wins ties. |
+| Release outside the highlighted area or press Escape | Cancel a drag. |
+
+Use the sliders icon to change card animation speed or pause the water. The device's reduced motion setting takes priority. The chart remains visible if WebGL is unavailable.
+
+**New match** controls both decks, turn order, AI strength and the optional seed. Each local server holds one shared solo game alongside its private multiplayer rooms. Reload to resume. Stopping the server or starting another match discards that game.
+
+## Deck builder
+
+Open **Decks** to edit a starter, load a saved list or choose an empty deck. Select a Leader and use the plus and minus buttons to build a 50-card list. Remove a copy first if the list is already full. Search by number, name, type or effect. Turn off the Leader colors filter to browse the entire catalog. Select a card image for its full details.
+
+The engine checks the list as you edit. **Save draft** keeps incomplete lists. **Save deck** makes a legal deck available to both seats in New match. **Duplicate** creates a separate working copy. **Play deck** opens match setup with the edited list. Save before reloading. Decks and preferences are stored in this browser for the exact local address, including the port. Returning to the same port after restarting keeps access to them.
+
+
+
+## Terminal client
+
+```sh
+python3 browser/play.py
+```
+
+You play seat 1 with ST-01 against ST-02 and go first by default. To play the other side with a seeded shuffle, a roll for who chooses turn order, and quicker AI turns, run
+
+```sh
+python3 browser/play.py 7 --deck ST-02 --first roll --level fast
+```
+
+Use `--first you` or `--first ai` to set the starter directly. The default `full` AI uses a time budget. Choose `fast` for repeatable games with the same seed and moves.
+
+## Terminal controls
+
+Choose whether to keep or redraw your opening hand. On your main turn, select from the numbered moves to play cards, give DON!!, use effects, attack, or end your turn. The attacker wins a tie. When defending, check the current power totals and the recipient of each counter. An unblocked winning attack on a Leader with no Life left ends the game.
+
+| Input | Action |
+| --- | --- |
+| A listed number | Make that choice. Card IDs marked with # identify individual copies. |
+| `t #194` or `t 194` | Inspect a currently visible card by ID. Printed numbers such as `t ST01-004` also work. |
+| `v` | Show the table and current choices again. |
+| `trash` | Inspect both public trash piles. |
+| `p` | End your main phase, decline blocking, or finish countering. Acts immediately. |
+| `q` | Quit without saving. |
+
+## Verification
+
+```sh
+python3 -m unittest discover -s browser -v
+python3 engine/selfplay.py 4 fast starter
+python3 engine/selfplay.py 3 fast wide
+```
+
+Self-play checks each offered action on a copy and compares seat visibility with engine state. The separate `engine/engine2/suite.py` program also regenerates two JSON files. Run it in a disposable copy to preserve the originals.
+
+See the [engine protocol](engine/PROTOCOL.md) for custom decks, network tables, and the JSON-lines interface.
+
+
+### Browser checks
+
+If Node, Playwright and Chromium are already available, run `node browser/test_gui.cjs`. For a global Playwright installation, use `NODE_PATH=$(npm root -g) node browser/test_gui.cjs`. These tools are optional and only used for automated testing. The test opens a separate temporary local table and plays seven matches, including two landscape phone sizes and a recorded winning line. The animation checks require WebGL in Chromium.
+
+Run `node browser/test_interactions.cjs` with the same module path to exercise mouse and touch drags, invalid drops, tap targeting, settings, deck editing, saving and a complete custom-deck match.
+
+Run `node browser/test_menus.cjs` with the same module path for menu navigation, saved settings, favorites, deck drafts, resume, history and replay.
+
+
+Run `node browser/test_crew.cjs` for profile persistence, preferences, pack acquisition, audio output and mobile layouts. Run `node browser/test_multiplayer.cjs` to drive two isolated browsers through a private match, reload and progression checks. Use the same Node module path as above.

@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="950" viewBox="0 0 1600 950" fill="none">
+<defs>
+ <pattern id="grid" width="80" height="80" patternUnits="userSpaceOnUse">
+ <path stroke="#8ec4c9" opacity=".15" d="M80 0H0V80"/><path stroke="#90c7cf" opacity=".26" d="M0 4V0H4"/></pattern>
+ <g id="land" stroke="#90c4bb" stroke-linejoin="round"><path id="coast" d="M-110 0L189 3 167 36 132 47 137 68 99 82 109 114 166 143 165 170 197 200 173 213 175 249 222 264 257 251 283 269 278 321 251 326 232 352 209 350 192 383 199 424 147 432 124 479 62 492 41 508 13 534 6 582 -110 583Z"/>
+ <use href="#coast" transform="translate(10 8)" opacity=".62"/><use href="#coast" transform="translate(22 14)" opacity=".35"/><use href="#coast" transform="translate(43 21)" opacity=".26"/>
+ <path d="M196 497l34 -16 13 22 -22 14 -4 30 -27 -15Z M299 111l-30 14 18 32 42 11 13 -20Z"/></g>
+ <g id="tip" stroke="#eac388"><path d="M0 -312L40 -40 0 0 -40 -40Z"/><path fill="#eac388" d="M0 -312V0L-40 -40Z"/></g>
+ <g id="star"><use href="#tip"/><use href="#tip" transform="rotate(90)"/><use href="#tip" transform="rotate(180)"/><use href="#tip" transform="rotate(270)"/></g>
+ <filter id="grain"><feTurbulence type="fractalNoise" baseFrequency=".74" numOctaves="3" stitchTiles="stitch"/></filter>
+</defs>
+<path fill="url(#grid)" d="M0 0h1600v950H0z"/>
+<g opacity=".32"><use href="#land" transform="translate(-74 -50)"/><use href="#land" transform="translate(1660 990) rotate(180)"/></g>
+<g stroke="#a1d5d5" opacity=".18"><path d="M0 52L1600 898M0 898L1600 52M0 475H1600M800 0V950M270 0L1330 950M1330 0L270 950"/>
+<circle cx="135" cy="791" r="426"/><circle cx="1510" cy="115" r="420"/></g>
+<g transform="translate(800 475)" stroke="#eac388" opacity=".21">
+ <circle r="367"/><circle r="354" stroke-dasharray="2 7" stroke-width="9"/><circle r="344"/><circle r="278"/><circle r="260"/>
+ <use href="#star" transform="rotate(45) scale(.69)"/><use href="#star"/><circle r="64"/>
+</g>
+<path stroke="#ebc38a" stroke-width="2" opacity=".45" stroke-dasharray="6 10" d="M-15 813Q295 926 351 585T684 460Q1000 654 1211 329T1640 195"/>
+<path filter="url(#grain)" opacity=".095" d="M0 0H1600V950H0z"/>
+</svg>

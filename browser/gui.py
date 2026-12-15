@@ -1,0 +1,208 @@
+"""Local Grandline table. Run python3 browser/gui.py and open the printed URL."""
+import argparse
+import itertools
+import json
+import random
+import secrets
+import tempfile
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+if __package__:
+    from . import play, rooms
+else:
+    import play, rooms
+
+ROOT = Path(__file__).resolve().parent
+WEB = ROOT / 'web'
+ART = ROOT.parent / 'assets' / 'cards'
+
+
+class Table:
+    """One shared local match. Only the human seat's view crosses the HTTP boundary."""
+
+    def __init__(self, process):
+        self.process = process
+        self.ids = itertools.count()
+        self.lock = threading.Lock()
+        self.rooms = rooms.Rooms(self)
+        self.game = None
+        self.token = None
+        self.library = {c['number']: c for c in self.call('card_list')['cards']}
+        self.starters = self.call('decks')['decks']
+        self.catalog = json.dumps(dict(cards=self.library, starters=self.starters)).encode()
+
+    def call(self, op, **args):
+        return play.call(self.process, self.ids, op, **args)
+
+    def deck_spec(self, deck):
+        """Bound client input before the engine expands copy counts."""
+        if isinstance(deck, str) and deck in ('ST-01', 'ST-02'):
+            return deck
+        if isinstance(deck, dict):
+            lead, rows = deck.get('leader'), deck.get('cards')
+            if ((lead is None or isinstance(lead, str) and lead in self.library)
+                    and isinstance(rows, list) and len(rows) <= 50
+                    and all(isinstance(r, list) and len(r) == 2 and isinstance(r[0], str)
+                            and r[0] in self.library and type(r[1]) is int and 1 <= r[1] <= 50 for r in rows)
+                    and sum(r[1] for r in rows) <= 50):
+                return dict(leader=lead, cards=rows)
+        raise ValueError('Choose a starter or a deck of up to 50 known cards.')
+
+    def start(self, data):
+        deck = self.deck_spec(data.get('deck', 'ST-01'))
+        first = data.get('first', 'you')
+        level = data.get('level', 'fast')
+        seed = data.get('seed')
+        if seed is None:
+            seed = random.SystemRandom().randrange(1, 2**31)
+        if (first not in ('you', 'ai', 'roll')
+                or level not in ('fast', 'full') or type(seed) is not int or not 0 <= seed < 2**31):
+            raise ValueError('Invalid match settings.')
+        opponent = self.deck_spec(data.get('opponent', 'ST-01' if deck == 'ST-02' else 'ST-02'))
+        numbers = set()
+        for spec in (deck, opponent):
+            if isinstance(spec, str):
+                spec = next(d for d in self.starters if d['id'] == spec)
+            numbers.add(spec['leader'])
+            numbers.update(n for n, _ in spec['cards'])
+        game = self.call('start', decks=[deck, opponent], check_decks=True, seed=seed, seats=['human', 'ai'],
+                         first={'you': 1, 'ai': 2, 'roll': None}[first])['game']
+        if self.game:
+            self.call('end', game=self.game)
+        self.cards = {n: self.library[n] for n in numbers}
+        self.game = game
+        self.token = secrets.token_hex(12)
+        self.settings = dict(deck=deck, opponent=opponent, first=first, level=level, seed=seed)
+        self.history = []
+        self.seq = 0
+
+    def update(self, data):
+        with self.lock:
+            op = data.get('op')
+            if op == 'check':
+                return self.call('check_deck', deck=self.deck_spec(data.get('deck')))
+            if op not in ('state', 'new', 'move'):
+                raise ValueError('Unknown table command.')
+            if op != 'state' and (not self.game or data.get('token') != self.token
+                                  or data.get('decision') != self.call('view', game=self.game, seat=1)['decision']):
+                raise ValueError('The table changed in another tab. Refresh to resume.')
+            if op == 'new' or not self.game:
+                self.start(data if op == 'new' else {})
+            if op == 'move':
+                if type(data.get('choice')) is not int:
+                    raise ValueError('Choose a listed move.')
+                self.call('act', game=self.game, seat=1, choice=data['choice'], decision=data['decision'])
+            ask = self.call('decision', game=self.game, seat=1)
+            if ask['kind'] == 'waiting':
+                self.call('ai', game=self.game, repeat=True, level=self.settings['level'])
+                ask = self.call('decision', game=self.game, seat=1)
+            view = self.call('view', game=self.game, seat=1)
+            news = self.call('events', game=self.game, seat=1, since=self.seq)
+            self.seq = news['seq']
+            names = {i: f"{play.name(self.cards, n)} #{i}" for i, n in play.visible_numbers(view, ask).items()}
+            for choice in ask.get('choices', []):
+                choice['label'] = play.choice_text(choice, names, self.cards, ask)
+            for event in news['events']:
+                if event['kind'] in ('card_moved', 'phase_started', 'card_rested', 'card_set_active',
+                                     'don_taken_back', 'power_changed', 'damage_dealt'):
+                    continue
+                if event['kind'] == 'turn_started':
+                    side = 'Your turn' if event['seat'] == 1 else 'Computer’s turn'
+                    self.history.append(f"Turn {event['turn']} · {side}")
+                    continue
+                if event['kind'] in ('cards_looked_at', 'cards_revealed'):
+                    who = 'You' if event['seat'] == 1 else 'AI'
+                    verb = 'looked at' if event['kind'] == 'cards_looked_at' else 'revealed'
+                    cards = event['cards']
+                    detail = (', '.join(play.name(self.cards, c['number']) for c in cards)
+                              if cards else f"{event.get('count', 0)} cards")
+                    self.history.append(f'{who} {verb} {detail}')
+                    continue
+                line = play.event_text(event, names, self.cards)
+                if line:
+                    self.history.append(line.replace('seat 1', 'You').replace('seat 2', 'AI').strip('- '))
+            return dict(token=self.token, settings=self.settings, view=view, ask=ask,
+                        history=self.history[-150:], cards=self.cards, events=news['events'] if op=='move' else [])
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def send(self, body, mime='application/json', status=200):
+        self.send_response(status)
+        self.send_header('Content-Type', mime)
+        self.send_header('Content-Length', str(len(body)))
+        self.send_header('Cache-Control', 'public, max-age=86400' if mime == 'image/jpeg' else 'no-store')
+        self.send_header('Content-Security-Policy', "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        files = {'/': ('index.html', 'text/html; charset=utf-8'), '/table.css': ('table.css', 'text/css'),
+                 '/table.js': ('table.js', 'text/javascript'), '/chart.svg': ('chart.svg', 'image/svg+xml')}
+        for name in ('motion.js', 'library.js', 'menus.js', 'interface.css', 'crew.js', 'sound.js', 'lobby.js', 'crew.css'):
+            files['/' + name] = (name, 'text/css' if name.endswith('.css') else 'text/javascript')
+        if self.path == '/catalog':
+            self.send(self.server.table.catalog)
+        elif self.path in files:
+            file, mime = files[self.path]
+            self.send((WEB / file).read_bytes(), mime)
+        elif self.path.startswith(('/art/', '/thumb/')):
+            _, folder, number = self.path.split('/', 2)
+            if number not in self.server.table.library and number != 'DON':
+                return self.send_error(404)
+            base = ART / 'thumbs' if folder == 'thumb' else ART
+            self.send((base / (number + '.jpg')).read_bytes(), 'image/jpeg')
+        else:
+            self.send_error(404)
+
+    def do_POST(self):
+        if (self.path not in ('/table','/room') or self.headers.get('Content-Type') != 'application/json'
+                or self.headers.get('Host') != self.server.authority
+                or self.headers.get('Origin') != f'http://{self.server.authority}'):
+            return self.send_error(403)
+        try:
+            size = int(self.headers.get('Content-Length', '0'))
+            if not 0 < size <= 4096:
+                raise ValueError('Invalid request length.')
+            data = json.loads(self.rfile.read(size))
+            if not isinstance(data, dict):
+                raise ValueError('Expected a table command.')
+            if self.path == '/room':
+                with self.server.table.lock:
+                    result = self.server.table.rooms.update(data)
+            else:
+                result = self.server.table.update(data)
+        except (ValueError, RuntimeError) as error:
+            return self.send(json.dumps({'error': str(error)}).encode(), status=400)
+        self.send(json.dumps(result).encode())
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--port', type=int, default=8765)
+    parser.add_argument('--lan-address', help='Opt in to sharing the app at this private IPv4 address on a trusted LAN')
+    args = parser.parse_args()
+    address = '127.0.0.1'
+    if args.lan_address:
+        import ipaddress
+        ip = ipaddress.IPv4Address(args.lan_address)
+        if not any(ip in ipaddress.ip_network(n) for n in ('10.0.0.0/8','172.16.0.0/12','192.168.0.0/16')):
+            parser.error('Use a private LAN address.')
+        address = str(ip)
+    with ThreadingHTTPServer((address, args.port), Handler) as server:
+        server.authority = f'{address}:{server.server_port}'
+        with tempfile.TemporaryFile() as log, play.open_server(log) as process:
+            server.table = Table(process)
+            print(f'Grandline  http://{server.authority}/  (Ctrl+C to stop)', flush=True)
+            try:
+                server.serve_forever()
+            except KeyboardInterrupt:
+                pass
+
+
+if __name__ == '__main__':
+    main()

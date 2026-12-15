@@ -1,0 +1,107 @@
+"""Integration checks for the graphical table with a real rules process."""
+import tempfile
+import unittest
+
+if __package__:
+    from . import gui
+else:
+    import gui
+
+
+class TableTests(unittest.TestCase):
+    def setUp(self):
+        log = self.enterContext(tempfile.TemporaryFile())
+        proc = self.enterContext(gui.play.open_server(log))
+        self.table = gui.Table(proc)
+        self.initial = self.table.update({'op': 'state'})
+
+    def test_invalid_settings_and_moves_preserve_match(self):
+        current = dict(token=self.initial['token'], decision=self.initial['ask']['decision'])
+        for command in (dict(op='new', deck='missing'), dict(op='new', level='missing'),
+                        dict(op='move', choice=True), dict(op='move', choice=999),
+                        dict(op='truth'), dict(op='new', seed=-1)):
+            with self.subTest(command=command):
+                with self.assertRaises((ValueError, RuntimeError)):
+                    self.table.update({**current, **command})
+                self.assertEqual(self.table.update({'op': 'state'})['view'], self.initial['view'])
+
+    def test_stale_move_does_not_advance_table(self):
+        keep = dict(token=self.initial['token'], decision=self.initial['ask']['decision'], op='move', choice=0)
+        view = self.table.update(keep)['view']
+        self.assertEqual(view['turn'], 1)
+        with self.assertRaises(ValueError):
+            self.table.update(keep)
+        self.assertEqual(self.table.update({'op': 'state'})['view'], view)
+
+    def test_view_is_for_human_even_when_client_requests_ai(self):
+        state = self.table.update(dict(op='state', seat=2, allow_truth=True))
+        self.assertEqual(state['view']['seat'], 1)
+        self.assertIsNone(state['view']['opponent']['hand'])
+        self.assertEqual(len(state['view']['you']['hand']), 5)
+        self.assertNotIn('truth', state)
+
+    def test_custom_deck_checked_before_replacing_match(self):
+        catalog = self.table.library
+        self.assertEqual(len(catalog), 2969)
+        deck = self.table.starters[0]
+        args = dict(op='new', token=self.initial['token'], decision=self.initial['ask']['decision'])
+        with self.assertRaises((RuntimeError, ValueError)):
+            self.table.update({**args, 'deck': dict(leader=deck['leader'], cards=deck['cards'][:-1])})
+        self.assertEqual(self.table.update({'op':'state'})['view'], self.initial['view'])
+        custom = {'leader':'OP01-060', 'cards':[['OP01-075',50]]}
+        self.assertTrue(self.table.update(dict(op='check',deck=custom))['legal'])
+        started = self.table.update({**args, 'deck':custom,'opponent':'ST-01'})
+        self.assertEqual(started['view']['you']['leader']['number'], 'OP01-060')
+        self.assertEqual(started['view']['opponent']['leader']['number'], 'ST01-001')
+        self.assertIn('OP01-075', started['cards'])
+        self.assertNotIn('OP02-024', started['cards'])
+
+    def test_move_cues_are_seat_filtered_and_not_replayed(self):
+        state = self.table.update(dict(op='move', token=self.initial['token'],
+                                       decision=self.initial['ask']['decision'],choice=0))
+        self.assertTrue(any(e['kind']=='turn_started' for e in state['events']))
+        self.assertFalse(any(e.get('seat')==2 and e.get('to')=='life' and e.get('card')
+                             for e in state['events']))
+        self.assertEqual(self.table.update({'op':'state'})['events'], [])
+
+    def test_room_uses_distinct_private_views(self):
+        room = self.table.rooms.update
+        host = room(dict(op='create', first='host', name='One', deck='ST-01'))
+        code = host['code']
+        guest = room(dict(op='join', code=code, name='Two', deck='ST-02'))
+        def request(player, op, **args):
+            return room(dict(op=op, code=code, key=player['key'], **args))
+        with self.assertRaises(ValueError):
+            request(guest, 'start')
+        with self.assertRaises(ValueError):
+            room(dict(op='join', code=code, deck='ST-01'))
+        first = request(host, 'start')['state']
+        second = request(guest, 'poll', seat=1)['state']
+        self.assertEqual(first['view']['seat'], 1)
+        self.assertEqual(second['view']['seat'], 2)
+        for own, other in ((first, second), (second, first)):
+            self.assertIsNone(own['view']['opponent']['hand'])
+            self.assertEqual(own['settings'], {'level':'human'})
+            self.assertEqual(len(own['view']['you']['hand']), 5)
+            self.assertNotIn(other['view']['you']['hand'][0]['number'], own['cards'])
+        self.assertEqual(second['ask']['kind'], 'waiting')
+        self.assertNotIn('choices', second['ask'])
+        move = dict(choice=0, decision=0, token=first['token'])
+        with self.assertRaises(RuntimeError):
+            request(guest, 'move', **move)
+        kept = request(host, 'move', **move)
+        self.assertEqual(kept['state']['ask']['kind'], 'waiting')
+        self.assertEqual(request(guest, 'poll')['state']['ask']['kind'], 'mulligan')
+        self.assertEqual(request(host,'leave'), {'left': True})
+        with self.assertRaises(ValueError):
+            request(guest,'poll')
+        self.assertEqual(self.table.update({'op':'state'})['view'], self.initial['view'])
+
+    def test_room_requires_legal_decks_and_active_membership(self):
+        room = self.table.rooms.update
+        host = room(dict(op='create', deck='ST-01'))
+        with self.assertRaises(ValueError):
+            room(dict(op='poll', code=host['code']))
+        with self.assertRaises(ValueError):
+            room(dict(op='join', code=host['code'], deck={'leader':'ST01-001','cards':[]}))
+        self.assertEqual(len(room(dict(op='poll',code=host['code'],key=host['key']))['players']),1)
