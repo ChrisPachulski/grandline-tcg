@@ -221,7 +221,8 @@ def health(table,art):
                           protocol=hello.get('protocol'))
         except (OSError,RuntimeError,ValueError):
             status['engine']='unavailable'
-        status.update(rooms=table.rooms.active_count(),solo=table.game is not None)
+        status.update(rooms=table.rooms.active_count(),solo=bool(table.game and not table.finished),
+                      checkpoint=table.recovery or ('enabled' if table.checkpoint else 'session only'))
     return status
 
 

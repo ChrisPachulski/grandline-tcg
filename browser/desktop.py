@@ -146,7 +146,9 @@ def serve_window():
         server.check_lock=threading.Lock()
         server.guest=None
         with tempfile.TemporaryFile() as log, play.open_server(log) as process:
-            server.table = gui.Table(process)
+            checkpoint=Path.home()/'Library/Application Support/dev.grandline.client/solo.json'
+            # An extra window on a fallback port must never replace the primary save.
+            server.table = gui.Table(process,checkpoint if server.server_port==48787 else None)
             server.local_catalog=json.dumps({**json.loads(server.table.catalog),'desktop':True}).encode()
 
             def parent_closed():
