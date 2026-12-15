@@ -111,11 +111,11 @@ function opening() {
   return '<section class="opening"><div class="duel">'+portrait('you')+
     '<i>VS</i>'+portrait('opponent')+'</div><div class="intro"><h1>'+
     (hand?'Opening hand':'Turn order')+'</h1><p>'+
-    (hand?(first?'You go first.':playerLabel(false)+' goes first.')+'<span class="extra"> Keep these cards or redraw all five once.</span>':
+    (ask.lesson?lessonHint(ask):hand?(first?'You go first.':playerLabel(false)+' goes first.')+'<span class="extra"> Keep these cards or redraw all five once.</span>':
     'You won the roll. Choose who takes the first turn.')+'</p></div>'+
     (hand?'<div class="fan">'+view.you.hand.map(c=>card(c)).join('')+'</div>':'')+
     '<div class="openingActions">'+ask.choices.map((m,i)=> move(m,
-      hand ? (i?icon('again')+'Redraw hand':icon('check')+'Keep hand') : esc(m.label),i?'':'gold')).join('')+
+      hand ? (m.do==='redraw_hand'?icon('again')+'Redraw hand':icon('check')+'Keep hand') : esc(m.label),i?'':'gold')).join('')+
     '</div>'+(hand?'<p class="hint">Select a card to inspect it</p>':'')+'</section>';
 }
 
@@ -140,12 +140,31 @@ function side(key) {
 const prompts = {waiting:'Waiting',main:'Main phase', block:'Block attack', counter:'Counter step', pick_cards:'Choose cards',
   order:'Choose order', top_or_bottom:'Arrange cards', pick_number:'Choose a number', pick_modes:'Choose an effect',
   yes_no:'Use effect?',trigger:'Life trigger'};
+function lessonHint(ask){
+  const instruction={
+    keep_hand:'Keep these five cards. Your Leader starts with five Life.',
+    redraw_hand:'Take a fresh opening hand. You may redraw only once.',
+    play_card:'Spend active DON!! to play a card. Its cost is in the upper left.',
+    give_don:'Attach a DON!! for 1000 more power during your turn.',
+    activate_effect:'Activate this ability before ending your main phase.',
+    attack:'Attack the highlighted target. Equal power favors the attacker.',
+    block:'Rest a Blocker to redirect this attack.',
+    no_block:'Let this attack through to the counter step.',
+    counter:'Use a counter from your hand. Your defender needs more power than the attacker.',
+    no_counter:'Stop countering to resolve the battle. A Leader hit at zero Life loses.',
+    use_trigger:'Activate the Trigger from your Life card.',
+    skip_trigger:'Keep this Life card in hand instead of using the Trigger.',
+    end_turn:'Pass the turn. Your rested cards refresh at the start of your next turn.',
+    pick_cards:'Choose the marked cards to resolve this effect.'
+  };
+  return 'Lesson '+ask.lesson+' · '+(instruction[ask.choices[0].do]||'Follow the marked action.');
+}
 function actions() {
   const {ask,view} = match;
   if (view.result) {
     const r = view.result;
     return '<h2>'+(r.draw?'Draw':r.winner===view.seat?'Victory':'Defeat')+'</h2><p>Turn '+view.turn+' · '+
-      esc(r.reason.replaceAll('_',' '))+'</p>'+(match.earned?'<a class="earned" href="#packs">+'+match.earned+' XP · 1 pack →</a>':'')+(match.players?'<a class="roomReturn" href="#lobby">Back to room</a>':'<button class="gold" id="rematch">Play again</button>');
+      esc(r.reason.replaceAll('_',' '))+'</p>'+(match.earned?'<a class="earned" href="#packs">+'+match.earned+' XP · 1 pack →</a>':'')+voyage.receipt()+(match.players?'<a class="roomReturn" href="#lobby">Back to room</a>':match.settings.mode==='draft'?'':'<button class="gold" id="rematch">Play again</button>');
   }
   if(ask.kind==='waiting') return '<h2>Waiting</h2><p>'+playerLabel(false)+' is choosing…</p>';
   const source = ask.source?.number && info(ask.source) ? card(ask.source,'source') : '';
@@ -154,6 +173,7 @@ function actions() {
   if(ask.kind==='pick_cards') detail += ' Choose '+ask.min+'–'+ask.max+(ask.paying_cost?' to pay the cost.':'.');
   if(ask.target?.number && info(ask.target)) detail += ' Target: '+title(ask.target)+' #'+ask.target.id;
   for(const e of ask.effects||[]) detail += '<br>Effect '+e.effect+' · '+esc(e.text);
+  if(ask.lesson) detail=lessonHint(ask)+' '+(ask.text?esc(ask.text):'');
   const moves = [...ask.choices];
   if (ask.kind === 'counter') {
     // Keep counters for the current defender together, above other legal targets.

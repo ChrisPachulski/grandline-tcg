@@ -76,12 +76,13 @@ async function run(){
     assert(commands.every(op=>op==='check'),'browsing must not create a table');
     await click('[data-solo]');
     await page.waitForSelector('.matchform');
-    assert.equal(await page.inputValue('[name=level]'),'full');
-    assert.equal(await page.inputValue('[name=first]'),'roll');
-    await page.selectOption('[name=opponent]',{label:'Supernovas'});
+    assert.equal(await page.inputValue('[name=level]:checked'),'full');
+    assert.equal(await page.inputValue('[name=first]:checked'),'roll');
+    await click('.seatCard[data-side=ai]');
+    await page.locator('[data-pick]').filter({hasText:'Supernovas'}).click();
     await capture('options');
-    await page.selectOption('[name=first]','you');
-    await page.selectOption('[name=level]','fast');
+    await page.check('[name=first][value=you]');
+    await page.check('[name=level][value=fast]');
     await page.fill('[name=seed]','7');
     await click('.matchform button');
     await page.waitForSelector('.fan');

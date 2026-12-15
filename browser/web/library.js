@@ -56,6 +56,7 @@ const decks = (() => {
     const filtered=Object.values(library.cards).filter(c=>{
       if(type && type!==c.category || color && !c.colors.includes(color) || set && set!==c.set) return false;
       if(cost && !(cost==='8+'?c.cost>=8:String(c.cost)===cost)) return false;
+      if($('#standardOnly').checked && !c.standard) return false;
       if($('#ownedOnly').checked && !crew.count(c.number)) return false;
       if($('#fit').checked && (!compatible(c)||c.banned)) return false;
       const text=[c.number,c.name,...c.types,c.effect,c.trigger].join(' ').toLowerCase();
@@ -94,7 +95,7 @@ const decks = (() => {
     timer=setTimeout(async()=>{
       try{
         const res=await fetch('/table',{method:'POST',headers:{'Content-Type':'application/json'},
-          body:JSON.stringify({op:'check',deck:working.deck})});
+          body:JSON.stringify({op:'check',deck:working.deck,mode:$('#standardOnly').checked?'standard':'extra'})});
         const verdict=await res.json();
         if(!res.ok) throw Error(verdict.error);
         if(version!==revision || !$('#validation')) return;
@@ -175,7 +176,7 @@ const decks = (() => {
       '<select id="set" aria-label="Set">'+options('All sets',sets)+'</select>'+
       '<select id="cost" aria-label="Cost">'+options('Cost',[0,1,2,3,4,5,6,7,'8+'])+'</select>'+
       '<select id="sort" aria-label="Sort">'+option('number','Number')+option('cost','Cost ↑')+option('power','Power ↓')+'</select></div>'+
-      '<div class="pagination"><label><input type="checkbox" id="fit" checked> Leader colors</label><label><input type="checkbox" id="ownedOnly"> Owned</label><span id="results"></span>'+
+      '<div class="pagination"><label><input type="checkbox" id="fit" checked> Leader colors</label><label><input type="checkbox" id="ownedOnly"> Owned</label><label><input type="checkbox" id="standardOnly"> Standard</label><span id="results"></span>'+
       '<button id="prev" aria-label="Previous page">‹</button><span id="page"></span><button id="next" aria-label="Next page">›</button></div>'+
       '<div id="collection"></div></section><section class="build"><input id="deckName" aria-label="Deck name" maxlength="48">'+
       '<div id="captain"></div><div class="meter"><progress id="meter" max="50"></progress><b id="total"></b></div>'+
@@ -204,7 +205,7 @@ const decks = (() => {
       working.name=e.target.value;working.dirty=true;
       $('#saveDeck').textContent=working.legal?'Save deck':'Save draft';
     };
-    $('.browse').oninput=()=>{page=0;browse(true);};
+    $('.browse').oninput=e=>{page=0;browse(true);if(e.target.id==='standardOnly')validate();};
     $('#next').onclick=()=>{page++;browse(true);};
     $('#prev').onclick=()=>{page--;browse(true);};
     $('#saveDeck').onclick=save;

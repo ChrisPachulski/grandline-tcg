@@ -91,8 +91,10 @@ async function run(){
     const unchanged=await table(()=>page.reload());
     assert.equal(unchanged.ask.decision,attack.ask.decision);
     await click('#new');
-    await page.selectOption('[name=deck]',{label:'East Blue'});
-    await page.selectOption('[name=opponent]','ST-02');
+    await click('.seatCard[data-side=you]');
+    await page.locator('[data-pick]').filter({hasText:'East Blue'}).click();
+    await click('.seatCard[data-side=ai]');
+    await click('[data-pick="ST-02"]');
     await page.fill('[name=seed]','7');
     let state=await table(()=>click('form button'));
     assert.equal(new Map(state.settings.deck.cards).get('ST01-011'),3);
@@ -112,8 +114,10 @@ async function run(){
     console.log('Empty deck, leader selection and color filter passed.');
     await click('#closeDialog');
     await click('#new');
-    await page.selectOption('[name=deck]','ST-01');
-    await page.selectOption('[name=opponent]','ST-02');
+    await click('.seatCard[data-side=you]');
+    await click('[data-pick="ST-01"]');
+    await click('.seatCard[data-side=ai]');
+    await click('[data-pick="ST-02"]');
     await page.fill('[name=seed]','7');
     await table(()=>click('form button'));
     await choice('keep_hand');

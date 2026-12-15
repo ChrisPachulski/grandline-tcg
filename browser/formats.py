@@ -1,0 +1,93 @@
+"""Standalone format policy, using the owner's dated Grandline card and deck records."""
+import json
+import random
+from collections import Counter
+from pathlib import Path
+
+RULES = json.loads((Path(__file__).parent / 'web/formats.json').read_text())
+SEASON = RULES['seasons'][0]
+ROTATED = set(SEASON['rotated'])
+BANNED = set(RULES['banned'])
+MODES = ('bot','guided','standard','extra','standard_ranked','extra_ranked','draft')
+EVENTS = ('OP-01','OP-04')
+
+
+def verdict(table, spec, mode='extra'):
+    """Use engine composition and Leader checks with the newer dated restriction list."""
+    if mode not in MODES:
+        raise ValueError('Choose a supported format.')
+    result = table.call('check_deck', deck=spec)
+    if isinstance(spec,str):
+        spec = next(d for d in table.starters if d['id']==spec)
+    numbers = {spec['leader'], *(n for n,_ in spec['cards'])}
+    problems = [p for p in result['problems'] if p['code']!='banned']
+    if numbers & BANNED:
+        problems.append(dict(code='banned', message='Banned in constructed play.', cards=sorted(numbers & BANNED)))
+    for pair in RULES['pairs']:
+        if numbers.issuperset(pair):
+            problems.append(dict(code='pair', message='These cards cannot be used together.', cards=pair))
+    if mode.startswith('standard') and numbers & ROTATED:
+        problems.append(dict(code='rotation', message='Rotated out of Standard. Try Extra.', cards=sorted(numbers & ROTATED)))
+    return dict(result, legal=not problems, problems=problems)
+
+
+def library(table):
+    decks=[]
+    for d in RULES['decks']:
+        spec=table.deck_spec(d['id'] if d['id'] in ('ST-01','ST-02') else d)
+        result=verdict(table,spec)
+        numbers={d['leader'], *(n for n,_ in d['cards'])}
+        decks.append(dict(d,standard=not bool(numbers & ROTATED),problems=result['problems']))
+    return dict(decks=decks,season=SEASON['id'],asOf=RULES['asOf'],pairs=RULES['pairs'])
+
+
+def draft(table, data, launch=False):
+    """Replay picks from the seed so the server can verify every drafted copy."""
+    if not isinstance(data,dict):
+        raise ValueError('Missing draft.')
+    edition, seed, picks = (data.get(k) for k in ('edition','seed','picks'))
+    if (edition not in EVENTS or type(seed) is not int or not isinstance(picks,list)
+            or len(picks)>72 or any(type(i) is not int for i in picks)):
+        raise ValueError('Invalid draft record.')
+    rng=random.Random(seed)
+    cards=table.library
+    leaders=[n for n,c in cards.items() if c['set']==edition and c['category']=='leader']
+    pool=[n for n,c in cards.items() if c['set']==edition and c['category']!='leader']
+    crews=[[],[],[],[]]
+    captains=rng.sample([n for n in leaders if len(cards[n]['colors'])==2],3)
+    def fits(n,lead):
+        return bool(set(cards[n]['colors']).intersection(cards[lead]['colors']))
+    def value(n):
+        c=cards[n]
+        return (c['category']=='character',bool(c['counter']),-abs((c['cost'] or 0)-3))
+    for turn in range(72):
+        if turn%12==0:
+            packs=[rng.sample(pool,12) for _ in range(4)]
+        if turn==len(picks):
+            if launch:
+                raise ValueError('Finish the draft first.')
+            return dict(pack=packs[0],pool=crews[0],leaders=leaders)
+        if not 0<=picks[turn]<len(packs[0]):
+            raise ValueError('Invalid draft pick.')
+        crews[0].append(packs[0].pop(picks[turn]))
+        for i,lead in enumerate(captains,1):
+            best=max(packs[i],key=lambda n:(fits(n,lead),value(n)))
+            crews[i].append(best)
+            packs[i].remove(best)
+        direction=1 if (turn//12)%2==0 else -1
+        packs=packs[direction:]+packs[:direction]
+    if not launch:
+        return dict(pack=[],pool=crews[0],leaders=leaders)
+    lead, chosen, opponent=data.get('leader'),data.get('chosen'),data.get('opponent')
+    if (lead not in leaders or type(opponent) is not int or not 0<=opponent<3 or
+        not isinstance(chosen,list) or len(chosen)!=30 or not all(isinstance(n,str) for n in chosen)
+        or Counter(chosen)-Counter(crews[0]) or not all(fits(n,lead) for n in chosen)):
+        raise ValueError('Choose a set Leader and 30 matching cards from your own pool.')
+    def deck(leader,numbers):
+        return dict(leader=leader,cards=[[n,q] for n,q in Counter(numbers).items()])
+    bot=crews[opponent+1]
+    captain=max([captains[opponent],*leaders],key=lambda l:sum(fits(n,l) for n in bot))
+    candidates=[n for n in bot if fits(n,captain)]
+    while len(candidates)<30:
+        candidates.append(rng.choice([n for n in pool if fits(n,captain)]))
+    return deck(lead,chosen),deck(captain,sorted(candidates,key=value,reverse=True)[:30])

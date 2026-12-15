@@ -12,9 +12,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 if __package__:
-    from . import play, rooms
+    from . import play, rooms, formats, operations
 else:
-    import play, rooms
+    import play, rooms, formats, operations
 
 ROOT = Path(__file__).resolve().parent
 WEB = ROOT / 'web'
@@ -33,7 +33,9 @@ class Table:
         self.token = None
         self.library = {c['number']: c for c in self.call('card_list')['cards']}
         self.starters = self.call('decks')['decks']
-        self.catalog = json.dumps(dict(cards=self.library, starters=self.starters)).encode()
+        for n, card in self.library.items():
+            card.update(standard=n not in formats.ROTATED, banned=n in formats.BANNED)
+        self.catalog = json.dumps(dict(cards=self.library, starters=self.starters, formats=formats.library(self))).encode()
 
     def call(self, op, **args):
         return play.call(self.process, self.ids, op, **args)
@@ -53,6 +55,11 @@ class Table:
         raise ValueError('Choose a starter or a deck of up to 50 known cards.')
 
     def start(self, data):
+        mode = data.get('mode','bot')
+        if mode not in formats.MODES:
+            raise ValueError('Unknown format.')
+        if mode=='guided':
+            data=dict(deck='ST-01',opponent='ST-02',first='you',level='fast',seed=11)
         deck = self.deck_spec(data.get('deck', 'ST-01'))
         first = data.get('first', 'you')
         level = data.get('level', 'fast')
@@ -63,20 +70,30 @@ class Table:
                 or level not in ('fast', 'full') or type(seed) is not int or not 0 <= seed < 2**31):
             raise ValueError('Invalid match settings.')
         opponent = self.deck_spec(data.get('opponent', 'ST-01' if deck == 'ST-02' else 'ST-02'))
+        if mode=='draft':
+            deck,opponent=formats.draft(self,data.get('draft'),launch=True)
+        else:
+            for candidate in (deck,opponent):
+                check=formats.verdict(self,candidate,mode)
+                if not check['legal']:
+                    raise ValueError(' '.join(p['message'] for p in check['problems']))
         numbers = set()
         for spec in (deck, opponent):
             if isinstance(spec, str):
                 spec = next(d for d in self.starters if d['id'] == spec)
             numbers.add(spec['leader'])
             numbers.update(n for n, _ in spec['cards'])
-        game = self.call('start', decks=[deck, opponent], check_decks=True, seed=seed, seats=['human', 'ai'],
+        game = self.call('start', decks=[deck, opponent], check_decks=False, seed=seed, seats=['human', 'ai'],
                          first={'you': 1, 'ai': 2, 'roll': None}[first])['game']
         if self.game:
             self.call('end', game=self.game)
         self.cards = {n: self.library[n] for n in numbers}
         self.game = game
         self.token = secrets.token_hex(12)
-        self.settings = dict(deck=deck, opponent=opponent, first=first, level=level, seed=seed)
+        self.settings = dict(deck=deck, opponent=opponent, first=first, level=level, seed=seed, mode=mode)
+        if mode=='draft':
+            self.settings['draft']=data['draft']
+        self.lesson_step=0
         self.history = []
         self.seq = 0
 
@@ -84,7 +101,9 @@ class Table:
         with self.lock:
             op = data.get('op')
             if op == 'check':
-                return self.call('check_deck', deck=self.deck_spec(data.get('deck')))
+                return formats.verdict(self,self.deck_spec(data.get('deck')),data.get('mode','extra'))
+            if op=='draft':
+                return formats.draft(self,data.get('draft'))
             if op not in ('state', 'new', 'move'):
                 raise ValueError('Unknown table command.')
             if op != 'state' and (not self.game or data.get('token') != self.token
@@ -95,11 +114,18 @@ class Table:
             if op == 'move':
                 if type(data.get('choice')) is not int:
                     raise ValueError('Choose a listed move.')
+                if self.settings['mode']=='guided' and data['choice']!=formats.RULES['lesson'][self.lesson_step]:
+                    raise ValueError('Follow the marked lesson move.')
                 self.call('act', game=self.game, seat=1, choice=data['choice'], decision=data['decision'])
+                self.lesson_step+=1
             ask = self.call('decision', game=self.game, seat=1)
             if ask['kind'] == 'waiting':
                 self.call('ai', game=self.game, repeat=True, level=self.settings['level'])
                 ask = self.call('decision', game=self.game, seat=1)
+            if self.settings['mode']=='guided' and ask.get('choices'):
+                step = formats.RULES['lesson'][self.lesson_step]
+                ask['choices']=[c for c in ask['choices'] if c['n']==step]
+                ask['lesson']=self.lesson_step+1
             view = self.call('view', game=self.game, seat=1)
             news = self.call('events', game=self.game, seat=1, since=self.seq)
             self.seq = news['seq']
@@ -169,6 +195,15 @@ class Handler(BaseHTTPRequestHandler):
                  '/table.js': ('table.js', 'text/javascript'), '/chart.svg': ('chart.svg', 'image/svg+xml')}
         for name in ('motion.js', 'library.js', 'menus.js', 'interface.css', 'crew.js', 'sound.js', 'lobby.js', 'crew.css'):
             files['/' + name] = (name, 'text/css' if name.endswith('.css') else 'text/javascript')
+        for file in ('play.js','play.css','voyage.js','draft.js','ops.js'):
+            files['/'+file]=(file,'text/javascript' if file.endswith('.js') else 'text/css')
+        if self.path in ('/design/cloth_sheet.png','/design/wall_timber.png','/design/tack_red.png',
+                          '/design/rope.png','/design/pennant_red.png','/design/fonts/Fondamento-Regular.ttf',
+                          '/design/fonts/AlegreyaSans-Medium.ttf','/design/fonts/StardosStencil-Bold.ttf'):
+            picture=ROOT.parent/'app'/'public'/self.path.removeprefix('/design/')
+            return self.send(picture.read_bytes(),'font/ttf' if picture.suffix=='.ttf' else 'image/png')
+        if self.path == '/health':
+            return self.send(json.dumps(operations.health(self.server.table,ART)).encode())
         if self.path == '/catalog':
             self.send(self.server.table.catalog)
         elif self.path in files:

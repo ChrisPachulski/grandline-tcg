@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Grandline",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "identifier": "dev.grandline.client",
   "build": {
     "frontendDist": "../dist",
@@ -32,10 +32,13 @@
   "bundle": {
     "active": true,
     "resources": {
+      "../public/": "app/public/",
       "../../browser/web/": "browser/web/",
       "../../browser/gui.py": "browser/gui.py",
       "../../browser/desktop.py": "browser/desktop.py",
       "../../browser/play.py": "browser/play.py",
+      "../../browser/operations.py": "browser/operations.py",
+      "../../browser/formats.py": "browser/formats.py",
       "../../browser/rooms.py": "browser/rooms.py",
       "../../engine/": "engine/"
     },

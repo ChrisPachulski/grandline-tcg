@@ -34,9 +34,16 @@ window.crew=(()=>{
       for(const [n,q] of d.cards) state.owned[n]=q;
     }
     try{
-      for(const r of JSON.parse(localStorage.getItem('grandline.matches')||'[]')) reward(r.token,r.result.winner===(r.seat||1));
+      for(const r of JSON.parse(localStorage.getItem('grandline.matches')||'[]')) if(r.settings?.mode!=='guided') reward(r.token,r.result.winner===(r.seat||1));
     }catch{}
     state.started=true;save();
+  }
+  function claim(key){
+    state.claimed??={};
+    if(state.claimed[key])return;
+    state.claimed[key]=true;
+    state.packs++;
+    save();
   }
   function finish(match){
     const xp=reward(match.token,match.view.result.winner===match.view.seat);
@@ -138,5 +145,5 @@ window.crew=(()=>{
     if(animate) window.audioDeck?.cue('pack');
   }
   window.addEventListener('storage',e=>{if(e.key===key){state=read();apply();}});
-  return {init,badge,packLink,finish,page,count,identity:()=>({name:state.name,face:state.face}),back:()=>['helm','sail','star'][state.sleeve]};
+  return {init,badge,packLink,claim,claimed:key=>!!state.claimed?.[key],finish,page,count,identity:()=>({name:state.name,face:state.face}),back:()=>['helm','sail','star'][state.sleeve]};
 })();
