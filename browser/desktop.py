@@ -73,7 +73,7 @@ class DesktopHandler(gui.Handler):
                 self.headers.get('Content-Type')!='application/json'):
             return self.send_error(403)
         if self.path=='/desktop/ready':
-            print('Grandline.app 0.2.0: main menu rendered', file=sys.stderr, flush=True)
+            print('Grandline.app 0.3.0: main menu rendered', file=sys.stderr, flush=True)
             return self.send(b'{}')
         with self.server.share_lock:
             try:

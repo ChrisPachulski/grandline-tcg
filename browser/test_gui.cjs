@@ -61,9 +61,10 @@ async function run() {
     ]) {
       await page.setViewportSize({width,height});
       await click('#new');
-      await page.selectOption('[name=deck]', deck);
-      await page.selectOption('[name=first]', first);
-      await page.selectOption('[name=level]', seed===5?'full':'fast');
+      await click('.seatCard[data-side=you]');
+      await click('[data-pick="'+deck+'"]');
+      await page.check('[name=first][value="'+first+'"]');
+      await page.check('[name=level][value="'+(seed===5?'full':'fast')+'"]');
       await page.fill('[name=seed]', String(seed));
       let state = await table(()=>click('form button'));
       assert.equal(state.settings.deck, deck);

@@ -3,9 +3,9 @@ import secrets
 import time
 
 if __package__:
-    from . import play
+    from . import play, formats
 else:
-    import play
+    import play, formats
 
 
 class Rooms:
@@ -15,7 +15,7 @@ class Rooms:
 
     def player(self, data):
         deck = self.table.deck_spec(data.get('deck'))
-        check = self.table.call('check_deck', deck=deck)
+        check = formats.verdict(self.table,deck)
         if not check['legal']:
             raise ValueError('Choose a legal deck.')
         face = data.get('face')
@@ -74,7 +74,7 @@ class Rooms:
             if seat != 1 or len(players) != 2 or room['game'] or now-players[1]['seen']>15:
                 raise ValueError('The host needs two connected players to start.')
             game = self.table.call('start', seats=['human','human'], decks=[p['deck'] for p in players],
-                                   check_decks=True, first={'host':1,'guest':2,'roll':None}[room['first']])
+                                   check_decks=False, first={'host':1,'guest':2,'roll':None}[room['first']])
             room.update(game=game['game'], token=secrets.token_hex(12))
         if op not in ('create','join','start','poll','move'):
             raise ValueError('Unknown room action.')

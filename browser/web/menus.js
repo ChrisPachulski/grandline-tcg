@@ -2,57 +2,8 @@
 
 // Match setup and the builder pass plain deck specifications to the table.
 // A saved deck is a browser-local convenience, never a rules authority.
-async function matchMenu(draft=null) {
-  show('<h2 id="title">Preparing match…</h2>');
-  let catalog;
-  try {catalog=await decks.load();}
-  catch(error){if(dialog.open) $('#title').textContent=error.message;return;}
-  crew.init(catalog);
-  if(!dialog.open || !$('#title') || $('#title').textContent!=='Preparing match…') return;
-  const options=new Map(catalog.starters.map(d=>[d.id,{name:d.id+' · '+catalog.cards[d.leader].name,deck:d.id,leader:d.leader}]));
-  for(const d of decks.specs()) options.set(d.id,{...d,leader:d.deck.leader});
-  function resolve(deck,key,name) {
-    if(typeof deck==='string') return deck;
-    for(const [id,d] of options) if(JSON.stringify(d.deck)===JSON.stringify(deck)) return id;
-    options.set(key,{name,deck,leader:deck.leader});
-    return key;
-  }
-  const settings={deck:'ST-01',opponent:'ST-02',...(match?.players?{}:match?.settings),...(location.hash==='#table'?{}:hub.defaults())};
-  const player=draft ? resolve(draft.deck,'working',draft.name||'Working deck') :
-    resolve(settings.deck,'current','Current deck');
-  const rival=resolve(settings.opponent,'rival','Current opponent');
-  const choices=Array.from(options,([id,d])=>decks.option(id,d.name)).join('');
-  show('<small>Solo play</small><h2 id="title">New match</h2><form class="matchform">'+
-    '<div class="versus"><label>You<div id="playerArt"></div><select name="deck">'+choices+'</select></label>'+
-    '<i>VS</i><label>Computer<div id="rivalArt"></div><select name="opponent">'+
-    decks.option('auto','Other starter')+choices+'</select></label></div>'+
-    '<label>First turn<select name="first"><option value="you">You</option><option value="ai">Computer</option>'+
-    '<option value="roll">Roll for choice</option></select></label>'+
-    '<label>AI<select name="level"><option value="fast">Fast</option><option value="full">Full search</option></select></label>'+
-    '<label>Seed<input type="number" name="seed" min="0" max="2147483647" placeholder="Random"></label>'+
-    '<p>'+(match?.view.result?'Previous match · seed '+settings.seed:
-      'Starting replaces any match on this local table.')+'</p><button class="gold">Start match</button></form>');
-  dialog.className='newgame';
-  const form=$('.matchform'), f=form.elements;
-  f.deck.value=player;
-  const other=()=>f.deck.value==='ST-02'?'ST-01':'ST-02';
-  f.opponent.value=rival===other() || draft ? 'auto':rival;
-  f.first.value=settings.first;
-  f.level.value=settings.level;
-  const opponent=()=>f.opponent.value==='auto'?other():f.opponent.value;
-  function draw(){
-    for(const [id,key] of [['playerArt',f.deck.value],['rivalArt',opponent()]]){
-      const n=options.get(key).leader;
-      $('#'+id).innerHTML='<img src="/art/'+n+'" alt=""><strong>'+esc(catalog.cards[n].name)+'</strong>';
-    }
-  }
-  draw();
-  form.onchange=draw;
-  form.onsubmit=e=>{
-    e.preventDefault();
-    hub.start({op:'new',deck:options.get(f.deck.value).deck,opponent:options.get(opponent()).deck,
-      seed:f.seed.value===''?null:Number(f.seed.value),level:f.level.value,first:f.first.value});
-  };
+function matchMenu(draft=null){
+  selection.begin(draft);
 }
 $('#new').onclick=()=>matchMenu();
 
@@ -104,8 +55,8 @@ $('#preferences').onclick=()=>{
 window.hub = (() => {
   const app=$('#app');
   const screens={home:'Main menu',decks:'My decks',collection:'Card collection',history:'Match history',
-    audio:'Audio',duel:'Multiplayer table',profile:'Captain profile',style:'Customize',packs:'Packs',lobby:'Multiplayer',settings:'Settings',guide:'How to play',table:'Table'};
-  const routes={lobby:'people',decks:'stack',collection:'tiles',history:'time',guide:'book',settings:'gear'};
+    play:'Play',events:'Draft',voyage:'Voyage',health:'Maintenance',audio:'Audio',duel:'Multiplayer table',profile:'Captain profile',style:'Customize',packs:'Packs',lobby:'Multiplayer',settings:'Settings',guide:'How to play',table:'Table'};
+  const routes={voyage:'sail',lobby:'people',decks:'stack',collection:'tiles',history:'time',guide:'book',settings:'gear'};
   const spotlight=['EB02-061','EB03-062','EB05-061','OP01-120','EB04-061','OP01-001'];
   const filters={owned:'',search:'',type:'',color:'',set:'',rarity:'',favorites:false,page:0};
   let catalog,route,index=0,lesson=0;
@@ -131,14 +82,16 @@ window.hub = (() => {
       if(!state.players)write('current',item);
       return;
     }
-    crew.finish(state);
+    if(settings.mode!=='guided')crew.finish(state);
+    voyage.record(state);
+    if(settings.mode==='draft')draftRun.record(state);
     if(!state.players)write('current',null);
     const records=read('matches',[]);
     if(records.some(r=>r.token===token)) return;
     write('matches',[{...item,result:view.result,finished:Date.now()},...records].slice(0,100));
   }
   async function start(command){
-    const button=$('.matchform button') || $('#replayMatch');
+    const button=$('#startDuel') || $('#replayMatch');
     button.disabled=true;
     try {
       // The live server checks both fields before it will replace an existing game.
@@ -147,7 +100,7 @@ window.hub = (() => {
           body:JSON.stringify({op:'state'})});
         const result=await response.json();
         if(!response.ok) throw Error(result.error);
-        if(!dialog.open || !button.isConnected) return;
+        if(!button.isConnected) return;
         match=result;
       }
       if(location.hash!=='#table') history.pushState(null,'','#table');
@@ -176,7 +129,7 @@ window.hub = (() => {
   }
   function mast(){
     return '<div class="mast"><a class="brand" href="#home" aria-label="Main menu">'+icon('helm')+
-      'Grandline</a><div class="sections">'+Object.keys(routes).map(id=>link(id)).join('')+
+      'Grandline</a><div class="sections">'+Object.keys(routes).filter(k=>k!=='voyage').map(id=>link(id)).join('')+
       '</div>'+crew.badge()+'<button data-solo class="gold">'+icon('sail')+' Play</button></div>';
   }
   function carousel(){
@@ -194,8 +147,8 @@ window.hub = (() => {
       '</div><section class="titleMenu"><div class="crest">'+icon('helm')+'</div><h1>Grandline</h1>'+
       '<div class="destinations">'+(current?'<a href="#table" class="continue">'+icon('sail')+
       '<span>Resume match<small>'+name(current.you)+' · '+(current.turn?'Turn '+current.turn:'Opening hand')+'</small></a>':'')+
-      '<button class="'+(current?'':'gold')+'" data-solo>'+icon(current?'plus':'sail')+(current?'New match':'Play solo')+'</button>'+
-      (lobby.active()?'<a href="#lobby">'+icon('people')+'Return to room</a>':link('lobby'))+link('decks')+link('collection')+link('history')+'</div></section><section id="showcase"></section></div>';
+      '<button class="'+(current?'':'gold')+'" data-solo>'+icon(current?'plus':'sail')+(current?'New match':'Set sail')+'</button>'+
+      (lobby.active()?'<a href="#lobby">'+icon('people')+'Return to room</a>':link('lobby'))+link('decks')+link('collection')+link('voyage')+link('history')+'</div></section><section id="showcase"></section></div>';
     carousel();
     if(catalog.desktop){
       // A covered WKWebView can pause animation frames indefinitely.
@@ -294,7 +247,7 @@ window.hub = (() => {
     const group=(key,title,values,active)=>'<fieldset><legend>'+title+'</legend><div>'+
       Object.entries(values).map(([value,label])=>'<label><input type="radio" name="'+key+'" value="'+value+'" '+
         (value===active?'checked':'')+'><span>'+label+'</span></label>').join('')+'</div></fieldset>';
-    $('#pageBody').innerHTML=heading('Settings','<div class="crewTabs"><a href="#style">Customize</a><a href="#audio">'+icon('music')+' Audio</a></div>')+'<form class="preferences">'+
+    $('#pageBody').innerHTML=heading('Settings','<div class="crewTabs"><a href="#health">Maintenance</a><a href="#style">Customize</a><a href="#audio">'+icon('music')+' Audio</a></div>')+'<form class="preferences">'+
       '<section><h2>'+icon('gear')+'Appearance</h2>'+
       group('motion','Card movement',{cinematic:'Cinematic',quick:'Quick',off:'Off'},document.body.dataset.motion)+
       group('water','Ocean',{moving:'Animated',still:'Still'},document.body.classList.contains('calm')?'still':'moving')+
@@ -327,8 +280,12 @@ window.hub = (() => {
       if(route!==id) return;
       crew.init(catalog);
       if(id==='home') return home();
+      if(id==='play')return await selection.render(catalog);
+      if(id==='events')return draftRun.render(catalog);
       app.innerHTML=mast()+'<main id="pageBody"></main>';
       if(['profile','style','packs'].includes(id)) return crew.page(id);
+      if(id==='voyage')return voyage.page(catalog);
+      if(id==='health')return maintenance.page(catalog);
       if(id==='audio')return audioDeck.screen();
       if(id==='lobby')return lobby.open(catalog);
       ({decks:deckPage,collection,history:logbook,settings,guide})[id]();
@@ -360,13 +317,13 @@ window.hub = (() => {
     }
     if(d.revisit){
       const r=read('matches',[]).find(item=>item.token===d.revisit);
-      if(r?.settings.level==='human'){
-        show('<h2 id="title">Multiplayer</h2><p>'+name(r.you)+' vs '+name(r.opponent)+' · '+r.turn+' turns · '+esc(r.result.reason)+'</p>');
+      if(r?.settings.level==='human' || r?.settings.mode==='draft'){
+        show('<h2 id="title">Match result</h2><p>'+name(r.you)+' vs '+name(r.opponent)+' · '+r.turn+' turns · '+esc(r.result.reason)+'</p>');
         return;
       }
       if(r) show('<h2 id="title">'+name(r.you)+' vs '+name(r.opponent)+'</h2><p>Seed '+r.settings.seed+' · '+r.turn+' turns · '+esc(r.result.reason)+'</p>'+
-        '<p>Replay the same setup and shuffle. Starting replaces any current match.</p><button class="gold" id="replayMatch">Replay setup</button>');
-      if(r) $('#replayMatch').onclick=()=>start({op:'new',...r.settings});
+        '<p>Replay the same decks and shuffle in practice. Starting replaces any current match.</p><button class="gold" id="replayMatch">Replay setup</button>');
+      if(r) $('#replayMatch').onclick=()=>start({op:'new',...r.settings,mode:'bot'});
     }
   }
   function init(){

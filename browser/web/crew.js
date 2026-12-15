@@ -34,7 +34,7 @@ window.crew=(()=>{
       for(const [n,q] of d.cards) state.owned[n]=q;
     }
     try{
-      for(const r of JSON.parse(localStorage.getItem('grandline.matches')||'[]')) reward(r.token,r.result.winner===(r.seat||1));
+      for(const r of JSON.parse(localStorage.getItem('grandline.matches')||'[]')) if(r.settings?.mode!=='guided') reward(r.token,r.result.winner===(r.seat||1));
     }catch{}
     state.started=true;save();
   }
