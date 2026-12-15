@@ -59,6 +59,37 @@ function fitStage(stage: HTMLElement): number {
 }
 
 async function main(): Promise<void> {
+  if (inShell()) {
+    const splash = document.createElement("section");
+    splash.style.cssText = "position:fixed;inset:0;display:grid;place-content:center;text-align:center;gap:20px;background:#071b2c;color:#f3cc86;font:32px Georgia";
+    splash.textContent = "Grandline";
+    document.body.append(splash);
+    try {
+      const url = await invoke<string | null>("desktop_start");
+      if (url) {
+        location.replace(url);
+        return;
+      }
+      splash.remove();
+    } catch (error) {
+      const message = document.createElement("p");
+      message.style.fontSize = "16px";
+      message.textContent = String(error);
+      const classic = document.createElement("button");
+      classic.textContent = "Open classic interface";
+      classic.onclick = () => {
+        splash.remove();
+        void startClassic();
+      };
+      splash.append(message, classic);
+      return;
+    }
+  }
+  await startClassic();
+}
+
+async function startClassic(): Promise<void> {
+  document.getElementById("stage")?.style.removeProperty("visibility");
   const watch = inShell() ? watchPage() : null;  // console errors and failed image loads, for a scripted tour
   const transport = makeTransport();
   const art = new CardArt(transport);

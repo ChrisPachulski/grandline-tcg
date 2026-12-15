@@ -1,4 +1,14 @@
-# Grandline: the duel against the AI, decks and the collection (stages 1 and 2)
+# Grandline.app
+
+## Default window since 0.2.0
+
+Build from this directory with `npm run tauri build -- --bundles app` using the existing Tauri, Node and Rust toolchains. For a universal release use `--target universal-apple-darwin` with both Rust targets available. Verify with `codesign --verify --deep Grandline.app` after launch as well as before. Run the launch regression from the repository root with `python3 -B -m unittest discover -s browser -p test_desktop.py`.
+
+The Tauri window requests the bundled browser interface on normal startup. Its local child process binds to 127.0.0.1 on port 48787, with a free port as a fallback if another instance is running. The engine uses the same Python interpreter as the child. Both run without writing bytecode into the signed bundle. The window loads its own service and closes the service on exit. The log in `~/Library/Logs/dev.grandline.client/desktop.log` records when the app loads the packaged page and when the menu renders. Check the actual window for Play solo, Multiplayer, My decks, Card collection and Match history. A check of a standalone server does not verify an installed app.
+
+The native view has separate browser storage for each port. The installed app keeps classic decks and settings in their original location. To launch the classic interface, quit Grandline and run `open "$HOME/Applications/Grandline.app" --args --classic`. The scripted GL_TOUR and GL_AUTOPLAY modes also use the classic interface.
+
+## Classic desktop client
 
 A private One Piece Card Game client. Tauri 2 shell (Rust) around the system web view; screens in TypeScript
 (type-checked with tsc-rs, strict); the table drawn by PixiJS 8 on WebGPU with MSAA off; the rules engine is

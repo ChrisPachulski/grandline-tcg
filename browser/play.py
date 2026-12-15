@@ -27,7 +27,7 @@ QUIET_EVENTS = ("effect_ended", "battle_step", "battle_ended", "game_over")  # s
 
 def open_server(log) -> subprocess.Popen:
     """Start a local engine without the development self-tests or a permanent log."""
-    return subprocess.Popen([sys.executable, str(SERVE)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+    return subprocess.Popen([sys.executable, "-B", str(SERVE)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                             stderr=log, env={**os.environ, "GRANDLINE_SKIP_CHECKS": "1"},
                             text=True, encoding="utf-8", bufsize=1)
 

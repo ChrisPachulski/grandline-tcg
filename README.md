@@ -1,4 +1,12 @@
-# Grandline browser and terminal clients
+# Grandline for macOS, browser and terminal
+
+## macOS app
+
+Grandline.app 0.2.0 opens the ocean menu inside the Mac window. The bundle contains the web UI, local service and rules engine. It uses your existing Python 3.11+ interpreter and local card art folder. No terminal or separately started web server is needed.
+
+In **Multiplayer**, create a room and choose **Share on Wi-Fi** to show a phone address. Use the displayed address and six-character room code on the same trusted private network. Sharing stops when the app quits. The app uses its own local storage, separate from external browsers. The old desktop interface and its deck file are preserved. See the [Mac build and launch notes](app/README.md).
+
+## Standalone browser
 
 Play solo or invite a friend to a private browser table. The terminal client supports solo play. The Python engine and card data run locally using the standard library. Run from the repository root with Python 3.11 or newer.
 
