@@ -83,8 +83,10 @@ async function run(){
   assert(!await p.isChecked('#enableAudio'));
   for(const [width,height] of [[750,292],[844,390],[667,375],[390,844],[1280,800]]){
     await p.setViewportSize({width,height});
+    await p.waitForFunction(([w,h])=>innerWidth===w&&innerHeight===h,[width,height]);
     for(const screen of ['home','profile','packs','style','settings','audio','lobby','collection']){
       await go(screen);
+      await p.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
       const size=await p.evaluate(()=>[document.documentElement.scrollWidth,document.documentElement.scrollHeight]);
       assert(size[0]<=width,screen+' overflow at '+width+' ('+size+')');
       if((width===750 || width===844) && screen!=='collection') assert(size[1]<=height,screen+' too tall '+size);

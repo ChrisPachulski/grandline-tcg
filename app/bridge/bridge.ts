@@ -79,7 +79,9 @@ const server = createServer((req, res) => {
     return;
   }
   if (url.pathname.startsWith("/cards/thumbs/")) {
-    sendFile(join(SETTINGS.cards, "thumbs", basename(decodeURIComponent(url.pathname.slice(14)))), res);
+    const name = basename(decodeURIComponent(url.pathname.slice(14)));
+    const thumb = join(SETTINGS.cards, "thumbs", name);
+    sendFile(existsSync(thumb) ? thumb : join(SETTINGS.cards, name), res);
     return;
   }
   if (url.pathname.startsWith("/cards/")) {

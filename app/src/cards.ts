@@ -7,6 +7,9 @@ import { CSS, FONT } from "./look";
 import type { CardRecord } from "./protocol";
 import type { Transport } from "./transport";
 
+// What a placeholder face prints of a card.
+type Shown = Pick<CardRecord, "name" | "category" | "cost" | "power">;
+
 export const PAD = 6;
 const FACE_W = 300, FACE_H = 420;  // drawn pictures (placeholders, backs), 5:7
 
@@ -47,7 +50,7 @@ function canvasFor(w: number, h: number): [OffscreenCanvas, OffscreenCanvasRende
   return [c, g];
 }
 
-function drawPlaceholder(rec: CardRecord | undefined, number: string): OffscreenCanvas {
+function drawPlaceholder(rec: Shown | undefined, number: string): OffscreenCanvas {
   const [c, g] = canvasFor(FACE_W, FACE_H);
   roundRect(g, 0, 0, FACE_W, FACE_H, 16);
   g.fillStyle = CSS.sail;
@@ -75,7 +78,7 @@ function drawPlaceholder(rec: CardRecord | undefined, number: string): Offscreen
   return c;
 }
 
-// Our own backs (no official back is in the card folder): chart ink with a sailcloth inner line and the Red
+// Our own backs (no official back is in the card folder): chart ink with a sailcloth inner line and the Centre
 // Line across the middle; the DON!! deck's back is tarred pitch with its name in ochre stencil.
 function drawBack(don: boolean): OffscreenCanvas {
   const [c, g] = canvasFor(FACE_W, FACE_H);
@@ -111,10 +114,11 @@ function drawBack(don: boolean): OffscreenCanvas {
 
 export class CardArt {
   readonly records = new Map<string, CardRecord>([["DON", DON_RECORD]]);
+  private readonly listed = new Map<string, Shown>();  // the card list's rows, for stand-ins drawn before a record
   private faces = new Map<string, Texture>();
   private loading = new Map<string, Promise<void>>();
-  private placeholders = new Map<string, Texture>();
-  private placeholderUrls = new Map<string, string>();
+  private placeholders = new Map<string, { t: Texture; known: boolean }>();  // known: drawn with the card's name
+  private placeholderUrls = new Map<string, { url: string; known: boolean }>();
   readonly missing = new Set<string>();
   private files: Set<string> | null = null;  // the card folder's files; a face not there is drawn as a placeholder
   back: Texture = Texture.WHITE;
@@ -153,7 +157,7 @@ export class CardArt {
 
   name(number: string | null): string {
     if (!number) return "a face-down card";
-    return this.records.get(number)?.name ?? number;
+    return this.shown(number)?.name ?? number;
   }
 
   faceUrl(number: string): string {
@@ -162,29 +166,42 @@ export class CardArt {
 
   // The face if loaded, else the placeholder while it loads (onLoaded fires when a face arrives).
   face(number: string): Texture {
+    if (this.missing.has(number)) return this.placeholder(number);
     const t = this.faces.get(number);
     if (t) return t;
     if (!this.loading.has(number)) this.loading.set(number, this.load(number));
     return this.placeholder(number);
   }
 
+  // What a stand-in shows of a card: its record, else its row in the card list.
+  listCards(cards: Iterable<Shown & { number: string }>): void {
+    for (const c of cards) this.listed.set(c.number, c);
+  }
+
+  private shown(number: string): Shown | undefined {
+    return this.records.get(number) ?? this.listed.get(number);
+  }
+
+  // A stand-in drawn before anything is known of its card is drawn again, with the name, once it is known.
   private placeholder(number: string): Texture {
-    let t = this.placeholders.get(number);
-    if (!t) {
-      const bitmap = drawPlaceholder(this.records.get(number), number).transferToImageBitmap();
-      t = new Texture({ source: new ImageSource({ resource: bitmap, autoGenerateMipmaps: true }) });
-      this.placeholders.set(number, t);
-    }
+    const rec = this.shown(number);
+    const had = this.placeholders.get(number);
+    if (had && (had.known || !rec)) return had.t;
+    const bitmap = drawPlaceholder(rec, number).transferToImageBitmap();
+    const t = new Texture({ source: new ImageSource({ resource: bitmap, autoGenerateMipmaps: true }) });
+    this.placeholders.set(number, { t, known: !!rec });
     return t;
   }
 
   // A data URL of the placeholder for DOM pictures whose face is missing.
   async placeholderUrl(number: string): Promise<string> {
+    const rec = this.shown(number);
     const have = this.placeholderUrls.get(number);
-    if (have) return have;
-    const blob = await drawPlaceholder(this.records.get(number), number).convertToBlob({ type: "image/png" });
+    if (have && (have.known || !rec)) return have.url;
+    const blob = await drawPlaceholder(rec, number).convertToBlob({ type: "image/png" });
     const url = URL.createObjectURL(blob);
-    this.placeholderUrls.set(number, url);
+    if (have) URL.revokeObjectURL(have.url);
+    this.placeholderUrls.set(number, { url, known: !!rec });
     return url;
   }
 

@@ -82,7 +82,7 @@ const selection=(()=>{
     if(draft)selected.you=typeof draft.deck==='string'?draft.deck:'working';
     if(selected.you==='ST-02')selected.ai='ST-01';
     settings={...hub.defaults(),seed:''};
-    focus='you';mode=friendly?'friendly':'bot';tab='play';
+    focus='you';mode=friendly?'friendly':catalog.guest?'extra':'bot';tab='play';
     computer=false;
     if(friendly){
       back='#home';
@@ -115,7 +115,7 @@ const selection=(()=>{
       computer=false;
       tab=d.group;
       if(tab==='ranked')mode='standard_ranked';
-      if(tab==='play')mode='bot';
+      if(tab==='play')mode=catalog.guest?'extra':'bot';
       paint();
     }else if(d.mode){
       computer=false;mode=d.mode;tab=ranked()?'ranked':'play';paint();
@@ -138,7 +138,7 @@ const selection=(()=>{
   function paint(){
     $('.sailPage').classList.remove('choosing');
     if(human())focus='you';
-    $('#playTabs').innerHTML=Object.entries({play:'Play',ranked:'Ranked',events:'Events',recent:'Recent'}).map(([id,name])=>
+    $('#playTabs').innerHTML=Object.entries({play:'Play',ranked:'Ranked',...(catalog.guest?{}:{events:'Events'}),recent:'Recent'}).map(([id,name])=>
       '<button data-group="'+id+'" aria-pressed="'+(id===tab)+'">'+name+'</button>').join('');
     if(tab==='events'){
       $('#courses').innerHTML='<h3>Draft events</h3><p>Six packs. Four seats. Build a 30-card deck from your picks.</p><p>Finish at three wins or two losses.</p>';
@@ -148,13 +148,13 @@ const selection=(()=>{
       return;
     }
     if(tab==='recent'){
-      const recent=voyage.recent();
+      const recent=voyage.recent().filter(r=>!catalog.guest||!['bot','guided'].includes(r.mode));
       $('#courses').innerHTML='<h3>Recently played</h3><p>Return to a format or review your results.</p><a href="#history">Match history →</a>';
       $('#versusStage').innerHTML='<div class="recentPlays">'+(recent.map(r=>'<button data-mode="'+r.mode+'">'+art(r.you)+'<span>'+esc(r.title)+'<small>'+esc(catalog.cards[r.you]?.name)+' · '+r.turn+' turns</small></span></button>').join('')||'<h2>No recent duels yet</h2>')+'</div>';
       $('#choicesPanel').innerHTML='<h3>Logbook</h3><p>Deck Rank · '+voyage.rank('deck')+'</p><p>Draft Rank · '+voyage.rank('draft')+'</p>';
       $('#playFoot').innerHTML='<button data-group="play">Choose a match</button>';return;
     }
-    const visible=Object.keys(modes).filter(id=>id.endsWith('_ranked')===ranked());
+    const visible=Object.keys(modes).filter(id=>id.endsWith('_ranked')===ranked()&&(!catalog.guest||!['bot','guided'].includes(id)));
     $('#courses').innerHTML='<h3>'+(ranked()?'Ranked play':'Choose a format')+'</h3>'+
       visible.map(id=>'<button data-mode="'+id+'" aria-pressed="'+(mode===id)+'"><img src="/thumb/'+modes[id][2]+'" alt=""><span>'+modes[id][0]+(!['bot','guided'].includes(id)?'<small class="poolBadge" data-pool="'+(id==='friendly'?'extra':id)+'"></small>':'')+'</span></button>').join('')+
       '<p>'+modes[mode][1]+'</p>';
@@ -205,7 +205,7 @@ const selection=(()=>{
     const label=lobby.active()?'Resume battle':'Find match';
     const friendLink='<a href="#friends" id="friendChallenge">Play a friend</a>';
     if(human()){
-      const source=mode==='friendly'?friendLink:'<button data-opponent="computer">Play against AI</button>';
+      const source=mode==='friendly'||catalog.guest?friendLink:'<button data-opponent="computer">Play against AI</button>';
       const rules=mode==='friendly'?'Extra':modes[mode][0];
       $('#playFoot').innerHTML='<div class="friendlyFoot">'+source+
         '<span id="roomStatus" role="status">'+rules+' · Best of one'+(catalog.desktop?' · Wi-Fi':'')+'</span>'+

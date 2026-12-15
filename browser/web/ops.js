@@ -4,12 +4,12 @@ const maintenance={
     const root=$('#pageBody');
     root.innerHTML='<div class="pageTitle"><h1>Maintenance</h1><a href="#settings">‹ Settings</a></div><section class="roomPanel" id="health"><p>Checking the local engine…</p></section>';
     const box=$('#health');
-    let changes='';
+    let changes='',dates='';
     try{
       const response=await fetch('/health',{cache:'no-store'});
       if(!response.ok) throw Error('No response');
       const d=await response.json();
-      const source=d.source;
+      const source=d.source;dates=d.deployment;
       const rows=[
         ['Needs effect work',source.trial?.held],
         ['Passed in preview',source.trial?.ready],
@@ -20,10 +20,15 @@ const maintenance={
       ].filter(([,items])=>items?.length);
       if(rows.length)changes='<details><summary>Roster changes · '+(source.printings||0)+' printings checked</summary>'+
         rows.map(([label,items])=>'<p><small>'+label+'</small><br>'+esc(items.join(' · '))+'</p>').join('')+'</details>';
+      const host=d.host;
+      if(host)changes+='<section class="hostStats" aria-label="Private host"><b>Private host · '+esc(host.mode)+'</b><span>'+
+        host.active+' live · '+host.solos+' solo · '+host.restored+' restored · '+host.settled+(host.settled===1?' result':' results')+'</span><small>Rules '+esc(host.version)+'</small><small>'+
+        (host.backupAttention?'Backup needs attention':host.backupAt?'Backup '+esc(new Date(host.backupAt*1000).toLocaleString()):'No automatic backup this session')+
+        '</small></section>';
       const field=(label,value)=>'<p><small>'+label+'</small><br><strong>'+esc(value)+'</strong></p>';
-      box.innerHTML='<div>'+field('Engine',d.engine+(d.restarts?' · '+d.restarts+' restored':''))+field('Multiplayer rooms',d.rooms)+field('Card faces',d.art+' / '+d.cards)+
+      box.innerHTML='<div>'+field('Engine',d.engine+(d.restarts?' · '+d.restarts+' restored':''))+field('Multiplayer rooms',d.rooms)+field('Card faces',d.art+' scans · '+(d.cards-d.art)+' illustrations')+
         field('Standard season',d.season)+'</div><div>'+field('Roster',d.cards+' playable · '+d.held+' held'+(d.version?.includes('unavailable')?' · Using backup':''))+
-        field('Restriction snapshot',d.restrictions)+field('Source check',d.source.reason)+(d.source.checked?'<time>'+esc(new Date(d.source.checked).toLocaleString())+'</time>':'')+
+        field('Restrictions',d.restrictions)+field('Source check',d.source.reason)+(d.source.checked?'<time>'+esc(new Date(d.source.checked).toLocaleString())+'</time>':'')+
         '<small>Solo recovery · '+esc(d.checkpoint)+'</small><small>Roster SHA-256</small><p class="digest">'+esc(d.digest)+'</p></div>';
     }catch{box.innerHTML='<p>Health check failed. The engine or roster is unavailable.</p>';}
     box.insertAdjacentHTML('beforeend','<button id="againHealth">Recheck local status</button>');
@@ -39,7 +44,7 @@ const maintenance={
       if(!box.isConnected)return;
       box.insertAdjacentHTML('beforeend','<button id="sourceCheck">Check all cards &amp; restrictions</button>'+
         '<button id="autoCheck" aria-pressed="'+state.auto+'">Every 12h while open · '+(state.auto?'On':'Off')+'</button>'+
-        '<small>Checks only. Your roster stays in play.</small>'+changes);
+        '<small>Scans are read-only. '+esc(dates)+'</small>'+changes);
       const button=box.querySelector('#sourceCheck');
       const auto=box.querySelector('#autoCheck');
       const run=async (el,path)=>{

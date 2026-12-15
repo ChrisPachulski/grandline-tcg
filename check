@@ -1,24 +1,87 @@
 #!/usr/bin/env bash
 # Unified tiered verification gate for Grandline.
-# Usage: ./check [fast|properties|mutations|eval|full]
+# Usage: ./check [client-python|client|fast|properties|mutations|eval|full]
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT"
 
 MODE="${1:-fast}"
-PY="$ROOT/.venv/bin/python"
-RUFF="$ROOT/.venv/bin/ruff"
-PYRIGHT="$ROOT/.venv/bin/pyright"
+DEV="${GRANDLINE_VENV:-$ROOT/.venv}"
+PY="$DEV/bin/python"
+RUFF="$DEV/bin/ruff"
+PYRIGHT="$DEV/bin/pyright"
+TLC_JAR="${GRANDLINE_TLC_JAR:-$DEV/share/tla/tla2tools.jar}"
+# Verification must never use an installed game's settings, deck store or replay directory.
+unset GRANDLINE_ENGINE GRANDLINE_CARDS GRANDLINE_PYTHON GRANDLINE_DECKS GRANDLINE_REPLAY_DIR GRANDLINE_SKIP_CHECKS
+unset PYTHONOPTIMIZE
+export PYTHONDONTWRITEBYTECODE=1
 
-if [[ ! -x "$PY" ]]; then
-  echo "error: .venv missing; run 'uv sync --group dev' first" >&2
-  exit 1
+
+if [[ "$MODE" == client || "$MODE" == client-python ]]; then
+  if [[ ! -x "$PY" ]]; then
+    PY=python3
+  fi
+else
+  missing=0
+  require_file() {
+    if [[ ! -f "$1" ]]; then
+      printf 'Missing %s: %s\n' "$2" "$1" >&2
+      missing=1
+    fi
+  }
+  require_file "$PY" "development Python (set GRANDLINE_VENV to an existing environment)"
+  case "$MODE" in
+    fast|full)
+      require_file "$RUFF" "Ruff"
+      require_file "$PYRIGHT" "Pyright"
+      require_file "$TLC_JAR" "TLC (set GRANDLINE_TLC_JAR to an existing JAR)"
+      if ! java -version >/dev/null 2>&1; then
+        echo "Missing Java runtime. Put an existing JDK on PATH." >&2
+        missing=1
+      fi
+      ;;
+  esac
+  if [[ "$missing" != 0 ]]; then
+    echo "Gate blocked. Independent checks: ./check client or ./check client-python" >&2
+    exit 1
+  fi
+  export PATH="$DEV/bin:$PATH"
 fi
 
 step() {
   printf '\n==> %s\n' "$1"
 }
+
+run_client() (
+  # Don't read a player's active roster, profile, desktop save or scheduled updates.
+  local sandbox
+  sandbox="$(mktemp -d "${TMPDIR:-/tmp}/grandline-check.XXXXXXXX")"
+  trap 'rm -rf -- "$sandbox"' EXIT
+  if [[ -z "${PLAYWRIGHT_BROWSERS_PATH:-}" ]]; then
+    case "$(uname -s)" in
+      Darwin) export PLAYWRIGHT_BROWSERS_PATH="$HOME/Library/Caches/ms-playwright" ;;
+      Linux) export PLAYWRIGHT_BROWSERS_PATH="${XDG_CACHE_HOME:-$HOME/.cache}/ms-playwright" ;;
+    esac
+  fi
+  export HOME="$sandbox" PYTHONDONTWRITEBYTECODE=1
+  unset GRANDLINE_UPDATE_REPORT GRANDLINE_CAPTURE GL_SHOTS_DIR GRANDLINE_SKIP_CHECKS GRANDLINE_REPLAY_DIR
+  if [[ -x "$DEV/bin/python3" ]]; then
+    export PATH="$DEV/bin:$PATH"
+  fi
+  step "Release client, terminal, rules integration and private host"
+  "$PY" -B -c 'import sys; sys.exit("Python 3.11 or newer is required") if sys.version_info < (3,11) else None'
+  "$PY" -B -m unittest discover -s browser -v
+  if [[ "$MODE" != client-python ]]; then
+    export NODE_PATH="$ROOT/app/node_modules${NODE_PATH:+:$NODE_PATH}"
+    for spec in browser/test_*.cjs; do
+      step "$spec"
+      node "$spec"
+    done
+    step "Private friend invitation and rematch"
+    node browser/test_multiplayer.cjs --friends
+  fi
+)
 
 run_rust_checks() {
   if [[ -x "${HOME}/.claude/tools/heavy/heavy" && -z "${CI:-}" ]]; then
@@ -33,7 +96,7 @@ run_fast() {
   "$RUFF" check engine/ tools/
 
   step "Python typecheck (pyright)"
-  "$PYRIGHT"
+  "$PYRIGHT" --pythonpath "$PY"
 
   step "TypeScript typecheck, lint, deadcode (tsc-rs, biome, knip)"
   (cd "$ROOT/app" && npm run typecheck && npm run lint && npm run deadcode)
@@ -53,15 +116,16 @@ run_fast() {
   "$PY" engine/check_contract.py
 
   step "Network table formal model (TLA+ TLC)"
-  TLC_JAR="$ROOT/.venv/share/tla/tla2tools.jar"
-  if [[ -f "$TLC_JAR" ]] && command -v java >/dev/null 2>&1; then
-    TLC_META="$(mktemp -d)"
-    trap 'rm -rf "$TLC_META"' RETURN
-    java -XX:+UseParallelGC -cp "$TLC_JAR" tlc2.TLC -deadlock -metadir "$TLC_META" \
-      -config "$ROOT/docs/formal/NetworkTable.cfg" "$ROOT/docs/formal/NetworkTable.tla" | grep -E "Model checking completed|states generated|Error:"
-  else
-    echo "skip: tla2tools.jar or java not installed (see docs/formal/NetworkTable.tla)"
-  fi
+  (
+    meta="$(mktemp -d)"
+    trap 'rm -rf -- "$meta"' EXIT
+    java -XX:+UseParallelGC -cp "$TLC_JAR" tlc2.TLC -deadlock -metadir "$meta" \
+      -config "$ROOT/docs/formal/NetworkTable.cfg" "$ROOT/docs/formal/NetworkTable.tla" >"$meta/report" 2>&1 ||
+      { cat "$meta/report" >&2; exit 1; }
+    grep -F 'Model checking completed. No error has been found.' "$meta/report" ||
+      { cat "$meta/report" >&2; exit 1; }
+    grep 'states generated' "$meta/report"
+  )
 
   step "Network table concurrency & safety invariants"
   "$PY" engine/check_network_table.py
@@ -74,7 +138,7 @@ run_fast() {
 }
 
 run_properties() {
-  step "JSON Schema (2,693 specs) + Hypothesis property checks"
+  step "Effect schema and Hypothesis property checks"
   "$PY" engine/cards/effects/verify_properties.py
 }
 
@@ -94,27 +158,36 @@ run_full() {
   run_mutations
   run_eval
 
-  step "Engine scenarios, rules, and 2,969-card smoke suite"
-  "$PY" engine/engine2/suite.py
+  step "Engine scenarios, rules, and roster smoke suite"
+  "$PY" -P engine/engine2/suite.py
 
   step "Engine spec audit, zero-card-number check, and 24 seeded AI games"
-  "$PY" engine/engine2/check.py
+  "$PY" -P engine/engine2/check.py
 
   step "Random legal-deck self-play (3 games)"
   "$PY" engine/selfplay.py 3 fast random
 
-  step "Playwright E2E tests"
-  (cd "$ROOT/app" && npm run test:e2e)
+  run_client
+  step "Classic client Playwright E2E tests"
+  (
+    sandbox="$(mktemp -d)"
+    trap 'rm -rf -- "$sandbox"' EXIT
+    export GRANDLINE_DECKS="$sandbox/decks.json" GRANDLINE_CARDS="$ROOT/assets/cards"
+    export GRANDLINE_PYTHON="$PY" TMPDIR="$sandbox/"
+    cd "$ROOT/app"
+    npm run test:e2e
+  )
 }
 
 case "$MODE" in
+  client|client-python) run_client ;;
   fast) run_fast ;;
   properties) run_properties ;;
   mutations) run_mutations ;;
   eval) run_eval ;;
   full) run_full ;;
   *)
-    echo "usage: $0 [fast|properties|mutations|eval|full]" >&2
+    echo "usage: $0 [client-python|client|fast|properties|mutations|eval|full]" >&2
     exit 2
     ;;
 esac

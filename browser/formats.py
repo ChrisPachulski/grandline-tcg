@@ -9,6 +9,8 @@ else:
 
 RULES = json.loads((roster_store.ACTIVE / roster_store.RULES).read_text())
 SEASON = roster_store.current_season(RULES)
+if getattr(roster_store,'PINNED_SEASON',None):
+    SEASON = next((s for s in RULES['seasons'] if s['id']==roster_store.PINNED_SEASON),SEASON)
 ROTATED = set(SEASON['rotated'])
 BANNED = set(RULES['banned'])
 MODES = ('bot','guided','standard','extra','standard_ranked','extra_ranked','draft')

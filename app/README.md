@@ -16,7 +16,7 @@ A private One Piece Card Game client. Tauri 2 shell (Rust) around the system web
 knows no rule: every choice it offers is one the engine listed.
 
 The app opens on the front screen: Play (choose your deck and the AI's, then the duel), Decks (saved decks and the
-deck builder), Collection (all 2,969 cards), Settings and Quit. Every screen outside the duel shares one shell (a
+deck builder), Collection (the full engine catalog), Settings and Quit. Every screen outside the duel shares one shell (a
 nameboard with Back at its left end, a sailcloth column at the left, the card grid at the right; ../DESIGN.md, "The
 shell"); Esc first closes what is open on a screen, then goes back.
 
@@ -38,7 +38,7 @@ Settings (front screen, "Settings"; saved to `~/Library/Application Support/dev.
 | setting | default (built from the home folder at run time) | environment override |
 |---|---|---|
 | Python | the first that exists of `~/anaconda3/bin/python3`, `/opt/homebrew/bin/python3`, `/usr/local/bin/python3` (the engine needs 3.10 or newer) | `GRANDLINE_PYTHON` |
-| Engine | `~/grandline-game/engine/serve.py` | `GRANDLINE_ENGINE` |
+| Engine | Bundled engine when present. For source builds, prefer `~/grandline-game/release/engine/serve.py`, falling back to `~/grandline-game/engine/serve.py` for a direct checkout. | `GRANDLINE_ENGINE` |
 | Card images folder | `~/grandline-game/assets/cards` (`<card number>.jpg`) | `GRANDLINE_CARDS` |
 
 Saving restarts the engine with the new paths and reloads the screen (a game in progress is dropped). A face missing from

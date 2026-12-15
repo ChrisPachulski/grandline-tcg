@@ -80,8 +80,16 @@ window.hub = (() => {
   function record(state) {
     const {view,settings,token}=state;
     const item={token,settings,seat:view.seat,turn:view.turn,you:view.you.leader.number,opponent:view.opponent.leader.number};
+    if(harbor.profile&&!view.result)return;
     if(!view.result){
       if(!state.players)write('current',item);
+      return;
+    }
+    if(harbor.profile){
+      if(settings.mode==='guided'){state.receipt={mode:'guided'};return;}
+      const award=harbor.profile.captain.awards[token];
+      if(award)state.earned=award;
+      state.receipt=harbor.voyage().receipts[token];
       return;
     }
     if(settings.mode!=='guided')crew.finish(state);
@@ -97,9 +105,10 @@ window.hub = (() => {
     button.disabled=true;
     try {
       // The live server checks both fields before it will replace an existing game.
+      if(harbor.solo&&!match&&!confirm('Replace your synced solo game?'))return;
       if(!match || match.players){
         const response=await fetch('/table',{method:'POST',headers:{'Content-Type':'application/json'},
-          body:JSON.stringify({op:'state'})});
+          body:JSON.stringify({op:'state',profileDevice:harbor.device})});
         const result=await response.json();
         if(!response.ok) throw Error(result.error);
         if(!button.isConnected) return;
@@ -145,7 +154,7 @@ window.hub = (() => {
       '<button data-step="1" aria-label="Next">›</button></div>';
   }
   function home(){
-    const current=match ? (!match.view.result && {turn:match.view.turn,you:match.view.you.leader.number}):read('current',null);
+    const current=harbor.profile?harbor.solo:!catalog.guest&&(match ? (!match.view.result && {turn:match.view.turn,you:match.view.you.leader.number}):read('current',null));
     app.innerHTML='<div class="landing">'+crew.badge()+'<div class="utilities">'+crew.packLink()+audioDeck.button()+link('guide')+link('settings')+
       '</div><section class="titleMenu"><div class="crest">'+icon('helm')+'</div><h1>Grandline</h1>'+
       '<div class="destinations">'+(current?'<a href="#table" class="continue">'+icon('sail')+
@@ -256,10 +265,10 @@ window.hub = (() => {
       '<p class="empty">No cards here yet. Reset the filters or star a card to find it here.</p>';
   }
   function logbook(){
-    const entries=read('matches',[]);
+    const entries=harbor.profile?harbor.matches():read('matches',[]);
     const wins=entries.filter(r=>r.result.winner===(r.seat||1)).length;
     $('#pageBody').innerHTML=heading('Match history')+
-      '<p class="subtle">Completed matches in this browser · '+wins+(wins===1?' win':' wins')+' in '+entries.length+(entries.length===1?' match':' matches')+'</p>'+
+      '<p class="subtle">Completed matches · '+wins+(wins===1?' win':' wins')+' in '+entries.length+(entries.length===1?' match':' matches')+'</p>'+
       (entries.length?entries.map(r=>'<article class="record">'+thumb(r.you)+'<div><small>'+new Date(r.finished).toLocaleDateString()+
         ' · '+r.turn+' turns · '+(r.settings.level==='human'?'Multiplayer':esc(selection.modes[r.settings.mode]?.[0]|| (r.settings.mode==='draft'?'Draft':r.settings.level+' AI')))+'</small><h3>'+name(r.you)+' vs '+name(r.opponent)+'</h3></div>'+
         '<strong>'+(r.result.draw?'Draw':r.result.winner===(r.seat||1)?'Victory':'Defeat')+'</strong><button data-revisit="'+esc(r.token)+'">Match details</button></article>').join(''):
@@ -299,18 +308,30 @@ window.hub = (() => {
     const hash=location.hash.slice(1);
     const id=Object.hasOwn(screens,hash)?hash:'home';
     enter(id);
-    if(id==='duel') return lobby.resume();
+    if(id==='duel'){
+      await harbor.boot(await decks.load());
+      if(route===id)return lobby.resume();
+      return;
+    }
     if(id==='table'){
-      if(!busy) await update({op:'state',expected:read('current',null)?.token});
+      if(!busy){
+        const data=await decks.load();
+        await harbor.boot(data);
+        if(route!==id)return;
+        if(data.guest){location.hash='lobby';return;}
+        await update({op:'state',expected:harbor.profile?harbor.solo?.token:read('current',null)?.token});
+      }
       return;
     }
     app.innerHTML='<div class="quiet">Loading Grandline…</div>';
     try{
       catalog=await decks.load();
+      await harbor.boot(catalog);
       if(route!==id) return;
       crew.init(catalog);
       if(id==='home') return home();
       if(id==='play'||(id==='lobby'&&!lobby.active()))return await selection.render(catalog,id==='lobby');
+      if(id==='events'&&catalog.guest){location.hash='lobby';return;}
       if(id==='events')return draftRun.render(catalog);
       app.innerHTML=mast()+'<main id="pageBody"></main>';
       if(['profile','style','packs'].includes(id)) return crew.page(id);
@@ -346,8 +367,8 @@ window.hub = (() => {
       matchMenu(saved || {deck:d.use});
     }
     if(d.revisit){
-      const r=read('matches',[]).find(item=>item.token===d.revisit);
-      if(r?.settings.level==='human' || r?.settings.mode==='draft'){
+      const r=(harbor.profile?harbor.matches():read('matches',[])).find(item=>item.token===d.revisit);
+      if(harbor.profile||r?.settings.level==='human' || r?.settings.mode==='draft'){
         show('<h2 id="title">Match result</h2><p>'+name(r.you)+' vs '+name(r.opponent)+' · '+r.turn+' turns · '+esc(r.result.reason)+'</p>');
         return;
       }

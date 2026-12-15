@@ -10,6 +10,10 @@ import threading
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
+import roster_store
+if __name__=='__main__':
+    roster_store.desktop_release()
+
 import gui
 import play
 import roster
@@ -25,27 +29,6 @@ def local_address():
         if any(ip in ipaddress.ip_network(address) for address in ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16')):
             return str(ip)
     raise ValueError('Connect to a private network first.')
-
-
-class GuestHandler(gui.Handler):
-    def do_POST(self):
-        # A guest can join a room but never use the desktop session's solo game.
-        if self.path=='/table':
-            if (self.headers.get('Host') != self.server.authority or
-                    self.headers.get('Origin') != 'http://'+self.server.authority):
-                return self.send_error(403)
-            try:
-                size=int(self.headers.get('Content-Length','0'))
-                if not 0 < size <= 4096:
-                    raise ValueError
-                data=json.loads(self.rfile.read(size))
-                if not isinstance(data, dict) or data.get('op')!='check':
-                    raise ValueError
-                result=self.server.table.update(data)
-                return self.send(json.dumps(result).encode())
-            except (ValueError, RuntimeError):
-                return self.send(b'{"error":"Use Multiplayer to join the Mac host."}',status=400)
-        super().do_POST()
 
 
 def server_for(address, port, handler):
@@ -103,6 +86,8 @@ def scheduled_checks(server):
 
 class DesktopHandler(gui.Handler):
     def do_GET(self):
+        if self.headers.get('Host')!=self.server.authority:
+            return self.send_error(403)
         if self.path=='/':
             print('Grandline.app: loading packaged interface',file=sys.stderr,flush=True)
         if self.path=='/desktop/scan':
@@ -132,7 +117,7 @@ class DesktopHandler(gui.Handler):
         with self.server.share_lock:
             try:
                 if not self.server.guest:
-                    guest=server_for(local_address(), self.server.server_port, GuestHandler)
+                    guest=server_for(local_address(), self.server.server_port, gui.GuestHandler)
                     guest.table=self.server.table
                     threading.Thread(target=guest.serve_forever, daemon=True).start()
                     self.server.guest=guest
@@ -152,7 +137,8 @@ def serve_window():
                 return workers.enter_context(play.open_server(log))
             checkpoint=Path.home()/'Library/Application Support/dev.grandline.client/solo.json'
             # An extra window on a fallback port must never replace the primary save.
-            server.table = gui.Table(launch(),checkpoint if server.server_port==48787 else None,restart=launch)
+            server.table = gui.Table(launch(),checkpoint if server.server_port==48787 else None,restart=launch,
+                                     friend_file=checkpoint.with_name("friends.json") if server.server_port==48787 else None)
             server.local_catalog=json.dumps({**json.loads(server.table.catalog),'desktop':True}).encode()
 
             def parent_closed():

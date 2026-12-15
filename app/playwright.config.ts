@@ -2,7 +2,8 @@ import { defineConfig } from "@playwright/test";
 
 // The browser test drives the built screens (dist/) through the bridge, which starts serve.py for the page.
 // Build first: npm run build (the test:e2e script does).
-const PORT = 1431;
+const PORT = Number(process.env.GRANDLINE_TEST_PORT ?? 1431);
+if (!Number.isInteger(PORT) || PORT < 1 || PORT > 65535) throw new Error("Invalid GRANDLINE_TEST_PORT");
 export default defineConfig({
   testDir: "tests",
   timeout: 40 * 60_000,

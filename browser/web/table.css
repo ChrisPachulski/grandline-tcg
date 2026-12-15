@@ -267,3 +267,9 @@ body{background:radial-gradient(ellipse at center,#19536a,#081d2e) fixed}
  .stats,.resources{line-height:1.15}.resources small,.captain strong{display:none}
  .card .given{top:10px}
 }
+
+#answerItems{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:8px;max-height:40dvh;overflow:auto;margin-block:10px}
+#answerItems button{text-align:left;white-space:normal;min-height:42px}
+#answerItems button[aria-pressed=true],#answerSide button[aria-pressed=true]{background:#edcd89;color:#102737}
+#answerItems b{text-transform:capitalize}
+#composeAnswer{width:100%;margin-bottom:8px}

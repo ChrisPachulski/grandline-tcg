@@ -40,6 +40,29 @@ async function run(){
   assert(await p.isDisabled('[data-pick="ST-01"]'));
   assert(await p.isEnabled('[data-pick="ST-21"]'));
   await shot('ranked');
+  // A fresh captain may play a legal constructed list before collecting its cards.
+  const captain=()=>p.evaluate(()=>JSON.parse(localStorage.getItem('grandline.captain.v1')));
+  const start=await captain();
+  assert.equal(start.xp,0);
+  assert.equal(start.packs,1);
+  await click('[data-group=play]');
+  await click('[data-mode=standard]');
+  await click('[data-opponent=computer]');
+  await click('[data-pick="ST-21"]');
+  let state=await play('new');
+  assert.equal(state.settings.mode,'standard');
+  const list=state.settings.deck;
+  assert.equal(list.leader,state.view.you.leader.number);
+  assert(list.cards.some(([n,q])=>(start.owned[n]||0)<q));
+  for(let i=0;i<300&&!state.view.result;i++)state=await play('move');
+  assert(state.view.result);
+  const finish=await captain();
+  assert.deepEqual(finish.owned,start.owned);
+  assert.equal(finish.packs,start.packs+1);
+  assert.equal(finish.xp,state.view.result.winner===1?150:100);
+  console.log('Standard with uncollected cards',state.view.turn,state.view.result);
+  await p.goto(url+'#play');
+  await p.waitForSelector('#startDuel');
   await p.setViewportSize({width:844,height:390});
   await click('[data-group=events]');
   await shot('events');
@@ -57,7 +80,7 @@ async function run(){
   }
   await click('[data-fill]');
   await shot('deck');
-  let state=await play('new');
+  state=await play('new');
   assert.equal(state.settings.mode,'draft');
   for(let i=0;i<300&&!state.view.result;i++) state=await play('move');
   assert(state.view.result);
@@ -77,6 +100,7 @@ async function run(){
   await p.waitForSelector('#findMatch');
   assert.equal(await p.locator('#roomCode').count(),0);
   await click('#friendChallenge');
+  await click('#codesTab');
   await p.waitForSelector('#hostRoom');
   await p.goto(url+'#play');
   await click('[data-group=ranked]');
@@ -93,14 +117,6 @@ async function run(){
   await p.reload();
   await p.waitForSelector('.milestones');
   assert.equal(await p.locator('[data-claim="First voyage"]').count(),0);
-  await p.goto(url+'#play');
-  await click('[data-mode=standard]');
-  await click('[data-opponent=computer]');
-  state=await play('new');
-  assert.equal(state.settings.mode,'standard');
-  for(let i=0;i<300&&!state.view.result;i++)state=await play('move');
-  assert(state.view.result);
-  console.log('Standard game',state.view.turn,state.view.result);
   assert.deepEqual(errors,[]);
   console.log('Formats passed');
  }finally{await browser?.close();server.kill('SIGINT');}

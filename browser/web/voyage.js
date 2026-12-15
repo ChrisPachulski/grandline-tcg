@@ -1,7 +1,7 @@
 'use strict';
 const voyage=(()=>{
   const key='grandline.voyage.v1';
-  const read=()=>{try{return JSON.parse(localStorage.getItem(key))||{}}catch{return {}}};
+  const read=()=>{if(harbor.profile)return harbor.voyage();try{return JSON.parse(localStorage.getItem(key))||{}}catch{return {}}};
   const classes=['Pirate','Supernova','Warlord','Emperor','Pirate King'];
   const tier=step=>step>=96?classes[4]:classes[Math.floor(step/24)]+' '+(4-Math.floor(step/6)%4);
   const rank=kind=>tier(read()[kind]||0);
@@ -90,12 +90,13 @@ const voyage=(()=>{
         '<article>'+icon(n>=max?'check':'sail')+'<div><strong>'+title+'</strong><p>'+desc+'</p></div><b>'+Math.min(max,n)+' / '+max+'</b>'+(n>=max?(crew.claimed(title)?'<small>Claimed</small>':'<button class="gold" data-claim="'+title+'">Claim pack</button>'):'')+'</article>').join('')+
       '</div><p class="subtle">Local ranks track ranked and draft games. Six wins advance a tier. A loss costs one step, down to your current tier’s floor.</p>';
   }
-  document.addEventListener('click',e=>{
+  document.addEventListener('click',async e=>{
     if(location.hash!=='#voyage')return;
     const swap=e.target.closest('[data-swap-bounty]');
     if(swap){
       const [id,,,n,max,allowed]=goals(played())[0];
       if(id===swap.dataset.swapBounty&&allowed&&n<max&&confirm('Swap today’s bounty? You can do this once per day.')){
+        if(harbor.profile){try{await harbor.change('swap',{});page();}catch{}return;}
         const state=read();state.swap=stamp(new Date());
         localStorage.setItem(key,JSON.stringify(state));
       }
@@ -106,7 +107,8 @@ const voyage=(()=>{
     if(/^(day|week|month)-/.test(claim.dataset.claim)&&!goals(played()).some(([id,,,n,max])=>id===claim.dataset.claim&&n>=max)){
       page();return;
     }
-    crew.claim(claim.dataset.claim);
+    if(harbor.profile){try{await harbor.change('claim',{claim:claim.dataset.claim});}catch{return;}}
+    else crew.claim(claim.dataset.claim);
     page();
     audioDeck.cue('pack');
   });

@@ -28,6 +28,7 @@ window.crew=(()=>{
   }
   function init(data){
     catalog=data;
+    if(harbor.profile){state=structuredClone(harbor.profile.captain);apply();return;}
     if(state.started) return;
     for(const d of data.starters){
       state.owned[d.leader]=1;
@@ -62,14 +63,34 @@ window.crew=(()=>{
       '<a href="#style" '+(panel==='style'?'aria-current="page"':'')+'>Customize</a>'+
       '<a href="#packs" '+(panel==='packs'?'aria-current="page"':'')+'>Packs · '+state.packs+'</a></div>';
   }
+  document.addEventListener('captainsync',()=>{
+    state=structuredClone(harbor.profile.captain);
+    apply();
+  });
+  async function edit(changes){
+    try{
+      const {name,face,sky,mat,sleeve}=state;
+      await harbor.change('style',{version:harbor.profile.appearance,captain:{name,face,sky,mat,sleeve,...changes}});
+      if(location.hash==='#'+panel)page(panel);
+      const badge=$('.mast .identityLink');
+      if(badge)badge.innerHTML=avatar(state.face)+'<span><b>'+esc(state.name)+'</b><small>Level '+level()+'</small></span>';
+    }catch{await harbor.refresh();}
+  }
   function page(id){
     panel=id;
     const root=$('#pageBody');
     root.innerHTML='<div class="pageTitle crewHeading"><h1>'+({profile:'Captain profile',style:'Customize',packs:'Card packs'})[id]+'</h1>'+tabs()+'</div>';
     root.insertAdjacentHTML('beforeend',id==='profile'?profile():id==='style'?style():packRoom());
     if(id==='profile'){
+      if($('#hostSync'))$('#hostSync').onclick=()=>harbor.open(state);
+      if(harbor.profile)$('#transfer').hidden=true;
+      $('#transfer').onclick=()=>transfer.open(state,catalog,()=>{
+        state=read();apply();page('profile');
+        $('.mast .identityLink').innerHTML=avatar(state.face)+'<span><b>'+esc(state.name)+'</b><small>Level '+level()+'</small></span>';
+      });
       $('#rename').onsubmit=e=>{
         e.preventDefault();
+        if(harbor.profile)return edit({name:$('#nickname').value.trim()||'Captain'});
         state.name=$('#nickname').value.trim()||'Captain';
         save();page('profile');
         $('#rename button').textContent='Saved';
@@ -77,6 +98,7 @@ window.crew=(()=>{
       $('#faces').onclick=e=>{
         const b=e.target.closest('[data-face]');
         if(!b)return;
+        if(harbor.profile)return edit({face:b.dataset.face});
         state.face=b.dataset.face;save();
         $('.mast .identityLink').innerHTML=avatar(state.face)+'<span><b>'+esc(state.name)+'</b><small>Level '+level()+'</small></span>';
         $('#portrait').innerHTML=avatar(state.face);
@@ -86,6 +108,7 @@ window.crew=(()=>{
     if(id==='style') $('#variants').onclick=e=>{
       const b=e.target.closest('[data-variant]');
       if(!b)return;
+      if(harbor.profile)return edit({[b.dataset.variant]:Number(b.dataset.index)});
       state[b.dataset.variant]=Number(b.dataset.index);
       save();apply();page(id);
     };
@@ -104,8 +127,10 @@ window.crew=(()=>{
       '</div><div><small>Level '+level()+' · '+rank()+'</small><form id="rename"><input id="nickname" maxlength="18" autocomplete="off" aria-label="Captain name" value="'+esc(state.name)+'"><button>Save</button></form></div></div>'+
       '<div class="rankBar"><span>'+state.xp+' XP</span><span>'+(250-state.xp%250)+' to level '+(level()+1)+'</span></div><progress max="250" value="'+state.xp%250+'"></progress>'+
       '<div class="totals">'+stats.map(([label,v])=>'<div><strong>'+v+'</strong><small>'+label+'</small></div>').join('')+'</div>'+
-      '<p>Earn 100 XP per match, plus 50 for a win.</p></section>'+
+      '<div class="profileTools"><button id="transfer">Transfer library</button>'+
+      (catalog.privateHost?'<button id="hostSync">'+(harbor.live?'Resume on host':harbor.profile?'Synced · Devices':'Captain sync')+'</button>':'')+'</div></section>'+
       '<section class="facePanel"><h3>Choose your portrait</h3><div id="faces">'+faces.map(n=>'<button data-face="'+n+'" aria-label="'+esc(catalog.cards[n].name)+'" aria-pressed="'+(state.face===n)+'">'+avatar(n)+'</button>').join('')+'</div>'+
+      '<a class="friendShortcut" href="#friends">Friends &amp; challenges →</a>'+
       '<a class="packCTA" href="#packs">'+icon('stack')+'<span>'+state.packs+' pack'+(state.packs===1?'':'s')+' available</span> ›</a></section></div>';
   }
   function style(){
@@ -120,7 +145,16 @@ window.crew=(()=>{
       '<span>'+a+' & '+b+'</span><strong>'+(state.packs?'Open pack':'No packs left')+'</strong></button>').join('')+'</div>'+
       '<p class="packNote">All legal cards are playable. <a href="#collection">View collection →</a></p>';
   }
-  function openPack(index){
+  async function openPack(index){
+    if(harbor.profile){
+      const buttons=Array.from(document.querySelectorAll('#packs button'));
+      buttons.forEach(b=>b.disabled=true);
+      try{
+        const {pull}=await harbor.change('pack',{index});
+        if(location.hash==='#packs'){state.last=pull;page('packs');reveal(true);}
+      }catch{if(location.hash==='#packs')page('packs');}
+      return;
+    }
     const [name,,a,b]=packs[index];
     const pool=Object.values(catalog.cards).filter(c=>!c.banned && c.colors.some(color=>color===a||color===b));
     const picks=[];
@@ -144,6 +178,6 @@ window.crew=(()=>{
     $('#keepPack').onclick=()=>dialog.close();
     if(animate) window.audioDeck?.cue('pack');
   }
-  window.addEventListener('storage',e=>{if(e.key===key){state=read();apply();}});
+  window.addEventListener('storage',e=>{if(e.key===key&&!harbor.profile){state=read();apply();}});
   return {init,badge,packLink,claim,claimed:key=>!!state.claimed?.[key],finish,page,count,identity:()=>({name:state.name,face:state.face}),back:()=>['helm','sail','star'][state.sleeve]};
 })();

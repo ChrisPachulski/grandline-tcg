@@ -1,4 +1,4 @@
-// The collection: every card, all owned. The column is the card view (the large face, its text and facts);
+// The collection: every card available for play. The column is the card view (the large face, its text and facts);
 // right of it the filter row (words, colours, category, cost, set, sort, how many show) over the card grid.
 // A click on a face reads that card in the column.
 import { CardGrid } from "../grid";

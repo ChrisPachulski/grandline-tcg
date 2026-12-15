@@ -10272,6 +10272,10 @@
    "engine_ok": true,
    "tier": "template"
   },
+  "P-162": {
+   "engine_ok": true,
+   "tier": "template"
+  },
   "PRB01-001": {
    "engine_ok": true,
    "tier": "agent"
@@ -11875,24 +11879,160 @@
   "ST36-005": {
    "engine_ok": true,
    "tier": "agent"
+  },
+  "ST37-001": {
+   "engine_ok": true,
+   "tier": "agent"
+  },
+  "ST37-002": {
+   "engine_ok": true,
+   "tier": "template"
+  },
+  "ST37-003": {
+   "engine_ok": true,
+   "tier": "template"
+  },
+  "ST37-004": {
+   "engine_ok": true,
+   "tier": "vanilla"
+  },
+  "ST37-005": {
+   "engine_ok": true,
+   "tier": "template"
+  },
+  "ST37-006": {
+   "engine_ok": true,
+   "tier": "template"
+  },
+  "ST37-007": {
+   "engine_ok": true,
+   "tier": "template"
+  },
+  "ST37-008": {
+   "engine_ok": true,
+   "tier": "template"
+  },
+  "ST37-009": {
+   "engine_ok": true,
+   "tier": "template"
+  },
+  "ST37-010": {
+   "engine_ok": true,
+   "tier": "template"
+  },
+  "ST37-011": {
+   "engine_ok": true,
+   "tier": "vanilla"
+  },
+  "ST37-012": {
+   "engine_ok": true,
+   "tier": "agent"
+  },
+  "ST37-013": {
+   "engine_ok": true,
+   "tier": "template"
+  },
+  "ST37-014": {
+   "engine_ok": true,
+   "tier": "agent"
+  },
+  "ST37-015": {
+   "engine_ok": true,
+   "tier": "agent"
+  },
+  "ST37-016": {
+   "engine_ok": true,
+   "tier": "template"
+  },
+  "ST37-017": {
+   "engine_ok": true,
+   "tier": "agent"
+  },
+  "ST38-001": {
+   "engine_ok": true,
+   "tier": "template"
+  },
+  "ST38-002": {
+   "engine_ok": true,
+   "tier": "vanilla"
+  },
+  "ST38-003": {
+   "engine_ok": true,
+   "tier": "agent"
+  },
+  "ST38-004": {
+   "engine_ok": true,
+   "tier": "template"
+  },
+  "ST38-005": {
+   "engine_ok": true,
+   "tier": "template"
+  },
+  "ST38-006": {
+   "engine_ok": true,
+   "tier": "template"
+  },
+  "ST38-007": {
+   "engine_ok": true,
+   "tier": "template"
+  },
+  "ST38-008": {
+   "engine_ok": true,
+   "tier": "template"
+  },
+  "ST38-009": {
+   "engine_ok": true,
+   "tier": "template"
+  },
+  "ST38-010": {
+   "engine_ok": true,
+   "tier": "template"
+  },
+  "ST38-011": {
+   "engine_ok": true,
+   "tier": "template"
+  },
+  "ST38-012": {
+   "engine_ok": true,
+   "tier": "template"
+  },
+  "ST38-013": {
+   "engine_ok": true,
+   "tier": "template"
+  },
+  "ST38-014": {
+   "engine_ok": true,
+   "tier": "vanilla"
+  },
+  "ST38-015": {
+   "engine_ok": true,
+   "tier": "agent"
+  },
+  "ST38-016": {
+   "engine_ok": true,
+   "tier": "template"
+  },
+  "ST38-017": {
+   "engine_ok": true,
+   "tier": "template"
   }
  },
  "counts": {
   "agent": {
-   "cards": 305,
-   "engine_ok": 305
+   "cards": 312,
+   "engine_ok": 312
   },
   "custom": {
    "cards": 8,
    "engine_ok": 8
   },
   "template": {
-   "cards": 2361,
-   "engine_ok": 2361
+   "cards": 2385,
+   "engine_ok": 2385
   },
   "vanilla": {
-   "cards": 295,
-   "engine_ok": 295
+   "cards": 299,
+   "engine_ok": 299
   }
  },
  "version": 2,

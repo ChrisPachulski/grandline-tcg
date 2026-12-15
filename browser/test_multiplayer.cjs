@@ -37,6 +37,7 @@ async function run(){
       assert.equal(await p.locator('#roomCode').count(),0);
       if(privateMatch){
         await p.click('#friendChallenge');
+        await p.click('#codesTab');
         await p.selectOption('#roomDeck',i?'ST-02':'ST-01');
       }else if(i){
         await p.click('[data-side=you]');

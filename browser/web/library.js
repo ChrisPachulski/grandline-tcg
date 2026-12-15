@@ -4,6 +4,7 @@ const decks = (() => {
   let library, working, timer, revision=0, page=0;
   const perPage=36;
   const saved=()=>{
+    if(harbor.profile)return Object.values(harbor.profile.decks).map(d=>structuredClone(d));
     try { return JSON.parse(localStorage.getItem(key)) || []; }
     catch { return []; }
   };
@@ -127,11 +128,31 @@ const decks = (() => {
     working.dirty=true;
     list();browse();validate();
   }
-  function save(){
+  async function save(){
     const sets=saved();
     working.name=$('#deckName').value.trim()||'My crew';
     if(!working.id) working.id=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
     const entry={...working,dirty:false};
+    if(harbor.profile){
+      const button=$('#saveDeck'),target=working;
+      const snapshot=JSON.stringify(entry.deck),title=entry.name;
+      button.disabled=true;
+      try{
+        const reply=await harbor.change('deck',{entry,version:entry.version||0});
+        if(working!==target||!button.isConnected)return;
+        const saved=reply.profile.decks[reply.saved];
+        working.version=saved.version;working.id=saved.id;
+        if(snapshot===JSON.stringify(working.deck)&&title===$('#deckName').value.trim()){
+          working.name=saved.name;working.dirty=false;
+          $('#deckName').value=saved.name;
+          button.textContent=reply.conflict?'Saved both copies':'Saved';
+        }
+        $('#base').innerHTML=sources();$('#base').value=saved.id;
+        window.hub?.refreshDecks();
+      }catch(error){if(button.isConnected)$('#validation').textContent=error.message;}
+      finally{if(button.isConnected)button.disabled=false;}
+      return;
+    }
     const index=sets.findIndex(d=>d.id===entry.id);
     if(index>=0) sets[index]=entry;
     else sets.push(entry);

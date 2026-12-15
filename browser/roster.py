@@ -47,7 +47,7 @@ def compile_cards(engine):
 
 def verify(engine):
     for program in [(EFFECTS+'verify_properties.py', '--write'), ('engine2/suite.py',)]:
-        subprocess.run([sys.executable, '-B', *program], cwd=engine, check=True,
+        subprocess.run([sys.executable, '-B', '-P', *program], cwd=engine, check=True,
                        env={k:v for k,v in os.environ.items() if k not in
                             ('GRANDLINE_SKIP_CHECKS','PYTHONOPTIMIZE','PYTHONPATH')})
     props = json.loads((engine/EFFECTS/'property_results.json').read_text())
@@ -188,9 +188,16 @@ if __name__ == '__main__':
     parser.add_argument('folder',type=Path,help='New directory for this run')
     parser.add_argument('--offline',type=Path,help='Replay saved official HTML')
     parser.add_argument('--verify',action='store_true',help='Run development property and engine suites')
+    parser.add_argument('--schedule-id',help='Stage only this exact preapproved version after verification')
+    parser.add_argument('--on',help='Earliest local activation date (YYYY-MM-DD)')
     parser.add_argument('--save-report',action='store_true',help='Show this live scan in Maintenance')
     args=parser.parse_args()
     if args.offline and args.save_report:
         parser.error('Cached pages cannot certify live freshness')
+    if args.schedule_id and (not args.on or not args.verify):
+        parser.error('Automated scheduling requires --verify and --on')
     result=refresh(args.folder,args.offline,args.verify,args.save_report)
+    if args.schedule_id:
+        store=operations.roster_store
+        result['schedule']=store.stage(store.STORE,args.folder/'preview',args.schedule_id,args.folder/'result.json',args.on)
     print(json.dumps(result,indent=2))

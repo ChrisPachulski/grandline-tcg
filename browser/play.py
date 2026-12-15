@@ -222,7 +222,36 @@ def inspect_card(query: str, cards: dict, visible: dict) -> str:
     return "\n".join(filter(None, [title, card.get("effect"), card.get("trigger")]))
 
 
-def read_choice(ask: dict, cards: dict, visible: dict, screen: str, view: dict) -> int | None:
+ANSWER_FIELDS = {"order": ("order",), "pick_cards": ("cards",), "top_or_bottom": ("top", "bottom")}
+CAPS = {"order": 24, "pick_cards": 256, "top_or_bottom": 256}
+
+
+def move_args(data: dict) -> dict:
+    """Only forward an index or a bounded card/effect answer. The engine decides legality."""
+    if type(data.get("choice")) is int and "answer" not in data:
+        return {"choice": data["choice"]}
+    spec = data.get("answer")
+    if isinstance(spec, dict) and "choice" not in data and isinstance(spec.get("do"), str):
+        fields = ANSWER_FIELDS.get(spec["do"])
+        if (fields and set(spec) == {"do", *fields}
+                and all(isinstance(spec[k], list) and len(spec[k]) <= 128
+                        and all(type(i) is int and i > 0 for i in spec[k]) for k in fields)):
+            return {"answer": spec}
+    raise ValueError("Choose a listed move or supply a card selection.")
+
+
+def custom_answer(ask: dict, text: str) -> dict:
+    fields = ANSWER_FIELDS[ask["kind"]]
+    groups = text.split("/")
+    if len(fields) != len(groups):
+        raise ValueError("Separate the top and bottom lists with /.")
+    answer = {"do": ask["kind"]}
+    for key, group in zip(fields, groups):
+        answer[key] = [int(word.removeprefix("#")) for word in group.split()]
+    return move_args({"answer": answer})["answer"]
+
+
+def read_choice(ask: dict, cards: dict, visible: dict, screen: str, view: dict) -> int | dict | None:
     choices = {str(c["n"]): c["n"] for c in ask["choices"]}
     while True:
         try:
@@ -231,6 +260,12 @@ def read_choice(ask: dict, cards: dict, visible: dict, screen: str, view: dict) 
             return None
         if raw in choices:
             return choices[raw]
+        if (raw == "a" or raw.startswith("a ")) and ask["kind"] in ANSWER_FIELDS:
+            try:
+                return custom_answer(ask, raw[1:])
+            except ValueError as exc:
+                print(exc)
+                continue
         if raw == "q":
             return None
         if raw == "v":
@@ -289,13 +324,25 @@ def play(proc, args):
             return
         lines = [table_text(view, cards), decision_text(ask, cards)]
         lines += [f"  {c['n']:>2}. {choice_text(c, names, cards, ask)}" for c in ask["choices"]]
+        if ask["kind"] in CAPS and len(ask["choices"]) >= CAPS[ask["kind"]]:
+            for item in ask.get("options", ask.get("cards", [])):
+                lines.append(f"  #{item['id']} {name(cards, item.get('number'))}")
+            hint = "top IDs / bottom IDs" if ask["kind"] == "top_or_bottom" else "IDs in order"
+            lines.append(f"Other legal answers: a {hint} (space-separated)")
         screen = "\n".join(lines)
         print(screen)
-        pick = read_choice(ask, cards, visible, screen, view)
-        if pick is None:
-            print("Match ended early.")
-            return
-        request("act", game=game, seat=YOU, choice=pick, decision=ask["decision"])
+        while True:
+            pick = read_choice(ask, cards, visible, screen, view)
+            if pick is None:
+                print("Match ended early.")
+                return
+            args_for_move = {"answer": pick} if isinstance(pick, dict) else {"choice": pick}
+            if isinstance(pick, dict) and not request("try", game=game, seat=YOU, decision=ask["decision"],
+                                                      **args_for_move)["accepted"]:
+                print("That selection is not legal. Try again.")
+                continue
+            request("act", game=game, seat=YOU, decision=ask["decision"], **args_for_move)
+            break
 
 
 def main():

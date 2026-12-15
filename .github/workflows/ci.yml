@@ -16,7 +16,7 @@ jobs:
         uses: astral-sh/setup-uv@v5
 
       - name: Sync Python dev environment
-        run: uv sync --group dev
+        run: uv sync --locked --group dev
 
       - name: Set up Node
         uses: actions/setup-node@v4
@@ -37,13 +37,19 @@ jobs:
       - name: Install TLA+ Tools (TLC)
         run: |
           mkdir -p .venv/share/tla
-          curl -fsSL -o .venv/share/tla/tla2tools.jar https://github.com/tlaplus/tlaplus/releases/latest/download/tla2tools.jar
+          curl -fsSL -o .venv/share/tla/tla2tools.jar https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar
+          echo "23fd7a13617b05a86f2ed3de0d86776968fa1f4096bbff2f5db98190728d091d  .venv/share/tla/tla2tools.jar" | shasum -a 256 -c -
 
       - name: Run fast gate, properties, and mutation checks
         run: |
           ./check fast
           ./check properties
           ./check mutations
+
+      - name: Check private host, terminal and browser client integration
+        run: |
+          ./check client-python
+          for file in browser/web/*.js browser/test_*.cjs; do node --check "$file"; done
 
   engine-suite:
     name: Engine scenarios, AI eval, and card smoke suite
@@ -52,9 +58,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
-      - run: uv sync --group dev
+      - run: uv sync --locked --group dev
       - name: Run suite.py, eval_ai.py, and random-deck selfplay
         run: |
-          .venv/bin/python engine/engine2/suite.py
+          .venv/bin/python -P engine/engine2/suite.py
+          .venv/bin/python -P engine/engine2/check.py
           .venv/bin/python engine/eval_ai.py
           .venv/bin/python engine/selfplay.py 3 fast random

@@ -116675,5 +116675,1164 @@
     ]
    }
   ]
+ },
+ {
+  "number": "P-162",
+  "name": "Mr.Prince",
+  "text_hash": "b5eb2de15b4b",
+  "status": "template",
+  "abilities": [
+   {
+    "id": "P-162#1",
+    "source": "effect",
+    "line": 0,
+    "kind": "rule",
+    "rule": {
+     "op": "alias",
+     "names": [
+      "Sanji"
+     ]
+    },
+    "text": "Also treat this card's name as [Sanji] according to the rules."
+   },
+   {
+    "id": "P-162#2",
+    "source": "effect",
+    "line": 1,
+    "kind": "auto",
+    "timing": "on_play",
+    "steps": [
+     {
+      "op": "look",
+      "zone": "deck_top",
+      "side": "you",
+      "n": 5
+     },
+     {
+      "op": "to_hand",
+      "target": {
+       "up_to": 1,
+       "types": [
+        "Alabasta"
+       ],
+       "zone": "looked"
+      },
+      "reveal": true
+     },
+     {
+      "op": "to_deck",
+      "target": {
+       "ref": "rest"
+      },
+      "pos": "bottom",
+      "order": true
+     },
+     {
+      "op": "discard",
+      "side": "you",
+      "n": 1,
+      "seq": "then"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "number": "ST37-002",
+  "name": "Usopp",
+  "text_hash": "c6c060aab982",
+  "status": "template",
+  "abilities": [
+   {
+    "id": "ST37-002#1",
+    "source": "effect",
+    "line": 0,
+    "kind": "keyword",
+    "keyword": "Blocker"
+   },
+   {
+    "id": "ST37-002#2",
+    "source": "effect",
+    "line": 1,
+    "kind": "auto",
+    "timing": "on_ko",
+    "steps": [
+     {
+      "op": "ko",
+      "target": {
+       "up_to": 1,
+       "side": "opponent",
+       "cat": [
+        "character"
+       ],
+       "power": [
+        "<=",
+        2000
+       ]
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "number": "ST37-003",
+  "name": "Sanji",
+  "text_hash": "cd7639ba8e46",
+  "status": "template",
+  "abilities": [
+   {
+    "id": "ST37-003#1",
+    "source": "effect",
+    "line": 0,
+    "kind": "auto",
+    "timing": "on_play",
+    "steps": [
+     {
+      "op": "if",
+      "cond": [
+       {
+        "op": "leader",
+        "types": [
+         "Alabasta"
+        ]
+       }
+      ],
+      "then": [
+       {
+        "op": "ko",
+        "target": {
+         "up_to": 1,
+         "side": "opponent",
+         "cat": [
+          "character"
+         ],
+         "base_power": [
+          "<=",
+          4000
+         ]
+        }
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "number": "ST37-005",
+  "name": "Nami",
+  "text_hash": "35374bfbee56",
+  "status": "template",
+  "abilities": [
+   {
+    "id": "ST37-005#1",
+    "source": "effect",
+    "line": 0,
+    "kind": "activate",
+    "cost": [
+     {
+      "op": "trash",
+      "target": {
+       "ref": "self"
+      }
+     }
+    ],
+    "steps": [
+     {
+      "op": "if",
+      "cond": [
+       {
+        "op": "leader",
+        "types": [
+         "Alabasta"
+        ]
+       }
+      ],
+      "then": [
+       {
+        "op": "power",
+        "target": {
+         "up_to": 1,
+         "side": "opponent",
+         "cat": [
+          "character"
+         ]
+        },
+        "amount": -2000,
+        "until": "this_turn"
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "number": "ST37-006",
+  "name": "Portgas.D.Ace",
+  "text_hash": "5ec18a6ac60f",
+  "status": "template",
+  "abilities": [
+   {
+    "id": "ST37-006#1",
+    "source": "effect",
+    "line": 0,
+    "kind": "keyword",
+    "keyword": "Blocker"
+   },
+   {
+    "id": "ST37-006#2",
+    "source": "effect",
+    "line": 1,
+    "kind": "auto",
+    "timing": "on_play",
+    "steps": [
+     {
+      "op": "power",
+      "target": {
+       "up_to": 1,
+       "side": "opponent",
+       "cat": [
+        "character"
+       ]
+      },
+      "amount": -3000,
+      "until": "this_turn"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "number": "ST37-007",
+  "name": "Monkey.D.Luffy",
+  "text_hash": "781e761974b1",
+  "status": "template",
+  "abilities": [
+   {
+    "id": "ST37-007#1",
+    "source": "effect",
+    "line": 0,
+    "kind": "keyword",
+    "keyword": "Rush"
+   },
+   {
+    "id": "ST37-007#2",
+    "source": "effect",
+    "line": 1,
+    "kind": "activate",
+    "once_per_turn": true,
+    "cost": [
+     {
+      "op": "discard",
+      "side": "you",
+      "n": 1
+     }
+    ],
+    "steps": [
+     {
+      "op": "negate",
+      "target": {
+       "up_to": 1,
+       "side": "opponent",
+       "cat": [
+        "character"
+       ],
+       "power": [
+        "<=",
+        10000
+       ]
+      },
+      "until": "this_turn"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "number": "ST37-008",
+  "name": "Roronoa Zoro",
+  "text_hash": "11f5be7d039b",
+  "status": "template",
+  "abilities": [
+   {
+    "id": "ST37-008#1",
+    "source": "effect",
+    "line": 0,
+    "kind": "permanent",
+    "conditions": [
+     {
+      "op": "don_attached",
+      "n": 1
+     }
+    ],
+    "modifiers": [
+     {
+      "op": "power",
+      "target": {
+       "ref": "self"
+      },
+      "amount": 1000
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "number": "ST37-009",
+  "name": "Igaram",
+  "text_hash": "368b526b976c",
+  "status": "template",
+  "abilities": [
+   {
+    "id": "ST37-009#1",
+    "source": "effect",
+    "line": 0,
+    "kind": "replacement",
+    "optional": true,
+    "replaces": {
+     "event": "remove",
+     "target": {
+      "side": "you",
+      "types": [
+       "Alabasta"
+      ],
+      "cat": [
+       "character"
+      ]
+     },
+     "by": "opponent_effect"
+    },
+    "steps": [
+     {
+      "op": "to_deck",
+      "pos": "bottom",
+      "target": {
+       "ref": "self"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "number": "ST37-010",
+  "name": "Koza",
+  "text_hash": "0e37a32b75c4",
+  "status": "template",
+  "abilities": [
+   {
+    "id": "ST37-010#1",
+    "source": "effect",
+    "line": 0,
+    "kind": "auto",
+    "timing": "on_play",
+    "steps": [
+     {
+      "op": "draw",
+      "n": 1
+     },
+     {
+      "op": "discard",
+      "side": "you",
+      "n": 1
+     }
+    ]
+   },
+   {
+    "id": "ST37-010#2",
+    "source": "effect",
+    "line": 1,
+    "kind": "auto",
+    "timing": "on_ko",
+    "steps": [
+     {
+      "op": "discard",
+      "side": "opponent",
+      "n": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "number": "ST37-013",
+  "name": "Nefeltari Vivi & Karoo",
+  "text_hash": "1a56e61894dc",
+  "status": "template",
+  "abilities": [
+   {
+    "id": "ST37-013#1",
+    "source": "effect",
+    "line": 0,
+    "kind": "auto",
+    "timing": "on_ko",
+    "steps": [
+     {
+      "op": "play",
+      "target": {
+       "up_to": 1,
+       "cat": [
+        "character"
+       ],
+       "cost": [
+        "<=",
+        5
+       ]
+      },
+      "from": "hand"
+     }
+    ]
+   },
+   {
+    "id": "ST37-013#2",
+    "source": "effect",
+    "line": 1,
+    "kind": "activate",
+    "once_per_turn": true,
+    "cost": [
+     {
+      "op": "discard",
+      "side": "you",
+      "n": 1
+     }
+    ],
+    "steps": [
+     {
+      "op": "don_give",
+      "n": 1,
+      "to": {
+       "n": 1,
+       "side": "you",
+       "cat": [
+        "leader",
+        "character"
+       ]
+      },
+      "up_to": true,
+      "rested": true
+     },
+     {
+      "op": "if",
+      "cond": [
+       {
+        "op": "count",
+        "side": "opponent",
+        "zone": "hand",
+        "cmp": ">=",
+        "n": 5
+       }
+      ],
+      "then": [
+       {
+        "op": "discard",
+        "side": "opponent",
+        "n": 1
+       }
+      ],
+      "seq": "then"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "number": "ST37-016",
+  "name": "You Still Don't Get It!!",
+  "text_hash": "4a70e7d1bf4d",
+  "status": "template",
+  "abilities": [
+   {
+    "id": "ST37-016#1",
+    "source": "effect",
+    "line": 0,
+    "kind": "main",
+    "steps": [
+     {
+      "op": "if",
+      "cond": [
+       {
+        "op": "leader",
+        "types": [
+         "Alabasta"
+        ]
+       }
+      ],
+      "then": [
+       {
+        "op": "ko",
+        "target": {
+         "up_to": 1,
+         "side": "opponent",
+         "cat": [
+          "character"
+         ],
+         "base_power": [
+          "<=",
+          3000
+         ]
+        }
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "ST37-016#2",
+    "source": "effect",
+    "line": 1,
+    "kind": "counter",
+    "steps": [
+     {
+      "op": "power",
+      "target": {
+       "ref": "your_leader"
+      },
+      "amount": 3000,
+      "until": "this_battle"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "number": "ST38-001",
+  "name": "Mr.0(Crocodile)",
+  "text_hash": "78ff588d5b8e",
+  "status": "template",
+  "abilities": [
+   {
+    "id": "ST38-001#1",
+    "source": "effect",
+    "line": 0,
+    "kind": "auto",
+    "timing": "when_attacking",
+    "cost": [
+     {
+      "op": "discard",
+      "side": "you",
+      "n": 1
+     }
+    ],
+    "steps": [
+     {
+      "op": "draw",
+      "n": 1
+     }
+    ]
+   },
+   {
+    "id": "ST38-001#2",
+    "source": "effect",
+    "line": 1,
+    "kind": "activate",
+    "once_per_turn": true,
+    "cost": [
+     {
+      "op": "ko",
+      "target": {
+       "n": 1,
+       "side": "you",
+       "cat": [
+        "character"
+       ],
+       "type_contains": [
+        "Baroque Works"
+       ],
+       "base_cost": [
+        ">=",
+        3
+       ]
+      }
+     }
+    ],
+    "steps": [
+     {
+      "op": "draw",
+      "n": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "number": "ST38-004",
+  "name": "Miss.Goldenweek(Marianne)",
+  "text_hash": "398e555a9527",
+  "status": "template",
+  "abilities": [
+   {
+    "id": "ST38-004#1",
+    "source": "effect",
+    "line": 0,
+    "kind": "auto",
+    "timing": "on_play",
+    "timing_also": "on_ko",
+    "steps": [
+     {
+      "op": "bounce",
+      "target": {
+       "up_to": 1,
+       "cat": [
+        "character"
+       ],
+       "cost": [
+        "<=",
+        2
+       ]
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "number": "ST38-005",
+  "name": "Miss Doublefinger(Zala)",
+  "text_hash": "0d6c7ba9d80c",
+  "status": "template",
+  "abilities": [
+   {
+    "id": "ST38-005#1",
+    "source": "effect",
+    "line": 0,
+    "kind": "keyword",
+    "keyword": "Blocker"
+   },
+   {
+    "id": "ST38-005#2",
+    "source": "effect",
+    "line": 1,
+    "kind": "auto",
+    "timing": "on_play",
+    "timing_also": "on_ko",
+    "steps": [
+     {
+      "op": "look",
+      "zone": "deck_top",
+      "side": "you",
+      "n": 3
+     },
+     {
+      "op": "to_deck",
+      "target": {
+       "ref": "rest"
+      },
+      "pos": "choose",
+      "order": true
+     },
+     {
+      "op": "draw",
+      "n": 1,
+      "seq": "then"
+     },
+     {
+      "op": "discard",
+      "side": "you",
+      "n": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "number": "ST38-006",
+  "name": "Miss.Valentine(Mikita)",
+  "text_hash": "97e8347e108e",
+  "status": "template",
+  "abilities": [
+   {
+    "id": "ST38-006#1",
+    "source": "effect",
+    "line": 0,
+    "kind": "auto",
+    "timing": "on_ko",
+    "steps": [
+     {
+      "op": "if",
+      "cond": [
+       {
+        "op": "leader",
+        "type_contains": [
+         "Baroque Works"
+        ]
+       }
+      ],
+      "then": [
+       {
+        "op": "draw",
+        "n": 2
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "number": "ST38-007",
+  "name": "Miss.MerryChristmas(Drophy)",
+  "text_hash": "674953bf13a2",
+  "status": "template",
+  "abilities": [
+   {
+    "id": "ST38-007#1",
+    "source": "effect",
+    "line": 0,
+    "kind": "keyword",
+    "keyword": "Blocker"
+   },
+   {
+    "id": "ST38-007#2",
+    "source": "effect",
+    "line": 1,
+    "kind": "auto",
+    "timing": "on_ko",
+    "steps": [
+     {
+      "op": "if",
+      "cond": [
+       {
+        "op": "count",
+        "side": "you",
+        "zone": "hand",
+        "cmp": "<=",
+        "n": 4
+       }
+      ],
+      "then": [
+       {
+        "op": "draw",
+        "n": 1
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "number": "ST38-008",
+  "name": "Mr.0(Crocodile)",
+  "text_hash": "67626e2de3ca",
+  "status": "template",
+  "abilities": [
+   {
+    "id": "ST38-008#1",
+    "source": "effect",
+    "line": 0,
+    "kind": "auto",
+    "timing": "on_play",
+    "timing_also": "on_ko",
+    "steps": [
+     {
+      "op": "mode",
+      "options": [
+       [
+        {
+         "op": "play",
+         "target": {
+          "up_to": 1,
+          "cat": [
+           "character"
+          ],
+          "type_contains": [
+           "Baroque Works"
+          ],
+          "cost": [
+           "<=",
+           5
+          ]
+         },
+         "from": "trash"
+        }
+       ],
+       [
+        {
+         "op": "ko",
+         "target": {
+          "up_to": 1,
+          "side": "opponent",
+          "cat": [
+           "character"
+          ],
+          "cost": [
+           "<=",
+           5
+          ]
+         }
+        }
+       ]
+      ],
+      "pick": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "number": "ST38-009",
+  "name": "Mr.1(Daz.Bonez)",
+  "text_hash": "403fdba91932",
+  "status": "template",
+  "abilities": [
+   {
+    "id": "ST38-009#1",
+    "source": "effect",
+    "line": 0,
+    "kind": "permanent",
+    "conditions": [
+     {
+      "op": "count",
+      "side": "you",
+      "zone": "trash",
+      "cmp": ">=",
+      "n": 10
+     }
+    ],
+    "modifiers": [
+     {
+      "op": "keyword",
+      "target": {
+       "ref": "self"
+      },
+      "keyword": "Rush"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "number": "ST38-010",
+  "name": "Mr.2.Bon.Kurei(Bentham)",
+  "text_hash": "6a2d44da0373",
+  "status": "template",
+  "abilities": [
+   {
+    "id": "ST38-010#1",
+    "source": "effect",
+    "line": 0,
+    "kind": "auto",
+    "timing": "on_ko",
+    "steps": [
+     {
+      "op": "play",
+      "target": {
+       "up_to": 1,
+       "cat": [
+        "character"
+       ],
+       "type_contains": [
+        "Baroque Works"
+       ],
+       "cost": [
+        "<=",
+        5
+       ]
+      },
+      "from": "hand"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "number": "ST38-011",
+  "name": "Mr.3(Galdino)",
+  "text_hash": "111dd73980e2",
+  "status": "template",
+  "abilities": [
+   {
+    "id": "ST38-011#1",
+    "source": "effect",
+    "line": 0,
+    "kind": "auto",
+    "timing": "on_play",
+    "steps": [
+     {
+      "op": "draw",
+      "n": 1
+     },
+     {
+      "op": "discard",
+      "side": "you",
+      "n": 1
+     }
+    ]
+   },
+   {
+    "id": "ST38-011#2",
+    "source": "effect",
+    "line": 1,
+    "kind": "auto",
+    "timing": "on_ko",
+    "steps": [
+     {
+      "op": "ko",
+      "target": {
+       "up_to": 1,
+       "side": "opponent",
+       "cat": [
+        "character"
+       ],
+       "cost": [
+        "<=",
+        2
+       ]
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "number": "ST38-012",
+  "name": "Mr.4(Babe)",
+  "text_hash": "8f1698b71242",
+  "status": "template",
+  "abilities": [
+   {
+    "id": "ST38-012#1",
+    "source": "effect",
+    "line": 0,
+    "kind": "activate",
+    "once_per_turn": true,
+    "cost": [
+     {
+      "op": "to_deck",
+      "pos": "bottom",
+      "target": {
+       "n": 2,
+       "type_contains": [
+        "Baroque Works"
+       ],
+       "zone": "trash"
+      }
+     }
+    ],
+    "steps": [
+     {
+      "op": "power",
+      "target": {
+       "ref": "self"
+      },
+      "amount": 2000,
+      "until": "end_of_opponents_next_end_phase"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "number": "ST38-013",
+  "name": "Mr.5(Gem)",
+  "text_hash": "5bba23c2584f",
+  "status": "template",
+  "abilities": [
+   {
+    "id": "ST38-013#1",
+    "source": "effect",
+    "line": 0,
+    "kind": "auto",
+    "timing": "on_play",
+    "steps": [
+     {
+      "op": "if",
+      "cond": [
+       {
+        "op": "leader",
+        "type_contains": [
+         "Baroque Works"
+        ]
+       },
+       {
+        "op": "exists",
+        "side": "opponent",
+        "zone": "field",
+        "filter": {
+         "cat": [
+          "character"
+         ],
+         "base_cost": [
+          ">=",
+          4
+         ]
+        },
+        "cmp": ">=",
+        "n": 2
+       }
+      ],
+      "then": [
+       {
+        "op": "ko",
+        "target": {
+         "up_to": 1,
+         "side": "opponent",
+         "cat": [
+          "character"
+         ],
+         "cost": [
+          "<=",
+          5
+         ]
+        }
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "ST38-013#2",
+    "source": "effect",
+    "line": 1,
+    "kind": "auto",
+    "timing": "on_ko",
+    "steps": [
+     {
+      "op": "if",
+      "cond": [
+       {
+        "op": "count",
+        "side": "opponent",
+        "zone": "hand",
+        "cmp": ">=",
+        "n": 6
+       }
+      ],
+      "then": [
+       {
+        "op": "discard",
+        "side": "opponent",
+        "n": 2
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "number": "ST38-016",
+  "name": "Do You Realize Who I Am?!",
+  "text_hash": "71eb374d4d2c",
+  "status": "template",
+  "abilities": [
+   {
+    "id": "ST38-016#1",
+    "source": "effect",
+    "line": 0,
+    "kind": "main",
+    "cost": [
+     {
+      "op": "rest_don",
+      "n": 1
+     }
+    ],
+    "steps": [
+     {
+      "op": "to_hand",
+      "target": {
+       "up_to": 1,
+       "type_contains": [
+        "Baroque Works"
+       ]
+      },
+      "from": "trash"
+     }
+    ]
+   },
+   {
+    "id": "ST38-016#2",
+    "source": "effect",
+    "line": 1,
+    "kind": "counter",
+    "steps": [
+     {
+      "op": "if",
+      "cond": [
+       {
+        "op": "count",
+        "side": "you",
+        "zone": "trash",
+        "cmp": ">=",
+        "n": 10
+       }
+      ],
+      "then": [
+       {
+        "op": "power",
+        "target": {
+         "up_to": 1,
+         "side": "you",
+         "cat": [
+          "leader",
+          "character"
+         ]
+        },
+        "amount": 4000,
+        "until": "this_battle"
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "number": "ST38-017",
+  "name": "I've Won. Soon the Poison Will Start to Take Effect.",
+  "text_hash": "d382bafc362f",
+  "status": "template",
+  "abilities": [
+   {
+    "id": "ST38-017#1",
+    "source": "effect",
+    "line": 0,
+    "kind": "main",
+    "steps": [
+     {
+      "op": "ko",
+      "target": {
+       "up_to": 1,
+       "side": "opponent",
+       "cat": [
+        "character"
+       ],
+       "cost": [
+        "<=",
+        5
+       ]
+      }
+     },
+     {
+      "op": "ko",
+      "target": {
+       "up_to": 1,
+       "side": "you",
+       "cat": [
+        "character"
+       ],
+       "type_contains": [
+        "Baroque Works"
+       ]
+      },
+      "seq": "then"
+     }
+    ]
+   },
+   {
+    "id": "ST38-017#2",
+    "source": "trigger",
+    "line": 0,
+    "kind": "trigger",
+    "steps": [
+     {
+      "op": "activate_self",
+      "which": "main"
+     }
+    ]
+   }
+  ]
  }
 ]
