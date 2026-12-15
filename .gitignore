@@ -20,3 +20,6 @@ tools/faces_source.txt
 /maintenance/auto.json
 /maintenance/rosters/
 /maintenance/runs/
+
+# Private operator handoff
+/FABLE-NEXT-STEPS.md
