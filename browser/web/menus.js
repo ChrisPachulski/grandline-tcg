@@ -151,7 +151,7 @@ window.hub = (() => {
       '<div class="destinations">'+(current?'<a href="#table" class="continue">'+icon('sail')+
       '<span>Resume match<small>'+name(current.you)+' · '+(current.turn?'Turn '+current.turn:'Opening hand')+'</small></a>':'')+
       '<button class="'+(current?'':'gold')+'" data-solo>'+icon(current?'plus':'sail')+(current?'New match':'Set sail')+'</button>'+
-      (lobby.active()?'<a href="#lobby">'+icon('people')+'Resume battle</a>':link('lobby'))+link('decks')+link('collection')+link('voyage')+link('history')+'</div></section><section id="showcase"></section></div>';
+      (lobby.active()?'<a href="#lobby">'+icon('people')+'Resume battle</a>':link('lobby'))+link('decks')+link('collection')+link('voyage',voyage.badge())+link('history')+'</div></section><section id="showcase"></section></div>';
     carousel();
     if(catalog.desktop){
       // A covered WKWebView can pause animation frames indefinitely.
@@ -165,22 +165,46 @@ window.hub = (() => {
   }
   function deckPage(){
     const saved=decks.saved();
-    function shelf(d,starter){
-      const spec=starter?d:d.deck, leader=spec.leader;
+    const templates=catalog.formats.decks;
+    function shelf(d){
+      const spec=d.deck||d, leader=spec.leader;
       const total=spec.cards.reduce((n,row)=>n+row[1],0);
-      const playable=starter||d.legal;
+      const playable=d.deck?d.legal:!d.problems.length;
+      const badge=d.deck?(playable?'Saved':'Draft'):d.id.replace('deck_','List ');
       return '<article class="box"><button class="boxArt" data-build="'+esc(d.id)+'">'+
-        (leader?full(leader):icon('helm'))+'<b>'+(starter?d.id:playable?'Ready':'Draft')+'</b></button>'+
-        '<section><small>'+(leader?decks.colors(catalog.cards[leader]):'')+total+' / 50 cards</small>'+
-        '<h3>'+ (starter?name(leader):esc(d.name))+'</h3>'+
-        '<div><button data-build="'+esc(d.id)+'">'+(starter?'Edit a copy':'Edit')+'</button>'+
+        (leader?thumb(leader):icon('helm'))+'<b>'+esc(badge)+'</b></button>'+
+        '<section><small>'+(leader&&catalog.cards[leader]?decks.colors(catalog.cards[leader]):'')+total+' / 50 cards'+
+        (d.deck?'':playable?d.standard?' · Standard':' · Extra':' · Needs edits')+'</small>'+
+        '<h3>'+esc(d.name)+'</h3><div><button data-build="'+esc(d.id)+'">'+(d.deck?'Edit':'Edit a copy')+'</button>'+
         (playable?'<button data-use="'+esc(d.id)+'">Play</button>':'')+'</div></section></article>';
     }
     $('#pageBody').innerHTML=heading('My decks','<button data-build="blank" class="gold">'+icon('plus')+'Create deck</button>')+
       (decks.dirty()?'<button data-build="">Continue unsaved edits</button>':'')+
-      (saved.length?'<h2>Saved in this browser</h2><div class="boxes">'+saved.map(d=>shelf(d,false)).join('')+'</div>':
-      '<p class="subtle">Build from scratch or edit a starter. Your saved decks and drafts will appear here.</p>')+
-      '<h2>Starter decks</h2><div class="boxes">'+catalog.starters.map(d=>shelf(d,true)).join('')+'</div>';
+      '<div class="crewSearch"><input id="crewQuery" type="search" placeholder="Search by deck or Leader" aria-label="Search decks">'+
+      '<select id="crewColor" aria-label="Leader color">'+option('','All colors')+['Red','Green','Blue','Black','Purple','Yellow'].map(color=>option(color,color)).join('')+'</select>'+
+      '<select id="crewSource" aria-label="Deck library">'+option('ST-','Starter decks')+option('deck_','Constructed lists')+option('','All templates')+'</select></div>'+
+      '<div id="deckShelves"></div>';
+    let limit=12;
+    function draw(){
+      const words=$('#crewQuery').value.trim().toLowerCase().split(/\s+/);
+      const color=$('#crewColor').value;
+      const source=$('#crewSource').value;
+      const fits=d=>{
+        const n=(d.deck||d).leader, leader=catalog.cards[n];
+        const text=[n,d.name,d.id,leader?.name].join(' ').toLowerCase();
+        return (!color||leader?.colors.includes(color))&&words.every(w=>text.includes(w));
+      };
+      const mine=saved.filter(fits);
+      const copies=templates.filter(d=>d.id.startsWith(source)&&fits(d));
+      $('#deckShelves').innerHTML=(mine.length?'<h2>Saved decks · '+mine.length+'</h2><div class="boxes savedDecks">'+mine.map(shelf).join('')+'</div>':'')+
+        '<h2>'+esc($('#crewSource').selectedOptions[0].text)+' · '+copies.length+'</h2>'+
+        '<div class="boxes">'+copies.slice(0,limit).map(shelf).join('')+'</div>'+
+        (copies.length>limit?'<button id="moreDecks">Show more decks</button>':'')+
+        (!mine.length&&!copies.length?'<p class="quiet">No matching decks. Try a different color or Leader.</p>':'');
+      if($('#moreDecks'))$('#moreDecks').onclick=()=>{limit+=12;draw();};
+    }
+    $('.crewSearch').oninput=()=>{limit=12;draw();};
+    draw();
   }
   function star(n){
     return '<button class="star" data-star="'+n+'" aria-label="Favorite '+name(n)+'" aria-pressed="'+favorites.has(n)+'">'+icon('star')+'</button>';
@@ -222,7 +246,10 @@ window.hub = (() => {
     const pages=Math.max(1,Math.ceil(cards.length/36));
     filters.page=Math.max(0,Math.min(pages-1,filters.page));
     const page=filters.page;
-    $('.pager').innerHTML='<span>'+cards.length.toLocaleString()+' cards</span><button data-page="-1" '+(!page?'disabled':'')+
+    const inSet=set?archive().filter(c=>c.set===set&&!c.held):[];
+    const collected=inSet.filter(c=>crew.count(c.number)).length;
+    const meter=inSet.length?'<label class="setMeter">'+esc(set)+' · '+collected+' / '+inSet.length+' owned <progress value="'+collected+'" max="'+inSet.length+'"></progress></label>':'';
+    $('.pager').innerHTML='<span>'+cards.length.toLocaleString()+' cards</span>'+meter+'<button data-page="-1" '+(!page?'disabled':'')+
       '>Previous</button> '+(page+1)+' / '+pages+' <button data-page="1" '+(page+1>=pages?'disabled':'')+'>Next</button>';
     $('#binder').innerHTML=cards.slice(page*36,(page+1)*36).map(c=>'<article><button data-inspect="'+c.number+'">'+thumb(c.number)+
       (c.held?'<span class="copies">Collection only</span>':crew.count(c.number)?'<span class="copies">×'+crew.count(c.number)+'</span>':'')+'<b>'+name(c.number)+'</b><small>'+decks.colors(c)+c.number+' · '+esc(c.rarity)+'</small></button>'+star(c.number)+'</article>').join('')||
@@ -274,7 +301,7 @@ window.hub = (() => {
     enter(id);
     if(id==='duel') return lobby.resume();
     if(id==='table'){
-      if(!busy) await update({op:'state'});
+      if(!busy) await update({op:'state',expected:read('current',null)?.token});
       return;
     }
     app.innerHTML='<div class="quiet">Loading Grandline…</div>';

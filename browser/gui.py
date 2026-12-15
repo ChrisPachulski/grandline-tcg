@@ -1,5 +1,7 @@
 """Local Grandline table. Run python3 browser/gui.py and open the printed URL."""
+from contextlib import ExitStack
 import argparse
+import hashlib
 import itertools
 import html
 import textwrap
@@ -24,7 +26,15 @@ ART = ROOT.parent / 'assets' / 'cards'
 class Table:
     """One shared local match. Only the human seat's view crosses the HTTP boundary."""
 
-    def __init__(self, process):
+    def __init__(self, process, checkpoint=None, restart=None):
+        self.restart=restart
+        self.restarts=0
+        self.games={}
+        self.next_game=itertools.count(1)
+        self.checkpoint = checkpoint
+        self.recovery = None
+        self.finished = False
+        self.moves = []
         self.process = process
         self.ids = itertools.count()
         self.lock = threading.Lock()
@@ -38,8 +48,65 @@ class Table:
         self.held = {n:c for n,c in operations.collection_only().items() if n not in self.library}
         self.catalog = json.dumps(dict(cards=self.library, held=self.held, starters=self.starters, formats=formats.library(self))).encode()
 
+    def recover_worker(self):
+        """Replay only accepted actions in a fresh worker before serving another choice."""
+        candidate=self.restart()
+        mapping={}
+        try:
+            for key,game in self.games.items():
+                gid=play.call(candidate,self.ids,'start',**game['setup'])['game']
+                for op,args,proof in game['moves']:
+                    outcome=play.call(candidate,self.ids,op,game=gid,**args)
+                    if self.action_proof(outcome)!=proof:
+                        raise RuntimeError('Recovered actions differ. Restart the app to restore the solo save.')
+                for (query,seat),proof in game['observed'].items():
+                    state=play.call(candidate,self.ids,query,game=gid,seat=seat)
+                    if self.action_proof(state)!=proof:
+                        raise RuntimeError('Recovered board differs from the last visible state.')
+                mapping[key]=gid
+            for key,gid in mapping.items():
+                self.games[key]['engine_id']=gid
+        except Exception:
+            candidate.stdin.close()
+            candidate.wait(timeout=5)
+            raise
+        self.process=candidate
+        self.restarts+=1
+
+    @staticmethod
+    def action_proof(outcome):
+        return hashlib.sha256(json.dumps({k:v for k,v in outcome.items() if k not in ('game','seconds')},sort_keys=True).encode()).digest()
+
     def call(self, op, **args):
-        return play.call(self.process, self.ids, op, **args)
+        if self.restart is None:
+            return play.call(self.process,self.ids,op,**args)
+        key=args.pop('game',None)
+        def request():
+            if key is None:
+                return play.call(self.process,self.ids,op,**args)
+            return play.call(self.process,self.ids,op,game=self.games[key]['engine_id'],**args)
+        if self.process.poll() is not None:
+            self.recover_worker()
+        try:
+            result=request()
+        except (BrokenPipeError,RuntimeError):
+            if self.process.poll() is None:
+                raise
+            self.recover_worker()
+            result=request()
+        if op=='start':
+            key='g'+str(next(self.next_game))
+            self.games[key]=dict(engine_id=result['game'],setup=dict(args,seed=result['seed']),moves=[],observed={})
+        elif op in ('act','ai'):
+            self.games[key]['moves'].append((op,args,self.action_proof(result)))
+            self.games[key]['observed'].clear()
+        elif op in ('view','decision'):
+            self.games[key]['observed'][op,args['seat']]=self.action_proof(result)
+        elif op=='end':
+            del self.games[key]
+        if key and 'game' in result:
+            result['game']=key
+        return result
 
     def deck_spec(self, deck):
         """Bound client input before the engine expands copy counts."""
@@ -94,66 +161,121 @@ class Table:
         self.settings = dict(deck=deck, opponent=opponent, first=first, level=level, seed=seed, mode=mode)
         if mode=='draft':
             self.settings['draft']=data['draft']
+        self.moves=[]
         self.lesson_step=0
         self.history = []
         self.seq = 0
 
+    @staticmethod
+    def fingerprint(state):
+        # Game ids are assigned per process. Everything else must replay exactly.
+        stable = [{k:v for k,v in state[part].items() if k!='game'} for part in ('view','ask')]
+        return hashlib.sha256(json.dumps(stable,sort_keys=True).encode()).hexdigest()
+
+    def restore(self):
+        saved=json.loads(self.checkpoint.read_text())
+        if (saved['schema']!=1 or not isinstance(saved['moves'],list) or len(saved['moves'])>10000
+                or not isinstance(saved['token'],str) or len(saved['token'])!=24):
+            raise ValueError('Unrecognized match save')
+        self.start(saved['settings'])
+        self.token=saved['token']
+        state=self.step(dict(op='state'))
+        for choice in saved['moves']:
+            if state['view']['result']:
+                raise ValueError('Match ended before final move')
+            state=self.step(dict(op='move',token=self.token,decision=state['ask']['decision'],choice=choice))
+        if self.fingerprint(state)!=saved['fingerprint']:
+            raise ValueError('The engine replay differs from the saved table')
+        self.moves=saved['moves']
+        self.finished=bool(state['view']['result'])
+        self.recovery='restored'
+        return dict(state,events=[])
+
     def update(self, data):
         with self.lock:
-            op = data.get('op')
-            if op == 'check':
-                return formats.verdict(self,self.deck_spec(data.get('deck')),data.get('mode','extra'))
-            if op=='draft':
-                return formats.draft(self,data.get('draft'))
-            if op not in ('state', 'new', 'move'):
-                raise ValueError('Unknown table command.')
-            if op != 'state' and (not self.game or data.get('token') != self.token
-                                  or data.get('decision') != self.call('view', game=self.game, seat=1)['decision']):
-                raise ValueError('The table changed in another tab. Refresh to resume.')
-            if op == 'new' or not self.game:
-                self.start(data if op == 'new' else {})
-            if op == 'move':
-                if type(data.get('choice')) is not int:
-                    raise ValueError('Choose a listed move.')
-                if self.settings['mode']=='guided' and data['choice']!=formats.RULES['lesson'][self.lesson_step]:
-                    raise ValueError('Follow the marked lesson move.')
-                self.call('act', game=self.game, seat=1, choice=data['choice'], decision=data['decision'])
-                self.lesson_step+=1
+            op=data.get('op')
+            if op in ('check','draft'):
+                return self.step(data)
+            if self.checkpoint and op=='state' and not self.game and self.checkpoint.exists():
+                try:
+                    return self.restore()
+                except (KeyError,ValueError,TypeError,RuntimeError,OSError,IndexError,AttributeError):
+                    if self.game:
+                        self.call('end',game=self.game)
+                        self.game=None
+                    # Quarantine a failed save before any new game can overwrite it.
+                    self.checkpoint.rename(self.checkpoint.with_suffix('.'+secrets.token_hex(8)+'.unreadable'))
+                    self.recovery='incompatible'
+            result=self.step(data)
+            self.finished=bool(result['view']['result'])
+            if op=='move':
+                self.moves.append(data['choice'])
+            if self.checkpoint and op in ('move','new'):
+                try:
+                    operations.publish(dict(schema=1,token=self.token,settings=self.settings,
+                                       moves=self.moves,fingerprint=self.fingerprint(result)),self.checkpoint)
+                    self.recovery='saved'
+                except OSError:
+                    self.recovery='save failed'
+            if self.recovery in ('save failed','incompatible'):
+                result['saveWarning']=self.recovery
+            return result
+
+    def step(self, data):
+        op = data.get('op')
+        if op == 'check':
+            return formats.verdict(self,self.deck_spec(data.get('deck')),data.get('mode','extra'))
+        if op=='draft':
+            return formats.draft(self,data.get('draft'))
+        if op not in ('state', 'new', 'move'):
+            raise ValueError('Unknown table command.')
+        if op != 'state' and (not self.game or data.get('token') != self.token
+                              or data.get('decision') != self.call('view', game=self.game, seat=1)['decision']):
+            raise ValueError('The table changed in another tab. Refresh to resume.')
+        if op == 'new' or not self.game:
+            self.start(data if op == 'new' else {})
+        if op == 'move':
+            if type(data.get('choice')) is not int:
+                raise ValueError('Choose a listed move.')
+            if self.settings['mode']=='guided' and data['choice']!=formats.RULES['lesson'][self.lesson_step]:
+                raise ValueError('Follow the marked lesson move.')
+            self.call('act', game=self.game, seat=1, choice=data['choice'], decision=data['decision'])
+            self.lesson_step+=1
+        ask = self.call('decision', game=self.game, seat=1)
+        if ask['kind'] == 'waiting':
+            self.call('ai', game=self.game, repeat=True, level=self.settings['level'])
             ask = self.call('decision', game=self.game, seat=1)
-            if ask['kind'] == 'waiting':
-                self.call('ai', game=self.game, repeat=True, level=self.settings['level'])
-                ask = self.call('decision', game=self.game, seat=1)
-            if self.settings['mode']=='guided' and ask.get('choices'):
-                step = formats.RULES['lesson'][self.lesson_step]
-                ask['choices']=[c for c in ask['choices'] if c['n']==step]
-                ask['lesson']=self.lesson_step+1
-            view = self.call('view', game=self.game, seat=1)
-            news = self.call('events', game=self.game, seat=1, since=self.seq)
-            self.seq = news['seq']
-            names = {i: f"{play.name(self.cards, n)} #{i}" for i, n in play.visible_numbers(view, ask).items()}
-            for choice in ask.get('choices', []):
-                choice['label'] = play.choice_text(choice, names, self.cards, ask)
-            for event in news['events']:
-                if event['kind'] in ('card_moved', 'phase_started', 'card_rested', 'card_set_active',
-                                     'don_taken_back', 'power_changed', 'damage_dealt'):
-                    continue
-                if event['kind'] == 'turn_started':
-                    side = 'Your turn' if event['seat'] == 1 else 'Computer’s turn'
-                    self.history.append(f"Turn {event['turn']} · {side}")
-                    continue
-                if event['kind'] in ('cards_looked_at', 'cards_revealed'):
-                    who = 'You' if event['seat'] == 1 else 'AI'
-                    verb = 'looked at' if event['kind'] == 'cards_looked_at' else 'revealed'
-                    cards = event['cards']
-                    detail = (', '.join(play.name(self.cards, c['number']) for c in cards)
-                              if cards else f"{event.get('count', 0)} cards")
-                    self.history.append(f'{who} {verb} {detail}')
-                    continue
-                line = play.event_text(event, names, self.cards)
-                if line:
-                    self.history.append(line.replace('seat 1', 'You').replace('seat 2', 'AI').strip('- '))
-            return dict(token=self.token, settings=self.settings, view=view, ask=ask,
-                        history=self.history[-150:], cards=self.cards, events=news['events'] if op=='move' else [])
+        if self.settings['mode']=='guided' and ask.get('choices'):
+            step = formats.RULES['lesson'][self.lesson_step]
+            ask['choices']=[c for c in ask['choices'] if c['n']==step]
+            ask['lesson']=self.lesson_step+1
+        view = self.call('view', game=self.game, seat=1)
+        news = self.call('events', game=self.game, seat=1, since=self.seq)
+        self.seq = news['seq']
+        names = {i: f"{play.name(self.cards, n)} #{i}" for i, n in play.visible_numbers(view, ask).items()}
+        for choice in ask.get('choices', []):
+            choice['label'] = play.choice_text(choice, names, self.cards, ask)
+        for event in news['events']:
+            if event['kind'] in ('card_moved', 'phase_started', 'card_rested', 'card_set_active',
+                                 'don_taken_back', 'power_changed', 'damage_dealt'):
+                continue
+            if event['kind'] == 'turn_started':
+                side = 'Your turn' if event['seat'] == 1 else 'Computer’s turn'
+                self.history.append(f"Turn {event['turn']} · {side}")
+                continue
+            if event['kind'] in ('cards_looked_at', 'cards_revealed'):
+                who = 'You' if event['seat'] == 1 else 'AI'
+                verb = 'looked at' if event['kind'] == 'cards_looked_at' else 'revealed'
+                cards = event['cards']
+                detail = (', '.join(play.name(self.cards, c['number']) for c in cards)
+                          if cards else f"{event.get('count', 0)} cards")
+                self.history.append(f'{who} {verb} {detail}')
+                continue
+            line = play.event_text(event, names, self.cards)
+            if line:
+                self.history.append(line.replace('seat 1', 'You').replace('seat 2', 'AI').strip('- '))
+        return dict(token=self.token, settings=self.settings, view=view, ask=ask,
+                    history=self.history[-150:], cards=self.cards, events=news['events'] if op=='move' else [])
 
 
 def card_image(root, size, number, record):
@@ -163,18 +285,33 @@ def card_image(root, size, number, record):
     for path in ((thumb, full) if size == 'thumb' else (full, thumb)):
         if path.is_file():
             return path.read_bytes(), 'image/jpeg'
-    lines = textwrap.wrap(record.get('name') or number, width=17)
-    name = ''.join(f'<text x="150" y="{128+i*29}">{html.escape(line)}</text>' for i,line in enumerate(lines[:4]))
-    stats = ' · '.join(f'{field.title()} {record[field]}' for field in ('cost','power','life')
-                       if record.get(field) is not None)
-    image = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 407" width="300" height="407">'
-             '<rect width="300" height="407" fill="#0b2438"/>'
-             '<rect x="9" y="9" width="282" height="389" rx="14" fill="none" stroke="#f3cc86" stroke-width="2"/>'
-             '<g text-anchor="middle" fill="#ffe4aa" font-family="serif" font-size="23">'
-             f'<text x="150" y="62">{html.escape(number)}</text>{name}</g>'
-             '<g text-anchor="middle" fill="#f4fafc" font-family="sans-serif" font-size="16">'
-             f'<text x="150" y="275">{html.escape(record.get("category","").title())}</text>'
-             f'<text x="150" y="315">{html.escape(stats)}</text></g></svg>')
+    palette={'red':'#ab383b','blue':'#23549b','green':'#196850','purple':'#6f4182',
+             'black':'#303340','yellow':'#b37b20'}
+    colors=[palette.get(c.lower(),'#24516a') for c in record.get('colors',[])] or ['#24516a']
+    def label(x,y,value,size=16,fill='#fff1d1',weight='normal'):
+        return (f'<text x="{x}" y="{y}" font-size="{size}" fill="{fill}" font-weight="{weight}"'
+                f' text-anchor="middle">{html.escape(str(value))}</text>')
+    title=record.get('name') or number
+    lines=textwrap.wrap(title,width=18)[:4]
+    stats=[(k,record[k]) for k in ('cost','life','power','counter') if record.get(k) is not None]
+    image=('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 407" font-family="Georgia,serif">'
+           '<defs><linearGradient id="sea" x2="1" y2="1">'
+           f'<stop stop-color="{colors[0]}"/><stop offset="1" stop-color="{colors[-1]}"/>'
+           '</linearGradient></defs><rect width="300" height="407" rx="16" fill="#071c2b"/>'
+           '<rect x="8" y="8" width="284" height="391" rx="12" fill="url(#sea)" stroke="#e7be76" stroke-width="2"/>'
+           '<path d="M17 59H283V337H17Z" fill="#041b2d" fill-opacity=".76"/>'
+           '<g fill="none" stroke="#efcd90" opacity=".65">'
+           '<circle cx="150" cy="132" r="51"/><circle cx="150" cy="132" r="45" stroke-dasharray="1 5"/>'
+           '<path d="M150 72L160 122L210 132L160 142L150 192L140 142L90 132L140 122Z"/>'
+           '<path d="M150 72L150 132L160 122ZM210 132H150L160 142ZM150 192V132L140 142ZM90 132H150L140 122Z" fill="#f2ca80"/>'
+           '<path d="M36 292H264"/></g>'+label(150,42,number,23,weight='bold'))
+    for i,line in enumerate(lines):
+        image+=label(150,248+(i-(len(lines)-1)/2)*22,line,20,weight='bold')
+    image+=label(150,320,record.get('category','').upper(),17,'#efca82')
+    for i,(key,value) in enumerate(stats):
+        x=round(18+(i+.5)*264/len(stats))
+        image+=label(x,357,key.upper(),11)+label(x,384,value,21,weight='bold')
+    image+='</svg>'
     return image.encode(), 'image/svg+xml'
 
 
@@ -189,7 +326,11 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('Cache-Control', 'public, max-age=86400' if mime == 'image/jpeg' else 'no-store')
         self.send_header('Content-Security-Policy', "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'")
         self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.wfile.write(body)
+        except (BrokenPipeError,ConnectionResetError):
+            # Switching pages can cancel an in-flight thumbnail or poll.
+            self.close_connection=True
 
     def do_GET(self):
         # A shared matchmaking link can preselect a format. The engine checks the deck on find.
@@ -257,8 +398,10 @@ def main():
         address = str(ip)
     with ThreadingHTTPServer((address, args.port), Handler) as server:
         server.authority = f'{address}:{server.server_port}'
-        with tempfile.TemporaryFile() as log, play.open_server(log) as process:
-            server.table = Table(process)
+        with tempfile.TemporaryFile() as log, ExitStack() as workers:
+            def launch():
+                return workers.enter_context(play.open_server(log))
+            server.table = Table(launch(),restart=launch)
             print(f'Grandline  http://{server.authority}/  (Ctrl+C to stop)', flush=True)
             try:
                 server.serve_forever()

@@ -21,10 +21,10 @@ const maintenance={
       if(rows.length)changes='<details><summary>Roster changes · '+(source.printings||0)+' printings checked</summary>'+
         rows.map(([label,items])=>'<p><small>'+label+'</small><br>'+esc(items.join(' · '))+'</p>').join('')+'</details>';
       const field=(label,value)=>'<p><small>'+label+'</small><br><strong>'+esc(value)+'</strong></p>';
-      box.innerHTML='<div>'+field('Engine',d.engine)+field('Multiplayer rooms',d.rooms)+field('Card faces',d.art+' / '+d.cards)+
+      box.innerHTML='<div>'+field('Engine',d.engine+(d.restarts?' · '+d.restarts+' restored':''))+field('Multiplayer rooms',d.rooms)+field('Card faces',d.art+' / '+d.cards)+
         field('Standard season',d.season)+'</div><div>'+field('Roster',d.cards+' playable · '+d.held+' held'+(d.version?.includes('unavailable')?' · Using backup':''))+
         field('Restriction snapshot',d.restrictions)+field('Source check',d.source.reason)+(d.source.checked?'<time>'+esc(new Date(d.source.checked).toLocaleString())+'</time>':'')+
-        '<small>Roster SHA-256</small><p class="digest">'+esc(d.digest)+'</p></div>';
+        '<small>Solo recovery · '+esc(d.checkpoint)+'</small><small>Roster SHA-256</small><p class="digest">'+esc(d.digest)+'</p></div>';
     }catch{box.innerHTML='<p>Health check failed. The engine or roster is unavailable.</p>';}
     box.insertAdjacentHTML('beforeend','<button id="againHealth">Recheck local status</button>');
     box.querySelector('button').onclick=()=>maintenance.page(catalog);

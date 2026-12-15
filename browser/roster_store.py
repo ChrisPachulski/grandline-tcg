@@ -1,5 +1,6 @@
 """Versioned data-only rosters. Selection is sampled once per process, never per turn."""
 import argparse
+from datetime import date
 import hashlib
 import json
 import os
@@ -14,6 +15,16 @@ CORPUS = 'engine/data/corpus/cards.json'
 RULES = 'browser/web/formats.json'
 FILES = (CORPUS, RULES, 'engine/cards/effects/census.json', 'engine/cards/effects/compiled_specs.json',
          'engine/cards/effects/property_results.json', 'engine/engine2/check_cards.json', 'engine/playable.json')
+
+
+def current_season(rules, day=None):
+    day=day or date.today().isoformat()
+    published=sorted((s for s in rules['seasons'] if s['published']),key=lambda s:s['from'])
+    for season in published:
+        if season['from']<=day<=season['to']:
+            return season
+    fallback=published[-1] if day>published[-1]['to'] else published[0]
+    return dict(fallback,id=fallback['id']+' (outside season)',published=False)
 
 
 def digest(path):
@@ -55,6 +66,26 @@ def selection(store):
         return dict(current='bundled',previous=None)
 
 
+def save_selection(store, current, previous):
+    store.mkdir(parents=True,exist_ok=True)
+    with tempfile.NamedTemporaryFile(mode='w',dir=store,delete=False) as tmp:
+        json.dump(dict(current=current,previous=previous),tmp)
+        tmp.flush()
+        os.fsync(tmp.fileno())
+    os.replace(tmp.name,store/'selection.json')
+    return current
+
+
+def use_bundled(store):
+    try:
+        previous=selection(store)['current']
+    except (ValueError,KeyError,TypeError):
+        previous=None
+    if previous=='bundled':
+        return previous
+    return save_selection(store,'bundled',previous)
+
+
 def select(store, folder=None, expected=None, review=None):
     store.mkdir(parents=True,exist_ok=True)
     current=selection(store)['current']
@@ -64,9 +95,13 @@ def select(store, folder=None, expected=None, review=None):
             raise ValueError('No previous roster')
     else:
         check(folder,expected)
-        base=ROOT if current=='bundled' else store/current
         if current!='bundled':
-            check(base,current)
+            try:
+                check(store/current,current)
+            except (ValueError,OSError,TypeError,KeyError):
+                # A different engine may already be running the bundled fallback.
+                current='bundled'
+        base=ROOT if current=='bundled' else store/current
         old={c['number']:c for c in json.loads((base/CORPUS).read_text())}
         new={c['number']:c for c in json.loads((folder/CORPUS).read_text())}
         if any(new.get(n)!=card for n,card in old.items()):
@@ -92,11 +127,7 @@ def select(store, folder=None, expected=None, review=None):
     if expected!='bundled':
         check(store/expected,expected)
     if current!=expected:
-        with tempfile.NamedTemporaryFile(mode='w',dir=store,delete=False) as tmp:
-            json.dump(dict(current=expected,previous=current),tmp)
-            tmp.flush()
-            os.fsync(tmp.fileno())
-        os.replace(tmp.name,store/'selection.json')
+        return save_selection(store,expected,current)
     return expected
 
 
@@ -124,7 +155,7 @@ def resolve(store):
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action',choices=['activate','rollback','status'])
+    parser.add_argument('action',choices=['activate','rollback','status','bundled'])
     parser.add_argument('--preview',type=Path)
     parser.add_argument('--id')
     parser.add_argument('--review',type=Path,help='Verified result.json for collection-only cards')
@@ -133,6 +164,8 @@ if __name__=='__main__':
         if not args.preview or not args.id:
             parser.error('Provide the verified --preview directory and its reviewed --id')
         print(select(STORE,args.preview,args.id,args.review))
+    elif args.action=='bundled':
+        print(use_bundled(STORE))
     elif args.action=='rollback':
         print(select(STORE))
     else:

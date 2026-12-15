@@ -216,11 +216,14 @@ def parse_bans(page: str) -> dict:
     pairs = [listed_cards(ul) for ul in re.findall(r"<ul>(.*?)</ul>", sections["Banned Pair Cards"], re.S)]
     if any(len(p) != 2 for p in pairs) or sum(map(len, pairs)) != len(listed_cards(sections["Banned Pair Cards"])):
         raise ValueError("a banned pair list without exactly two cards")
+    banned = listed_cards(sections["Banned Cards"])
+    if not banned and "There are currently no cards in this category" not in sections["Banned Cards"]:
+        raise ValueError("banned section neither lists cards nor says it is empty")
     restricted = listed_cards(sections["Restricted Cards"])
     if not restricted and "There are currently no cards in this category" not in sections["Restricted Cards"]:
         raise ValueError("restricted section neither lists cards nor says it is empty")
     return {"effective": iso_date(effective.group(1)), "announced": iso_date(announced.group(1)),
-            "banned": listed_cards(sections["Banned Cards"]), "restricted": restricted,
+            "banned": banned, "restricted": restricted,
             "banned_pairs": [[a[0], b[0]] for a, b in pairs]}
 
 

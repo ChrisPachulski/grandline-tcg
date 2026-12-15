@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import html
+from html.parser import HTMLParser
 import re
 import time
 import tempfile
@@ -57,18 +58,50 @@ def printing_ids(page):
     return ids
 
 
+class SeriesReader(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.active=False
+        self.options=[]
+        self.entries={}
+
+    def handle_starttag(self,tag,attrs):
+        values=dict(attrs)
+        if tag=='select':
+            self.active=values.get('name')=='series'
+        elif self.active and tag=='option':
+            if self.options:
+                raise ValueError('Unclosed series option.')
+            self.options=[values.get('value') or '']
+
+    def handle_data(self,data):
+        if self.options:
+            self.options.append(data)
+
+    def handle_endtag(self,tag):
+        if tag=='select':
+            self.active=False
+        if tag=='option' and self.options:
+            sid,*parts=self.options
+            self.options=[]
+            text=' '.join(re.sub('<[^>]+>',' ',''.join(parts)).split())
+            if not sid and text.casefold()=='no filter':
+                return
+            code=re.search(r'\[([^\]]+)\]$',text)
+            label=code[1] if code else text
+            if (not label or not re.fullmatch('[0-9]+',sid)
+                    or label in self.entries or sid in self.entries.values()):
+                raise ValueError('Invalid or ambiguous series option.')
+            self.entries[label]=sid
+
+
 def series_index(page):
-    series={}
-    for sid,label in re.findall(r'<option value="(569[0-9]+)"[^>]*>(.*?)</option>',page,re.S):
-        text=re.sub(r'\s+',' ',re.sub(r'<[^>]+>',' ',html.unescape(label))).strip()
-        code=re.search(r'\[([^\]]+)\]$',text)
-        label=code[1] if code else text
-        if label in series and series[label]!=sid:
-            raise ValueError('Ambiguous series index.')
-        series[label]=sid
-    if not series:
-        raise ValueError('Could not read series index.')
-    return series
+    reader=SeriesReader()
+    reader.feed(page)
+    reader.close()
+    if not reader.entries or reader.options or reader.active:
+        raise ValueError('Could not read complete series index.')
+    return reader.entries
 
 
 def check_index():
@@ -123,11 +156,16 @@ def publish(result,dest):
     return result
 
 
+def formats_digest():
+    return roster_store.digest(roster_store.ACTIVE/roster_store.RULES)
+
+
 def reviewed_additions(report, path):
     """Only show trial results for the same baseline and exact source candidate."""
     try:
         review=json.loads(path.with_name('review.json').read_text())
         if (not report.get('candidate') or report['candidate']!=review['candidate']
+                or review['formats_sha256']!=report['formats_sha256']
                 or review['corpus_sha256']!=report['corpus_sha256'] or review['ok'] is not True
                 or report['restrictions_changed'] or review['restrictions_changed']
                 or not isinstance(review['version'],str) or not re.fullmatch('[0-9a-f]{64}',review['version'])
@@ -161,6 +199,8 @@ def source_report(digest, path=None):
             reason=('Review '+', '.join(added+removed)+f' · {new} new numbers.' if added or removed else 'No changed series names.')
             return dict(status='review' if added or removed else 'index only',checked=checked,
                         reason=reason+' Series index only. Errata and bans not checked.')
+        if report.get('formats_sha256')!=formats_digest():
+            return dict(status='stale',checked=checked,reason='The format rules have changed. Check restrictions again.')
         keys=('new_cards','removed_cards','card_changes','new_printings','removed_printings',
               'printing_changes','new_series','removed_series')
         if (report.get('kind')!='full' or any(not isinstance(report.get(k),list) for k in keys)
@@ -180,7 +220,10 @@ def source_report(digest, path=None):
             reason+=f" Trial · {len(trial['ready'])} passed, {len(trial['held'])} held."
         elif changed:
             reason+=' Review required.'
-        return dict(status='review' if changed else 'checked',checked=checked,reason=reason,trial=trial,
+        if report.get('preview_error'):
+            reason+=' Preview blocked. See the operator report.'
+        return dict(status='review' if changed or report.get('preview_error') else 'checked',
+                    checked=checked,reason=reason,trial=trial,
                     **{k:report[k] for k in (*keys,'errata','restrictions_changed','series','printings')})
     except (OSError, ValueError, AttributeError, TypeError, KeyError):
         return dict(status='unknown',reason='No verified source report. Freshness unknown.')
@@ -209,7 +252,7 @@ def inventory(art):
     files={f.stem for f in art.glob('*.jpg')}
     rules=json.loads((roster_store.ACTIVE/roster_store.RULES).read_text())
     return dict(version=roster_store.VERSION,cards=len(cards),digest=digest,held=len(set(missing) | collection_only().keys()),art=len(files & cards.keys()),
-                season=rules['seasons'][0]['id'],restrictions=rules['asOf'],source=source_report(digest))
+                season=roster_store.current_season(rules)['id'],restrictions=rules['asOf'],source=source_report(digest))
 
 
 def health(table,art):
@@ -221,7 +264,8 @@ def health(table,art):
                           protocol=hello.get('protocol'))
         except (OSError,RuntimeError,ValueError):
             status['engine']='unavailable'
-        status.update(rooms=table.rooms.active_count(),solo=table.game is not None)
+        status.update(restarts=table.restarts,rooms=table.rooms.active_count(),solo=bool(table.game and not table.finished),
+                      checkpoint=table.recovery or ('enabled' if table.checkpoint else 'session only'))
     return status
 
 

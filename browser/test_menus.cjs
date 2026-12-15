@@ -58,7 +58,16 @@ async function run(){
     await click('#saveDeck');
     await close();
     await capture('saved');
-    assert.equal(await page.locator('.box').count(),4);
+    assert.equal(await page.locator('.savedDecks .box').count(),2);
+    await page.fill('#crewQuery','ST-36');
+    await click('[data-build="ST-36"]');
+    await page.waitForSelector('#saveDeck:enabled');
+    assert.equal(await page.textContent('#total'),'50 / 50');
+    await close();
+    await page.fill('#crewQuery','');
+    await page.selectOption('#crewSource','deck_');
+    await page.selectOption('#crewColor','Red');
+    assert(await page.locator('[data-build="deck_001"]').count()>0);
     await click('a[href="#settings"]');
     for(const choice of ['motion=quick','motion=off','first=ai','first=roll','level=full','water=still']){
       const [key,val]=choice.split('=');

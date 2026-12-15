@@ -106,9 +106,21 @@ async function run(){
       }
     }
     await Promise.all(players.map(p=>p.waitForSelector('.finish')));
+    const outcomes=states.map((s,i)=>s.view.result.winner===i+1);
+    if(privateMatch){
+      const previous=states[0].token;
+      for(const p of players)await p.click('.roomReturn');
+      await host.click('#rematchFriend');
+      await guest.waitForSelector('#rematchFriend:enabled');
+      await guest.click('#rematchFriend');
+      await Promise.all(players.map(p=>p.waitForSelector('main .opening, main [data-move]')));
+      assert.notEqual(states[0].token,previous);
+      assert.equal(states[0].token,states[1].token);
+      console.log('Both players accepted a rematch with a fresh game token.');
+    }
     for(const [i,p] of players.entries()){
-      const won=states[i].view.result.winner===i+1;
-      assert.equal(await p.textContent('.finish h2'),won?'Victory':'Defeat');
+      const won=outcomes[i];
+      if(!privateMatch)assert.equal(await p.textContent('.finish h2'),won?'Victory':'Defeat');
       await p.goto(url+'#profile');
       await p.waitForSelector('.rankBar');
       assert.equal(await p.textContent('.rankBar span'),won?'150 XP':'100 XP');

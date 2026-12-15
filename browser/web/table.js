@@ -33,6 +33,13 @@ async function update(data, origin) {
       body:JSON.stringify({...data, token:match?.token, decision:match?.ask.decision})});
     const result = await response.json();
     if (!response.ok) throw Error(result.error);
+    if(data.expected && data.expected!==result.token){
+      clearTimeout(pending);
+      notice.hidden=false;
+      notice.innerHTML='This session ended or the table changed. <button id="reload">Open current table</button>';
+      $('#reload').onclick=()=>update({op:'state'});
+      return;
+    }
     clearTimeout(pending);
     notice.hidden=true;
     if (previous && data.op==='move') await window.motion?.combat(result.events || []);
@@ -42,7 +49,9 @@ async function update(data, origin) {
     if(window.hub && location.hash!=='#table') return;
     render();
     await window.motion?.settle(positions,previous,origin);
-    notice.hidden = true;
+    notice.hidden = !result.saveWarning;
+    if(result.saveWarning)notice.textContent=result.saveWarning==='incompatible'
+      ?'The saved game could not be replayed. A backup was kept.':'Could not save this turn. Keep this window open.';
   } catch (error) {
     notice.hidden=false;
     notice.innerHTML = esc(error.message)+' <button id="reload">Refresh table</button>';

@@ -12,7 +12,7 @@ const lobby=(()=>{
   }
   function depart(){
     if(!seat||!room?.queue||changing)return;
-    if(room.finished){
+    if(room.finished && location.hash!=='#duel'){
       send('leave').catch(()=>{});
       store(null);room=null;
     }else if(!room.started && !['#lobby','#duel'].includes(location.hash)){
@@ -27,11 +27,19 @@ const lobby=(()=>{
     version++;
   }
   async function send(op,data={}){
-    const response=await fetch('/room',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({key:seat?.key,code:seat?.code,op,...data})});
-    const result=await response.json();
-    if(!response.ok)throw Error(result.error);
-    return result;
+    const controller=new AbortController();
+    const timer=setTimeout(()=>controller.abort(),10000);
+    try{
+      const response=await fetch('/room',{method:'POST',signal:controller.signal,headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({key:seat?.key,code:seat?.code,op,...data})});
+      const result=await response.json();
+      if(!response.ok)throw Error(result.error);
+      return result;
+    }catch(error){
+      if(error.name==='AbortError'||error instanceof TypeError||error instanceof SyntaxError)
+        throw Error(seat?'Connection interrupted. Reconnecting…':'Cannot reach this table. Try again.');
+      throw error;
+    }finally{clearTimeout(timer);}
   }
   function report(error){
     const box=$('#roomStatus') || $('#notice');
@@ -136,9 +144,11 @@ const lobby=(()=>{
     if(room.queue){
       if(!room.started)return showSearch(room);
       if(!room.finished){
-        $('#pageBody').innerHTML='<div class="quiet seats"><h2>Battle in progress</h2><a href="#duel">Resume battle</a><button id="leaveRoom">Leave battle</button></div>';
-        $('#leaveRoom').onclick=()=>{if(confirm('End the battle for both players?'))change('leave');};
-      }else change('leave');
+        $('#pageBody').innerHTML='<div class="quiet seats"><h2>Battle in progress</h2><a href="#duel">Resume battle</a><button id="leaveRoom">Concede</button></div>';
+        $('#leaveRoom').onclick=()=>{if(confirm('Concede this battle? Your opponent will win.'))change('leave');};
+      }else{
+        $('#pageBody').innerHTML='<div class="quiet seats"><h2>Battle complete</h2><a class="roomReturn" href="#duel">View result</a></div>';
+      }
       return;
     }
     const panels=[0,1].map(i=>{
@@ -149,7 +159,8 @@ const lobby=(()=>{
         icon('people')+'<strong>Waiting for guest</strong>')+'</section>';
     }).join('');
     const ready=room.players.length===2&&room.players.every(p=>p.online);
-    const start=room.started?'<a class="roomReturn" href="#duel">Return to match</a>':
+    const start=room.finished?'<button id="rematchFriend" class="gold" '+
+      (room.rematch?.[room.seat-1]?'disabled>Waiting for friend':room.rematch?.some(Boolean)?'>Accept rematch':'>Rematch')+'</button>':room.started?'<a class="roomReturn" href="#duel">Return to match</a>':
       room.seat===1?'<button id="beginRoom" class="gold" '+(ready?'':'disabled')+'>Start match</button>':'<span>Waiting for host</span>';
     $('#pageBody').innerHTML='<div class="pageTitle"><h1>Private table</h1><div class="invite"><small>Friend code</small><strong>'+
       esc(room.code)+'</strong></div></div><div class="seats">'+panels+'</div><div class="roomFoot"><button id="leaveRoom">'+
@@ -179,6 +190,13 @@ const lobby=(()=>{
     }
     $('#leaveRoom').onclick=()=>{if(!room.started||room.finished||confirm('End this multiplayer table for both players?')) change('leave');};
     if($('#beginRoom'))$('#beginRoom').onclick=()=>change('start');
+    if($('#rematchFriend'))$('#rematchFriend').onclick=()=>change('rematch');
+    if(!room.started && room.seat===1 && room.players.length===2 && !ready){
+      const button=document.createElement('button');
+      button.textContent='Release offline guest';
+      button.onclick=()=>change('release_guest');
+      $('.roomFoot').append(button);
+    }
   }
   function schedule(){
     clearTimeout(clock);
@@ -197,15 +215,16 @@ const lobby=(()=>{
   }
   async function poll(){
     if(!seat)return;
-    if(changing || busy || dialog.open){schedule();return;}
+    if(changing || busy){schedule();return;}
     const current=version, live=location.hash==='#duel';
     const last=live&&match?.players?match:null;
     try{
-      const response=await send('poll',{decision:last?.ask.decision,since:last?.view.seq});
+      const response=await send('poll',{token:last?.token,decision:last?.ask.decision,since:last?.view.seq});
+      if(response.state?.view.result)hub.record(response.state);
       if(current!==version||changing||busy||dialog.open)return;
       const {state,...meta}=response;
       const changed=JSON.stringify(room)!==JSON.stringify(meta);
-      const started=meta.started && !room?.started;
+      const started=meta.started && (!room?.started||room.finished&&!meta.finished);
       room=meta;
       if(live){
         if(!room.started){location.hash='lobby';return;}
@@ -217,7 +236,7 @@ const lobby=(()=>{
           try{await present(state);}finally{changing=false;$('#game').inert=false;}
         }
         const notice=$('#notice');
-        if(room.players.some(p=>!p.online)){
+        if(!room.finished&&room.players.some(p=>!p.online)){
           notice.hidden=false;notice.textContent='Opponent disconnected. Waiting for them to return…';
         }else notice.hidden=true;
       }else if(started&&!room.finished){location.hash='duel';}
@@ -238,6 +257,7 @@ const lobby=(()=>{
     changing=true;
     try{
       const response=await send(op,data);
+      if(response.state?.view.result)hub.record(response.state);
       if(response.key)store({key:response.key,code:response.code});
       const previous=seat?.selection;
       if(response.left){store(null);room=null;}
@@ -245,7 +265,7 @@ const lobby=(()=>{
       if(response.left){reset(previous);return;}
       const {key:unused,state,...meta}=response;
       room=meta;
-      if(op==='start'||(op==='cancel'&&room.started))location.hash='duel';
+      if(op==='start'||(op==='cancel'&&room.started)||(op==='leave'&&room.finished)||(op==='rematch'&&!room.finished))location.hash='duel';
       else if(op==='move')await present(state);
       else waiting();
     }catch(error){report(error);}
