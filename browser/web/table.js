@@ -1,0 +1,417 @@
+'use strict';
+const $ = selector => document.querySelector(selector);
+const dialog = $('dialog');
+const icon = id => '<svg aria-hidden="true"><use href="#'+id+'"/></svg>';
+const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({
+  '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
+}[c]));
+let match, busy = false;
+const info = c => match.cards[c.number] || (c.number==='DON' ? {name:'DON!!',category:'DON!!'} : null);
+const image = c => '<img draggable="false" src="/art/'+c.number+'" alt="'+esc(info(c).name)+'">';
+const title = c => esc(info(c).name);
+const field = s => [s.leader, ...s.character_area, ...s.stage_area];
+const cardsOf = s => [...field(s), ...(s.hand || []), ...s.trash, ...s.resolving, ...s.life];
+function lookup(id) {
+  const {view,ask} = match;
+  return [...cardsOf(view.you), ...cardsOf(view.opponent), ...(ask.options||[]), ...(ask.cards||[]),
+    ask.source, ask.target].find(c => c?.id === id && c.number);
+}
+
+async function update(data, origin) {
+  if(location.hash==='#duel' && data.op==='move') return lobby.move(data.choice);
+  if (busy) return;
+  busy = true;
+  dialog.close();
+  const notice = $('#notice');
+  const previous=match;
+  const positions=window.motion?.snapshot();
+  const pending=setTimeout(()=>{notice.hidden=false;},420);
+  notice.textContent = data.op === 'move' ? 'Resolving moves…' : 'Dealing cards…';
+  $('#game').inert = $('nav').inert = true;
+  try {
+    const response = await fetch('/table', {method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({...data, token:match?.token, decision:match?.ask.decision})});
+    const result = await response.json();
+    if (!response.ok) throw Error(result.error);
+    clearTimeout(pending);
+    notice.hidden=true;
+    if (previous && data.op==='move') await window.motion?.combat(result.events || []);
+    match = result;
+    window.hub?.record(match);
+    window.audioDeck?.events(match);
+    if(window.hub && location.hash!=='#table') return;
+    render();
+    await window.motion?.settle(positions,previous,origin);
+    notice.hidden = true;
+  } catch (error) {
+    notice.hidden=false;
+    notice.innerHTML = esc(error.message)+' <button id="reload">Refresh table</button>';
+    $('#reload').onclick = () => update({op:'state'});
+  } finally {
+    clearTimeout(pending);
+    busy = false;
+    $('#game').inert = $('nav').inert = false;
+  }
+}
+
+function playerLabel(you){
+  if(!match.players)return you?'You':'Computer';
+  const player=match.players[(you?match.view.seat:3-match.view.seat)-1];
+  return esc(player.name);
+}
+
+function portrait(side) {
+  const you = side === 'you', c = match.view[side].leader;
+  return '<div class="captain '+side+'"><span class="avatar">'+image(c)+'</span><div><small>'+
+    playerLabel(you)+' &nbsp; / &nbsp; '+esc(info(c).set || c.number.split('-')[0])+
+    '</small><strong>'+title(c)+'</strong></div></div>';
+}
+
+function card(c, zone='') {
+  const {ask,view} = match;
+  const active = ask.choices?.some(m => m.card === c.id || m.cards?.includes(c.id));
+  const battle = view.battle;
+  const state = c.id === battle?.attacker ? 'attacking' : c.id === battle?.target ? 'defending' : '';
+  let badges = view.turn && zone !== 'source' ? '<b class="identity">#'+c.id+'</b>' : '';
+  if (c.power != null) badges += '<b class="power">'+c.power+'</b>';
+  if (c.rested) badges += '<b class="rest">Rested</b>';
+  if (c.don?.length) badges += '<i class="underlay"></i><b class="given">+'+c.don.length+' DON!!</b>';
+  return '<button data-card="'+c.id+'" class="card '+zone+' '+state+(active?' legal':'')+
+    '" aria-label="Inspect '+title(c)+' #'+c.id+'">'+image(c)+badges+'</button>';
+}
+
+function move(m, label, style='') {
+  // Short labels on small screens keep the target and copy IDs visible.
+  // The inspection dialog always retains the full description.
+  const short = {
+    play_card: 'Play · '+m.cost+' DON!!',
+    activate_effect: 'Activate',
+    give_don: '+1 DON!!',
+    attack: 'Attack',
+    block: 'Block',
+    counter: m.counter ? '+'+m.counter : 'Counter'
+  }[m.do];
+  if (short && m.card && lookup(m.card) && info(lookup(m.card))) {
+    const c=lookup(m.card);
+    const target=m.target && lookup(m.target);
+    const line=target && info(target) ? ' → '+title(target)+' #'+target.id : '';
+    label = '<span class="long">'+esc(m.label)+'</span><span class="short">'+image(c)+
+      '<span><strong>'+short+'</strong><br>'+title(c)+' #'+c.id+line+'</span></span>';
+  }
+  const refs = [m.card,m.target,...(m.cards||[])].filter(Boolean).join(' ');
+  return '<button data-refs="'+refs+'" class="move '+style+'" data-move="'+m.n+'" data-action="'+m.do+'">'+
+    (label || esc(m.label))+'</button>';
+}
+
+function opening() {
+  const {ask,view} = match;
+  const hand = ask.kind === 'mulligan';
+  const first = view.first_seat === view.seat;
+  return '<section class="opening"><div class="duel">'+portrait('you')+
+    '<i>VS</i>'+portrait('opponent')+'</div><div class="intro"><h1>'+
+    (hand?'Opening hand':'Turn order')+'</h1><p>'+
+    (hand?(first?'You go first.':playerLabel(false)+' goes first.')+'<span class="extra"> Keep these cards or redraw all five once.</span>':
+    'You won the roll. Choose who takes the first turn.')+'</p></div>'+
+    (hand?'<div class="fan">'+view.you.hand.map(c=>card(c)).join('')+'</div>':'')+
+    '<div class="openingActions">'+ask.choices.map((m,i)=> move(m,
+      hand ? (i?icon('again')+'Redraw hand':icon('check')+'Keep hand') : esc(m.label),i?'':'gold')).join('')+
+    '</div>'+(hand?'<p class="hint">Select a card to inspect it</p>':'')+'</section>';
+}
+
+function side(key) {
+  const s = match.view[key], leader = s.leader;
+  const slots = s.character_area.map(c=>card(c)).join('') +
+    '<div class="slot"></div>'.repeat(Math.max(0,5-s.character_area.length));
+  return '<section class="side '+key+'"><div class="stats"><strong>'+
+    playerLabel(key==='you')+'</strong><span class="life"><svg aria-hidden="true" style="width:1em;height:1em;fill:currentColor;align-self:center" viewBox="0 0 24 24"><path d="M12 21 3 12C-3 4 7 0 12 6C17 0 27 4 21 12Z"/></svg> '+s.life_count+' Life</span>'+
+    '<span>Hand <b>'+s.hand_count+'</b></span><span>Deck <b>'+s.deck_count+'</b></span>'+
+    '<button data-trash="'+key+'">Trash <b>'+s.trash.length+'</b></button></div>'+
+    '<div class="board">'+card(leader,'leader')+slots+
+    (s.stage_area.length?card(s.stage_area[0]):'<div class="slot stage">Stage</div>')+'</div>'+
+    '<div class="resources">'+(key==='you' && match.ask.choices?.some(m=>m.do==='give_don')
+      ? '<button id="don" aria-label="Attach DON!!" title="Drag to a Leader or Character" aria-pressed="false">DON!!</button>'
+      : '<b>DON!!</b>')+'<strong>'+s.don_active+' active</strong><span>'+s.don_rested+
+    ' rested</span><div class="pips">'+Array.from({length:10},(_,i)=>'<i class="'+
+      (i<s.don_active?'ready':i<s.cost_area.length?'used':i<10-s.don_deck_count?'attached':'')+'"></i>').join('')+
+    '</div><small>'+s.don_deck_count+' in reserve</small></div></section>';
+}
+
+const prompts = {waiting:'Waiting',main:'Main phase', block:'Block attack', counter:'Counter step', pick_cards:'Choose cards',
+  order:'Choose order', top_or_bottom:'Arrange cards', pick_number:'Choose a number', pick_modes:'Choose an effect',
+  yes_no:'Use effect?',trigger:'Life trigger'};
+function actions() {
+  const {ask,view} = match;
+  if (view.result) {
+    const r = view.result;
+    return '<h2>'+(r.draw?'Draw':r.winner===view.seat?'Victory':'Defeat')+'</h2><p>Turn '+view.turn+' · '+
+      esc(r.reason.replaceAll('_',' '))+'</p>'+(match.earned?'<a class="earned" href="#packs">+'+match.earned+' XP · 1 pack →</a>':'')+(match.players?'<a class="roomReturn" href="#lobby">Back to room</a>':'<button class="gold" id="rematch">Play again</button>');
+  }
+  if(ask.kind==='waiting') return '<h2>Waiting</h2><p>'+playerLabel(false)+' is choosing…</p>';
+  const source = ask.source?.number && info(ask.source) ? card(ask.source,'source') : '';
+  let detail = esc(ask.text);
+  if(ask.kind==='main') detail='<span class="extra">Drag to play, attack or attach DON!!</span>';
+  if(ask.kind==='pick_cards') detail += ' Choose '+ask.min+'–'+ask.max+(ask.paying_cost?' to pay the cost.':'.');
+  if(ask.target?.number && info(ask.target)) detail += ' Target: '+title(ask.target)+' #'+ask.target.id;
+  for(const e of ask.effects||[]) detail += '<br>Effect '+e.effect+' · '+esc(e.text);
+  const moves = [...ask.choices];
+  if (ask.kind === 'counter') {
+    // Keep counters for the current defender together, above other legal targets.
+    const priority = m => m.target === ask.target ? 0 : m.target ? 2 : 1;
+    moves.sort((a,b) => priority(a)-priority(b));
+  }
+  const pass = m => ['end_turn','no_block','no_counter'].includes(m.do);
+  return '<h2>'+prompts[ask.kind]+'</h2><div class="moves">'+source+
+    (detail?'<p>'+detail+'</p>':'')+choiceGallery(ask)+moves.filter(m=>!pass(m)).map(m=>move(m)).join('')+
+    '</div>'+ask.choices.filter(pass).map(m=>move(m,null,'gold')).join('');
+}
+
+function choiceGallery(ask) {
+  const options=(ask.options||ask.cards||[]).filter(c=>c.number && info(c));
+  if (!options.length) return '';
+  return '<div class="choices">'+options.map(c=>card(c,'option')).join('')+'</div>';
+}
+
+function battleText() {
+  const {battle,active_seat} = match.view;
+  if (!battle) return active_seat===match.view.seat?'Your turn':playerLabel(false)+'’s turn';
+  const a=lookup(battle.attacker), b=lookup(battle.target);
+  if (!a || !b) return 'Battle';
+  return title(a)+' · '+a.power+' &nbsp; vs &nbsp; '+title(b)+' · '+b.power;
+}
+
+function handPaging(){
+  const hand=$('.hand'), strip=$('.hand>div');
+  if(!strip) return;
+  hand.classList.remove('expanded');
+  const expanded=strip.scrollWidth>strip.clientWidth+1;
+  hand.classList.toggle('expanded',expanded);
+  for (const button of hand.querySelectorAll('.scrollHand')){
+    button.hidden=!expanded;
+    button.onclick=()=>strip.scrollBy((button.classList.contains('back')?-1:1)*strip.clientWidth*.65,0);
+  }
+}
+window.addEventListener('resize',handPaging);
+
+function render() {
+  const {view,ask} = match;
+  const scroll=$('.hand>div')?.scrollLeft||0;
+  const setup = ['first_player','mulligan'].includes(ask.kind);
+  $('#log').hidden = setup;
+  $('#status').textContent = setup ? 'Match setup' : 'Turn '+view.turn+'  /  '+(prompts[ask.kind] || 'Game over');
+  const waiting=ask.kind==='waiting' && !view.turn;
+  $('#log').hidden=setup||waiting;
+  $('#game').innerHTML = waiting?'<section class="opening waiting"><div class="duel">'+portrait('you')+'<i>VS</i>'+portrait('opponent')+'</div><div class="intro"><h1>Waiting for '+playerLabel(false)+'</h1><p>Your table is connected.</p></div></section>':setup ? opening() :
+    '<div class="table"><div class="mat">'+side('opponent')+'<div class="divide"><span>'+
+    (view.result?'Match complete':battleText())+'</span></div>'+side('you')+
+    '<section class="hand"><button class="scrollHand back" aria-label="Previous cards" hidden>‹</button>'+
+    '<button class="scrollHand forward" aria-label="Next cards" hidden>›</button><small>Your hand · '+view.you.hand_count+'</small><div>'+
+    (view.you.hand.map(c=>card(c)).join('')||'No cards in hand')+'</div></section></div>'+
+    '<aside><div class="actions '+(view.result?'finish':'')+'">'+(view.result?'<div class="laurel">'+icon('helm')+'</div>':'')+actions()+'</div><section class="history"><h3>Battle log</h3><ol>'+
+    match.history.slice().reverse().map(line=>'<li>'+esc(line)+'</li>').join('')+'</ol></section></aside></div>';
+  handPaging();
+  if($('.hand>div')) $('.hand>div').scrollLeft=scroll;
+}
+
+function show(content) {
+  dialog.className='';
+  $('#modal').innerHTML = content;
+  if(!dialog.open) dialog.showModal();
+  dialog.scrollTop=0;
+}
+function inspect(id) {
+  const c=lookup(id);
+  if (!c || !info(c)) return;
+  const d=info(c);
+  const moves=(match.ask.choices||[]).filter(m=>m.card===id || m.cards?.includes(id) || m.target===id);
+  const stats=['cost','power','counter','life'].filter(k=>(c[k]??d[k])!=null).map(k=>k+' '+(c[k]??d[k]));
+  show('<section class="inspect">'+image(c)+'<div><small>'+d.number+' · #'+id+' · '+esc(d.category)+
+    '</small><h2 id="title">'+title(c)+'</h2><strong>'+stats.join(' · ')+'</strong>'+
+    (c.keywords?.length?'<p>'+esc(c.keywords.join(' · '))+'</p>':'')+'<p>'+
+    esc(d.effect||'')+'</p><p>'+esc(d.trigger||'')+'</p>'+
+    (window.motion && moves.some(m=>m.do==='attack' && m.card===id)
+      ? '<button class="gold target" data-aim="'+id+'">Choose attack target</button>':'')+moves.map(m=>move(m)).join('')+'</div></section>');
+}
+
+$('#log').onclick=()=>show('<h2 id="title">Battle log</h2><section class="history">'+$('.history ol').outerHTML+'</section>');
+$('#closeDialog').onclick=()=>dialog.close();
+// Preview the actual cards affected by each choice, including duplicate copies.
+function markMove(e) {
+  const button = e.target.closest('main .move');
+  if (!button) return;
+  const highlight = e.type==='pointerover' || e.type==='focusin';
+  for (const id of button.dataset.refs.split(' ')) {
+    if (!id) continue;
+    document.querySelectorAll('main [data-card="'+id+'"]').forEach(c=>c.classList.toggle('preview',highlight));
+  }
+}
+for (const event of ['pointerover','pointerout','focusin','focusout']) {
+  document.addEventListener(event,markMove);
+}
+document.addEventListener('click', e=>{
+  const b=e.target.closest('button');
+  if(!b || busy) return;
+  const d=b.dataset;
+  if (d.move!==undefined) update({op:'move',choice:Number(d.move)});
+  if (d.card) inspect(Number(d.card));
+  if (d.trash) show('<h2 id="title">'+(d.trash==='you'?'Your':'Computer')+' trash</h2><div class="pile">'+
+    (match.view[d.trash].trash.map(c=>card(c)).join('')||'No cards here yet.')+'</div>');
+  if (b.id==='rematch') update({op:'new',...match.settings,seed:null});
+});
+document.addEventListener('DOMContentLoaded',()=>window.hub ? hub.init() : update({op:'state'}));
+
+// The chart stays visible if a device cannot render the water layer.
+function ocean(canvas) {
+  const gl = canvas.getContext('webgl', {antialias:false, depth:false, powerPreference:'low-power'});
+  if (!gl) return;
+
+  // A periodic field of surface slopes. Sum directional waves once, then
+  // sample at different scales and velocities to separate swell from ripples.
+  const size = 256, slopes = new Float32Array(size*size*2);
+  let seed = 93;
+  const rand = () => (seed = seed*16807 % 2147483647)/2147483647;
+  const wave = Float32Array.from({length:size}, (_,i)=>Math.cos(i*2*Math.PI/size));
+  for (let k=0; k<96; k++) {
+    const a = rand()*Math.PI, f = 3*Math.pow(7,rand());
+    const dx = Math.round(f*Math.cos(a)), dy = Math.round(f*Math.sin(a));
+    const phase = Math.floor(rand()*size), strength = 8*Math.pow(4/f,.32);
+    let i = 0;
+    for (let y=0; y<size; y++) {
+      let j = phase+y*dy;
+      for (let x=0; x<size; x++,j+=dx) {
+        const slope = wave[j & 255]*strength/f;
+        slopes[i++] += slope*dx;
+        slopes[i++] += slope*dy;
+      }
+    }
+  }
+  // Focus refracted light onto a shallow seabed. Accumulating rays in a
+  // periodic tile lets the shader sample the bright folds without a ray march.
+  const light = new Float32Array(size*size);
+  const pixels = new Uint8ClampedArray(size*size*4);
+  for (let i=0; i<light.length; i++) {
+    const x=i%size, y=Math.floor(i/size);
+    const right=y*size+(x+1)%size, down=(i+size)%light.length;
+    for (let u=0; u<1; u+=.25) for (let v=0; v<1; v+=.25) {
+      const sx=slopes[i*2]*(1-u-v)+slopes[right*2]*u+slopes[down*2]*v;
+      const sy=slopes[i*2+1]*(1-u-v)+slopes[right*2+1]*u+slopes[down*2+1]*v;
+      const rx=Math.floor(x+u+.11*sx)&255, ry=Math.floor(y+v+.11*sy)&255;
+      light[ry*size+rx]++;
+    }
+    pixels[i*4]=128+slopes[2*i];
+    pixels[i*4+1]=128+slopes[2*i+1];
+    pixels[i*4+3]=255;
+  }
+  for (let i=0; i<light.length; i++) pixels[4*i+2]=light[i]*3;
+  gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,size,size,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(pixels.buffer));
+  gl.generateMipmap(gl.TEXTURE_2D);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+  const program = gl.createProgram();
+  function attach(type, source) {
+    const shader = gl.createShader(type);
+    gl.shaderSource(shader,source);
+    gl.compileShader(shader);
+    gl.attachShader(program,shader);
+  }
+  attach(gl.VERTEX_SHADER, `
+    attribute vec2 pos;
+    varying vec2 uv;
+    void main(){ uv=pos*.5+.5; gl_Position=vec4(pos,0.,1.); }`);
+  attach(gl.FRAGMENT_SHADER, `
+    precision highp float;
+    varying vec2 uv;
+    uniform float time, aspect, environment;
+    uniform sampler2D surface;
+    uniform vec3 splash;
+    vec2 slope(vec2 p){return texture2D(surface,p).rg-.5;}
+    void main(){
+      float depth=1.0/(1.35-uv.y*.70);
+      vec2 p=vec2((uv.x-.5)*aspect,uv.y*1.45)*depth;
+      // Different phase velocities give the long waves time to overtake
+      // the short ones. Horizontal displacement sharpens their crests.
+      vec2 drift=vec2(.022,-.032)*time;
+      vec2 a=slope(.36*p+drift);
+      vec2 b=slope(.81*p-.05*a+vec2(-.029,-.016)*time);
+      vec2 q=p-.075*a-.043*b;
+      vec2 ripple=slope(q*1.86+time*vec2(.025,-.05));
+      vec2 n=a*.62+b*.49+.32*ripple
+             +.2*slope(q*4.65+time*vec2(-.045,-.019))
+             +.13*slope(q*10.4-time*.075);
+      // A tap produces a dispersing ring in the same surface normals,
+      // so both the seabed and the specular reflection respond to it.
+      float age=time-splash.z;
+      if(age>0. && age<2.4){
+        vec2 delta=(uv-splash.xy)*vec2(aspect,1.24);
+        float radius=length(delta);
+        float front=radius-age*.23;
+        float envelope=exp(-front*front*220.)*smoothstep(0.,.17,age)*(1.-smoothstep(.15,2.4,age));
+        n+=delta/max(radius,.001)*.19*envelope*sin(154.*front+.9*a.x);
+      }
+      vec3 normal=normalize(vec3(n.x,n.y*1.32,1.));
+      vec3 eye=normalize(vec3(-p.x*.5,-1.25,1.03/depth));
+      vec3 sky=reflect(-eye,normal);
+      float fresnel=.02+.98*pow(1.-clamp(dot(normal,eye),0.,1.),4.);
+      float sun=max(dot(sky,normalize(vec3(-.35,.87,.46))),0.);
+      vec2 floorUV=p+.061*n;
+      float shelf=smoothstep(.23,.63,abs(uv.x-.5)+.12*sin(uv.y*5.+.8)
+                         +.08*slope(floorUV*.34).y);
+      float caustic=texture2D(surface,floorUV*.58+.33*drift).b
+                   *texture2D(surface,floorUV*.92-.41*drift).b;
+      vec3 sea=mix(vec3(.008,.075,.158),vec3(.02,.36,.49),smoothstep(-.51,.56,a.y+b.y*.42));
+      sea+=shelf*(vec3(.015,.32,.26)+vec3(.37,.88,.67)*caustic*2.);
+      float crest=smoothstep(.31,.72,a.y+b.y*.62+ripple.y*.22);
+      sea+=vec3(.035,.225,.164)*crest*(.65+.35*sky.y);
+      vec3 reflection=mix(vec3(.79,.97,1.),vec3(.07,.39,.63),smoothstep(.0,.68,sky.z));
+      vec3 water=mix(sea,reflection,.65*fresnel);
+      water+=vec3(.27,.57,.67)*pow(sun,24.)*.48;
+      water+=vec3(1.,.94,.79)*(.62*pow(sun,240.)+1.18*pow(sun,1300.));
+      if(environment==1.) water=mix(water.bgr*vec3(1.45,.72,.5),vec3(.15,.04,.22),.35)+vec3(.42,.16,.03)*pow(sun,19.);
+      if(environment==2.) water=vec3(.022,.036,.105)+water.b*vec3(.19,.36,.74)+vec3(.6,.63,.85)*pow(sun,165.);
+      gl_FragColor=vec4(water,1.);
+    }`);
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program,gl.LINK_STATUS)) return;
+  gl.useProgram(program);
+  gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
+  const pos=gl.getAttribLocation(program,'pos'), time=gl.getUniformLocation(program,'time');
+  gl.enableVertexAttribArray(pos);
+  gl.vertexAttribPointer(pos,2,gl.FLOAT,false,0,0);
+  const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+  let frame, last=0, elapsed=0;
+  const splash=gl.getUniformLocation(program,'splash');
+  gl.uniform3f(splash,0,0,-3);
+  document.addEventListener('pointerdown',event=>{
+    if (reduced.matches || dialog.open || !event.target.closest('main')) return;
+    gl.uniform3f(splash,event.clientX/canvas.clientWidth,1-event.clientY/canvas.clientHeight,elapsed);
+  });
+  function draw(){
+    cancelAnimationFrame(frame);
+    if (document.hidden || gl.isContextLost()) return;
+    const now=performance.now();
+    elapsed+=Math.min(80,now-last)/1000;
+    last=now;
+    gl.uniform1f(time,elapsed);
+    gl.uniform1f(gl.getUniformLocation(program,"environment"),Number(document.body.dataset.sky)||0);
+    gl.drawArrays(gl.TRIANGLES,0,3);
+    if (!reduced.matches && !document.body.classList.contains('calm')) frame=requestAnimationFrame(tick);
+  }
+  function tick(now){
+    if (now-last<28) frame=requestAnimationFrame(tick);
+    else draw();
+  }
+  function resize(){
+    const w=canvas.clientWidth,h=canvas.clientHeight;
+    const scale=Math.min(devicePixelRatio, Math.sqrt(1350000/(w*h)));
+    canvas.width=Math.round(w*scale);
+    canvas.height=Math.round(h*scale);
+    gl.viewport(0,0,canvas.width,canvas.height);
+    gl.uniform1f(gl.getUniformLocation(program,'aspect'),w/h);
+    draw();
+  }
+  new ResizeObserver(resize).observe(canvas);
+  reduced.addEventListener('change',draw);
+  document.addEventListener('waterchange',draw);
+  document.addEventListener('visibilitychange',draw);
+}
+ocean($('#ocean'));
