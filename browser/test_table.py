@@ -130,3 +130,34 @@ class TableTests(unittest.TestCase):
             table.deck_spec(deck)
         with self.assertRaises(ValueError):
             table.rooms.player(dict(deck=deck))
+
+    def test_discovery_pairs_only_the_same_format(self):
+        room=self.table.rooms.update
+        private=room(dict(op='create',deck='ST-01'))
+        self.assertFalse(any(room(dict(op='available'))['waiting'].values()))
+        host=room(dict(op='find',mode='extra',deck='ST-01'))
+        with self.assertRaises(ValueError):
+            room(dict(op='join',code=host['code'],deck='ST-02'))
+        with self.assertRaises(ValueError):
+            room(dict(op='find',mode='standard',deck='ST-01'))
+        ranked=room(dict(op='find',mode='extra_ranked',deck='ST-02'))
+        self.assertFalse(ranked['started'])
+        self.assertEqual(room(dict(op='available'))['waiting'],dict(extra=1,extra_ranked=1,standard=0,standard_ranked=0))
+        guest=room(dict(op='find',mode='extra',deck='ST-02'))
+        self.assertTrue(guest['started'])
+        self.assertEqual(guest['code'],host['code'])
+        self.assertIsNone(guest['state']['view']['opponent']['hand'])
+        self.assertEqual(guest['state']['settings'],dict(level='human',mode='extra'))
+        self.assertTrue(room(dict(op='cancel',code=host['code'],key=host['key']))['started'])
+        self.assertTrue(room(dict(op='cancel',code=ranked['code'],key=ranked['key']))['left'])
+        self.assertFalse(any(room(dict(op='available'))['waiting'].values()))
+        self.assertFalse(room(dict(op='poll',code=private['code'],key=private['key']))['started'])
+
+    def test_disconnected_search_expires(self):
+        from unittest.mock import patch
+        room=self.table.rooms.update
+        old=room(dict(op='find',mode='extra',deck='ST-02'))
+        with patch.object(gui.rooms.time,'monotonic',return_value=10**12):
+            new=room(dict(op='find',mode='extra',deck='ST-01'))
+            self.assertFalse(new['started'])
+            self.assertNotEqual(old['code'],new['code'])
