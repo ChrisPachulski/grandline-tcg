@@ -1,6 +1,8 @@
 """Local Grandline table. Run python3 browser/gui.py and open the printed URL."""
 import argparse
 import itertools
+import html
+import textwrap
 import json
 import random
 import secrets
@@ -127,6 +129,28 @@ class Table:
                         history=self.history[-150:], cards=self.cards, events=news['events'] if op=='move' else [])
 
 
+def card_image(root, size, number, record):
+    """Keep a source-only checkout playable without uploading private scans."""
+    full = root / (number + '.jpg')
+    thumb = root / 'thumbs' / full.name
+    for path in ((thumb, full) if size == 'thumb' else (full, thumb)):
+        if path.is_file():
+            return path.read_bytes(), 'image/jpeg'
+    lines = textwrap.wrap(record.get('name') or number, width=17)
+    name = ''.join(f'<text x="150" y="{128+i*29}">{html.escape(line)}</text>' for i,line in enumerate(lines[:4]))
+    stats = ' · '.join(f'{field.title()} {record[field]}' for field in ('cost','power','life')
+                       if record.get(field) is not None)
+    image = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 407" width="300" height="407">'
+             '<rect width="300" height="407" fill="#0b2438"/>'
+             '<rect x="9" y="9" width="282" height="389" rx="14" fill="none" stroke="#f3cc86" stroke-width="2"/>'
+             '<g text-anchor="middle" fill="#ffe4aa" font-family="serif" font-size="23">'
+             f'<text x="150" y="62">{html.escape(number)}</text>{name}</g>'
+             '<g text-anchor="middle" fill="#f4fafc" font-family="sans-serif" font-size="16">'
+             f'<text x="150" y="275">{html.escape(record.get("category","").title())}</text>'
+             f'<text x="150" y="315">{html.escape(stats)}</text></g></svg>')
+    return image.encode(), 'image/svg+xml'
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -154,8 +178,7 @@ class Handler(BaseHTTPRequestHandler):
             _, folder, number = self.path.split('/', 2)
             if number not in self.server.table.library and number != 'DON':
                 return self.send_error(404)
-            base = ART / 'thumbs' if folder == 'thumb' else ART
-            self.send((base / (number + '.jpg')).read_bytes(), 'image/jpeg')
+            self.send(*card_image(ART, folder, number, self.server.table.library.get(number, {})))
         else:
             self.send_error(404)
 

@@ -105,3 +105,14 @@ class TableTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             room(dict(op='join', code=host['code'], deck={'leader':'ST01-001','cards':[]}))
         self.assertEqual(len(room(dict(op='poll',code=host['code'],key=host['key']))['players']),1)
+
+    def test_source_checkout_can_display_cards_without_local_art(self):
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            card = self.table.library['ST01-001']
+            data, mime = gui.card_image(root, 'thumb', card['number'], card)
+            self.assertEqual(mime, 'image/svg+xml')
+            self.assertIn(b'Monkey.D.Luffy', data)
+            (root / 'ST01-001.jpg').write_bytes(b'full size')
+            self.assertEqual(gui.card_image(root, 'thumb', card['number'], card), (b'full size', 'image/jpeg'))

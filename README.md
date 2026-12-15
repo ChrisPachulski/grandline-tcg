@@ -8,7 +8,7 @@ python3 browser/gui.py --port 8787
 
 Open [the main menu](http://127.0.0.1:8787/). If the port is busy, use `python3 browser/gui.py --port 0` and open the address printed by the server.
 
-This browser client runs alongside the [native desktop app](app/README.md) and uses the same rules process. The full local art library goes in `assets/cards/` with small images in `assets/cards/thumbs/`. Those private art files are not included in the browser release commit.
+This browser client runs alongside the [native desktop app](app/README.md) and uses the same rules process. The full local art library goes in `assets/cards/` with small images in `assets/cards/thumbs/`. Card faces and thumbnails can substitute for each other. The client displays a printed name and stats when neither is available. Select the card to read its effects. Private scans stay local.
 
 ## Main menu
 The app opens on the main menu. **Play solo** opens match setup. **My decks** lists starter decks, drafts and playable decks. Browse **Card collection** to inspect, favorite or start a deck from any eligible card. **Settings** controls motion, water and new match defaults. **How to play** has seven illustrated lessons.
