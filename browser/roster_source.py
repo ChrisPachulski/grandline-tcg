@@ -152,6 +152,8 @@ def merge_cards(series: list[dict], pages: dict[str, str]) -> tuple[list[dict], 
     prints: dict[str, dict] = {}
     for s in series:
         for p in parse_page(pages[s["id"]]):
+            if p["id"].split("_")[0] != p["number"]:
+                raise ValueError("Inconsistent printing number "+p["id"])
             prints.setdefault(p["id"], {**p, "series": []})["series"].append(s["code"])
     by_number: dict[str, list[dict]] = {}
     for p in prints.values():
@@ -249,9 +251,7 @@ def collect(folder, offline=False):
     for row in series:
         sid=row['id']
         contents=fetch(sid,'/cardlist/?series='+sid)
-        ids=operations.printing_ids(contents)
-        if not ids:
-            raise ValueError('Empty series')
+        operations.printing_ids(contents)
         pages[sid]=contents
     ban_page=fetch('restrictions','/news/restriction.html')
     cards,conflicts=merge_cards(series,pages)

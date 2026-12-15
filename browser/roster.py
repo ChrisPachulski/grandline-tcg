@@ -92,7 +92,7 @@ def scan(folder, offline=None):
     old, digest = operations.roster(operations.ROSTER)
     save(folder/'candidate.json', merge(old, incoming))
     fresh, candidate = operations.roster(folder/'candidate.json')
-    rules = json.loads((ROOT/'browser/web/formats.json').read_text())
+    rules = json.loads((operations.roster_store.ACTIVE/operations.roster_store.RULES).read_text())
     save(folder/'conflicts.json', conflicts)
     return dict(kind='full', checked=datetime.now(timezone.utc).isoformat(), ok=True,
                 corpus_sha256=digest, candidate=candidate, conflicts=len(conflicts),
@@ -103,19 +103,19 @@ def build(folder, report):
     """Never expose an incomplete build. Keep unsupported additions in the review file."""
     old, digest = operations.roster(operations.ROSTER)
     fresh, candidate = operations.roster(folder/'candidate.json')
-    rules = json.loads((ROOT/'browser/web/formats.json').read_text())
+    rules = json.loads((operations.roster_store.ACTIVE/operations.roster_store.RULES).read_text())
     if digest != report['corpus_sha256'] or candidate != report['candidate']:
         raise ValueError('Inputs changed since scan')
     if any(report[k] for k in ('removed_cards','removed_printings','removed_series','card_changes','restrictions_changed')):
         raise ValueError('Review changes to existing records or restrictions before building')
     with tempfile.TemporaryDirectory(dir=folder) as work:
         engine = Path(work)/'engine'
-        shutil.copytree(ROOT/'engine', engine, ignore=shutil.ignore_patterns('__pycache__','.hypothesis'))
+        shutil.copytree(operations.ENGINE, engine, ignore=shutil.ignore_patterns('__pycache__','.hypothesis'))
         def check(rows):
             save(engine/CORPUS, list(rows.values()))
             compile_cards(engine)
             return verify(engine)
-        held = check(fresh)
+        held = check({**old, **fresh})
         save(folder/'held.json', held)
         if old.keys() & held.keys():
             raise ValueError('Previously playable cards held back')
@@ -132,7 +132,7 @@ def build(folder, report):
         approved = {**old, **{n:fresh[n] for n in ready}}
         if held:
             # Rebuild from the original frozen checks, never reuse proof from the larger trial.
-            shutil.copyfile(ROOT/'engine/engine2/check_cards.json', engine/'engine2/check_cards.json')
+            shutil.copyfile(operations.ENGINE/'engine2/check_cards.json', engine/'engine2/check_cards.json')
             if check(approved):
                 raise ValueError('Filtered roster failed verification')
         preview = Path(work)/'preview'
@@ -143,8 +143,10 @@ def build(folder, report):
             shutil.copyfile(engine/rel, dest)
         (preview/'browser/web').mkdir(parents=True)
         save(preview/'browser/web/formats.json', rules)
+        version=operations.roster_store.identity(preview)
+        operations.roster_store.check(preview,version)
         preview.rename(folder/'preview')
-        return dict(ready=ready, held=sorted(held))
+        return dict(ready=ready, held=sorted(held), version=version)
 
 
 def refresh(folder, offline=None, validate=False, publish=False):

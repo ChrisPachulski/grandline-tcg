@@ -1,0 +1,128 @@
+"""Versioned data-only rosters. Selection is sampled once per process, never per turn."""
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+STORE = Path.home()/'grandline-game/maintenance/rosters'
+CORPUS = 'engine/data/corpus/cards.json'
+RULES = 'browser/web/formats.json'
+FILES = (CORPUS, RULES, 'engine/cards/effects/census.json', 'engine/cards/effects/compiled_specs.json',
+         'engine/cards/effects/property_results.json', 'engine/engine2/check_cards.json', 'engine/playable.json')
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def identity(folder):
+    # Bind the data to this engine revision, including hand-written effect records.
+    inputs = sorted(p for p in (ROOT/'engine').rglob('*') if p.suffix in ('.py','.json'))
+    hashes = {str(p.relative_to(ROOT)):digest(p) for p in inputs}
+    hashes[RULES] = digest(ROOT/RULES)
+    hashes.update({'preview/'+rel:digest(folder/rel) for rel in FILES})
+    return hashlib.sha256(json.dumps(hashes,sort_keys=True).encode()).hexdigest()
+
+
+def check(folder, expected):
+    if not isinstance(expected,str) or not re.fullmatch('[0-9a-f]{64}',expected):
+        raise ValueError('Invalid roster ID')
+    if identity(folder)!=expected:
+        raise ValueError('Roster damaged or built for another engine')
+    rows=json.loads((folder/CORPUS).read_text())
+    numbers={c['number'] for c in rows}
+    playable=json.loads((folder/'engine/playable.json').read_text())['cards']
+    if (len(numbers)!=len(rows) or numbers!=playable.keys() or
+            not all(v.get('engine_ok') is True for v in playable.values())):
+        raise ValueError('Roster includes unverified cards')
+
+
+def copy_data(source, target):
+    for rel in FILES:
+        (target/rel).parent.mkdir(parents=True,exist_ok=True)
+        shutil.copyfile(source/rel,target/rel)
+
+
+def selection(store):
+    try:
+        return json.loads((store/'selection.json').read_text())
+    except FileNotFoundError:
+        return dict(current='bundled',previous=None)
+
+
+def select(store, folder=None, expected=None):
+    store.mkdir(parents=True,exist_ok=True)
+    current=selection(store)['current']
+    if folder is None:
+        expected=selection(store)['previous']
+        if expected is None:
+            raise ValueError('No previous roster')
+    else:
+        check(folder,expected)
+        base=ROOT if current=='bundled' else store/current
+        if current!='bundled':
+            check(base,current)
+        old={c['number']:c for c in json.loads((base/CORPUS).read_text())}
+        new={c['number']:c for c in json.loads((folder/CORPUS).read_text())}
+        if any(new.get(n)!=card for n,card in old.items()):
+            raise ValueError('Automatic selection only supports additive updates')
+        if not (store/expected).exists():
+            with tempfile.TemporaryDirectory(dir=store) as scratch:
+                stage=Path(scratch)/'data'
+                copy_data(folder,stage)
+                check(stage,expected)
+                stage.rename(store/expected)
+    if expected!='bundled':
+        check(store/expected,expected)
+    if current!=expected:
+        with tempfile.NamedTemporaryFile(mode='w',dir=store,delete=False) as tmp:
+            json.dump(dict(current=expected,previous=current),tmp)
+            tmp.flush()
+            os.fsync(tmp.fileno())
+        os.replace(tmp.name,store/'selection.json')
+    return expected
+
+
+def resolve(store):
+    """Use only bundled executable code. Recheck the exact bytes used by this process."""
+    try:
+        current=selection(store)['current']
+        if current=='bundled':
+            return ROOT,None,'bundled'
+        if not isinstance(current,str) or not re.fullmatch('[0-9a-f]{64}',current):
+            raise ValueError('Invalid roster selection')
+        scratch=tempfile.TemporaryDirectory(prefix='grandline-')
+        try:
+            dest=Path(scratch.name)
+            shutil.copytree(ROOT/'engine',dest/'engine',ignore=shutil.ignore_patterns('__pycache__'))
+            copy_data(store/current,dest)
+            check(dest,current)
+            return dest,scratch,current
+        except Exception:
+            scratch.cleanup()
+            raise
+    except (OSError,ValueError,KeyError,TypeError,AttributeError):
+        return ROOT,None,'bundled (selected roster unavailable)'
+
+
+if __name__=='__main__':
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('action',choices=['activate','rollback','status'])
+    parser.add_argument('--preview',type=Path)
+    parser.add_argument('--id')
+    args=parser.parse_args()
+    if args.action=='activate':
+        if not args.preview or not args.id:
+            parser.error('Provide the verified --preview directory and its reviewed --id')
+        print(select(STORE,args.preview,args.id))
+    elif args.action=='rollback':
+        print(select(STORE))
+    else:
+        print(json.dumps(selection(STORE)))
+else:
+    ACTIVE, _scratch, VERSION = resolve(STORE)

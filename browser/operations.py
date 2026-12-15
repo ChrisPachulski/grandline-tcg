@@ -13,7 +13,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT=Path(__file__).resolve().parent
-ENGINE=ROOT.parent/'engine'
+if __package__:
+    from . import roster_store
+else:
+    import roster_store
+
+ENGINE=roster_store.ACTIVE/'engine'
 ROSTER=ENGINE/'data/corpus/cards.json'
 
 
@@ -144,6 +149,7 @@ def source_report(digest, path=None):
         keys=('new_cards','removed_cards','card_changes','new_printings','removed_printings',
               'printing_changes','new_series','removed_series')
         if (report.get('kind')!='full' or any(not isinstance(report.get(k),list) for k in keys)
+                or any(type(report.get(k))!=int or report[k]<=0 for k in ('series','printings'))
                 or not isinstance(report.get('errata'),dict) or type(report.get('restrictions_changed'))!=bool):
             raise ValueError
         changed=any(report[k] for k in keys) or report['restrictions_changed'] or report['errata']
@@ -163,8 +169,8 @@ def inventory(art):
     confirmed=json.loads((ENGINE/'playable.json').read_text())['cards']
     missing=sorted(n for n in cards if not confirmed.get(n,{}).get('engine_ok'))
     files={f.stem for f in art.glob('*.jpg')}
-    rules=json.loads((ROOT/'web/formats.json').read_text())
-    return dict(cards=len(cards),digest=digest,held=len(missing),art=len(files & cards.keys()),
+    rules=json.loads((roster_store.ACTIVE/roster_store.RULES).read_text())
+    return dict(version=roster_store.VERSION,cards=len(cards),digest=digest,held=len(missing),art=len(files & cards.keys()),
                 season=rules['seasons'][0]['id'],restrictions=rules['asOf'],source=source_report(digest))
 
 

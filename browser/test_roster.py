@@ -55,3 +55,26 @@ class Updates(unittest.TestCase):
                 roster.refresh(self.root/'missing',validate=True)
         self.assertFalse((self.root/'missing/preview').exists())
         self.assertEqual(operations.roster(operations.ROSTER)[1],self.digest)
+
+    def test_data_only_and_rollback(self):
+        store=operations.roster_store
+        source=self.root/'preview'
+        area=self.root/'profiles'
+        store.copy_data(store.ROOT,source)
+        (source/'engine/serve.py').write_text('invalid executable')
+        version=store.identity(source)
+        store.select(area,source,version)
+        dest,tmp,active=store.resolve(area)
+        self.assertEqual(active,version)
+        with tmp:
+            self.assertEqual(store.digest(dest/'engine/serve.py'),store.digest(store.ROOT/'engine/serve.py'))
+            self.assertEqual(store.select(area),'bundled')
+            self.assertEqual(store.resolve(area)[2],'bundled')
+            self.assertTrue((dest/store.CORPUS).is_file())
+        store.select(area)
+        (area/version/store.CORPUS).write_text('[]')
+        self.assertIn('unavailable',store.resolve(area)[2])
+        self.assertEqual(store.select(area),'bundled')
+        with self.assertRaises(ValueError):
+            store.select(area)
+        self.assertEqual(store.selection(area)['current'],'bundled')

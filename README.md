@@ -129,7 +129,7 @@ Version 0.3 opens Set sail as a full-window screen. Select a format, pick either
 
 ## Maintenance and MCP
 
-Settings → Maintenance checks the local engine and inventory. The packaged Mac app can also run an explicit official series-index check. This examines the official English list and counts printing IDs for added series. It does not check edits to existing cards, effective release dates or changes in tournament restrictions. Missing, stale, incomplete and failed reports are distinguished from a successful comparison. Reports expire after 24 hours. No service restarts, roster installation or global configuration are performed.
+Settings → Maintenance shows the running engine, rooms and local roster. **Check all cards & restrictions** reads the [official English index](https://en.onepiece-cardgame.com/cardlist/), every listed series and the [active restrictions](https://en.onepiece-cardgame.com/news/restriction.html). An optional 12-hour check runs only while the desktop app is open. The check runs in the background, never installs data and never restarts an active game. The latest full report in `~/grandline-game/maintenance/full.json` takes precedence over a quick index comparison. Failed checks, missing reports, a different corpus or an age over 24 hours cannot certify freshness.
 
 ```sh
 python3 -B browser/operations.py roster_status
@@ -141,6 +141,28 @@ python3 -B browser/operations.py mcp
 
 For agents, the last command is a read-only stdio server. Configure a client with an absolute script path and optional fixed candidate and port arguments. The three tools are roster_status, server_status and roster_compare. Configure the candidate at process launch. No tool accepts arbitrary paths, mutates cards or manages processes. The adapter follows the [MCP lifecycle](https://modelcontextprotocol.io/specification/2025-06-18/basic/lifecycle) and [tool interface](https://modelcontextprotocol.io/specification/2025-06-18/server/tools).
 
-The optional series report is written atomically to `~/grandline-game/maintenance/series.json`. Review new records and printing IDs, data rights, effects, art, restrictions and automated tests before a new release. The old updater is independent and is not launched by this application.
+### Preparing a roster on the development Mac
+
+Use a new output directory outside the checkout. The full scan stores its HTML there for offline reproduction. The verifier needs the existing development environment. The shipped game and ordinary checks use Python's standard library.
+
+```sh
+run="$HOME/grandline-game/maintenance/runs/$(date +%Y%m%d-%H%M%S)"
+.venv/bin/python -B browser/roster.py "$run" --verify --save-report
+.venv/bin/python -B browser/roster.py "$run-replay" --offline "$run/official" --verify
+```
+
+Inspect `scan.json`, `conflicts.json`, `held.json` and `result.json`. The comparison retains existing image provenance. Existing edits, removals and changed restrictions stop preview creation for manual review. New numbers are compiled against the current engine. Property checks and the scenario suite run on the full trial, then again after excluding unsupported additions. Review tournament dates, printing conflicts, art rights, block exceptions, deck construction and gameplay before selecting a build. The checker cannot establish release dates or automatically author missing effects. Cached replays never publish freshness.
+
+### Selecting a reviewed preview
+
+Transfer only the verified `preview` directory and its reviewed `version` from `result.json` to a Mac with the matching engine. The version is a content checksum, not a signature. Only use locally trusted builds. From the matching checkout, run the following commands individually as needed.
+
+```sh
+python3 -B browser/roster_store.py status
+python3 -B browser/roster_store.py activate --preview "$run/preview" --id "$reviewed_version"
+python3 -B browser/roster_store.py rollback
+```
+
+Selection under `~/grandline-game/maintenance/rosters` takes effect on the next launch of the browser, packaged desktop or browser/play.py terminal client. Finish games before relaunching. Already running processes keep their original data. Each process uses the bundled engine code with seven data files from its verified selection. An incompatible or damaged selection falls back to the bundled roster. The classic client remains independent. No scheduled system job or global MCP configuration is required.
 
 Run `node browser/test_formats.cjs` with the same module path as above for full-screen Play, Standard, ranked results, a complete lesson, Friendly Battle navigation and a draft including reload and deck construction.

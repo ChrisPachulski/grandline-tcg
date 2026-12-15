@@ -10,7 +10,7 @@ const maintenance={
       const d=await response.json();
       const field=(label,value)=>'<p><small>'+label+'</small><br><strong>'+esc(value)+'</strong></p>';
       box.innerHTML='<div>'+field('Engine',d.engine)+field('Multiplayer rooms',d.rooms)+field('Card faces',d.art+' / '+d.cards)+
-        field('Standard season',d.season)+'</div><div>'+field('Roster',d.cards+' cards · '+d.held+' held back')+
+        field('Standard season',d.season)+'</div><div>'+field('Roster',d.cards+' cards · '+d.held+' held'+(d.version?.includes('unavailable')?' · Using backup':''))+
         field('Restriction snapshot',d.restrictions)+field('Source check',d.source.reason)+(d.source.checked?'<time>'+esc(new Date(d.source.checked).toLocaleString())+'</time>':'')+
         '<small>Roster SHA-256</small><p class="digest">'+esc(d.digest)+'</p></div>';
     }catch{box.innerHTML='<p>Health check failed. The engine or roster is unavailable.</p>';}

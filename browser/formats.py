@@ -2,9 +2,12 @@
 import json
 import random
 from collections import Counter
-from pathlib import Path
+if __package__:
+    from . import roster_store
+else:
+    import roster_store
 
-RULES = json.loads((Path(__file__).parent / 'web/formats.json').read_text())
+RULES = json.loads((roster_store.ACTIVE / roster_store.RULES).read_text())
 SEASON = RULES['seasons'][0]
 ROTATED = set(SEASON['rotated'])
 BANNED = set(RULES['banned'])
