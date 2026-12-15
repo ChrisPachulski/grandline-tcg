@@ -5,15 +5,26 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
+env:
+  UV_PYTHON_DOWNLOADS: never
+  PYRIGHT_PYTHON_GLOBAL_NODE: "on"
+  PYRIGHT_PYTHON_FORCE_VERSION: "1.1.414"
+
 jobs:
   fast:
     name: Fast verification gate
     runs-on: macos-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
       - name: Set up uv
         uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: false
 
       - name: Sync Python dev environment
         run: uv sync --locked --group dev
@@ -22,12 +33,10 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 24
-          cache: npm
-          cache-dependency-path: app/package-lock.json
 
       - name: Install app dependencies
         working-directory: app
-        run: npm ci
+        run: npm ci --no-audit --no-fund
 
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
@@ -54,10 +63,13 @@ jobs:
   engine-suite:
     name: Engine scenarios, AI eval, and card smoke suite
     runs-on: macos-latest
+    timeout-minutes: 20
     needs: fast
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: false
       - run: uv sync --locked --group dev
       - name: Run suite.py, eval_ai.py, and random-deck selfplay
         run: |
