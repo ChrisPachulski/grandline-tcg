@@ -2,17 +2,19 @@
 
 ## What it is
 
-A private client for the One Piece Card Game: the owner and people he invites play the real card game on their own
-Macs, against the game's AI or each other on his home network. It is its own program. It has no relation to any other
-card game's client: no code, files, message shapes or screen layouts come from one (owner's mandate, 2026-11-25).
+Grandline is a private One Piece Card Game client for the owner and invited players. They play the real card game
+against the AI or each other on the owner's home network. Grandline has its own identity. No code, files, message
+shapes or screen layouts come from another card game's client (owner's mandate, 2026-11-25).
 
 ## Platform
 
-web
+Grandline uses a web interface in the browser and inside a Tauri 2 desktop shell on macOS. The classic desktop
+client uses TypeScript and PixiJS on WebGPU for the table.
 
-The screens are a web interface (TypeScript, PixiJS on WebGPU for the table) inside a Tauri 2 desktop shell. Desktop
-only: an Intel iMac at 60 Hz (windows around 1440 x 900 to 2560 x 1440 points) and an M4 Pro MacBook at 120 Hz
-(1512 x 982 and 1728 x 1117 points). Mouse and keyboard. No phone or tablet layout.
+- On Mac, support mouse and keyboard. Target the Intel iMac at 60 Hz (windows around 1440 x 900 to 2560 x 1440
+  points) and the M4 Pro MacBook at 120 Hz (1512 x 982 and 1728 x 1117 points).
+- On mobile, support touch and prioritize landscape play. Keep the cards, turn information and available actions
+  readable and reachable on a phone-sized screen.
 
 ## Who uses it
 
@@ -21,9 +23,21 @@ borrowed, and friends he teaches the game to, who have never played it and need 
 
 ## What it contains
 
-The duel (against the AI first), deck pick, a deck builder and a collection with every card owned, a guided first
-game, and options. No store, packs, currencies, battle pass, daily quests or crafting: nothing is sold and nothing is
-unlocked.
+### Play
+
+Lead with the duel against the AI. Include deck selection, a deck builder, a guided first game, options and match
+history. Keep Bot Match, Standard, Extra, Ranked, Friendly Battle and Draft. Match human opponents automatically
+by format. Friendly Battle pairs two players for one game under Extra rules. Reserve manual invitation codes for
+private friend challenges.
+
+### Collection and progression
+
+Players collect cards through free packs, complete quests (including daily Voyage bounties) and earn captain XP.
+Collection counts track the copies a player has collected. Every legal card is available for constructed play
+from the start, regardless of collection counts, XP or rank. In Draft, players build from their own picks.
+
+Grandline has no monetization. Nothing is sold. There is no store, currency, battle pass or crafting.
+Preserve existing decks, collections, progress, ranks, match history and saves across updates.
 
 ## What matters, in order
 

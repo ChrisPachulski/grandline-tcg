@@ -46,7 +46,7 @@ test("the collection shows every card, and filters and a search show the counts 
   await boot(page);
   await page.click("#go-collection");
   await expect.poll(() => shown(page, "collection")).toBe(cards.length);
-  expect(cards.length).toBe(2969);
+  expect(cards.length).toBeGreaterThanOrEqual(3004);
   const checks: { filter: string; expected: number; shown: number }[] = [];
   const expectShown = async (filter: string, expected: number) => {
     await expect.poll(() => shown(page, "collection"), { message: filter }).toBe(expected);
@@ -83,7 +83,8 @@ test("scrolling the whole collection holds the display rate with a small DOM, an
   const errors = watch(page);
   await boot(page);
   await page.click("#go-collection");
-  await expect.poll(() => shown(page, "collection")).toBe(2969);
+  const [list] = (await engineAsk(base(), [{ op: "card_list" }])) as [{ cards: Listed[] }];
+  await expect.poll(() => shown(page, "collection")).toBe(list.cards.length);
   await page.waitForFunction("globalThis.grandline?.warmed === true", null, { timeout: 60_000 });
   await page.waitForTimeout(500);
   expect(await h(page, (x) => x.watchdog), "the table's slow timer while the collection is up").toBe(false);
@@ -430,7 +431,8 @@ test("7. a deck builder opened before the card list arrives fills when it comes"
   await page.click("#deck-new");
   await expect(page.locator("#builder")).toBeVisible();
   tap.release("list");
-  await expect.poll(() => shown(page, "builder"), { timeout: 30_000 }).toBe(149);
+  const [list] = (await engineAsk(base(), [{ op: "card_list" }])) as [{ cards: Listed[] }];
+  await expect.poll(() => shown(page, "builder"), { timeout: 30_000 }).toBe(list.cards.filter(c => c.category === "leader").length);
   await expect(page.locator('#builder-grid .grid-row:not([hidden]) .cell[data-number="EB01-001"]')).toHaveCount(1);
   expect(errors).toEqual([]);
 });

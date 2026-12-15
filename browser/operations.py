@@ -251,7 +251,7 @@ def inventory(art):
     missing=sorted(n for n in cards if not confirmed.get(n,{}).get('engine_ok'))
     files={f.stem for f in art.glob('*.jpg')}
     rules=json.loads((roster_store.ACTIVE/roster_store.RULES).read_text())
-    return dict(version=roster_store.VERSION,cards=len(cards),digest=digest,held=len(set(missing) | collection_only().keys()),art=len(files & cards.keys()),
+    return dict(version=roster_store.VERSION,deployment=roster_store.deployment_status(roster_store.STORE),cards=len(cards),digest=digest,held=len(set(missing) | collection_only().keys()),art=len(files & cards.keys()),
                 season=roster_store.current_season(rules)['id'],restrictions=rules['asOf'],source=source_report(digest))
 
 
@@ -264,6 +264,9 @@ def health(table,art):
                           protocol=hello.get('protocol'))
         except (OSError,RuntimeError,ValueError):
             status['engine']='unavailable'
+        if table.host:
+            status['host']=table.host.status()
+            status['season']=table.host.season
         status.update(restarts=table.restarts,rooms=table.rooms.active_count(),solo=bool(table.game and not table.finished),
                       checkpoint=table.recovery or ('enabled' if table.checkpoint else 'session only'))
     return status

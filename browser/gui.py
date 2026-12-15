@@ -3,8 +3,6 @@ from contextlib import ExitStack
 import argparse
 import hashlib
 import itertools
-import html
-import textwrap
 import json
 import random
 import secrets
@@ -14,9 +12,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 if __package__:
-    from . import play, rooms, formats, operations
+    from . import play, rooms, formats, operations, illustrations
 else:
-    import play, rooms, formats, operations
+    import play, rooms, formats, operations, illustrations
 
 ROOT = Path(__file__).resolve().parent
 WEB = ROOT / 'web'
@@ -26,7 +24,8 @@ ART = ROOT.parent / 'assets' / 'cards'
 class Table:
     """One shared local match. Only the human seat's view crosses the HTTP boundary."""
 
-    def __init__(self, process, checkpoint=None, restart=None):
+    def __init__(self, process, checkpoint=None, restart=None, friend_file=None):
+        self.host=None
         self.restart=restart
         self.restarts=0
         self.games={}
@@ -38,7 +37,7 @@ class Table:
         self.process = process
         self.ids = itertools.count()
         self.lock = threading.Lock()
-        self.rooms = rooms.Rooms(self)
+        self.rooms = rooms.Rooms(self,friend_file)
         self.game = None
         self.token = None
         self.library = {c['number']: c for c in self.call('card_list')['cards']}
@@ -46,26 +45,32 @@ class Table:
         for n, card in self.library.items():
             card.update(standard=n not in formats.ROTATED, banned=n in formats.BANNED)
         self.held = {n:c for n,c in operations.collection_only().items() if n not in self.library}
-        self.catalog = json.dumps(dict(cards=self.library, held=self.held, starters=self.starters, formats=formats.library(self))).encode()
+        payload=dict(cards=self.library,held=self.held,starters=self.starters,formats=formats.library(self))
+        self.catalog=json.dumps(payload).encode()
+        self.guest_catalog=json.dumps(dict(payload,guest=True)).encode()
+
+    def replay_games(self,candidate):
+        """Verify every accepted decision before rebinding logical game handles."""
+        mapping={}
+        for key,game in self.games.items():
+            gid=play.call(candidate,self.ids,'start',**game['setup'])['game']
+            for op,args,proof in game['moves']:
+                outcome=play.call(candidate,self.ids,op,game=gid,**args)
+                if self.action_proof(outcome)!=proof:
+                    raise RuntimeError('Recovered actions differ. Restart the app to restore the solo save.')
+            for (query,seat),proof in game['observed'].items():
+                state=play.call(candidate,self.ids,query,game=gid,seat=seat)
+                if self.action_proof(state)!=proof:
+                    raise RuntimeError('Recovered board differs from the last visible state.')
+            mapping[key]=gid
+        for key,gid in mapping.items():
+            self.games[key]['engine_id']=gid
 
     def recover_worker(self):
         """Replay only accepted actions in a fresh worker before serving another choice."""
         candidate=self.restart()
-        mapping={}
         try:
-            for key,game in self.games.items():
-                gid=play.call(candidate,self.ids,'start',**game['setup'])['game']
-                for op,args,proof in game['moves']:
-                    outcome=play.call(candidate,self.ids,op,game=gid,**args)
-                    if self.action_proof(outcome)!=proof:
-                        raise RuntimeError('Recovered actions differ. Restart the app to restore the solo save.')
-                for (query,seat),proof in game['observed'].items():
-                    state=play.call(candidate,self.ids,query,game=gid,seat=seat)
-                    if self.action_proof(state)!=proof:
-                        raise RuntimeError('Recovered board differs from the last visible state.')
-                mapping[key]=gid
-            for key,gid in mapping.items():
-                self.games[key]['engine_id']=gid
+            self.replay_games(candidate)
         except Exception:
             candidate.stdin.close()
             candidate.wait(timeout=5)
@@ -285,37 +290,13 @@ def card_image(root, size, number, record):
     for path in ((thumb, full) if size == 'thumb' else (full, thumb)):
         if path.is_file():
             return path.read_bytes(), 'image/jpeg'
-    palette={'red':'#ab383b','blue':'#23549b','green':'#196850','purple':'#6f4182',
-             'black':'#303340','yellow':'#b37b20'}
-    colors=[palette.get(c.lower(),'#24516a') for c in record.get('colors',[])] or ['#24516a']
-    def label(x,y,value,size=16,fill='#fff1d1',weight='normal'):
-        return (f'<text x="{x}" y="{y}" font-size="{size}" fill="{fill}" font-weight="{weight}"'
-                f' text-anchor="middle">{html.escape(str(value))}</text>')
-    title=record.get('name') or number
-    lines=textwrap.wrap(title,width=18)[:4]
-    stats=[(k,record[k]) for k in ('cost','life','power','counter') if record.get(k) is not None]
-    image=('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 407" font-family="Georgia,serif">'
-           '<defs><linearGradient id="sea" x2="1" y2="1">'
-           f'<stop stop-color="{colors[0]}"/><stop offset="1" stop-color="{colors[-1]}"/>'
-           '</linearGradient></defs><rect width="300" height="407" rx="16" fill="#071c2b"/>'
-           '<rect x="8" y="8" width="284" height="391" rx="12" fill="url(#sea)" stroke="#e7be76" stroke-width="2"/>'
-           '<path d="M17 59H283V337H17Z" fill="#041b2d" fill-opacity=".76"/>'
-           '<g fill="none" stroke="#efcd90" opacity=".65">'
-           '<circle cx="150" cy="132" r="51"/><circle cx="150" cy="132" r="45" stroke-dasharray="1 5"/>'
-           '<path d="M150 72L160 122L210 132L160 142L150 192L140 142L90 132L140 122Z"/>'
-           '<path d="M150 72L150 132L160 122ZM210 132H150L160 142ZM150 192V132L140 142ZM90 132H150L140 122Z" fill="#f2ca80"/>'
-           '<path d="M36 292H264"/></g>'+label(150,42,number,23,weight='bold'))
-    for i,line in enumerate(lines):
-        image+=label(150,248+(i-(len(lines)-1)/2)*22,line,20,weight='bold')
-    image+=label(150,320,record.get('category','').upper(),17,'#efca82')
-    for i,(key,value) in enumerate(stats):
-        x=round(18+(i+.5)*264/len(stats))
-        image+=label(x,357,key.upper(),11)+label(x,384,value,21,weight='bold')
-    image+='</svg>'
-    return image.encode(), 'image/svg+xml'
+    return illustrations.face(number,record), 'image/svg+xml'
 
 
 class Handler(BaseHTTPRequestHandler):
+    timeout = 12
+    guest = False
+
     def log_message(self, *args):
         pass
 
@@ -324,6 +305,9 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('Content-Type', mime)
         self.send_header('Content-Length', str(len(body)))
         self.send_header('Cache-Control', 'public, max-age=86400' if mime == 'image/jpeg' else 'no-store')
+        self.send_header('X-Content-Type-Options','nosniff')
+        self.send_header('Referrer-Policy','no-referrer')
+        self.send_header('Cross-Origin-Resource-Policy','same-origin')
         self.send_header('Content-Security-Policy', "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'")
         self.end_headers()
         try:
@@ -333,14 +317,26 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection=True
 
     def do_GET(self):
+        if self.headers.get('Host')!=self.server.authority:
+            return self.send_error(403)
+        if self.server.table.host and self.server.table.host.failed:
+            return self.send(b'{"ready":false}',status=503)
+        if self.path=='/ready':
+            table=self.server.table
+            with table.lock:
+                try:
+                    ok=table.call('hello').get('cards')==len(table.library)
+                except (OSError,ValueError,RuntimeError):
+                    ok=False
+            return self.send(json.dumps(dict(ready=ok)).encode(),status=200 if ok else 503)
         # A shared matchmaking link can preselect a format. The engine checks the deck on find.
         if self.path.startswith('/?format='):
             self.path='/'
         files = {'/': ('index.html', 'text/html; charset=utf-8'), '/table.css': ('table.css', 'text/css'),
                  '/table.js': ('table.js', 'text/javascript'), '/chart.svg': ('chart.svg', 'image/svg+xml')}
-        for name in ('motion.js', 'library.js', 'menus.js', 'interface.css', 'crew.js', 'sound.js', 'lobby.js', 'crew.css'):
+        for name in ('motion.js', 'library.js', 'menus.js', 'interface.css', 'crew.js', 'transfer.js', 'sound.js', 'lobby.js', 'crew.css'):
             files['/' + name] = (name, 'text/css' if name.endswith('.css') else 'text/javascript')
-        for file in ('play.js','play.css','voyage.js','draft.js','ops.js'):
+        for file in ('harbor.js','play.js','play.css','voyage.js','draft.js','ops.js'):
             files['/'+file]=(file,'text/javascript' if file.endswith('.js') else 'text/css')
         if self.path in ('/design/cloth_sheet.png','/design/wall_timber.png','/design/tack_red.png',
                           '/design/rope.png','/design/pennant_red.png','/design/fonts/Fondamento-Regular.ttf',
@@ -350,7 +346,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == '/health':
             return self.send(json.dumps(operations.health(self.server.table,ART)).encode())
         if self.path == '/catalog':
-            self.send(self.server.table.catalog)
+            self.send(self.server.table.guest_catalog if self.guest else self.server.table.catalog)
         elif self.path in files:
             file, mime = files[self.path]
             self.send((WEB / file).read_bytes(), mime)
@@ -363,46 +359,70 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(404)
 
     def do_POST(self):
-        if (self.path not in ('/table','/room') or self.headers.get('Content-Type') != 'application/json'
+        host=self.server.table.host
+        if host and host.failed:
+            return self.send(b'{"error":"Storage unavailable. Restart the private host."}',status=503)
+        if (self.path not in (('/table','/room','/profile') if host else ('/table','/room')) or self.headers.get('Content-Type') != 'application/json'
                 or self.headers.get('Host') != self.server.authority
-                or self.headers.get('Origin') != f'http://{self.server.authority}'):
+                or self.headers.get('Origin') != getattr(self.server,'origin',f'http://{self.server.authority}')):
             return self.send_error(403)
         try:
             size = int(self.headers.get('Content-Length', '0'))
-            if not 0 < size <= 4096:
+            if not 0 < size <= (1048576 if self.path=='/profile' else 4096):
                 raise ValueError('Invalid request length.')
             data = json.loads(self.rfile.read(size))
             if not isinstance(data, dict):
                 raise ValueError('Expected a table command.')
-            if self.path == '/room':
+            personal=host and self.path=='/table' and data.get('profileDevice') and data.get('op')!='check'
+            if self.guest and self.path=='/table' and data.get('op')!='check' and not personal:
+                return self.send(b'{"error":"Solo play is available in the host app."}',status=403)
+            if personal or self.path in ('/room','/profile'):
                 with self.server.table.lock:
-                    result = self.server.table.rooms.update(data)
+                    if host:
+                        result=host.request(self.path,data)
+                    else:
+                        result = self.server.table.rooms.update(data)
             else:
                 result = self.server.table.update(data)
+        except OSError:
+            return self.send(b'{"error":"Local storage or engine unavailable. Please retry."}',status=503)
         except (ValueError, RuntimeError) as error:
             return self.send(json.dumps({'error': str(error)}).encode(), status=400)
         self.send(json.dumps(result).encode())
 
 
+class GuestHandler(Handler):
+    guest=True
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--port', type=int, default=8765)
+    parser.add_argument('--friend-file', type=Path, help='Persist mutual friend cards for this host')
+    parser.add_argument('--https-origin', help='Exact HTTPS origin of a trusted, access-controlled reverse proxy. Binds loopback only.')
     parser.add_argument('--lan-address', help='Opt in to sharing the app at this private IPv4 address on a trusted LAN')
     args = parser.parse_args()
     address = '127.0.0.1'
+    if args.https_origin:
+        from urllib.parse import urlsplit
+        origin=urlsplit(args.https_origin)
+        if (args.lan_address or origin.scheme!='https' or not origin.hostname or origin.username is not None
+                or args.https_origin!='https://'+origin.netloc or origin.port==0):
+            parser.error('Use an HTTPS origin without a path, credentials or --lan-address')
     if args.lan_address:
         import ipaddress
         ip = ipaddress.IPv4Address(args.lan_address)
         if not any(ip in ipaddress.ip_network(n) for n in ('10.0.0.0/8','172.16.0.0/12','192.168.0.0/16')):
             parser.error('Use a private LAN address.')
         address = str(ip)
-    with ThreadingHTTPServer((address, args.port), Handler) as server:
-        server.authority = f'{address}:{server.server_port}'
+    with ThreadingHTTPServer((address, args.port), GuestHandler if args.https_origin else Handler) as server:
+        server.authority = origin.netloc if args.https_origin else f'{address}:{server.server_port}'
+        server.origin = args.https_origin or 'http://'+server.authority
         with tempfile.TemporaryFile() as log, ExitStack() as workers:
             def launch():
                 return workers.enter_context(play.open_server(log))
-            server.table = Table(launch(),restart=launch)
-            print(f'Grandline  http://{server.authority}/  (Ctrl+C to stop)', flush=True)
+            server.table = Table(launch(),restart=launch,friend_file=args.friend_file)
+            print(f'Grandline  {server.origin}/  (Ctrl+C to stop)', flush=True)
             try:
                 server.serve_forever()
             except KeyboardInterrupt:

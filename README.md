@@ -1,8 +1,14 @@
 # Grandline for macOS, browser and terminal
 
+Run the commands below from the directory containing this README, `PRODUCT.md` and `check`.
+In the shared workspace that directory is `~/grandline-game/release`. Its `engine/` is the source of
+truth. The sibling `../engine/` is an older prototype. The browser and terminal clients use the release
+engine with the selected compatible roster. The Mac app normally opens the bundled browser client.
+The classic PixiJS client remains available with `--classic`.
+
 ## macOS app
 
-Grandline.app 0.3.0 opens the ocean menu inside the Mac window. The bundle contains the web UI, local service and rules engine. It uses your existing Python 3.11+ interpreter and local card art folder. No terminal or separately started web server is needed.
+Grandline.app 0.3.0 opens the ocean menu inside the Mac window. The bundle contains the web UI, local service and rules engine. The normal build uses your existing Python 3.11+ interpreter. The private Apple Silicon portable build includes a relocatable runtime. Both accept your existing local art folder. No terminal or separately started web server is needed.
 
 Choose **Multiplayer**, a deck, then **Find match**. On a trusted Wi-Fi network the desktop search opens a guest listener and displays the address for a second device. Open that link on the phone, choose a deck and press **Find match**. Only private friend invitations use codes. Sharing stops when the app quits. The app uses its own local storage, separate from external browsers. The old desktop interface and its deck file are preserved. See the [Mac build and launch notes](app/README.md).
 
@@ -16,7 +22,7 @@ python3 browser/gui.py --port 8787
 
 Open [the main menu](http://127.0.0.1:8787/). If the port is busy, use `python3 browser/gui.py --port 0` and open the address printed by the server.
 
-This browser client runs alongside the [native desktop app](app/README.md) and uses the same rules process. The full local art library goes in `assets/cards/` with small images in `assets/cards/thumbs/`. Card faces and thumbnails can substitute for each other. The client displays a printed name and stats when neither is available. Select the card to read its effects. Private scans stay local.
+This browser client runs alongside the [native desktop app](app/README.md) and uses the same rules process. The full local art library goes in `assets/cards/` with small images in `assets/cards/thumbs/`. Card faces and thumbnails can substitute for each other. If both are missing the client renders an original seascape with the card number, name and stats. Maintenance distinguishes scans from illustrations. Select the card to read its effects. Private scans stay local.
 
 ## Main menu
 The app opens on the main menu. **Play solo** opens match setup. **My decks** lists starter decks, drafts and playable decks. Browse **Card collection** to inspect, favorite or start a deck from any eligible card. **Settings** controls motion, water and new match defaults. **How to play** has seven illustrated lessons.
@@ -37,7 +43,11 @@ Use separate browsers or profiles for independent collections. Everyone must con
 
 Green markers on Play and Ranked show where a human is waiting. Standard and Extra each have an unranked and a ranked queue. Friendly Battle opens the unranked Extra queue. The first two players to press **Find match** with valid decks in the same queue automatically start a best-of-one game. The server validates each deck and the game decides who gets first choice. Discovery exposes only queue availability. **Cancel** leaves a search. A disconnected search expires after 15 seconds without a heartbeat. Reload the same tab to resume. To play solo choose **Play against AI** or Bot Match. An empty queue never silently switches to a bot.
 
-**Play a friend** opens a private challenge. Choose **Get friend code** or enter an invitation on the same server. The host can choose who starts. No private table appears in discovery. Active games expire after two idle hours or when the server stops.
+**Profile → Friends & challenges** opens your device friend card. Select **Connect this device** on each browser, share the displayed tag and accept the request on the second device. Keep Friends open on both sides. Choose a deck and challenge a connected friend, then accept with a legal deck. No room code is needed. The primary desktop host keeps mutual links in its application support folder. For a persistent standalone list, supply `--friend-file /path/to/private/friends.json`. Without that option the CLI list lasts one host session. A device key stays in browser storage and is presented to that host. Only use trusted networks. Clearing site data loses this device identity.
+
+**Profile → Transfer library** saves a local JSON copy of your captain name, portrait, style, collection and decks. A merge previews changes, retains existing decks, checks the incoming lists with the current server and keeps the higher count per card. Use it with a trusted host. It excludes friend keys, seats, rewards, ranks and history.
+
+**Play a friend → Private code** retains the manual challenge. Choose **Get friend code** or enter an invitation on the same server. The host can choose who starts. No private table appears in discovery. Active games expire after two idle hours or when the server stops.
 
 For two devices on a trusted private network, the host can optionally start the app with its own private IPv4 address. For example, if the host address is 192.168.1.25, run
 
@@ -100,6 +110,17 @@ Choose whether to keep or redraw your opening hand. On your main turn, select fr
 
 ## Verification
 
+Run `./check client` for the Python integration tests and all browser scenarios, including private friend
+challenges. It uses a disposable home directory and starts its own loopback tables. It looks for Playwright
+in `app/node_modules` and uses an existing Chromium installation. Set `PLAYWRIGHT_BROWSERS_PATH` if your
+browser cache is elsewhere. No software is installed by this command.
+
+For the Python portion alone, run `./check client-python`. Both commands use the project virtual
+environment when available and otherwise require Python 3.11 or newer on PATH. The separate `fast` and
+`full` gates still require the development environment. The full gate includes both browser and classic
+client scenarios. CI runs the Python portion and checks JavaScript syntax. Run the graphical tests locally
+before shipping.
+
 ```sh
 python3 -m unittest discover -s browser -v
 python3 engine/selfplay.py 4 fast starter
@@ -156,6 +177,17 @@ run="$HOME/grandline-game/maintenance/runs/$(date +%Y%m%d-%H%M%S)"
 ```
 
 Inspect `scan.json`, `conflicts.json`, `held.json` and `result.json`. The comparison retains existing image provenance. Existing edits, removals and changed restrictions stop preview creation for manual review. New numbers are compiled against the current engine. Property checks and the scenario suite run on the full trial, then again after excluding unsupported additions. Review tournament dates, printing conflicts, art rights, block exceptions, deck construction and gameplay before selecting a build. The checker cannot establish release dates or automatically author missing effects. Cached replays never publish freshness.
+
+### Schedule an approved local release
+
+An approved, additive preview can be staged for a future local date. Use the version obtained through your trusted review process and name the earliest eligible day. This schedules data only and never downloads code or starts a system service.
+
+```sh
+python3 -B browser/roster_store.py schedule --preview "$run/preview" --review "$run/result.json" --id "$reviewed_version" --on "$release_day"
+python3 -B browser/roster_store.py status
+```
+
+The next desktop launch on or after that date rechecks the baseline, rules, receipt and all seven files before atomically switching the selection. Running processes stay pinned. An unattended verification run can use `browser/roster.py` with `--verify --schedule-id "$reviewed_version" --on "$release_day"`. The exact reviewed checksum must match. Use `roster_store.py apply-due` before a standalone host restart, `cancel` to withdraw the pending release, or `rollback` after activation. A blocked schedule leaves the previous selection intact. The 12-hour source comparison remains read-only.
 
 ### Selecting a reviewed preview
 

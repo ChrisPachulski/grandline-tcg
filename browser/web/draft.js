@@ -4,14 +4,14 @@
 const draftRun=(()=>{
   const names={'OP-01':'Romance Dawn','OP-04':'Kingdoms of Intrigue'};
   const key=id=>'grandline.draft.'+id;
-  const read=id=>{try{return JSON.parse(localStorage.getItem(key(id)))}catch{return null}};
+  const read=id=>{if(harbor.profile)return structuredClone(harbor.profile.drafts?.[id]||null);try{return JSON.parse(localStorage.getItem(key(id)))}catch{return null}};
   const fresh=edition=>({edition,seed:crypto.getRandomValues(new Uint32Array(1))[0],picks:[],results:{},chosen:[]});
-  const save=data=>localStorage.setItem(key(data.edition),JSON.stringify(data));
+  const save=data=>{if(!harbor.profile)localStorage.setItem(key(data.edition),JSON.stringify(data));};
   let edition,run,catalog,pool,pending=false,selected=-1;
   const wins=r=>Object.values(r.results).filter(Boolean).length;
   const losses=r=>Object.values(r.results).filter(result=>result===false).length;
   const finished=r=>wins(r)>=3||losses(r)>=2;
-  const title=r=>r.picks.length<72?'Resume · '+r.picks.length+' / 72':wins(r)+' wins · '+losses(r)+' losses';
+  const title=r=>r.picks.length<72?'Resume · '+r.picks.length+' / 72':wins(r)+(wins(r)===1?' win · ':' wins · ')+losses(r)+(losses(r)===1?' loss':' losses');
   function events(){
     return '<div class="eventChoices">'+Object.entries(names).map(([id,name])=>{
       const last=read(id);
@@ -29,10 +29,11 @@ const draftRun=(()=>{
     pending=true;
     const record=run;
     try{
-      const res=await fetch('/table',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({op:'draft',draft:record})});
+      const res=await fetch('/table',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({op:'draft',draft:record,profileDevice:harbor.device})});
       const state=await res.json();
       if(!res.ok)throw Error(state.error);
       if(location.hash!=='#events'||record!==run)return;
+      if(state.run)Object.assign(run,state.run);
       pool=state;
       selected=-1;
       draw();
@@ -77,7 +78,7 @@ const draftRun=(()=>{
       '<section class="draftList"><h3>Your Leader</h3><select id="captainDraft">'+leaders.map(l=>'<option value="'+l+'" '+(l===run.leader?'selected':'')+'>'+esc(card(l).name)+' · '+eligible(l).length+'</option>').join('')+
       '</select><p>Use 30 cards in your Leader’s colors. Select a card to cycle copies.</p><p>'+title(run)+'</p>'+
       (allowed.length<30?'<p>Choose a Leader with at least 30 eligible cards.</p>':'')+'</section>';
-    $('#captainDraft').onchange=e=>{run.leader=e.target.value;run.chosen=[];save(run);draw();};
+    $('#captainDraft').onchange=e=>{run.leader=e.target.value;run.chosen=[];save(run);if(harbor.profile)refresh();else draw();};
     $('#eventFoot').innerHTML='<b>'+run.chosen.length+' / 30</b><button data-fill>Build for me</button><button id="startDuel" class="setSail" '+(run.chosen.length!==30?'disabled':'')+'>Play next crew</button>';
   }
   async function pick(idx){
@@ -87,7 +88,7 @@ const draftRun=(()=>{
     const b=e.target.closest('button');
     if(!b || pending || b.disabled)return;
     const d=b.dataset;
-    if(d.next!==undefined){run=fresh(edition);save(run);refresh();return;}
+    if(d.next!==undefined){run={...fresh(edition),version:run.version};save(run);refresh();return;}
     if(d.take!==undefined){
       if(+d.take===selected)return pick(selected);
       selected=+d.take;draw();return;
@@ -101,11 +102,11 @@ const draftRun=(()=>{
       const n=d.include;
       if(count(run.chosen,n)===count(pool.pool,n)||run.chosen.length===30)run.chosen=run.chosen.filter(k=>k!==n);
       else run.chosen.push(n);
-      save(run);draw();
+      save(run);if(harbor.profile)refresh();else draw();
     }
     if(d.fill!==undefined){
       run.chosen=eligible(run.leader).slice().sort((a,b)=>Number(card(b).category==='character')-Number(card(a).category==='character')||Math.abs(card(a).cost-3)-Math.abs(card(b).cost-3)).slice(0,30);
-      save(run);draw();
+      save(run);if(harbor.profile)refresh();else draw();
     }
     if(b.id==='startDuel'){
       run.opponent=Object.keys(run.results).length%3;save(run);

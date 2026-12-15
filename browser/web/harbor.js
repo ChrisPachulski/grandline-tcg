@@ -1,0 +1,196 @@
+'use strict';
+// Synced data stays separate from the pre-link, browser-local library.
+const harbor=(()=>{
+  const linked='grandline.private.link.v1',deviceKey='grandline.friends.device.v1';
+  const random=n=>Array.from(crypto.getRandomValues(new Uint8Array(n)),v=>v.toString(16).padStart(2,'0')).join('');
+  let solo=null,enabled=false,current=null,owner=null,devices=0,device,live=null,loading=false,issue='';
+  function notice(message){
+    const target=$('#syncMessage')||$('#notice');
+    target.hidden=false;target.textContent=message;
+  }
+  function ingest(data){
+    if(data&&'solo' in data)solo=data.solo;
+    if(data?.unchanged){live=data.seat;devices=data.devices;return;}
+    if(!data?.profile||current&&owner===data.owner&&current.revision>data.profile.revision)return;
+    current=data.profile;owner=data.owner;devices=data.devices;live=data.seat;
+    document.dispatchEvent(new Event('captainsync'));
+  }
+  async function request(op,props={}){
+    const controller=new AbortController();
+    const timeout=setTimeout(()=>controller.abort(),12000);
+    try{
+      const res=await fetch('/profile',{method:'POST',headers:{'Content-Type':'application/json'},
+        signal:controller.signal,body:JSON.stringify({op,device,...props})});
+      const data=await res.json();
+      if(!res.ok){
+        const error=Error(data.error||'Host unavailable');
+        error.refused=res.status===400;
+        throw error;
+      }
+      ingest(data);
+      return data;
+    }finally{clearTimeout(timeout);}
+  }
+  function outbox(){return 'grandline.pending.'+owner+'.';}
+  async function deliver(id,command){
+    try{
+      const result=await request(command.op,command.data);
+      localStorage.removeItem(id);
+      if(result.conflict)notice('Another device edited this deck. Both copies were kept.');
+      return result;
+    }catch(error){
+      if(error.refused){
+        localStorage.removeItem(id);
+        notice(error.message);
+      }else notice('Host unavailable. Change saved on this device for retry.');
+      throw error;
+    }
+  }
+  async function refresh(){
+    if(!enabled||!device)return;
+    if(loading)return loading;
+    loading=fetchChanges();
+    try{await loading;}finally{loading=false;}
+  }
+  async function fetchChanges(){
+    try{
+      try{await request('read',{revision:current?.revision,owner});}
+      catch(error){
+        if(error.refused){
+          localStorage.removeItem(linked);sessionStorage.removeItem('grandline.room');
+          device=null;
+          if(current){current=null;location.reload();return;}
+        }
+        throw error;
+      }
+      const ids=Object.keys(localStorage).filter(k=>k.startsWith(outbox())).sort();
+      for(const id of ids){
+        const cmd=JSON.parse(localStorage.getItem(id));
+        if(cmd)await deliver(id,cmd);
+      }
+      issue='';
+    }catch(error){
+      issue=error.refused?error.message:'Host unavailable. Reconnect to sync.';
+      notice(issue);
+    }
+  }
+  async function boot(catalog){
+    enabled=!!catalog.privateHost;
+    if(!enabled)return;
+    try{device=localStorage.getItem(linked);}catch{return;}
+    await refresh();
+    catalog.guest=!current;
+  }
+  async function change(op,data){
+    const nonce=random(16),id=outbox()+Date.now()+'.'+nonce;
+    const command={op,data:{...data,nonce}};
+    try{localStorage.setItem(id,JSON.stringify(command));}
+    catch{notice('Unable to save the change on this device. Check browser storage.');throw Error('Storage unavailable');}
+    return deliver(id,command);
+  }
+  const matches=()=>current.results.slice(-100).reverse().map(r=>({...r,settings:{mode:r.mode,level:r.human?'human':'fast'}}));
+  function voyage(){
+    const receipts=Object.fromEntries(current.results.map(r=>[r.token,{
+      mode:r.mode,won:r.result.winner===r.seat,draw:r.result.draw,kind:r.mode==='draft'?'draft':r.mode.endsWith('_ranked')?'deck':null,
+      before:r.before,after:r.after,completed:r.finished,opponent:r.human?r.name:null,face:r.face,you:r.you,turn:r.turn,
+      conceded:r.result.reason==='concession'}]));
+    return {receipts,deck:current.rank,draft:current.draftRank||0,swap:current.swap};
+  }
+  function recoverSeat(){
+    if(!live)return;
+    sessionStorage.setItem('grandline.room',JSON.stringify({code:live.code,key:live.key}));
+    location.hash=live.started?'duel':'lobby';location.reload();
+  }
+  function open(state){
+    const body=current?
+      '<p>Connected as <b>'+esc(current.captain.name)+'</b> · '+devices+' device'+(devices===1?'':'s')+'</p>'+
+      (live?'<button id="resumeHost" class="gold">Resume battle</button>':'')+
+      '<button id="linkCode">Link another device</button><button id="refreshHost">Sync now</button>'+
+      '<output id="pairCode" aria-live="polite"></output>'+
+      '<details><summary>Manage devices &amp; data</summary>'+(solo?'<button id="endSolo">Discard solo game</button>':'')+'<button id="profileExport">Export synced data</button><button id="recoveryKey">Make recovery key</button><button id="revokeDevices">Disconnect other devices</button>'+
+      '<button id="deleteProfile">Delete host profile</button></details>':
+      '<p>Keep your captain, decks and collection on this private host. New multiplayer results and rewards follow you. Local history and rank stay here.</p>'+
+      '<button class="gold" id="enableHost">Use this captain</button><form id="pairDevice"><label>Already linked elsewhere?<input id="pairInput" aria-label="Device code" required pattern="[a-fA-F0-9]{16}" maxlength="16" placeholder="16-character device code" autocomplete="off"></label><button>Link device</button></form>'+
+      '<details><summary>Lost your devices?</summary><form id="recover"><input aria-label="Recovery key" type="password" autocomplete="off" maxlength="48" required placeholder="Recovery key"><button>Recover captain</button></form></details>';
+    show('<div class="hostPanel"><small>Private host</small><h2 id="title">Captain sync</h2>'+body+
+      '<p role="status" id="syncMessage">'+esc(issue||'Your original local library stays on this device.')+'</p></div>');
+    async function connect(op,data){
+      if(lobby.active()){notice('Leave your table before linking.');return;}
+      try{
+        device=localStorage.getItem(deviceKey)||random(32);
+        localStorage.setItem(deviceKey,device);
+        const response=await request(op,data);
+        localStorage.setItem(linked,device);
+        if(response.seat)recoverSeat();else location.reload();
+      }catch(error){notice(error.message);}
+    }
+    if(!current){
+      $('#enableHost').onclick=()=>{
+        const {name,face,owned,xp,packs,sky,sleeve,mat}=state;
+        connect('enable',{captain:{name,face,owned,xp,packs,sky,sleeve,mat},
+          decks:decks.saved().map(({id,name,deck})=>({id,name,deck}))});
+      };
+      $('#recover').onsubmit=e=>{
+        e.preventDefault();
+        if(confirm('Recover this captain and disconnect all previous devices?'))connect('recover',{code:e.currentTarget.querySelector('input').value});
+      };
+      $('#pairDevice').onsubmit=e=>{e.preventDefault();connect('link',{code:$('#pairInput').value});};
+      return;
+    }
+    if(live)$('#resumeHost').onclick=recoverSeat;
+    if(solo)$('#endSolo').onclick=async()=>{
+      if(!confirm('Discard the synced solo match for every linked device?'))return;
+      const response=await fetch('/table',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({op:'discard',token:solo.token,profileDevice:device})});
+      if(response.ok)location.reload();else notice('The match changed. Refresh before discarding.');
+    };
+    $('#linkCode').onclick=async()=>{
+      try{
+        const {code}=await request('pair');
+        const output=$('#pairCode');
+        if(!output)return;
+        output.textContent=code;
+        notice('Use once within two minutes. Share only with your own device.');
+        setTimeout(()=>{if(output.textContent===code)output.textContent='Expired';},120000);
+      }catch(error){notice(error.message);}
+    };
+    $('#refreshHost').onclick=async()=>{await refresh();if(!issue)location.reload();};
+    $('#profileExport').onclick=()=>{
+      const {name,face,sky,mat,sleeve,owned,xp,packs}=current.captain;
+      const contents={format:'grandline-library',version:1,name,face,sky,mat,sleeve,owned,
+        lists:Object.values(current.decks).map(({name,deck})=>({name,deck})),
+        progress:{xp,packs,rank:current.rank,draftRank:current.draftRank||0},
+        games:current.results.map(({mode,turn,finished,you,opponent,result,seat})=>({mode,turn,finished,you,opponent,result,seat}))};
+      const link=document.createElement('a');
+      link.href=URL.createObjectURL(new Blob([JSON.stringify(contents,null,2)],{type:'application/json'}));
+      link.download='grandline-captain.json';
+      link.click();setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+    };
+    $('#recoveryKey').onclick=async()=>{
+      if(!confirm('Replace any previous recovery key? Keep the new key somewhere private.'))return;
+      try{
+        const {code}=await request('recovery-key');
+        if(!$('#pairCode'))return;
+        $('#pairCode').textContent=code;
+        notice('Save this one-use key now. It disappears when you close this panel.');
+      }catch(error){notice(error.message);}
+    };
+    $('#revokeDevices').onclick=async()=>{
+      if(!confirm('Disconnect other devices and invalidate outstanding pairing and recovery keys?'))return;
+      try{await request('revoke');open(state);}catch(error){notice(error.message);}
+    };
+    $('#deleteProfile').onclick=async()=>{
+      if(!confirm('Delete this captain, synced decks, results and friendships from the host? Local copies and existing backups remain.'))return;
+      try{
+        await request('delete',{confirm:owner});
+        localStorage.removeItem(linked);
+        for(const id of Object.keys(localStorage))if(id.startsWith(outbox()))localStorage.removeItem(id);
+        location.reload();
+      }catch(error){notice(error.message);}
+    };
+  }
+  window.addEventListener('online',()=>refresh());
+  window.addEventListener('focus',()=>{if(!dialog.open&&!decks.dirty())refresh();});
+  return {boot,open,refresh,change,ingest,matches,voyage,notice,
+    get profile(){return current;},get device(){return enabled?device:null;},get live(){return live;},get solo(){return solo;}};
+})();

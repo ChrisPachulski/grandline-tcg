@@ -298,3 +298,97 @@ body[data-sleeve="2"] .hand .card img{box-shadow:0 0 0 2px #aa8fff}
  .mat .board{gap:5px}
  .hand .card{height:91%}
 }
+.friendBook{margin:18px 0;padding:20px;background:linear-gradient(130deg,#12394ded,#071b2af7);border:1px solid #d9bd835c;border-radius:8px}
+.friendTop,.friendTools,#friendList article,#friendRequest{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.friendTop,.friendTools{justify-content:space-between;margin-bottom:10px}
+.friendTop span,#friendList small,.friendBook p{color:var(--muted);font-size:14px}
+.friendTop h2{margin:0;font:24px Logbook;color:var(--gold)}
+#friendList article{border-top:1px solid #ffffff2b;padding:12px 0}
+#friendList article div{flex:1}
+#friendList small{display:block;letter-spacing:0;text-transform:none}
+#friendTag{display:block;user-select:all;color:var(--gold);font:18px monospace}
+#friendRequest input{font-size:16px;padding:9px;width:200px}
+#socialStatus:empty{display:none}
+#app .friendShortcut{display:block;color:var(--gold);margin:10px auto}
+.friendBook [hidden],.invite[hidden]{display:none!important}
+.friendBook button:focus-visible,#roomDeck:focus-visible,.friendBook input:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
+@media(orientation:landscape) and (max-height:500px){
+ .friendBook{padding:12px}.friendBook button{font-size:14px;min-height:36px;padding:6px 10px}
+ .friendTop h2{font-size:19px}.friendTop span,#friendList small{font-size:12px}
+}
+.friendArea{min-width:0}
+.friendArea [hidden]{display:none!important}
+.friendArea .friendBook{display:block;border:0;background:none;padding:0;margin:0}
+.friendTabs{margin-bottom:12px;width:fit-content}
+.friendTabs button{background:transparent;border:0;font-size:15px;color:var(--muted)}
+.friendTabs button[aria-pressed=true]{background:#efd297;color:#102736}
+.friendArea .friendTop h2{display:none}
+.friendArea .friendTop span{font-size:13px}
+#friendRequest{flex:1;justify-content:end}
+#friendRequest input{min-width:100px;max-width:205px;flex:1}
+.friendArea .friendTools{gap:8px}
+#friendList button[data-social=play],#friendList button[data-social=accept]{color:#132838;background:var(--gold)}
+@media(orientation:landscape) and (max-height:500px){
+ .friendArea .friendTop,.friendArea #socialStatus:empty{display:none}
+ .friendArea #friendRequest input{font-size:13px;padding:6px;width:100px}
+ .friendArea #friendTag{font-size:13px}
+ .friendArea button{min-height:32px;padding:5px 8px!important;font-size:13px}
+ #friendList article{padding:7px 0;gap:5px}
+ #friendList small{font-size:11px}
+ .friendTabs{margin:0 0 6px}
+ .roomPanel:has(.friendArea){grid-template-columns:minmax(0,1fr) minmax(0,1.65fr);gap:14px;margin-top:8px}
+}
+
+#transfer{margin-top:10px;border:1px solid #efc77f70;padding:7px 12px}
+#importLibrary{display:block;max-width:100%;margin-block:12px}
+#transferMessage{overflow-wrap:anywhere}
+@media(prefers-reduced-motion:reduce){.friendBook *,.bountyBoard *{animation:none!important;transition:none!important}}
+@media(orientation:landscape) and (max-height:500px){#transfer{font-size:13px;margin-top:4px;padding:4px 8px}}
+@media(orientation:landscape) and (max-height:360px){
+ #app .friendShortcut{font-size:14px;margin:3px 0}
+ #app .facePanel .packCTA{padding-top:4px}
+ .facePanel #faces{gap:6px;margin-block:7px}
+}
+#app a:focus-visible,body button:focus-visible,body select:focus-visible,body input:focus-visible,body summary:focus-visible{
+ outline:3px solid #f9d08b;outline-offset:2px;box-shadow:0 0 0 5px #041625
+}
+@media(prefers-reduced-motion:reduce){
+ *,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
+}
+@media(orientation:landscape) and (max-height:360px){
+ #app .passport .totals{padding:0;margin:0 0 3px}
+ #app .passport .totals>div{display:grid;gap:0}
+ #app .passport .totals strong{font-size:18px;line-height:1}
+ #app .passport .totals small{line-height:1.2}
+ #app .passport #transfer{margin-top:3px}
+}
+
+#roomStatus{overflow-wrap:anywhere}
+.profileTools{display:flex;flex-wrap:wrap;gap:8px;align-items:baseline}
+#hostSync{font-size:14px;color:var(--gold);border-color:#edcc8877;padding:7px 12px}
+.hostPanel{min-width:min(440px,74vw);display:grid;gap:12px}
+.hostPanel p{margin:0;line-height:1.35}
+.hostPanel small,.hostPanel summary{color:var(--gold)}
+.hostPanel button{min-height:40px}
+.hostPanel summary{cursor:pointer;margin-bottom:12px}
+.hostPanel details button{margin:3px}
+#pairDevice{display:flex;align-items:end;gap:8px}
+#pairDevice label{min-width:0;flex:1}
+#pairInput{display:block;font:16px monospace;min-width:0;width:100%;padding:10px;margin-top:7px;text-transform:uppercase}
+#pairCode{user-select:all;letter-spacing:.12em;text-align:center;font:22px monospace;color:var(--gold)}
+#pairCode:empty{display:none}
+#syncMessage{font-size:14px;color:var(--muted)}
+.hostStats{grid-column:1/-1;display:flex;gap:14px;align-items:center;flex-wrap:wrap;padding-top:8px;border-top:1px solid #ffde9333}
+.hostStats b{color:var(--gold)}
+@media(orientation:landscape) and (max-height:420px){
+ .hostPanel{gap:7px;max-width:70vw;font-size:14px}
+ .hostPanel>small{display:none}
+ .hostPanel h2{font-size:22px;margin:0}
+ .hostPanel button,#hostSync,#transfer{padding:5px 9px;font-size:13px;min-height:30px}
+ .hostStats{gap:8px;font-size:13px}
+ #pairInput{padding:5px}
+}
+
+#pairCode{overflow-wrap:anywhere;max-width:min(440px,70vw)}
+#recover input{min-width:0;max-width:100%;font-size:16px}
+.hostPanel details[open]{padding-block:8px}

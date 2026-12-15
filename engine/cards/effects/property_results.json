@@ -14188,5 +14188,149 @@
   "tests": 9,
   "failed": [],
   "text_hash": "4690958d91b0"
+ },
+ "P-162": {
+  "failed": [],
+  "pass": true,
+  "tests": 2,
+  "text_hash": "b5eb2de15b4b"
+ },
+ "ST37-002": {
+  "failed": [],
+  "pass": true,
+  "tests": 2,
+  "text_hash": "c6c060aab982"
+ },
+ "ST37-003": {
+  "failed": [],
+  "pass": true,
+  "tests": 1,
+  "text_hash": "cd7639ba8e46"
+ },
+ "ST37-005": {
+  "failed": [],
+  "pass": true,
+  "tests": 1,
+  "text_hash": "35374bfbee56"
+ },
+ "ST37-006": {
+  "failed": [],
+  "pass": true,
+  "tests": 2,
+  "text_hash": "5ec18a6ac60f"
+ },
+ "ST37-007": {
+  "failed": [],
+  "pass": true,
+  "tests": 2,
+  "text_hash": "781e761974b1"
+ },
+ "ST37-008": {
+  "failed": [],
+  "pass": true,
+  "tests": 1,
+  "text_hash": "11f5be7d039b"
+ },
+ "ST37-009": {
+  "failed": [],
+  "pass": true,
+  "tests": 1,
+  "text_hash": "368b526b976c"
+ },
+ "ST37-010": {
+  "failed": [],
+  "pass": true,
+  "tests": 2,
+  "text_hash": "0e37a32b75c4"
+ },
+ "ST37-013": {
+  "failed": [],
+  "pass": true,
+  "tests": 2,
+  "text_hash": "1a56e61894dc"
+ },
+ "ST37-016": {
+  "failed": [],
+  "pass": true,
+  "tests": 2,
+  "text_hash": "4a70e7d1bf4d"
+ },
+ "ST38-001": {
+  "failed": [],
+  "pass": true,
+  "tests": 2,
+  "text_hash": "78ff588d5b8e"
+ },
+ "ST38-004": {
+  "failed": [],
+  "pass": true,
+  "tests": 1,
+  "text_hash": "398e555a9527"
+ },
+ "ST38-005": {
+  "failed": [],
+  "pass": true,
+  "tests": 2,
+  "text_hash": "0d6c7ba9d80c"
+ },
+ "ST38-006": {
+  "failed": [],
+  "pass": true,
+  "tests": 1,
+  "text_hash": "97e8347e108e"
+ },
+ "ST38-007": {
+  "failed": [],
+  "pass": true,
+  "tests": 2,
+  "text_hash": "674953bf13a2"
+ },
+ "ST38-008": {
+  "failed": [],
+  "pass": true,
+  "tests": 1,
+  "text_hash": "67626e2de3ca"
+ },
+ "ST38-009": {
+  "failed": [],
+  "pass": true,
+  "tests": 1,
+  "text_hash": "403fdba91932"
+ },
+ "ST38-010": {
+  "failed": [],
+  "pass": true,
+  "tests": 1,
+  "text_hash": "6a2d44da0373"
+ },
+ "ST38-011": {
+  "failed": [],
+  "pass": true,
+  "tests": 2,
+  "text_hash": "111dd73980e2"
+ },
+ "ST38-012": {
+  "failed": [],
+  "pass": true,
+  "tests": 1,
+  "text_hash": "8f1698b71242"
+ },
+ "ST38-013": {
+  "failed": [],
+  "pass": true,
+  "tests": 2,
+  "text_hash": "5bba23c2584f"
+ },
+ "ST38-016": {
+  "failed": [],
+  "pass": true,
+  "tests": 2,
+  "text_hash": "71eb374d4d2c"
+ },
+ "ST38-017": {
+  "failed": [],
+  "pass": true,
+  "tests": 2,
+  "text_hash": "d382bafc362f"
  }
 }

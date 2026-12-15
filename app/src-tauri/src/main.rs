@@ -93,7 +93,11 @@ fn env_or(name: &str, fallback: PathBuf) -> String {
 // Defaults built from the home folder; the saved file overrides them, the environment overrides both.
 fn load_settings(home: &Path, path: &Path) -> Settings {
     let project = home.join("grandline-game");
-    // The first interpreter that exists: the engine needs Python 3.10 or newer, which the system one is not.
+    // A nested release checkout and the original prototype can coexist. Prefer the
+    // release engine while retaining support for a checkout directly in project.
+    let release = project.join("release/engine/serve.py");
+    let engine = if release.is_file() { release } else { project.join("engine/serve.py") };
+    // The first interpreter that exists. The project targets Python 3.11 or newer.
     let pythons = [
         home.join("anaconda3").join("bin").join("python3"),
         PathBuf::from("/opt/homebrew/bin/python3"),
@@ -102,7 +106,7 @@ fn load_settings(home: &Path, path: &Path) -> Settings {
     let python = pythons.iter().find(|p| p.exists()).unwrap_or(&pythons[0]);
     let mut s = Settings {
         python: python.to_string_lossy().into_owned(),
-        engine: project.join("engine").join("serve.py").to_string_lossy().into_owned(),
+        engine: engine.to_string_lossy().into_owned(),
         cards: project.join("assets").join("cards").to_string_lossy().into_owned(),
         editable: true,
     };
@@ -133,7 +137,7 @@ fn spawn_engine(shell: &Shell, engine: &mut Engine) -> Result<(), String> {
     rotate_log(&shell.log_path);
     let log = File::create(&shell.log_path).map_err(|e| e.to_string())?;
     let mut cmd = Command::new(&settings.python);
-    cmd.arg(&settings.engine)
+    cmd.arg("-B").arg(&settings.engine)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::from(log));
@@ -510,7 +514,17 @@ fn main() {
             let home = app.path().home_dir()?;
             let settings_path = app.path().app_config_dir()?.join("settings.json");
             let log_path = app.path().app_log_dir()?.join("engine.log");
-            let settings = load_settings(&home, &settings_path);
+            let mut settings = load_settings(&home, &settings_path);
+            let resources = app.path().resource_dir()?;
+            let runtime = resources.join("runtime/bin/python3.11");
+            let engine = resources.join("engine/serve.py");
+            if runtime.is_file() && std::env::var_os("GRANDLINE_PYTHON").is_none() {
+                settings.python = runtime.to_string_lossy().into_owned();
+            }
+            if engine.is_file() && std::env::var_os("GRANDLINE_ENGINE").is_none()
+                && (!settings_path.exists() || !Path::new(&settings.engine).is_file()) {
+                settings.engine = engine.to_string_lossy().into_owned();
+            }
             app.manage(Desktop { child: Mutex::new(None) });
             app.manage(Shell {
                 engine: Mutex::new(Engine::default()),
@@ -598,9 +612,17 @@ mod tests {
     fn load_settings_reads_saved_file_and_falls_back_cleanly() {
         let dir = temp_dir("settings");
         let saved_path = dir.join("settings.json");
+        let project = dir.join("grandline-game");
+        let original = project.join("engine/serve.py");
+        let release = project.join("release/engine/serve.py");
+        std::fs::create_dir_all(original.parent().unwrap()).unwrap();
+        std::fs::write(&original, "").unwrap();
+        assert_eq!(Path::new(&load_settings(&dir, &saved_path).engine), original);
+        std::fs::create_dir_all(release.parent().unwrap()).unwrap();
+        std::fs::write(&release, "").unwrap();
         let default_s = load_settings(&dir, &saved_path);
         assert!(default_s.editable);
-        assert!(default_s.engine.ends_with("serve.py"));
+        assert_eq!(Path::new(&default_s.engine), release);
 
         let custom = Settings {
             python: "/custom/python3".into(),

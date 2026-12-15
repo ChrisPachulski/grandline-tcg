@@ -1,0 +1,1417 @@
+[
+ {
+  "number": "ST37-001",
+  "name": "Monkey.D.Luffy",
+  "text_hash": "89dcf4a8b49f",
+  "status": "agent",
+  "abilities": [
+   {
+    "kind": "rule",
+    "zone": "any",
+    "rule": [
+     {
+      "op": "deck_rule",
+      "only": {
+       "types": [
+        "Alabasta"
+       ]
+      }
+     }
+    ],
+    "id": "ST37-001#1",
+    "source": "effect",
+    "line": 0
+   },
+   {
+    "kind": "auto",
+    "timing": "when_attacking",
+    "steps": [
+     {
+      "op": "draw",
+      "n": 2
+     },
+     {
+      "op": "delayed",
+      "at": "end_of_this_turn",
+      "seq": "then",
+      "steps": [
+       {
+        "op": "discard",
+        "side": "you",
+        "until_count": 7
+       }
+      ]
+     }
+    ],
+    "id": "ST37-001#2",
+    "source": "effect",
+    "line": 1
+   }
+  ],
+  "tests": [
+   {
+    "name": "draw_on_attack",
+    "setup": {
+     "turn": 3,
+     "active": 1,
+     "phase": "main",
+     "players": {
+      "1": {
+       "leader": "ST37-001",
+       "deck_filler": 8,
+       "life": [
+        "OP01-010"
+       ]
+      },
+      "2": {
+       "leader": "ST02-001",
+       "deck_filler": 8,
+       "life": [
+        "ST01-004"
+       ]
+      }
+     }
+    },
+    "act": [
+     {
+      "seat": 1,
+      "do": "attack",
+      "card": "ST37-001",
+      "target": "ST02-001"
+     }
+    ],
+    "expect": [
+     {
+      "in": "1.hand",
+      "count": 2
+     }
+    ]
+   },
+   {
+    "name": "discard_only_excess_at_end",
+    "setup": {
+     "turn": 3,
+     "active": 1,
+     "phase": "main",
+     "players": {
+      "1": {
+       "leader": "ST37-001",
+       "deck_filler": 8,
+       "life": [
+        "OP01-010"
+       ],
+       "hand": [
+        "ST37-004",
+        "ST37-004",
+        "ST37-004",
+        "ST37-004",
+        "ST37-004",
+        "ST37-004"
+       ],
+       "deck": [
+        "ST37-008",
+        "ST37-009"
+       ]
+      },
+      "2": {
+       "leader": "ST02-001",
+       "deck_filler": 8,
+       "life": [
+        "ST01-004"
+       ]
+      }
+     }
+    },
+    "act": [
+     {
+      "seat": 1,
+      "do": "attack",
+      "card": "ST37-001",
+      "target": "ST02-001"
+     },
+     {
+      "seat": 2,
+      "do": "no_counter"
+     },
+     {
+      "seat": 1,
+      "do": "end_turn"
+     },
+     {
+      "seat": 1,
+      "do": "choose",
+      "pick": [
+       "ST37-008"
+      ]
+     }
+    ],
+    "expect": [
+     {
+      "in": "1.hand",
+      "count": 7
+     },
+     {
+      "in": "1.trash",
+      "has": [
+       "ST37-008"
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "number": "ST37-012",
+  "name": "Chaka & Pell",
+  "text_hash": "c4575a09ce9f",
+  "status": "agent",
+  "abilities": [
+   {
+    "kind": "keyword",
+    "keyword": "Rush",
+    "id": "ST37-012#1",
+    "source": "effect",
+    "line": 0
+   },
+   {
+    "kind": "auto",
+    "timing": "on_opponent_attack",
+    "once_per_turn": true,
+    "cost": [
+     {
+      "op": "discard",
+      "side": "you",
+      "n": 1
+     }
+    ],
+    "steps": [
+     {
+      "op": "if",
+      "cond": [
+       {
+        "op": "leader",
+        "types": [
+         "Alabasta"
+        ]
+       }
+      ],
+      "then": [
+       {
+        "op": "redirect_attack",
+        "target": {
+         "ref": "self"
+        }
+       }
+      ]
+     }
+    ],
+    "id": "ST37-012#2",
+    "source": "effect",
+    "line": 1
+   }
+  ],
+  "tests": [
+   {
+    "name": "rush_attack",
+    "setup": {
+     "turn": 3,
+     "active": 1,
+     "phase": "main",
+     "players": {
+      "1": {
+       "leader": "ST37-001",
+       "deck_filler": 8,
+       "life": [
+        "OP01-010"
+       ],
+       "characters": [
+        {
+         "num": "ST37-012",
+         "played_this_turn": true
+        }
+       ]
+      },
+      "2": {
+       "leader": "ST02-001",
+       "deck_filler": 8,
+       "life": [
+        "ST01-004"
+       ]
+      }
+     }
+    },
+    "act": [
+     {
+      "seat": 1,
+      "do": "attack",
+      "card": "ST37-012",
+      "target": "ST02-001"
+     },
+     {
+      "seat": 2,
+      "do": "no_counter"
+     }
+    ],
+    "expect": [
+     {
+      "in": "2.life",
+      "count": 0
+     }
+    ]
+   },
+   {
+    "name": "redirect_after_discard",
+    "setup": {
+     "turn": 3,
+     "active": 2,
+     "phase": "main",
+     "players": {
+      "1": {
+       "leader": "ST37-001",
+       "deck_filler": 8,
+       "life": [
+        "OP01-010"
+       ],
+       "characters": [
+        "ST37-012"
+       ],
+       "hand": [
+        "OP01-010"
+       ]
+      },
+      "2": {
+       "leader": "ST02-001",
+       "deck_filler": 8,
+       "life": [
+        "ST01-004"
+       ],
+       "characters": [
+        "OP01-120"
+       ]
+      }
+     }
+    },
+    "act": [
+     {
+      "seat": 2,
+      "do": "attack",
+      "card": "OP01-120",
+      "target": "ST37-001"
+     },
+     {
+      "seat": 1,
+      "do": "answer"
+     },
+     {
+      "seat": 1,
+      "do": "no_counter"
+     }
+    ],
+    "expect": [
+     {
+      "in": "1.life",
+      "count": 1
+     },
+     {
+      "in": "1.trash",
+      "has": [
+       "ST37-012",
+       "OP01-010"
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "number": "ST37-014",
+  "name": "Eyelashes",
+  "text_hash": "a883b73f7e87",
+  "status": "agent",
+  "abilities": [
+   {
+    "kind": "permanent",
+    "conditions": [
+     {
+      "op": "only",
+      "side": "you",
+      "filter": {
+       "types": [
+        "Alabasta"
+       ]
+      }
+     }
+    ],
+    "modifiers": [
+     {
+      "op": "keyword",
+      "keyword": "Blocker",
+      "target": {
+       "ref": "self"
+      }
+     }
+    ],
+    "id": "ST37-014#1",
+    "source": "effect",
+    "line": 0
+   }
+  ],
+  "tests": [
+   {
+    "name": "block_when_only_alabasta",
+    "setup": {
+     "turn": 3,
+     "active": 2,
+     "phase": "main",
+     "players": {
+      "1": {
+       "leader": "ST37-001",
+       "deck_filler": 8,
+       "life": [
+        "OP01-010"
+       ],
+       "characters": [
+        "ST37-014"
+       ]
+      },
+      "2": {
+       "leader": "ST02-001",
+       "deck_filler": 8,
+       "life": [
+        "ST01-004"
+       ]
+      }
+     }
+    },
+    "act": [
+     {
+      "seat": 2,
+      "do": "attack",
+      "card": "ST02-001",
+      "target": "ST37-001"
+     }
+    ],
+    "expect": [
+     {
+      "keyword": "ST37-014",
+      "eq": "Blocker"
+     },
+     {
+      "offered": [
+       "ST37-014"
+      ]
+     }
+    ]
+   },
+   {
+    "name": "mixed_board_cannot_block",
+    "setup": {
+     "turn": 3,
+     "active": 2,
+     "phase": "main",
+     "players": {
+      "1": {
+       "leader": "ST37-001",
+       "deck_filler": 8,
+       "life": [
+        "OP01-010"
+       ],
+       "characters": [
+        "ST37-014",
+        "OP01-010"
+       ]
+      },
+      "2": {
+       "leader": "ST02-001",
+       "deck_filler": 8,
+       "life": [
+        "ST01-004"
+       ]
+      }
+     }
+    },
+    "act": [
+     {
+      "seat": 2,
+      "do": "attack",
+      "card": "ST02-001",
+      "target": "ST37-001"
+     }
+    ],
+    "expect": [
+     {
+      "not_offered": [
+       "ST37-014"
+      ]
+     },
+     {
+      "in": "1.life",
+      "count": 0
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "number": "ST37-015",
+  "name": "You're the One Who's a Minnow!!!",
+  "text_hash": "b229e50882eb",
+  "status": "agent",
+  "abilities": [
+   {
+    "kind": "counter",
+    "steps": [
+     {
+      "op": "if",
+      "cond": [
+       {
+        "op": "only",
+        "side": "you",
+        "filter": {
+         "types": [
+          "Alabasta"
+         ]
+        }
+       }
+      ],
+      "then": [
+       {
+        "op": "power",
+        "target": {
+         "up_to": 1,
+         "cat": [
+          "leader",
+          "character"
+         ],
+         "side": "you"
+        },
+        "amount": 4000,
+        "until": "this_battle"
+       }
+      ]
+     }
+    ],
+    "id": "ST37-015#1",
+    "source": "effect",
+    "line": 0
+   },
+   {
+    "kind": "trigger",
+    "steps": [
+     {
+      "op": "trash",
+      "target": {
+       "up_to": 1,
+       "cat": [
+        "character"
+       ],
+       "side": "opponent",
+       "power": [
+        "<=",
+        5000
+       ]
+      }
+     }
+    ],
+    "id": "ST37-015#2",
+    "source": "trigger",
+    "line": 0
+   }
+  ],
+  "tests": [
+   {
+    "name": "protect_leader",
+    "setup": {
+     "turn": 3,
+     "active": 2,
+     "phase": "main",
+     "players": {
+      "1": {
+       "leader": "ST37-001",
+       "deck_filler": 8,
+       "life": [
+        "OP01-010"
+       ],
+       "hand": [
+        "ST37-015"
+       ],
+       "don": {
+        "active": 8
+       },
+       "characters": [
+        "ST37-004"
+       ]
+      },
+      "2": {
+       "leader": "ST02-001",
+       "deck_filler": 8,
+       "life": [
+        "ST01-004"
+       ]
+      }
+     }
+    },
+    "act": [
+     {
+      "seat": 2,
+      "do": "attack",
+      "card": "ST02-001",
+      "target": "ST37-001"
+     },
+     {
+      "seat": 1,
+      "do": "counter",
+      "card": "ST37-015"
+     },
+     {
+      "seat": 1,
+      "do": "choose",
+      "pick": [
+       "ST37-001"
+      ]
+     },
+     {
+      "seat": 1,
+      "do": "no_counter"
+     }
+    ],
+    "expect": [
+     {
+      "in": "1.life",
+      "count": 1
+     }
+    ]
+   },
+   {
+    "name": "life_trigger",
+    "setup": {
+     "turn": 3,
+     "active": 2,
+     "phase": "main",
+     "players": {
+      "1": {
+       "leader": "ST37-001",
+       "deck_filler": 8,
+       "life": [
+        "ST37-015"
+       ]
+      },
+      "2": {
+       "leader": "ST02-001",
+       "deck_filler": 8,
+       "life": [
+        "ST01-004"
+       ],
+       "characters": [
+        "ST01-013"
+       ]
+      }
+     }
+    },
+    "act": [
+     {
+      "seat": 2,
+      "do": "attack",
+      "card": "ST02-001",
+      "target": "ST37-001"
+     },
+     {
+      "seat": 1,
+      "do": "no_counter"
+     },
+     {
+      "seat": 1,
+      "do": "trigger"
+     },
+     {
+      "seat": 1,
+      "do": "choose",
+      "pick": [
+       "ST01-013"
+      ]
+     }
+    ],
+    "expect": [
+     {
+      "in": "2.trash",
+      "has": [
+       "ST01-013"
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "number": "ST37-017",
+  "name": "I'm Gonna Defeat You!!!",
+  "text_hash": "d1a59d0788e0",
+  "status": "agent",
+  "abilities": [
+   {
+    "kind": "main",
+    "steps": [
+     {
+      "op": "if",
+      "cond": [
+       {
+        "op": "only",
+        "side": "you",
+        "filter": {
+         "types": [
+          "Alabasta"
+         ]
+        }
+       }
+      ],
+      "then": [
+       {
+        "op": "trash",
+        "target": {
+         "up_to": 1,
+         "cat": [
+          "character"
+         ],
+         "side": "opponent",
+         "base_power": [
+          "<=",
+          10000
+         ]
+        }
+       }
+      ]
+     }
+    ],
+    "id": "ST37-017#1",
+    "source": "effect",
+    "line": 0
+   },
+   {
+    "kind": "trigger",
+    "steps": [
+     {
+      "op": "power",
+      "target": {
+       "up_to": 1,
+       "cat": [
+        "leader",
+        "character"
+       ],
+       "side": "opponent"
+      },
+      "amount": -3000,
+      "until": "this_turn"
+     }
+    ],
+    "id": "ST37-017#2",
+    "source": "trigger",
+    "line": 0
+   }
+  ],
+  "tests": [
+   {
+    "name": "trash_ten_thousand",
+    "setup": {
+     "turn": 3,
+     "active": 1,
+     "phase": "main",
+     "players": {
+      "1": {
+       "leader": "ST37-001",
+       "deck_filler": 8,
+       "life": [
+        "OP01-010"
+       ],
+       "hand": [
+        "ST37-017"
+       ],
+       "don": {
+        "active": 8
+       },
+       "characters": [
+        "ST37-004"
+       ]
+      },
+      "2": {
+       "leader": "ST02-001",
+       "deck_filler": 8,
+       "life": [
+        "ST01-004"
+       ],
+       "characters": [
+        "OP01-120",
+        "OP01-094"
+       ]
+      }
+     }
+    },
+    "act": [
+     {
+      "seat": 1,
+      "do": "play",
+      "card": "ST37-017"
+     },
+     {
+      "seat": 1,
+      "do": "choose",
+      "pick": [
+       "OP01-120"
+      ]
+     }
+    ],
+    "expect": [
+     {
+      "in": "2.trash",
+      "has": [
+       "OP01-120"
+      ]
+     },
+     {
+      "in": "2.characters",
+      "has": [
+       "OP01-094"
+      ]
+     }
+    ]
+   },
+   {
+    "name": "off_type_blocks_removal",
+    "setup": {
+     "turn": 3,
+     "active": 1,
+     "phase": "main",
+     "players": {
+      "1": {
+       "leader": "ST37-001",
+       "deck_filler": 8,
+       "life": [
+        "OP01-010"
+       ],
+       "hand": [
+        "ST37-017"
+       ],
+       "don": {
+        "active": 8
+       },
+       "characters": [
+        "OP01-010"
+       ]
+      },
+      "2": {
+       "leader": "ST02-001",
+       "deck_filler": 8,
+       "life": [
+        "ST01-004"
+       ],
+       "characters": [
+        "ST01-013"
+       ]
+      }
+     }
+    },
+    "act": [
+     {
+      "seat": 1,
+      "do": "play",
+      "card": "ST37-017"
+     }
+    ],
+    "expect": [
+     {
+      "in": "2.characters",
+      "has": [
+       "ST01-013"
+      ]
+     },
+     {
+      "pending": {
+       "kind": "main"
+      }
+     }
+    ]
+   },
+   {
+    "name": "life_trigger",
+    "setup": {
+     "turn": 3,
+     "active": 2,
+     "phase": "main",
+     "players": {
+      "1": {
+       "leader": "ST37-001",
+       "deck_filler": 8,
+       "life": [
+        "ST37-017"
+       ]
+      },
+      "2": {
+       "leader": "ST02-001",
+       "deck_filler": 8,
+       "life": [
+        "ST01-004"
+       ],
+       "characters": [
+        "ST01-013"
+       ]
+      }
+     }
+    },
+    "act": [
+     {
+      "seat": 2,
+      "do": "attack",
+      "card": "ST02-001",
+      "target": "ST37-001"
+     },
+     {
+      "seat": 1,
+      "do": "no_counter"
+     },
+     {
+      "seat": 1,
+      "do": "trigger"
+     },
+     {
+      "seat": 1,
+      "do": "choose",
+      "pick": [
+       "ST01-013"
+      ]
+     }
+    ],
+    "expect": [
+     {
+      "power": "ST01-013",
+      "eq": 2000
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "number": "ST38-003",
+  "name": "Ms. All Sunday",
+  "text_hash": "709530fa2279",
+  "status": "agent",
+  "abilities": [
+   {
+    "kind": "auto",
+    "timing": "on_play",
+    "steps": [
+     {
+      "op": "discard",
+      "side": "opponent",
+      "n": 1
+     }
+    ],
+    "id": "ST38-003#1",
+    "source": "effect",
+    "line": 0
+   },
+   {
+    "kind": "auto",
+    "timing": "on_ko",
+    "steps": [
+     {
+      "op": "play",
+      "from": "hand",
+      "target": {
+       "up_to": 1,
+       "cat": [
+        "character"
+       ],
+       "type_contains": [
+        "Baroque Works"
+       ],
+       "not_names": [
+        "Ms. All Sunday"
+       ],
+       "cost": [
+        "<=",
+        5
+       ]
+      }
+     },
+     {
+      "op": "power",
+      "target": {
+       "up_to": 1,
+       "cat": [
+        "character"
+       ],
+       "side": "opponent"
+      },
+      "amount": -2000,
+      "until": "this_turn",
+      "seq": "then"
+     }
+    ],
+    "id": "ST38-003#2",
+    "source": "effect",
+    "line": 1
+   }
+  ],
+  "tests": [
+   {
+    "name": "opponent_discards",
+    "setup": {
+     "turn": 3,
+     "active": 1,
+     "phase": "main",
+     "players": {
+      "1": {
+       "leader": "ST38-001",
+       "deck_filler": 8,
+       "life": [
+        "OP01-010"
+       ],
+       "hand": [
+        "ST38-003"
+       ],
+       "don": {
+        "active": 8
+       },
+       "characters": []
+      },
+      "2": {
+       "leader": "ST02-001",
+       "deck_filler": 8,
+       "life": [
+        "ST01-004"
+       ],
+       "hand": [
+        "ST01-004",
+        "OP01-010"
+       ]
+      }
+     }
+    },
+    "act": [
+     {
+      "seat": 1,
+      "do": "play",
+      "card": "ST38-003"
+     },
+     {
+      "seat": 2,
+      "do": "choose",
+      "pick": [
+       "ST01-004"
+      ]
+     }
+    ],
+    "expect": [
+     {
+      "in": "2.trash",
+      "has": [
+       "ST01-004"
+      ]
+     }
+    ]
+   },
+   {
+    "name": "ko_plays_and_weakens",
+    "setup": {
+     "turn": 3,
+     "active": 2,
+     "phase": "main",
+     "players": {
+      "1": {
+       "leader": "ST38-001",
+       "deck_filler": 8,
+       "life": [
+        "OP01-010"
+       ],
+       "characters": [
+        {
+         "num": "ST38-003",
+         "rested": true,
+         "as": "down"
+        }
+       ],
+       "hand": [
+        "ST38-002",
+        "ST38-008",
+        "ST38-003"
+       ]
+      },
+      "2": {
+       "leader": "ST02-001",
+       "deck_filler": 8,
+       "life": [
+        "ST01-004"
+       ],
+       "characters": [
+        "OP01-120"
+       ]
+      }
+     }
+    },
+    "act": [
+     {
+      "seat": 2,
+      "do": "attack",
+      "card": "OP01-120",
+      "target": "down"
+     },
+     {
+      "seat": 1,
+      "do": "no_counter"
+     },
+     {
+      "seat": 1,
+      "do": "choose",
+      "pick": [
+       "ST38-002"
+      ]
+     },
+     {
+      "seat": 1,
+      "do": "choose",
+      "pick": [
+       "OP01-120"
+      ]
+     }
+    ],
+    "expect": [
+     {
+      "in": "1.characters",
+      "has": [
+       "ST38-002"
+      ]
+     },
+     {
+      "power": "OP01-120",
+      "eq": 8000
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "number": "ST38-015",
+  "name": "Don't Be So Full of Yourself. Fish Bait.",
+  "text_hash": "447afdf26a09",
+  "status": "agent",
+  "abilities": [
+   {
+    "kind": "main",
+    "steps": [
+     {
+      "op": "if",
+      "cond": [
+       {
+        "op": "leader",
+        "type_contains": [
+         "Baroque Works"
+        ]
+       }
+      ],
+      "then": [
+       {
+        "op": "choose",
+        "target": {
+         "up_to": 1,
+         "cat": [
+          "character"
+         ],
+         "cost": [
+          "<=",
+          2
+         ]
+        }
+       },
+       {
+        "op": "if",
+        "cond": [
+         {
+          "op": "matches",
+          "ref": "it",
+          "filter": {
+           "cat": [
+            "character"
+           ]
+          }
+         }
+        ],
+        "then": [
+         {
+          "op": "mode",
+          "pick": 1,
+          "options": [
+           [
+            {
+             "op": "bounce",
+             "target": {
+              "ref": "it"
+             }
+            }
+           ],
+           [
+            {
+             "op": "to_deck",
+             "pos": "bottom",
+             "target": {
+              "ref": "it"
+             }
+            }
+           ]
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "id": "ST38-015#1",
+    "source": "effect",
+    "line": 0
+   },
+   {
+    "kind": "counter",
+    "steps": [
+     {
+      "op": "power",
+      "target": {
+       "ref": "your_leader"
+      },
+      "amount": 3000,
+      "until": "this_battle"
+     }
+    ],
+    "id": "ST38-015#2",
+    "source": "effect",
+    "line": 1
+   }
+  ],
+  "tests": [
+   {
+    "name": "bounce_opponent",
+    "setup": {
+     "turn": 3,
+     "active": 1,
+     "phase": "main",
+     "players": {
+      "1": {
+       "leader": "ST38-001",
+       "deck_filler": 8,
+       "life": [
+        "OP01-010"
+       ],
+       "hand": [
+        "ST38-015"
+       ],
+       "don": {
+        "active": 8
+       },
+       "characters": []
+      },
+      "2": {
+       "leader": "ST02-001",
+       "deck_filler": 8,
+       "life": [
+        "ST01-004"
+       ],
+       "characters": [
+        "ST01-004"
+       ]
+      }
+     }
+    },
+    "act": [
+     {
+      "seat": 1,
+      "do": "play",
+      "card": "ST38-015"
+     },
+     {
+      "seat": 1,
+      "do": "choose",
+      "pick": [
+       "ST01-004"
+      ]
+     },
+     {
+      "seat": 1,
+      "do": "mode",
+      "value": 0
+     }
+    ],
+    "expect": [
+     {
+      "in": "2.hand",
+      "has": [
+       "ST01-004"
+      ]
+     }
+    ]
+   },
+   {
+    "name": "bottom_own_character",
+    "setup": {
+     "turn": 3,
+     "active": 1,
+     "phase": "main",
+     "players": {
+      "1": {
+       "leader": "ST38-001",
+       "deck_filler": 8,
+       "life": [
+        "OP01-010"
+       ],
+       "hand": [
+        "ST38-015"
+       ],
+       "don": {
+        "active": 8
+       },
+       "characters": [
+        "OP01-010"
+       ]
+      },
+      "2": {
+       "leader": "ST02-001",
+       "deck_filler": 8,
+       "life": [
+        "ST01-004"
+       ]
+      }
+     }
+    },
+    "act": [
+     {
+      "seat": 1,
+      "do": "play",
+      "card": "ST38-015"
+     },
+     {
+      "seat": 1,
+      "do": "choose",
+      "pick": [
+       "OP01-010"
+      ]
+     },
+     {
+      "seat": 1,
+      "do": "mode",
+      "value": 1
+     }
+    ],
+    "expect": [
+     {
+      "in": "1.deck",
+      "has": [
+       "OP01-010"
+      ]
+     }
+    ]
+   },
+   {
+    "name": "no_selection_skips_mode",
+    "setup": {
+     "turn": 3,
+     "active": 1,
+     "phase": "main",
+     "players": {
+      "1": {
+       "leader": "ST38-001",
+       "deck_filler": 8,
+       "life": [
+        "OP01-010"
+       ],
+       "hand": [
+        "ST38-015"
+       ],
+       "don": {
+        "active": 8
+       },
+       "characters": [
+        "OP01-010"
+       ]
+      },
+      "2": {
+       "leader": "ST02-001",
+       "deck_filler": 8,
+       "life": [
+        "ST01-004"
+       ]
+      }
+     }
+    },
+    "act": [
+     {
+      "seat": 1,
+      "do": "play",
+      "card": "ST38-015"
+     },
+     {
+      "seat": 1,
+      "do": "choose",
+      "pick": []
+     }
+    ],
+    "expect": [
+     {
+      "pending": {
+       "kind": "main"
+      }
+     }
+    ]
+   },
+   {
+    "name": "counter_without_type",
+    "setup": {
+     "turn": 3,
+     "active": 2,
+     "phase": "main",
+     "players": {
+      "1": {
+       "leader": "ST37-001",
+       "deck_filler": 8,
+       "life": [
+        "OP01-010"
+       ],
+       "hand": [
+        "ST38-015"
+       ],
+       "don": {
+        "active": 8
+       },
+       "characters": []
+      },
+      "2": {
+       "leader": "ST02-001",
+       "deck_filler": 8,
+       "life": [
+        "ST01-004"
+       ]
+      }
+     }
+    },
+    "act": [
+     {
+      "seat": 2,
+      "do": "attack",
+      "card": "ST02-001",
+      "target": "ST37-001"
+     },
+     {
+      "seat": 1,
+      "do": "counter",
+      "card": "ST38-015"
+     },
+     {
+      "seat": 1,
+      "do": "no_counter"
+     }
+    ],
+    "expect": [
+     {
+      "in": "1.life",
+      "count": 1
+     }
+    ]
+   }
+  ]
+ }
+]

@@ -30,7 +30,7 @@ async function update(data, origin) {
   $('#game').inert = $('nav').inert = true;
   try {
     const response = await fetch('/table', {method:'POST', headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({...data, token:match?.token, decision:match?.ask.decision})});
+      body:JSON.stringify({...data, profileDevice:harbor.device,token:match?.token, decision:match?.ask.decision})});
     const result = await response.json();
     if (!response.ok) throw Error(result.error);
     if(data.expected && data.expected!==result.token){
@@ -43,6 +43,7 @@ async function update(data, origin) {
     clearTimeout(pending);
     notice.hidden=true;
     if (previous && data.op==='move') await window.motion?.combat(result.events || []);
+    if(harbor.device&&result.view.result)await harbor.refresh();
     match = result;
     window.hub?.record(match);
     window.audioDeck?.events(match);

@@ -31,9 +31,10 @@ const lobby=(()=>{
     const timer=setTimeout(()=>controller.abort(),10000);
     try{
       const response=await fetch('/room',{method:'POST',signal:controller.signal,headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({key:seat?.key,code:seat?.code,op,...data})});
+        body:JSON.stringify({key:seat?.key,code:seat?.code,op,...data,profileDevice:harbor.device})});
       const result=await response.json();
       if(!response.ok)throw Error(result.error);
+      if(result.state?.view.result&&harbor.device)await harbor.refresh();
       return result;
     }catch(error){
       if(error.name==='AbortError'||error instanceof TypeError||error instanceof SyntaxError)
@@ -52,18 +53,125 @@ const lobby=(()=>{
       box.append(back);
     }
   }
+  function friendBook(deck){
+    const root=document.createElement('section');
+    root.className='friendBook';
+    root.innerHTML='<div class="friendTop"><h2>Friends</h2><span id="friendMode">Use your captain profile on this host</span></div>'+
+      '<button type="button" id="enableBook">Connect this device</button><p id="friendHint">Use a local tag to add friends and accept challenges on this host.</p><div id="friendTools" hidden>'+
+      '<div class="friendTools"><label>Your friend tag <output id="friendTag"></output></label>'+
+      '<form id="friendRequest"><input aria-label="Friend tag" maxlength="16" pattern="[a-fA-F0-9]{16}" required placeholder="Friend’s 16-digit tag" autocomplete="off">'+
+      '<button>Add friend</button></form></div><div id="friendList"></div></div><p id="socialStatus" role="status"></p>';
+    const codePanel=$('.roomActions');
+    const tabs=document.createElement('div');
+    tabs.className='crewTabs friendTabs';
+    tabs.innerHTML='<button type="button" id="contactsTab">Friends</button><button type="button" id="codesTab">Private code</button>';
+    const area=document.createElement('div');
+    area.className='friendArea';
+    codePanel.replaceWith(area);
+    area.append(tabs,codePanel,root);
+    function choose(contacts){
+      root.hidden=!contacts;codePanel.hidden=contacts;
+      $('#roomCode').disabled=contacts;
+      $('#contactsTab').setAttribute('aria-pressed',contacts);
+      $('#codesTab').setAttribute('aria-pressed',!contacts);
+    }
+    $('#contactsTab').onclick=()=>choose(true);
+    $('#codesTab').onclick=()=>choose(false);
+    choose(true);
+    if(library.desktop){
+      const connect=document.createElement('button');
+      connect.type='button';connect.textContent='Share on Wi-Fi';
+      connect.onclick=async()=>{
+        try{
+          await share();
+          $('#roomStatus').textContent=sharedAddress.replace('#lobby','#friends');
+        }catch(error){report(error);}
+      };
+      $('#roomArt').nextElementSibling.append(connect);
+    }
+    const deviceKey='grandline.friends.device.v1';
+    let device,refresh,pending=false,last='';
+    try{device=localStorage.getItem(deviceKey);}catch{}
+    const status=$('#socialStatus');
+    const button=(id,action,text,disabled=false)=>'<button type="button" data-peer="'+id+'" data-social="'+action+'" '+
+      (disabled?'disabled':'')+'>'+text+'</button>';
+    function person(p){
+      let actions,detail;
+      if(p.status==='incoming'){
+        detail='Friend request';
+        actions=button(p.tag,'accept','Accept')+button(p.tag,'remove','Decline');
+      }else if(p.status==='sent'){
+        detail='Request sent';actions=button(p.tag,'remove','Cancel');
+      }else if(p.challenge){
+        const incoming=p.challenge==='incoming';
+        detail=incoming?'Extra challenge':'Waiting for reply';
+        actions=(incoming?button(p.tag,'play','Play with selected deck',!p.online):'')+button(p.tag,'cancel',incoming?'Decline':'Cancel');
+      }else{
+        detail=p.online?'Available':'Offline';
+        actions=button(p.tag,'challenge','Challenge',!p.online)+button(p.tag,'remove','Remove');
+      }
+      return '<article><div><strong>'+esc(p.name)+'</strong><small>'+esc(p.tag)+' · '+detail+'</small></div>'+actions+'</article>';
+    }
+    async function sync(action='list',friend=''){
+      if(!root.isConnected||!device||pending||seat)return;
+      pending=true;clearTimeout(refresh);
+      try{
+        const snapshot=await send('friends',{action,friend,device,...crew.identity(),
+          ...(['challenge','play'].includes(action)?{deck:deck()}:{})});
+        if(!root.isConnected||seat)return;
+        if(snapshot.seat){
+          store(snapshot.seat);room=null;location.hash='duel';return;
+        }
+        $('#enableBook').hidden=true;$('#friendHint').hidden=true;
+        $('#friendTools').hidden=false;
+        $('#friendTag').textContent=snapshot.tag;
+        $('#friendMode').textContent=snapshot.persistent?'Saved on this host · Extra':'Session only · Extra';
+        $('#contactsTab').textContent=snapshot.contacts.some(p=>p.status==='incoming'||p.challenge==='incoming')?'Friends •':'Friends';
+        const next=JSON.stringify(snapshot.contacts);
+        if(last!==next){
+          $('#friendList').innerHTML=snapshot.contacts.map(person).join('')||'<p>Share your tag with a friend on this server. Both open Friends to play.</p>';
+          last=next;
+        }
+        if(action!=='list')status.textContent=action==='challenge'?'Challenge sent · expires in 90 seconds':'';
+      }catch(error){if(root.isConnected)status.textContent=error.message;}
+      finally{
+        pending=false;
+        if(root.isConnected&&!seat)refresh=setTimeout(()=>sync(),document.hidden?6000:2500);
+      }
+    }
+    $('#enableBook').onclick=async()=>{
+      try{
+        if(!device){
+          const id=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('');
+          localStorage.setItem(deviceKey,id);device=id;
+        }
+        await sync();
+      }catch{status.textContent='Device storage unavailable. You can still use a private code.';}
+    };
+    $('#friendRequest').onsubmit=e=>{
+      e.preventDefault();const input=e.currentTarget.querySelector('input');
+      sync('request',input.value);input.value='';
+    };
+    root.onclick=e=>{
+      const target=e.target.closest('[data-social]');
+      if(!target||pending)return;
+      if(target.dataset.social==='remove'&&target.textContent==='Remove'&&!confirm('Remove this friend from both lists?'))return;
+      sync(target.dataset.social,target.dataset.peer);
+    };
+    if(device)sync();
+  }
   function form(){
     const eligible=library.formats.decks.filter(d=>!d.problems.length);
     const options=eligible.map(s=>decks.option(s.id,s.id+' · '+library.cards[s.leader].name))
       .concat(decks.specs().map(d=>decks.option(d.id,d.name))).join('');
     $('#pageBody').innerHTML='<div class="pageTitle"><h1>Play a friend</h1><a href="#lobby">Find match</a><a href="#profile" class="roomIdentity">'+
       esc(crew.identity().name)+' · Edit profile</a></div>'+
-      '<form class="roomPanel"><section><img id="roomArt" alt=""><div><label>Your deck<select id="roomDeck">'+options+
+      '<div class="roomPanel"><section><img id="roomArt" alt=""><div><label>Your deck<select id="roomDeck">'+options+
       '</select></label><p id="roomStatus" role="status">Private challenge · Extra</p></div></section>'+
-      '<div class="roomActions"><div><h3>Invite a friend</h3><label>First turn<select id="roomFirst">'+decks.option('roll','Roll for choice')+
+      '<form class="roomActions"><div><h3>Invite a friend</h3><label>First turn<select id="roomFirst">'+decks.option('roll','Roll for choice')+
       decks.option('host','Host')+decks.option('guest','Guest')+'</select></label><button type="button" class="gold" id="hostRoom">Get friend code</button></div>'+
       '<div><h3>Accept invitation</h3><label>Friend code<input id="roomCode" required maxlength="6" placeholder="6 letters or digits" autocomplete="off"></label>'+
-      '<button id="joinRoom">Join friend</button></div></div></form>';
+      '<button id="joinRoom">Join friend</button></div></form></div>';
     const deck=()=>{
       const id=$('#roomDeck').value;
       const preset=eligible.find(d=>d.id===id);
@@ -76,8 +184,9 @@ const lobby=(()=>{
     };
     if(remembered && [...$('#roomDeck').options].some(o=>o.value===remembered))$('#roomDeck').value=remembered;
     $('#roomDeck').onchange();
+    friendBook(deck);
     $('#hostRoom').onclick=()=>change('create',{...crew.identity(),deck:deck(),first:$('#roomFirst').value});
-    $('.roomPanel').onsubmit=e=>{
+    $('.roomActions').onsubmit=e=>{
       e.preventDefault();
       change('join',{...crew.identity(),deck:deck(),code:$('#roomCode').value.trim().toUpperCase()});
     };
@@ -159,13 +268,14 @@ const lobby=(()=>{
         icon('people')+'<strong>Waiting for guest</strong>')+'</section>';
     }).join('');
     const ready=room.players.length===2&&room.players.every(p=>p.online);
-    const start=room.finished?'<button id="rematchFriend" class="gold" '+
+    const start=room.departed?'<span>Friend left</span>':room.finished?'<button id="rematchFriend" class="gold" '+
       (room.rematch?.[room.seat-1]?'disabled>Waiting for friend':room.rematch?.some(Boolean)?'>Accept rematch':'>Rematch')+'</button>':room.started?'<a class="roomReturn" href="#duel">Return to match</a>':
       room.seat===1?'<button id="beginRoom" class="gold" '+(ready?'':'disabled')+'>Start match</button>':'<span>Waiting for host</span>';
     $('#pageBody').innerHTML='<div class="pageTitle"><h1>Private table</h1><div class="invite"><small>Friend code</small><strong>'+
       esc(room.code)+'</strong></div></div><div class="seats">'+panels+'</div><div class="roomFoot"><button id="leaveRoom">'+
       (room.started?'End table':room.seat===1?'Close room':'Leave room')+'</button><span id="roomStatus" role="status">'+
       (ready?'First turn · '+esc(room.first):'Open this server in another browser and enter the code.')+'</span>'+start+'</div>';
+    if(room.direct)$('.invite').hidden=true;
     if(library.desktop && room.seat===1 && !room.started){
       const invite=document.createElement('div');
       invite.className='roomFoot';

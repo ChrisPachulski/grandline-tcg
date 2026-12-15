@@ -1,0 +1,426 @@
+"""Single-writer private match storage. All mutations run under Table.lock."""
+import contextlib
+import copy
+import hashlib
+import itertools
+import os
+import json
+import sqlite3
+import time
+import tempfile
+import shutil
+import zlib
+from pathlib import Path
+
+if __package__:
+    from . import roster_store
+else:
+    import roster_store
+
+SOLO_FIELDS=('game','token','settings','lesson_step','history','seq','finished','summary')
+SCHEMA = 1
+DB = 'grandline.sqlite3'
+
+
+def encode(value):
+    return json.dumps(value, separators=(',', ':'), ensure_ascii=False, allow_nan=False)
+
+
+def digest(value):
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+def lock_directory(folder):
+    import fcntl
+    folder.mkdir(parents=True,mode=0o700,exist_ok=True)
+    guard=(folder/'host.lock').open('a')
+    try:
+        fcntl.flock(guard,fcntl.LOCK_EX|fcntl.LOCK_NB)
+    except OSError as exc:
+        guard.close()
+        raise RuntimeError('Another host owns this state directory') from exc
+    return guard
+
+
+def prepare(folder, releases=None):
+    """Run before importing the game. Restore data only, never executable code, from a backup."""
+    db=folder/DB
+    if releases is not None:
+        roster_store.STORE=releases
+        roster_store.ACTIVE,roster_store._scratch,roster_store.VERSION=roster_store.resolve(releases)
+    if db.exists():
+        with contextlib.closing(connect(db,True)) as conn:
+            if conn.execute("SELECT 1 FROM sqlite_master WHERE name='snapshot'").fetchone():
+                state=read_snapshot(conn)
+                if state and (any(leased(room,state) for room in state['rooms'].values())
+                              or any(not s.get('finished') for s in state.get('solos',{}).values())):
+                    version=state['roster']
+                    if version!=roster_store.identity(roster_store.ACTIVE):
+                        scratch=tempfile.TemporaryDirectory(prefix='grandline-pin-')
+                        dest=Path(scratch.name)
+                        try:
+                            shutil.copytree(roster_store.ROOT/'engine',dest/'engine',
+                                            ignore=shutil.ignore_patterns('__pycache__'))
+                            for rel in roster_store.FILES:
+                                row=conn.execute('SELECT data FROM roster WHERE path=?',(rel,)).fetchone()
+                                if not row:
+                                    raise ValueError('Missing pinned data')
+                                (dest/rel).parent.mkdir(parents=True,exist_ok=True)
+                                (dest/rel).write_bytes(zlib.decompress(row[0]))
+                            roster_store.check(dest,version)
+                        except Exception:
+                            scratch.cleanup()
+                            raise
+                        roster_store.ACTIVE,roster_store._scratch,roster_store.VERSION=dest,scratch,version
+                    roster_store.PINNED_SEASON=state['season']
+                    return
+    if releases is not None:
+        roster_store.desktop_release()
+
+
+def leased(room,state):
+    if room.get('queue') and not room['game']:
+        return False
+    elapsed=max(0,time.time()-state['saved'])
+    now=state['clock']+elapsed
+    return (now-max(p['seen'] for p in room['players'])<7200
+            and now-room.get('finished_at',now)<300)
+
+
+
+def connect(path, readonly=False):
+    if readonly:
+        return sqlite3.connect(path.resolve().as_uri()+'?mode=ro',uri=True)
+    return sqlite3.connect(path,check_same_thread=False,timeout=5)
+
+
+def read_snapshot(db):
+    row=db.execute('SELECT body,proof FROM snapshot WHERE id=1').fetchone()
+    if not row:
+        return None
+    if digest(row[0])!=row[1]:
+        raise ValueError('Checkpoint checksum mismatch. Restore a verified backup.')
+    state=json.loads(row[0])
+    if state.get('schema')!=SCHEMA:
+        raise ValueError('Unsupported private host checkpoint')
+    return state
+
+
+def inspect(db):
+    state=read_snapshot(db)
+    return dict(schema=SCHEMA,draining=bool(db.execute('SELECT drain FROM control').fetchone()[0]),
+                rooms=len(state['rooms']) if state else 0,
+                matches=len(state['games']) if state else 0,
+                saved=state['saved'] if state else None,
+                settlements=db.execute('SELECT count(*) FROM results').fetchone()[0])
+
+
+def copy_database(source, destination):
+    """Consistent online backup. Never overwrite an existing file or restore target."""
+    destination.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
+    with contextlib.closing(connect(source,True)) as src:
+        read_snapshot(src)
+        fd=os.open(destination,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)
+        os.close(fd)
+        try:
+            with contextlib.closing(connect(destination)) as target:
+                src.backup(target)
+                if target.execute('PRAGMA integrity_check').fetchone()!=('ok',):
+                    raise ValueError('Backup integrity check failed')
+                return inspect(target)
+        except Exception:
+            destination.unlink(missing_ok=True)
+            raise
+
+
+class Store:
+    def __init__(self,folder,table,guard=None):
+        if __package__:
+            from . import formats,host_profiles
+        else:
+            import formats,host_profiles
+        self.guard=guard or lock_directory(folder)
+        try:
+            self.db=connect(folder/DB)
+            self.table=table
+            self.solos={}
+            self.failed=False
+            self.started=time.time()
+            self.folder=folder
+            self.last_backup=None
+            self.backup_issue=False
+            self.requests=0
+            self.rejects=0
+            self.last_ms=0
+            self.roster=roster_store.identity(roster_store.ACTIVE)
+            self.season=formats.SEASON['id']
+            self.version=digest(self.roster+self.season)
+            self.restored=0
+            self.writes=0
+            self.last_write=0
+            self.setup()
+            self.profiles=host_profiles.Profiles(self)
+            self.restore()
+            with self.db:
+                prior=read_snapshot(self.db)
+                if not prior or prior.get('roster')!=self.roster:
+                    for rel in roster_store.FILES:
+                        data=zlib.compress((roster_store.ACTIVE/rel).read_bytes(),1)
+                        self.db.execute('INSERT OR REPLACE INTO roster(path,data) VALUES(?,?)',(rel,data))
+                self.checkpoint()
+            backups=list((folder/'backups').glob('*.sqlite3'))
+            if backups:
+                self.last_backup=max(b.stat().st_mtime for b in backups)
+            self.table.host=self
+            catalog=json.loads(self.table.guest_catalog)
+            self.table.guest_catalog=encode(dict(catalog,privateHost=True)).encode()
+        except Exception:
+            self.close()
+            raise
+
+    def setup(self):
+        self.db.execute('PRAGMA synchronous=FULL')
+        self.db.execute('PRAGMA secure_delete=ON')
+        self.db.execute('PRAGMA foreign_keys=ON')
+        self.db.executescript("""
+          CREATE TABLE IF NOT EXISTS roster (path TEXT PRIMARY KEY, data BLOB NOT NULL);
+          CREATE TABLE IF NOT EXISTS control (id INTEGER PRIMARY KEY CHECK(id=1), drain INTEGER NOT NULL);
+          INSERT OR IGNORE INTO control VALUES(1,0);
+          CREATE TABLE IF NOT EXISTS snapshot (id INTEGER PRIMARY KEY CHECK(id=1), body TEXT NOT NULL, proof TEXT NOT NULL);
+          CREATE TABLE IF NOT EXISTS results (
+              token TEXT PRIMARY KEY, completed INTEGER NOT NULL, mode TEXT NOT NULL, result TEXT NOT NULL);
+        """)
+
+    def close(self):
+        if hasattr(self,'db'):
+            self.db.close()
+        self.guard.close()
+
+    def restore(self):
+        state=read_snapshot(self.db)
+        if not state:
+            return
+        now=time.monotonic()
+        delta=now-state['clock']-max(0,time.time()-state['saved'])
+        manager=self.table.rooms
+        manager.friends.links=state['friends']
+        manager.friends.loaded=True
+        for code,room in state['rooms'].items():
+            for p in room['players']:
+                p['seen']+=delta
+                p['offline']=True
+            if 'finished_at' in room:
+                room['finished_at']+=delta
+            if room.get('queue') and not room['game']:
+                continue  # a waiting peer must reconnect before it can be paired again
+            manager.rooms[code]=room
+        for code in list(manager.expired(now)):
+            del manager.rooms[code]
+        for owner,entry in state.get('solos',{}).items():
+            if entry['finished'] and (state['version']!=self.version or time.time()-state['saved']>300):
+                continue
+            solo=self.personal_table(owner)
+            for field in SOLO_FIELDS:
+                setattr(solo,field,entry[field])
+            solo.cards={n:self.table.library[n] for n in entry['numbers']}
+        if (manager.rooms or self.solos) and state['version']!=self.version:
+            raise ValueError('Roster, season or engine has changed. Restart with the previous build and drain first.')
+        for key in [r['game'] for r in manager.rooms.values()]+[s.game for s in self.solos.values()]:
+            if not key:
+                continue
+            saved=state['games'][key]
+            self.table.games[key]=dict(setup=saved['setup'],
+                moves=[(op,args,bytes.fromhex(proof)) for op,args,proof in saved['moves']],
+                observed={(op,seat):bytes.fromhex(proof) for op,seat,proof in saved['observed']})
+        self.table.next_game=itertools.count(1+max((int(k[1:]) for k in self.table.games),default=0))
+        self.table.replay_games(self.table.process)
+        self.restored=len(self.table.games)
+
+    def checkpoint(self):
+        manager=self.table.rooms
+        games={}
+        solos={owner:dict({field:getattr(s,field) for field in SOLO_FIELDS},numbers=list(s.cards))
+               for owner,s in self.solos.items() if s.game}
+        for key in [r['game'] for r in manager.rooms.values()]+[s['game'] for s in solos.values()]:
+            if key:
+                g=self.table.games[key]
+                games[key]=dict(setup=g['setup'],moves=[[op,a,h.hex()] for op,a,h in g['moves']],
+                                observed=[[op,s,h.hex()] for (op,s),h in g['observed'].items()])
+        body=encode(dict(schema=SCHEMA,version=self.version,roster=self.roster,season=self.season,saved=time.time(),clock=time.monotonic(),
+                         rooms=manager.rooms,games=games,solos=solos,friends=manager.friends.links))
+        self.db.execute('INSERT OR REPLACE INTO snapshot VALUES(1,?,?)',(body,digest(body)))
+
+    @property
+    def draining(self):
+        return bool(self.db.execute('SELECT drain FROM control').fetchone()[0])
+
+    def maintain(self):
+        """Called with the table lock held. Expiry must work even on an idle server."""
+        manager=self.table.rooms
+        expired=list(manager.expired(time.monotonic()))
+        if expired:
+            try:
+                for code in expired:
+                    manager.drop(code)
+                with self.db:
+                    self.checkpoint()
+            except Exception:
+                self.failed=True
+                raise
+
+    def backup(self):
+        """Never rotate by deleting old user copies. Alert when the backup budget is full."""
+        folder=self.folder/'backups'
+        if len(list(folder.glob('*.sqlite3')))>=30:
+            self.backup_issue=True
+            return
+        now=time.time()
+        copy_database(self.folder/DB,folder/f'{time.time_ns()}.sqlite3')
+        self.last_backup=now
+        self.backup_issue=False
+
+    def status(self):
+        return dict(durable=True,mode='paused' if self.failed else 'draining' if self.draining else 'online',
+                    solos=sum(bool(s.game) and not s.finished for s in self.solos.values()),
+                    uptime=int(time.time()-self.started),restored=self.restored,checkpoints=self.writes,
+                    active=sum(bool(r['game']) and not r.get('complete') for r in self.table.rooms.rooms.values()),
+                    settled=self.db.execute('SELECT count(*) FROM results').fetchone()[0],
+                    version=self.version[:12],requests=self.requests,rejected=self.rejects,
+                    lastRequestMs=self.last_ms,backupAt=self.last_backup,backupAttention=self.backup_issue)
+
+    def personal_table(self,owner):
+        if owner not in self.solos:
+            # Share immutable catalog and worker dispatch only. No shared match or file checkpoints.
+            solo=copy.copy(self.table)
+            solo.game=solo.token=solo.checkpoint=solo.summary=None
+            solo.call=self.table.call
+            self.solos[owner]=solo
+        return self.solos[owner]
+
+    def solo_summary(self,owner):
+        game=self.solos.get(owner)
+        return game.summary if game and not game.finished else None
+
+    def solo(self,data):
+        owner=data.get('_captain')
+        if not owner:
+            raise ValueError('A linked captain is required.')
+        op=data.get('op')
+        solo=self.personal_table(owner)
+        if self.draining and (op=='new' or not solo.game) and op!='discard':
+            raise ValueError('The host is draining. Finish existing games first.')
+        if op=='draft':
+            return self.profiles.draft(owner,data)
+        if op=='new' and data.get('mode')=='draft':
+            self.profiles.draft(owner,data,launch=True)
+        if op=='discard':
+            if not solo.game or data.get('token')!=solo.token:
+                raise ValueError('The game has changed.')
+            solo.call('end',game=solo.game)
+            del self.solos[owner]
+            result={'discarded':True}
+        else:
+            was=solo.game
+            previous={k:len(g['moves']) for k,g in self.table.games.items()}
+            try:
+                reply=solo.step(data)
+            except (RuntimeError,OSError,ValueError):
+                if previous!={k:len(g['moves']) for k,g in self.table.games.items()}:
+                    self.failed=True
+                raise
+            if op=='state' and was:
+                return reply
+            solo.finished=bool(reply['view']['result'])
+            solo.summary=dict(token=solo.token,turn=reply['view']['turn'],you=reply['view']['you']['leader']['number'])
+            result=reply
+        try:
+            with self.db:
+                if op!='discard' and solo.finished and solo.settings['mode']!='guided':
+                    actors=[dict(captain=owner,leader=solo.summary['you']),
+                            dict(name='Computer',leader=result['view']['opponent']['leader']['number'],
+                                 face=result['view']['opponent']['leader']['number'])]
+                    self.record_result(dict(state=result),dict(players=actors))
+                self.checkpoint()
+            self.writes+=1
+            self.last_write=time.monotonic()
+        except Exception as error:
+            self.failed=True
+            raise OSError('Could not save solo game.') from error
+        return result
+
+    def record_result(self,reply,personal=None):
+        state=reply.get('state')
+        if not state or not state['view']['result']:
+            return
+        token=state['token']
+        result=state['view']['result']
+        mode=state['settings'].get('mode','friendly')
+        stamp=int(time.time()*1000)
+        inserted=self.db.execute('INSERT OR IGNORE INTO results VALUES(?,?,?,?)',
+                                 (token,stamp,mode,encode(result))).rowcount
+        if inserted:
+            self.profiles.settle(personal or self.table.rooms.rooms[reply['code']],state,stamp)
+
+    def request(self,path,body):
+        if self.failed:
+            raise OSError('Host paused')
+        started=time.monotonic()
+        self.requests+=1
+        try:
+            return self._request(path,body)
+        except (ValueError,RuntimeError):
+            self.rejects+=1
+            raise
+        except sqlite3.Error as error:
+            self.failed=True
+            raise OSError('Storage unavailable') from error
+        finally:
+            self.last_ms=round((time.monotonic()-started)*1000,2)
+
+    def _request(self,path,body):
+        if path=='/profile':
+            return self.profiles.request(body)
+        if path=='/table':
+            proof=body.get('profileDevice')
+            owner=self.profiles.owner(proof)
+            return self.solo(dict(body,_captain=owner))
+        op=body.get('op')
+        admission=op in ('create','join','find','rematch','start') or (
+            op=='friends' and body.get('action') in ('challenge','play'))
+        if admission and self.draining:
+            raise ValueError('Host is draining. Finish existing matches before new ones start.')
+        manager=self.table.rooms
+        now=time.monotonic()
+        expired=list(manager.expired(now))
+        for code in expired:
+            manager.drop(code)
+        data,existing=self.profiles.identify(body)
+        if self.draining and op=='poll':
+            data=dict(data,_draining=True)
+        before=len(manager.rooms)
+        lengths={k:len(g['moves']) for k,g in self.table.games.items()}
+        try:
+            reply=manager.update(data)
+            if existing:
+                reply['key']=existing
+        except ValueError:
+            raise
+        except (RuntimeError,OSError):
+            if lengths!={k:len(g['moves']) for k,g in self.table.games.items()}:
+                self.failed=True
+            raise
+        # Pure presence updates are coalesced. Polls can also start rematches or finish games.
+        heartbeat=op=='available' or (op=='friends' and body.get('action')=='list') or (
+            op=='poll' and not reply.get('finished') and not reply.get('state'))
+        if heartbeat and not expired and before==len(manager.rooms) and time.monotonic()-self.last_write<10:
+            return reply
+        try:
+            with self.db:
+                self.record_result(reply)
+                self.checkpoint()
+            self.writes+=1
+            self.last_write=time.monotonic()
+        except Exception as exc:
+            self.failed=True
+            raise OSError('Checkpoint failed. Restart required.') from exc
+        return reply

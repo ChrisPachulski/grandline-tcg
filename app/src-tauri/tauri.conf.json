@@ -34,6 +34,12 @@
     "resources": {
       "../public/": "app/public/",
       "../../browser/web/": "browser/web/",
+      "../../browser/illustrations.py": "browser/illustrations.py",
+      "../../browser/friends.py": "browser/friends.py",
+      "../../browser/host.py": "browser/host.py",
+      "../../browser/host_profiles.py": "browser/host_profiles.py",
+      "../../browser/host_store.py": "browser/host_store.py",
+      "../../browser/host_rehearsal.py": "browser/host_rehearsal.py",
       "../../browser/gui.py": "browser/gui.py",
       "../../browser/desktop.py": "browser/desktop.py",
       "../../browser/play.py": "browser/play.py",
