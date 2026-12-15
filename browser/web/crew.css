@@ -288,6 +288,8 @@ body[data-sleeve="2"] .hand .card img{box-shadow:0 0 0 2px #aa8fff}
  .roomFoot{margin-top:3px}
  .packIntro{gap:8px}
  .foil{width:26dvh}
+ .packNote{-webkit-text-size-adjust:100%;text-size-adjust:100%;line-height:1.15}
+ .foil b{font-size:14px;white-space:nowrap}
  .packIntro button{font-size:10px}
  .soundPanel{padding:5px 12px}
  .tracks{padding:4px;gap:3px 22px}
