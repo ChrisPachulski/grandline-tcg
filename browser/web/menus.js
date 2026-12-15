@@ -197,6 +197,12 @@ window.hub = (() => {
       '<button class="'+(current?'':'gold')+'" data-solo>'+icon(current?'plus':'sail')+(current?'New match':'Play solo')+'</button>'+
       (lobby.active()?'<a href="#lobby">'+icon('people')+'Return to room</a>':link('lobby'))+link('decks')+link('collection')+link('history')+'</div></section><section id="showcase"></section></div>';
     carousel();
+    if(catalog.desktop){
+      // A covered WKWebView can pause animation frames indefinitely.
+      const menu=document.querySelector('.destinations');
+      if(menu?.offsetWidth && menu.querySelector('[data-solo]') && menu.querySelector('a[href="#lobby"]'))
+        fetch('/desktop/ready',{method:'POST',headers:{'Content-Type':'application/json'}}).catch(()=>{});
+    }
   }
   function heading(text,actions=''){
     return '<div class="pageTitle"><h1>'+text+'</h1>'+actions+'</div>';

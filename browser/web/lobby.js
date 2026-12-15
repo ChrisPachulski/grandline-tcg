@@ -3,6 +3,7 @@
 // is sufficient to join an empty seat, never to read an occupied one.
 const lobby=(()=>{
   const key='grandline.room';
+  let sharedAddress=null;
   let seat=null,room=null,clock,version=0,changing=false,library;
   try{seat=JSON.parse(sessionStorage.getItem(key));}catch{}
   function store(value){
@@ -70,6 +71,31 @@ const lobby=(()=>{
       esc(room.code)+'</strong></div></div><div class="seats">'+panels+'</div><div class="roomFoot"><button id="leaveRoom">'+
       (room.started?'End table':room.seat===1?'Close room':'Leave room')+'</button><span id="roomStatus" role="status">'+
       (ready?'First turn · '+esc(room.first):'Open this server in another browser and enter the code.')+'</span>'+start+'</div>';
+    if(library.desktop && room.seat===1 && !room.started){
+      const invite=document.createElement('div');
+      invite.className='roomFoot';
+      const button=document.createElement('button');
+      button.textContent='Share on Wi-Fi';
+      const note=document.createElement('span');
+      note.textContent='For trusted networks. Sharing ends when you quit Grandline.';
+      function showAddress(url){
+        button.hidden=true;
+        note.textContent='Open '+url+' on your phone and enter '+room.code+'.';
+      }
+      button.onclick=async()=>{
+        button.disabled=true;
+        try{
+          const response=await fetch('/desktop/share',{method:'POST',headers:{'Content-Type':'application/json'}});
+          const result=await response.json();
+          if(!response.ok)throw Error(result.error);
+          sharedAddress=result.url;
+          showAddress(sharedAddress);
+        }catch(error){note.textContent=error.message;button.disabled=false;}
+      };
+      invite.append(button,note);
+      $('#pageBody').append(invite);
+      if(sharedAddress)showAddress(sharedAddress);
+    }
     $('#leaveRoom').onclick=()=>{if(!room.started||room.finished||confirm('End this multiplayer table for both players?')) change('leave');};
     if($('#beginRoom'))$('#beginRoom').onclick=()=>change('start');
   }
