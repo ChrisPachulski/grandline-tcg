@@ -56,6 +56,7 @@ async function update(data, origin) {
 
 function playerLabel(you){
   if(!match.players)return you?'You':'Computer';
+  if(match.players[0].name===match.players[1].name) return you?'You':'Opponent';
   const player=match.players[(you?match.view.seat:3-match.view.seat)-1];
   return esc(player.name);
 }

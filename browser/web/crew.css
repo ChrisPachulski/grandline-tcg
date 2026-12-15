@@ -251,3 +251,50 @@ body[data-sleeve="2"] .hand .card img{box-shadow:0 0 0 2px #aa8fff}
  .builder .pagination button{padding-inline:6px}
  .pagination input{margin-inline:1px}
 }
+
+/* Safari with both toolbars and the landscape tab strip visible. */
+@media(orientation:landscape) and (max-height:340px){
+ .landing{padding:37px 5vw 5px}
+ .landing .destinations{gap:4px;margin-top:3px}
+ .landing .destinations a,.landing .destinations button{min-height:28px;padding-block:0;line-height:1.05}
+ .destinations a:after,.destinations button:after{font-size:20px}
+ #app .titleMenu h1{font-size:min(5.4vw,11dvh)}
+ .titleMenu:has(.continue) .destinations{grid-template-columns:1fr 1fr;width:100%;gap:6px}
+ .titleMenu:has(.continue) .destinations>*{font-size:13px;min-height:42px;padding-inline:6px;gap:5px}
+ .titleMenu:has(.continue) .destinations a:after,.titleMenu:has(.continue) .destinations button:after{display:none}
+ .titleMenu .continue small{font-size:9px;max-width:100px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+ .caption{gap:5px}
+ #showcase{top:0;gap:4dvh}
+ .orbit{width:min(20vw,35dvh)}
+ #variants section{padding:11px}
+ #variants .sample,#variants .sample:has(svg){height:33px}
+ .mast,.sections a{height:39px;min-height:39px}
+ .mast .identityLink .headshot,.mast .brand svg{width:26px;height:26px}
+ .sections a span{font-size:9px}.sections svg{width:16px;height:16px}
+ #pageBody{padding-block:5px}
+ #app #pageBody .pageTitle h1{font-size:23px}
+ .pageTitle{margin-bottom:5px}
+ .crewTabs{padding:2px}.crewTabs a{padding:4px 8px}
+ .captainPage section,.preferences section,#variants section{padding:8px 12px}
+ .totals{margin:5px 0}.rankBar{margin-top:5px}
+ #faces{margin:10px 0}
+ #pageBody .preferences h2{margin-bottom:3px;font-size:16px}
+ .preferences legend{margin-bottom:1px}
+ .preferences fieldset{margin-bottom:3px}
+ .preferences label span{padding:5px 1px}
+ .roomPanel{padding:9px 14px;margin-top:3vh}
+ .roomPanel #roomArt{max-height:48dvh;width:auto;max-width:37%}
+ .seat{padding:10px}
+ .roomFoot{margin-top:3px}
+ .packIntro{gap:8px}
+ .foil{width:26dvh}
+ .packNote{-webkit-text-size-adjust:100%;text-size-adjust:100%;line-height:1.15}
+ .foil b{font-size:14px;white-space:nowrap}
+ .packIntro button{font-size:10px}
+ .soundPanel{padding:5px 12px}
+ .tracks{padding:4px;gap:3px 22px}
+ .testSounds{padding-top:6px}
+ .mat .board>*{width:min(100%,15dvh)}
+ .mat .board{gap:5px}
+ .hand .card{height:91%}
+}

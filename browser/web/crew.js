@@ -111,7 +111,7 @@ window.crew=(()=>{
       (state.last?'<button id="latest">Last pull</button>':'')+'</div><div id="packs">'+packs.map(([name,n,a,b],i)=>
       '<button data-pack="'+i+'" '+(!state.packs?'disabled':'')+'><span class="foil"><img src="/thumb/'+n+'" alt=""><b>'+name+'</b></span>'+
       '<span>'+a+' & '+b+'</span><strong>'+(state.packs?'Open pack':'No packs left')+'</strong></button>').join('')+'</div>'+
-      '<p class="packNote">Your starter cards are already owned. All legal cards remain playable. <a href="#collection">View collection →</a></p>';
+      '<p class="packNote">All legal cards are playable. <a href="#collection">View collection →</a></p>';
   }
   function openPack(index){
     const [name,,a,b]=packs[index];
