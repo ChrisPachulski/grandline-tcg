@@ -37,16 +37,23 @@ const voyage=(()=>{
       ['Draft crew','Finish a draft match',games.filter(r=>r.kind==='draft').length,1],['Captain','Play five Leaders',new Set(games.map(r=>r.you)).size,5]];
     $('#pageBody').innerHTML='<div class="pageTitle"><h1>Voyage</h1><a href="#play" class="setSail">Set sail</a></div>'+
       '<div class="rankPair">'+progress('deck')+progress('draft')+'</div>'+
-      '<h2>Captain’s log</h2><div class="milestones">'+achievements.map(([title,desc,n,max])=>
-        '<article>'+icon(n>=max?'check':'sail')+'<div><strong>'+title+'</strong><p>'+desc+'</p></div><b>'+Math.min(max,n)+' / '+max+'</b></article>').join('')+
+      '<h2>Captain’s log</h2><p class="subtle">Complete each bounty to claim a pack.</p><div class="milestones">'+achievements.map(([title,desc,n,max])=>
+        '<article>'+icon(n>=max?'check':'sail')+'<div><strong>'+title+'</strong><p>'+desc+'</p></div><b>'+Math.min(max,n)+' / '+max+'</b>'+(n>=max?(crew.claimed(title)?'<small>Claimed</small>':'<button class="gold" data-claim="'+title+'">Claim pack</button>'):'')+'</article>').join('')+
       '</div><p class="subtle">Local ranks track ranked and draft games. Six wins advance a tier. A loss costs one step, down to your current tier’s floor.</p>';
   }
+  document.addEventListener('click',e=>{
+    const claim=e.target.closest('[data-claim]');
+    if(!claim || location.hash!=='#voyage')return;
+    crew.claim(claim.dataset.claim);
+    page();
+    audioDeck.cue('pack');
+  });
   function receipt(){
     const r=match.receipt;
     if(!r)return '';
     if(r.mode==='draft')return '<a class="earned" href="#events">Return to draft →</a>'+progress('draft');
     if(r.kind)return '<a class="earned" href="#voyage">'+tier(r.after)+' · '+(r.after%6)+' / 6 →</a>';
-    return r.mode==='guided'?'<a class="earned" href="#play">Choose your next match →</a>':'';
+    return r.mode==='guided'?'<a class="earned" href="#play">Choose your next match →</a>':'<a class="earned" href="#voyage">View voyage →</a>';
   }
   return {rank,record,recent,page,receipt};
 })();

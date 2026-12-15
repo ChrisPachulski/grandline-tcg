@@ -38,6 +38,13 @@ window.crew=(()=>{
     }catch{}
     state.started=true;save();
   }
+  function claim(key){
+    state.claimed??={};
+    if(state.claimed[key])return;
+    state.claimed[key]=true;
+    state.packs++;
+    save();
+  }
   function finish(match){
     const xp=reward(match.token,match.view.result.winner===match.view.seat);
     if(xp){save();match.earned=xp;}
@@ -138,5 +145,5 @@ window.crew=(()=>{
     if(animate) window.audioDeck?.cue('pack');
   }
   window.addEventListener('storage',e=>{if(e.key===key){state=read();apply();}});
-  return {init,badge,packLink,finish,page,count,identity:()=>({name:state.name,face:state.face}),back:()=>['helm','sail','star'][state.sleeve]};
+  return {init,badge,packLink,claim,claimed:key=>!!state.claimed?.[key],finish,page,count,identity:()=>({name:state.name,face:state.face}),back:()=>['helm','sail','star'][state.sleeve]};
 })();

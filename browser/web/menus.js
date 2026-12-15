@@ -231,7 +231,7 @@ window.hub = (() => {
     $('#pageBody').innerHTML=heading('Match history')+
       '<p class="subtle">Completed matches in this browser · '+wins+(wins===1?' win':' wins')+' in '+entries.length+(entries.length===1?' match':' matches')+'</p>'+
       (entries.length?entries.map(r=>'<article class="record">'+thumb(r.you)+'<div><small>'+new Date(r.finished).toLocaleDateString()+
-        ' · '+r.turn+' turns · '+(r.settings.level==='human'?'Multiplayer':esc(r.settings.level)+' AI')+'</small><h3>'+name(r.you)+' vs '+name(r.opponent)+'</h3></div>'+
+        ' · '+r.turn+' turns · '+(r.settings.level==='human'?'Multiplayer':esc(selection.modes[r.settings.mode]?.[0]|| (r.settings.mode==='draft'?'Draft':r.settings.level+' AI')))+'</small><h3>'+name(r.you)+' vs '+name(r.opponent)+'</h3></div>'+
         '<strong>'+(r.result.draw?'Draw':r.result.winner===(r.seat||1)?'Victory':'Defeat')+'</strong><button data-revisit="'+esc(r.token)+'">Match details</button></article>').join(''):
         '<div class="quiet">'+icon('time')+'<h2>No completed matches yet</h2><p>Finish a match to see the leaders, result and seed here.</p><button class="gold" data-solo>Play solo</button></div>');
   }

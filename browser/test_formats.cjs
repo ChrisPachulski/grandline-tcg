@@ -43,9 +43,11 @@ async function run(){
   await p.setViewportSize({width:844,height:390});
   await click('[data-group=events]');
   await shot('events');
+  assert(await p.locator('[data-event="OP-04"]').isVisible());
   await click('[data-event="OP-01"]');
   await p.waitForSelector('[data-auto]');
   await shot('picks');
+  assert(await p.evaluate(()=>document.documentElement.scrollHeight<=innerHeight+1));
   for(let i=0;i<72;i++){
    if(i===4)await p.reload();
    await p.waitForSelector('[data-auto]');
@@ -84,6 +86,17 @@ async function run(){
   await p.goto(url+'#voyage');
   await p.waitForSelector('.milestones');
   await shot('voyage');
+  await click('[data-claim="First voyage"]');
+  await p.reload();
+  await p.waitForSelector('.milestones');
+  assert.equal(await p.locator('[data-claim="First voyage"]').count(),0);
+  await p.goto(url+'#play');
+  await click('[data-mode=standard]');
+  state=await play('new');
+  assert.equal(state.settings.mode,'standard');
+  for(let i=0;i<300&&!state.view.result;i++)state=await play('move');
+  assert(state.view.result);
+  console.log('Standard game',state.view.turn,state.view.result);
   assert.deepEqual(errors,[]);
   console.log('Formats passed');
  }finally{await browser?.close();server.kill('SIGINT');}

@@ -66,12 +66,22 @@ class DesktopHandler(gui.Handler):
         super().do_GET()
 
     def do_POST(self):
-        if self.path not in ('/desktop/share','/desktop/ready'):
+        if self.path not in ('/desktop/share','/desktop/ready','/desktop/series'):
             return super().do_POST()
         if (self.headers.get('Host')!=self.server.authority or
                 self.headers.get('Origin')!='http://'+self.server.authority or
                 self.headers.get('Content-Type')!='application/json'):
             return self.send_error(403)
+        if self.path=='/desktop/series':
+            if not self.server.check_lock.acquire(blocking=False):
+                return self.send(b'{"error":"Check already running."}',status=409)
+            try:
+                result=gui.operations.refresh_report()
+                return self.send(json.dumps({'ok':result['ok']}).encode())
+            except OSError:
+                return self.send(b'{"error":"Could not store the report."}',status=500)
+            finally:
+                self.server.check_lock.release()
         if self.path=='/desktop/ready':
             print('Grandline.app 0.3.0: main menu rendered', file=sys.stderr, flush=True)
             return self.send(b'{}')
@@ -91,6 +101,7 @@ def serve_window():
     gui.ART = Path(os.environ['GRANDLINE_CARDS'])
     with server_for('127.0.0.1', 48787, DesktopHandler) as server:
         server.share_lock=threading.Lock()
+        server.check_lock=threading.Lock()
         server.guest=None
         with tempfile.TemporaryFile() as log, play.open_server(log) as process:
             server.table = gui.Table(process)

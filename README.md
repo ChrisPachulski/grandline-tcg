@@ -117,3 +117,30 @@ Run `node browser/test_menus.cjs` with the same module path for menu navigation,
 
 
 Run `node browser/test_crew.cjs` for profile persistence, preferences, pack acquisition, audio output and mobile layouts. Run `node browser/test_multiplayer.cjs` to drive two isolated browsers through a private match, reload and progression checks. Use the same Node module path as above.
+
+## Play and formats
+
+Version 0.3 opens Set sail as a full-window screen. Select a format, pick either Leader to browse the corresponding deck shelf, or swap the crews. Back and Escape return to the previous page. The interface lists the owner's 36 starter and 108 preconstructed recipes alongside saved decks. Each is evaluated against the engine and a dated restriction snapshot. The first two starters are Extra-only.
+
+- Bot Match is open practice using constructed decks. Standard uses the 2026–27 rotation and includes eligible reprints. Extra allows every block. Each uses the dated restrictions in `browser/web/formats.json`. The standalone format policy calls the engine for deck composition and Leader restrictions, replacing the older individual ban flags with the November 27 snapshot and enforcing banned pairs. The classic app and engine protocol remain unchanged.
+- Standard Ranked and Extra Ranked use the AI with a local Deck Rank. Friendly Battle opens the multiplayer lobby. Guided First Game marks one legal move at a time through a fixed beginner match, without paying rewards.
+- Events offers Romance Dawn and Kingdoms of Intrigue drafts. Six twelve-card packs pass around three bots and one player. The picks and draft results are saved locally. Choose a set Leader and 30 matching cards from your pool. The run ends at three wins or two losses. Only the bots can receive on-color filler if their pool falls short. Draft Rank and Deck Rank are separate.
+- Voyage lists ranks and one-time bounties. Completed games and rank changes are stored per browser origin. There is no online ladder or commercial economy.
+
+## Maintenance and MCP
+
+Settings → Maintenance checks the local engine and inventory. The packaged Mac app can also run an explicit official series-index check. This examines the official English list and counts printing IDs for added series. It does not check edits to existing cards, effective release dates or changes in tournament restrictions. Missing, stale, incomplete and failed reports are distinguished from a successful comparison. Reports expire after 24 hours. No service restarts, roster installation or global configuration are performed.
+
+```sh
+python3 -B browser/operations.py roster_status
+python3 -B browser/operations.py server_status --port 48787
+python3 -B browser/operations.py roster_compare --candidate /path/to/candidate/cards.json
+python3 -B browser/operations.py check_index --save-report
+python3 -B browser/operations.py mcp
+```
+
+For agents, the last command is a read-only stdio server. Configure a client with an absolute script path and optional fixed candidate and port arguments. The three tools are roster_status, server_status and roster_compare. Configure the candidate at process launch. No tool accepts arbitrary paths, mutates cards or manages processes. The adapter follows the [MCP lifecycle](https://modelcontextprotocol.io/specification/2025-06-18/basic/lifecycle) and [tool interface](https://modelcontextprotocol.io/specification/2025-06-18/server/tools).
+
+The optional series report is written atomically to `~/grandline-game/maintenance/series.json`. Review new records and printing IDs, data rights, effects, art, restrictions and automated tests before a new release. The old updater is independent and is not launched by this application.
+
+Run `node browser/test_formats.cjs` with the same module path as above for full-screen Play, Standard, ranked results, a complete lesson, Friendly Battle navigation and a draft including reload and deck construction.

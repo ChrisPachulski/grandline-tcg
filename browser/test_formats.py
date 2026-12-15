@@ -84,3 +84,11 @@ class Formats(unittest.TestCase):
         self.assertEqual(len(listing['result']['tools']),3)
         self.assertEqual(json.loads(result['result']['content'][0]['text'])['cards'],2969)
         self.assertEqual(error['error']['code'],-32601)
+
+    def test_result_count_changes_are_checked(self):
+        for suffix in ('Results','results','Result'):
+            page=f'<div class="countCol"> 1 {suffix} </div><dl class="modalCol" id="ST37-001"></dl>'
+            self.assertEqual(operations.printing_ids(page),['ST37-001'])
+            with self.assertRaises(ValueError):
+                operations.printing_ids(page.replace(' 1 ',' 2 '))
+        with self.assertRaises(ValueError): operations.printing_ids('<div>not a card list</div>')

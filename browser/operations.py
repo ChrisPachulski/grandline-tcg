@@ -1,6 +1,10 @@
 """Read-only local diagnostics. No watcher, installer, or service restart is invoked."""
 import argparse
 import hashlib
+import html
+import re
+import time
+import tempfile
 import json
 import os
 import sys
@@ -38,9 +42,81 @@ def compare(path):
                 verdict='review required' if added or changed or removed else 'same records')
 
 
+def printing_ids(page):
+    # The source changed "results" to "Results". Still insist on a complete page.
+    found=re.search(r'<div[^>]*class=["\']countCol["\'][^>]*>(.*?)</div>',page,re.I|re.S)
+    value=re.fullmatch(r'\s*([0-9,]+)\s+results?\s*',re.sub(r'<[^>]+>', ' ',html.unescape(found[1])),re.I) if found else None
+    ids=re.findall(r'<dl[^>]+class="modalCol"[^>]+id="([^"]+)"',page)
+    if not value or int(value[1].replace(',',''))!=len(ids) or not ids or len(set(ids))!=len(ids):
+        raise ValueError(f'Incomplete series, found {len(ids)} printing blocks. No changes applied.')
+    return ids
+
+
+def series_index(page):
+    series={}
+    for sid,label in re.findall(r'<option value="(569[0-9]+)"[^>]*>(.*?)</option>',page,re.S):
+        text=re.sub(r'\s+',' ',re.sub(r'<[^>]+>',' ',html.unescape(label))).strip()
+        code=re.search(r'\[([^\]]+)\]$',text)
+        label=code[1] if code else text
+        if label in series and series[label]!=sid:
+            raise ValueError('Ambiguous series index.')
+        series[label]=sid
+    if not series:
+        raise ValueError('Could not read series index.')
+    return series
+
+
+def check_index():
+    """Preview additions and removals. Never overwrite a roster or restart a game."""
+    records,digest=roster(ROSTER)
+    baseline={s for card in records.values() for entry in card['printings'] for s in entry['series']}
+    result=dict(kind='series-index',corpus_sha256=digest,ok=False,
+                checked=datetime.now(timezone.utc).isoformat())
+    def fetch(suffix):
+        req=urllib.request.Request('https://en.onepiece-cardgame.com/cardlist/'+suffix,
+                                   headers={'User-Agent':'Grandline/0.3 local roster review'})
+        with urllib.request.urlopen(req,timeout=15) as response:
+            return response.read().decode('utf-8')
+    try:
+        page=fetch('')
+        printing_ids(page)
+        series=series_index(page)
+        added=sorted(series.keys()-baseline)
+        removed=sorted(baseline-series.keys())
+        if len(removed)>5 or len(added)>12:
+            raise ValueError('Series index changed substantially. Manual review required.')
+        proposed={}
+        for label in added:
+            time.sleep(1.2)
+            ids=printing_ids(fetch('?series='+series[label]))
+            numbers=sorted({n.split('_')[0] for n in ids})
+            proposed[label]=dict(printings=len(ids),new_numbers=[n for n in numbers if n not in records])
+        result.update(ok=True,new_series=added,removed_series=removed,series=len(series),proposed=proposed)
+    except (ValueError,OSError) as error:
+        result['error']=str(error)
+    return result
+
+
+def report_path():
+    return Path.home()/'grandline-game/maintenance/series.json'
+
+
+def refresh_report():
+    """Publish only the latest diagnostic, including failures. Leave installed cards alone."""
+    result=check_index()
+    dest=report_path()
+    dest.parent.mkdir(parents=True,exist_ok=True)
+    with tempfile.NamedTemporaryFile(mode='w',dir=dest.parent,delete=False) as f:
+        json.dump(result,f,indent=2)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(f.name,dest)
+    return result
+
+
 def source_report(digest, path=None):
     if path is None:
-        path=Path(os.environ.get('GRANDLINE_UPDATE_REPORT',Path.home()/'grandline-game/maintenance/update_check.json'))
+        path=Path(os.environ.get('GRANDLINE_UPDATE_REPORT',report_path()))
     try:
         report=json.loads(path.read_text())
         if not isinstance(report,dict):
@@ -51,13 +127,22 @@ def source_report(digest, path=None):
         age=(datetime.now(timezone.utc)-datetime.fromisoformat(checked.replace('Z','+00:00'))).total_seconds()
         if not 0<=age<=86400 or report.get('corpus_sha256')!=digest:
             return dict(status='stale',checked=checked,reason='Report is old or describes another roster.')
+        if report.get('kind')=='series-index':
+            added=report['new_series']
+            removed=report['removed_series']
+            if not isinstance(added,list) or not isinstance(removed,list):
+                raise ValueError
+            new=sum(len(info['new_numbers']) for info in report['proposed'].values())
+            reason=('Review '+', '.join(added+removed)+f' · {new} new numbers.' if added or removed else 'No changed series names.')
+            return dict(status='review' if added or removed else 'index only',checked=checked,
+                        reason=reason+' Series index only. Errata and bans not checked.')
         keys=('new_cards','removed_cards','errata','card_changes','new_printings','removed_printings','printing_changes','new_series','removed_series')
         if any(not isinstance(report.get(k),list) for k in keys):
             raise ValueError
         changes=sum(len(report[k]) for k in keys)
         return dict(status='review' if changes else 'checked',checked=checked,changes=changes,
                     reason=f'{changes} reported differences. Check restrictions separately.')
-    except (OSError, ValueError, AttributeError, TypeError):
+    except (OSError, ValueError, AttributeError, TypeError, KeyError):
         return dict(status='unknown',reason='No verified source report. Freshness unknown.')
 
 
@@ -133,10 +218,17 @@ def rpc(request,args):
 
 def run():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command',choices=[*TOOLS,'mcp'])
+    parser.add_argument('command',choices=[*TOOLS,'mcp','check_index'])
+    parser.add_argument('--save-report',action='store_true',help='Store the latest series check for Settings')
     parser.add_argument('--candidate',type=Path)
     parser.add_argument('--port',type=int,default=48787)
     args=parser.parse_args()
+    if args.command=='check_index':
+        result=refresh_report() if args.save_report else check_index()
+        print(json.dumps(result,indent=2))
+        if not result['ok']:
+            raise SystemExit(1)
+        return
     if args.command!='mcp':
         print(json.dumps(report(args.command,args),indent=2))
         return
