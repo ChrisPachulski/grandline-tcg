@@ -1,4 +1,5 @@
-// One look on every screen: allowed fonts only, nothing from /design/, no button text spills, no sideways scroll.
+// One look on every screen: allowed fonts only, nothing from /design/, no button text spills, no sideways scroll,
+// and the pairs that must match (seats, event cards, bounty rows, draft counts) line up to half a pixel.
 const {chromium}=require('playwright');
 const {spawn}=require('node:child_process');
 const {once}=require('node:events');
@@ -48,6 +49,65 @@ function inspect(){
   return [...new Set(problems)];
 }
 
+// Runs in the page: things on one screen that must share a size or a line, measured in CSS pixels.
+function aligned(screen){
+  const problems=[];
+  const box=el=>el.getBoundingClientRect();
+  const same=(what,values)=>{
+    if(values.length>1&&Math.max(...values)-Math.min(...values)>.5)problems.push(what+' differ: '+values.map(v=>v.toFixed(1)).join(', '));
+  };
+  const textTop=el=>{
+    const t=[...el.childNodes].find(n=>n.nodeType===3&&n.textContent.trim());
+    const range=document.createRange();range.selectNodeContents(t);return range.getClientRects()[0].top;
+  };
+  if(screen==='play'||screen==='lobby'){
+    const seats=()=>[...document.querySelectorAll('.showdown .seatCard')];
+    const measure=when=>{
+      for(const [what,part,edge] of [['seat tops',null,'top'],['side labels','.flag','top'],['card tops','.stackFace','top'],
+        ['card heights','.stackFace','height'],['names','strong','top']])
+        same(what+when,seats().map(s=>box(part?s.querySelector(part):s)[edge]));
+    };
+    measure('');
+    const name=seats()[0].querySelector('strong'),was=name.textContent,before=box(name).height;
+    name.textContent='Charlotte Linlin of the Four Emperors and Whole Cake Island';
+    if(box(name).height<before*1.5)problems.push('the long seat name did not wrap, so the two-line case was not measured');
+    measure(' with a two-line name');
+    name.textContent=was;
+  }
+  if(screen==='events'){
+    const cards=[...document.querySelectorAll('.eventChoices button')];
+    const pictures=cards.map(c=>box(c.querySelector('img')));
+    same('event picture widths',pictures.map(r=>r.width));
+    same('event picture heights',pictures.map(r=>r.height));
+    same('event picture tops',pictures.map(r=>r.top));
+    same('event title tops',cards.map(textTop));
+    same('event label bottoms',cards.map(c=>box(c.querySelector('small')).bottom));
+    same('event label heights',cards.map(c=>box(c.querySelector('small')).height));
+  }
+  if(screen==='voyage'){
+    const cards=[...document.querySelectorAll('.bountyBoard article')];
+    for(const c of cards){
+      const bar=c.querySelector('progress');
+      if(!bar||box(bar).height<4||box(bar).width<20)problems.push('no visible progress bar on '+c.querySelector('small').textContent);
+    }
+    const rows=new Map();
+    for(const c of cards){const top=Math.round(box(c).top);rows.set(top,[...(rows.get(top)||[]),c]);}
+    for(const row of rows.values()){
+      same('bounty progress tops',row.map(c=>box(c.querySelector('progress')).top));
+      same('bounty reward row tops',row.map(c=>box(c.querySelector('article>div:last-child')).top));
+      same('bounty reward row bottoms',row.map(c=>box(c.querySelector('article>div:last-child')).bottom));
+    }
+  }
+  if(screen==='draft-deck'){
+    for(const b of document.querySelectorAll('.draftCards button')){
+      const face=box(b.querySelector('img')),count=box(b.querySelector('b'));
+      if(count.top<face.bottom-.5&&count.bottom>face.top+.5&&count.left<face.right-.5&&count.right>face.left+.5)
+        problems.push('copy count covers the card face of '+b.dataset.include);
+    }
+  }
+  return problems;
+}
+
 async function run(){
   const home=mkdtempSync(path.join(os.tmpdir(),'grandline-look-'));
   const server=spawn('python3',['-Bu',path.join(__dirname,'gui.py'),'--port','0'],{env:{...process.env,HOME:home}});
@@ -73,6 +133,7 @@ async function run(){
         await p.evaluate(()=>document.fonts.ready.then(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))));
         if(shots)await p.screenshot({path:path.join(shots,name+'-'+width+'x'+height+'.png')});
         for(const problem of await p.evaluate(inspect))failures.push(name+' '+width+'x'+height+': '+problem);
+        for(const problem of await p.evaluate(aligned,name))failures.push(name+' '+width+'x'+height+': '+problem);
         for(const request of design.splice(0))failures.push(name+' '+width+'x'+height+': requested '+request);
         checked++;
       };
@@ -136,6 +197,6 @@ async function run(){
     rmSync(home,{recursive:true,force:true});
   }
   assert.deepEqual(failures,[],failures.length+' look problems');
-  console.log('Fonts, /design/ requests, button text and page width passed on '+checked+' screen checks ('+SIZES.length+' sizes).');
+  console.log('Fonts, /design/ requests, button text, page width and alignment passed on '+checked+' screen checks ('+SIZES.length+' sizes).');
 }
 run().catch(e=>{console.error(e);process.exitCode=1;});
