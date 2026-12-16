@@ -190,18 +190,27 @@ class Table:
 
     def restore(self):
         saved=json.loads(self.checkpoint.read_text())
-        if (saved['schema']!=1 or not isinstance(saved['moves'],list) or len(saved['moves'])>10000
+        if (saved['schema'] not in (1,2) or not isinstance(saved['moves'],list) or len(saved['moves'])>10000
                 or not isinstance(saved['token'],str) or len(saved['token'])!=24):
             raise ValueError('Unrecognized match save')
+        recorded=saved.get('ai_turns',{})
+        if not isinstance(recorded,dict) or not all(isinstance(turn,list) for turn in recorded.values()):
+            raise ValueError('Invalid AI history')
         self.start(saved['settings'])
         self.token=saved['token']
-        self.ai_turns=saved.get('ai_turns',{})
-        if not isinstance(self.ai_turns,dict):
-            raise ValueError('Invalid AI history')
         state=self.step(dict(op='state'))
-        for choice in saved['moves']:
+        # Replay each recorded computer decision in the step it was taken, then the player's next move.
+        for index in range(len(saved['moves'])+1):
+            for move in recorded.get(str(index),[]):
+                state=self.step(dict(op='advance',token=self.token,decision=state['ask']['decision']),move)
+            # A schema 1 save always ended on the player's turn. Its oldest form had no AI record.
+            while saved['schema']==1 and state['ask']['kind']=='waiting' and not state['view']['result']:
+                state=self.step(dict(op='advance',token=self.token,decision=state['ask']['decision']))
+            if index==len(saved['moves']):
+                break
             if state['view']['result']:
                 raise ValueError('Match ended before final move')
+            choice=saved['moves'][index]
             move={'answer':choice} if isinstance(choice,dict) else {'choice':choice}
             state=self.step(dict(op='move',token=self.token,decision=state['ask']['decision'],**move))
         if self.fingerprint(state)!=saved['fingerprint']:
@@ -230,9 +239,9 @@ class Table:
             self.finished=bool(result['view']['result'])
             if op=='move':
                 self.moves.append(data.get('answer',data.get('choice')))
-            if self.checkpoint and op in ('move','new'):
+            if self.checkpoint and op in ('move','new','advance'):
                 try:
-                    operations.publish(dict(schema=1,token=self.token,settings=self.settings,
+                    operations.publish(dict(schema=2,token=self.token,settings=self.settings,
                                        moves=self.moves,ai_turns=self.ai_turns,fingerprint=self.fingerprint(result)),self.checkpoint)
                     self.recovery='saved'
                 except OSError:
@@ -241,13 +250,14 @@ class Table:
                 result['saveWarning']=self.recovery
             return result
 
-    def step(self, data):
+    def step(self, data, recorded=None):
+        """One table command. `advance` makes one computer decision, or replays `recorded` from a save."""
         op = data.get('op')
         if op == 'check':
             return formats.verdict(self,self.deck_spec(data.get('deck')),data.get('mode','extra'))
         if op=='draft':
             return formats.draft(self,data.get('draft'))
-        if op not in ('state', 'new', 'move'):
+        if op not in ('state', 'new', 'move', 'advance'):
             raise ValueError('Unknown table command.')
         if op != 'state' and (not self.game or data.get('token') != self.token
                               or data.get('decision') != self.call('view', game=self.game, seat=1)['decision']):
@@ -260,18 +270,19 @@ class Table:
                 raise ValueError('Follow the marked lesson move.')
             self.call('act', game=self.game, seat=1, decision=data['decision'],**move)
             self.lesson_step+=1
-        ask = self.call('decision', game=self.game, seat=1)
-        if ask['kind'] == 'waiting':
-            index=str(self.lesson_step)
-            if index in self.ai_turns:
-                for move in self.ai_turns[index]:
-                    if move['seat']!=2:
-                        raise ValueError('Invalid AI seat')
-                    self.call('act',game=self.game,**move)
+        if op == 'advance':
+            if self.call('decision', game=self.game, seat=1)['kind'] != 'waiting':
+                raise ValueError('It is your turn. Refresh to resume.')
+            if recorded is None:
+                made=self.call('ai',game=self.game,repeat=False,level=self.settings['level'],capture=True)['trace']
+            elif (not isinstance(recorded,dict) or set(recorded)!={'seat','decision','answer'}
+                  or recorded['seat']!=2):
+                raise ValueError('Invalid AI seat')
             else:
-                turn=self.call('ai',game=self.game,repeat=True,level=self.settings['level'],capture=True)
-                self.ai_turns[index]=turn['trace']
-            ask = self.call('decision', game=self.game, seat=1)
+                self.call('act',game=self.game,**recorded)
+                made=[recorded]
+            self.ai_turns.setdefault(str(self.lesson_step),[]).extend(made)
+        ask = self.call('decision', game=self.game, seat=1)
         if self.settings['mode']=='guided' and ask.get('choices'):
             step = formats.RULES['lesson'][self.lesson_step]
             ask['choices']=[c for c in ask['choices'] if c['n']==step]
@@ -302,7 +313,7 @@ class Table:
             if line:
                 self.history.append(line.replace('seat 1', 'You').replace('seat 2', 'AI').strip('- '))
         return dict(token=self.token, settings=self.settings, view=view, ask=ask,
-                    history=self.history[-150:], cards=self.cards, events=news['events'] if op=='move' else [])
+                    history=self.history[-150:], cards=self.cards, events=news['events'] if op in ('move','advance') else [])
 
 
 def card_image(root, size, number, record):

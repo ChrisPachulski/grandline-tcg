@@ -318,5 +318,5 @@ window.motion = (() => {
       if(move){e.stopImmediatePropagation();update({op:'move',choice:move.n});}
     }
   },true);
-  return {snapshot,combat,settle};
+  return {snapshot,combat,settle,pause:delay};
 })();

@@ -14,6 +14,13 @@ else:
     import gui, formats, play, operations
 
 
+def settle(table,state):
+    """Advance the computer one decision at a time until the player decides."""
+    while state['ask']['kind']=='waiting' and not state['view']['result']:
+        state=table.update(dict(op='advance',token=state['token'],decision=state['ask']['decision']))
+    return state
+
+
 class Formats(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -47,7 +54,8 @@ class Formats(unittest.TestCase):
         for i in range(58):
             self.assertEqual(s['ask']['lesson'],i+1)
             self.assertEqual(len(s['ask']['choices']),1)
-            s=self.table.update(dict(op='move',token=s['token'],decision=s['ask']['decision'],choice=s['ask']['choices'][0]['n']))
+            s=settle(self.table,self.table.update(dict(op='move',token=s['token'],decision=s['ask']['decision'],
+                                                       choice=s['ask']['choices'][0]['n'])))
         self.assertEqual(s['view']['result']['winner'],1)
 
     def test_pod_and_draft_limits(self):

@@ -39,9 +39,12 @@ class NewSets(unittest.TestCase):
         for i in (0,1):
             table.start(dict(deck=specs[i],opponent=specs[1-i],mode='standard',seed=17+i))
             state=table.update(dict(op='state'))
-            for step in range(400):
+            for step in range(1200):
                 if state['view']['result']:
                     break
+                if state['ask']['kind']=='waiting':
+                    state=table.update(dict(op='advance',token=state['token'],decision=state['ask']['decision']))
+                    continue
                 options=state['ask']['choices']
                 move=next((x for x in options if x['do'] in ('attack','play')),options[0])
                 state=table.update(dict(op='move',token=state['token'],decision=state['ask']['decision'],choice=move['n']))
