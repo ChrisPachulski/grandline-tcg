@@ -1,5 +1,6 @@
 """Exercise offline recovery exclusively with miniature synthetic app homes."""
 
+import functools
 import json
 import shutil
 import sqlite3
@@ -10,6 +11,11 @@ from pathlib import Path
 from unittest.mock import patch
 
 from tools import webkit_profiles as wp
+
+if __package__:
+    from . import gui
+else:
+    import gui
 
 
 def records(name, xp):
@@ -32,6 +38,44 @@ def records(name, xp):
         "mix": {"enabled": False},
         "preferences": {"still": True},
     }
+
+
+@functools.cache
+def real_saves() -> dict[str, bytes]:
+    """Solo saves written by browser/gui.py's Table in one fast game: the first one taken inside the computer's turn
+    (after one of its decisions, with more to come) and the one written when the match ended."""
+    found: dict[str, bytes] = {}
+    with tempfile.TemporaryDirectory() as scratch, tempfile.TemporaryFile() as log, gui.play.open_server(log) as proc:
+        save = Path(scratch) / "solo.json"
+        table = gui.Table(proc, save)
+        state = table.update(dict(op="state"))
+        state = table.update(
+            dict(op="new", token=state["token"], decision=state["ask"]["decision"], level="fast", seed=7, first="you")
+        )
+        for _ in range(3000):
+            if state["view"]["result"]:
+                found["finished"] = save.read_bytes()
+                break
+            step = dict(token=state["token"], decision=state["ask"]["decision"])
+            if state["ask"]["kind"] == "waiting":
+                state = table.update(dict(op="advance", **step))
+                if state["ask"]["kind"] == "waiting" and not state["view"]["result"]:
+                    found.setdefault("unfinished", save.read_bytes())
+            else:
+                options = state["ask"]["choices"]
+                choice = next((c for c in options if c["do"] in ("attack", "play_card")), options[0])
+                state = table.update(dict(op="move", choice=choice["n"], **step))
+    return found
+
+
+def add_match(storage: Path, save: dict) -> None:
+    """Record a save's match as won in a profile's grandline.matches history, as the browser client does at the end."""
+    with closing(sqlite3.connect(storage / wp.DATABASE)) as db:
+        (raw,) = db.execute("SELECT value FROM ItemTable WHERE key='grandline.matches'").fetchone()
+        finished = {"token": save["token"], "result": {"winner": 1, "draw": False}, "settings": save["settings"]}
+        matches = [*json.loads(raw.decode("utf-16le")), finished]
+        db.execute("INSERT OR REPLACE INTO ItemTable VALUES (?,?)", ("grandline.matches", json.dumps(matches).encode("utf-16le")))
+        db.commit()
 
 
 class OriginTests(unittest.TestCase):
@@ -161,6 +205,46 @@ class OriginTests(unittest.TestCase):
         save.write_text('{"schema":1,"token":"game"}')
         self.stage()
         self.assertEqual(save.read_bytes(), (self.out / "staged" / save.relative_to(self.root)).read_bytes())
+
+    def test_schema_two_saves_from_the_real_table(self):
+        saves = real_saves()
+        self.assertEqual(sorted(saves), ["finished", "unfinished"])
+        save = self.root / "Library/Application Support/dev.grandline.client/solo.json"
+        save.parent.mkdir(parents=True)
+        for name in ("unfinished", "finished"):
+            checkpoint = json.loads(saves[name])
+            self.assertEqual(checkpoint["schema"], 2)
+            save.write_bytes(saves[name])
+            prior = wp.inventory(self.root)
+            with self.subTest(save=name), self.assertRaisesRegex(ValueError, "Unresolved"):
+                self.stage()
+            self.assertEqual(wp.inventory(self.root), prior)
+            self.assertFalse(self.out.exists())
+        # Stopped inside the computer's turn: the match has no result anywhere, so it stays with its player.
+        self.assertTrue(json.loads(saves["unfinished"])["ai_turns"])
+        # Finished, and the preferred profile recorded its result: the save may move with the staged copy.
+        add_match(self.primary, json.loads(saves["finished"]))
+        self.stage()
+        self.assertEqual(save.read_bytes(), (self.out / "staged" / save.relative_to(self.root)).read_bytes())
+
+    def test_unknown_or_malformed_save_refused(self):
+        save = self.root / "Library/Application Support/dev.grandline.client/solo.json"
+        save.parent.mkdir(parents=True)
+        whole = json.loads(real_saves()["finished"])
+        add_match(self.primary, whole)
+        broken = [
+            {**whole, "schema": 3},
+            {**whole, "schema": "2"},
+            {key: value for key, value in whole.items() if key != "moves"},
+            {**whole, "ai_turns": {"0": "not a list"}},
+            {**whole, "token": "game"},  # in the preferred history, but not a token Table writes
+            [whole],
+        ]
+        for checkpoint in broken:
+            save.write_text(json.dumps(checkpoint))
+            with self.subTest(checkpoint=str(checkpoint)[:60]), self.assertRaisesRegex(ValueError, "Unresolved"):
+                self.stage()
+            self.assertFalse(self.out.exists())
 
     def test_wal_frames_on_copy_and_torn_tail(self):
         with closing(sqlite3.connect(self.first / wp.DATABASE)) as db:
