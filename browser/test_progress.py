@@ -1,0 +1,394 @@
+"""Progress kept on the Mac: whole-library import, the captains' store, open games and the desktop server."""
+
+###############
+# Imports and constants
+###############
+
+import contextlib
+import http.client
+import json
+import os
+import secrets
+import socket
+import subprocess
+import sys
+import tempfile
+import unittest
+import urllib.request
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import Any, cast
+
+if __package__:
+    from . import friends, gui, host_profiles, host_store
+else:
+    import friends
+    import gui
+    import host_profiles
+    import host_store
+
+ROOT = Path(__file__).resolve().parents[1]
+STATE = 'Library/Application Support/dev.grandline.client'
+
+
+###############
+# Library records as a browser keeps them
+###############
+
+
+def match(token: str, finished: int, winner: int = 1, mode: str = 'bot', level: str = 'fast') -> dict:
+    """A finished game as the browser's match list stores it."""
+    return dict(token=token, settings=dict(mode=mode, level=level, deck='ST-01', opponent='ST-02', first='you', seed=3),
+                seat=1, turn=7, you='ST01-001', opponent='ST02-001', finished=finished,
+                result=dict(draw=False, winner=winner, reason='life'))
+
+
+def receipt(mode: str, won: bool, completed: int, kind: str | None = None, before: int = 0, after: int = 0,
+            opponent: str | None = None, face: str | None = None) -> dict:
+    """A Voyage receipt as the browser stores it."""
+    return dict(mode=mode, won=won, kind=kind, before=before, after=after, you='ST01-001', turn=7, completed=completed,
+                draw=False, opponent=opponent, face=face, conceded=False)
+
+
+def library(table: gui.Table) -> dict:
+    """A browser library with a captain, a deck, three matches, a receipt-only ranked win and a started draft."""
+    starter = host_profiles.starter_collection(table)
+    return dict(
+        captain=dict(name='Reef', face='ST01-001', xp=350, packs=2, owned={**starter, 'OP01-025': 2},
+                     awards={'a1': 150, 'a2': 100}, claimed={'First voyage': True},
+                     last=dict(name='Sunrise', picks=['OP01-025']), sky=1, mat=0, sleeve=2, started=True),
+        decks=[dict(id='a'*32, name='East Blue', deck=dict(leader='ST01-001', cards=[['ST01-002', 4]]), legal=False, dirty=False)],
+        matches=[match('a2', 2000, winner=2), match('a1', 1000), match('a0', 500, mode='guided')],
+        voyage=dict(deck=3, draft=0, swap='2026-12-16', receipts={
+            'a0': receipt('guided', True, 501), 'a1': receipt('bot', True, 1001), 'a2': receipt('bot', False, 2001),
+            'a9': receipt('extra_ranked', True, 3000, 'deck', 2, 3, 'Dawn', 'ST02-001')}),
+        drafts={'OP-01': dict(edition='OP-01', seed=14, picks=[0]*12, results={}, chosen=[], opponent=1), 'OP-04': None})
+
+
+###############
+# Store helpers
+###############
+
+
+@contextlib.contextmanager
+def stores() -> Iterator[tuple[Path, Callable[..., host_store.Store]]]:
+    """A temporary folder and a function that opens the captains' store there on one engine."""
+    with contextlib.ExitStack() as stack:
+        folder = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+        proc = stack.enter_context(gui.play.open_server(stack.enter_context(tempfile.TemporaryFile())))
+
+        def opened(strict: bool = True) -> host_store.Store:
+            store = host_store.Store(folder/'host', gui.Table(proc, restart=lambda: proc), strict=strict)
+            stack.callback(store.close)
+            return store
+
+        yield folder, opened
+
+
+def profile(store: host_store.Store, op: str, device: str, **body: Any) -> dict:
+    """One /profile request."""
+    return cast(dict, store.request('/profile', dict(op=op, device=device, **body)))
+
+
+def enable(store: host_store.Store, lib: dict | None = None) -> tuple[str, dict]:
+    """A new device sends its library and gets a captain."""
+    device = secrets.token_hex(32)
+    return device, profile(store, 'enable', device, library=library(store.table) if lib is None else lib)
+
+
+def captains(store: host_store.Store) -> int:
+    """How many captains the store holds."""
+    return store.db.execute('SELECT count(*) FROM captains').fetchone()[0]
+
+
+def solo(store: host_store.Store, device: str, op: str = 'state', **data: Any) -> dict:
+    """One /table request for this device's captain."""
+    return cast(dict, store.request('/table', dict(profileDevice=device, op=op, **data)))
+
+
+def refused(call: Callable[[], object], reason: str) -> bool:
+    """Whether the call raises ValueError (or RuntimeError) mentioning the reason."""
+    try:
+        call()
+    except (ValueError, RuntimeError) as error:
+        return reason in str(error)
+    return False
+
+
+###############
+# Desktop server helpers
+###############
+
+
+def play(table: gui.Table, **command: Any) -> dict:
+    """One command to a browser-only solo table."""
+    return cast(dict, table.update(command))
+
+
+def free_port() -> int:
+    """A loopback port nobody listens on now."""
+    with contextlib.closing(socket.socket()) as s:
+        s.bind(('127.0.0.1', 0))
+        return s.getsockname()[1]
+
+
+def launch(stack: contextlib.ExitStack, home: Path, port: int | None = None) -> tuple[subprocess.Popen, str]:
+    """The packaged server with a temporary home, a test port and loopback standing in for Wi-Fi."""
+    env = dict(os.environ, HOME=str(home), GRANDLINE_CARDS=str(ROOT/'assets/cards'), GRANDLINE_PORT=str(port or free_port()),
+               PYTHONDONTWRITEBYTECODE='1', GRANDLINE_SHARE_ADDRESS='127.0.0.1', GRANDLINE_SHARE_NAME='LocalHost')
+    app = subprocess.Popen([sys.executable, '-B', '-u', str(ROOT/'browser/desktop.py')], stdin=subprocess.PIPE,
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+
+    def finish() -> None:
+        if app.poll() is None:
+            app.stdin.close()
+            app.wait(timeout=15)
+        app.stdout.close()
+        app.stderr.close()
+
+    stack.callback(finish)
+    line = app.stdout.readline()
+    assert line, app.stderr.read().decode()
+    return app, f'http://127.0.0.1:{int(line)}'
+
+
+def call(url: str, path: str, body: dict | None = None, host: str | None = None, origin: str | None = None) -> dict:
+    """A JSON request to the desktop server or its guest listener."""
+    headers = {'Content-Type': 'application/json', 'Origin': origin or url, **({'Host': host} if host else {})}
+    req = urllib.request.Request(url+path, data=None if body is None else json.dumps(body).encode(), headers=headers)
+    with urllib.request.urlopen(req, timeout=20) as response:
+        return json.load(response)
+
+
+def status(url: str, path: str, host: str, origin: str | None = None, body: dict | None = None) -> int:
+    """The HTTP status of a request with exactly these Host and Origin headers."""
+    port = int(url.rsplit(':', 1)[1])
+    with contextlib.closing(http.client.HTTPConnection('127.0.0.1', port, timeout=10)) as conn:
+        headers = {'Host': host, 'Content-Type': 'application/json', **({'Origin': origin} if origin else {})}
+        conn.request('GET' if body is None else 'POST', path, body=None if body is None else json.dumps(body), headers=headers)
+        response = conn.getresponse()
+        response.read()
+        return response.status
+
+
+def stop(app: subprocess.Popen) -> int:
+    """Close the app's input, as the window does on quit, and return its exit status."""
+    app.stdin.close()
+    return app.wait(timeout=15)
+
+
+###############
+# Store cases
+###############
+
+
+def test_whole_library_is_kept() -> None:
+    """Every part of an imported library is stored, with results oldest first and receipt-only rows marked."""
+    with stores() as (_, opened):
+        store = opened()
+        device, reply = enable(store)
+        record = reply['profile']
+        source = library(store.table)
+        assert {k: record['captain'][k] for k in source['captain']} == source['captain']
+        assert (record['decks']['a'*32]['name'], record['decks']['a'*32]['version']) == ('East Blue', 1)
+        assert [r['token'] for r in record['results']] == ['a0', 'a1', 'a2', 'a9']
+        by = {r['token']: r for r in record['results']}
+        assert (by['a1']['name'], by['a1']['human'], by['a1']['result']['winner']) == ('Computer', False, 1)
+        assert by['a0']['mode'] == 'guided' and by['a9']['unlisted'] is True
+        assert (by['a9']['name'], by['a9']['face'], by['a9']['after'], by['a9']['human']) == ('Dawn', 'ST02-001', 3, True)
+        assert (record['rank'], record['draftRank'], record['swap']) == (3, 0, '2026-12-16')
+        assert record['drafts'] == {'OP-01': dict(edition='OP-01', seed=14, picks=[0]*12, chosen=[], leader=None,
+                                                  results={}, version=1)}
+        assert profile(store, 'read', device)['owner'] == reply['owner']
+
+
+def test_retry_after_a_lost_reply_adds_nothing() -> None:
+    """Sending the same library again from the same device returns the same captain and adds nothing."""
+    with stores() as (_, opened):
+        store = opened()
+        device, first = enable(store)
+        again = profile(store, 'enable', device, library=library(store.table))
+        assert (again['owner'], again['profile']) == (first['owner'], first['profile'])
+        assert captains(store) == 1
+
+
+def test_invalid_library_stores_nothing() -> None:
+    """A part that fails its check is named, and no captain is stored."""
+    with stores() as (_, opened):
+        store = opened()
+        lib = library(store.table)
+        lib['decks'][0]['deck']['cards'] = [['ZZ99-999', 4]]
+        assert refused(lambda: enable(store, lib), 'Decks could not be moved')
+        lib = library(store.table)
+        lib['captain']['xp'] = 'lots'
+        assert refused(lambda: enable(store, lib), 'Captain could not be moved')
+        assert captains(store) == 0
+
+
+def test_new_captain_has_the_starter_cards() -> None:
+    """A browser with nothing local gets the starter collection, one pack and no results."""
+    with stores() as (_, opened):
+        store = opened()
+        _, reply = enable(store, {})
+        captain = reply['profile']['captain']
+        assert captain['owned'] == host_profiles.starter_collection(store.table) and len(captain['owned']) > 20
+        assert (captain['packs'], captain['xp'], reply['profile']['results']) == (1, 0, [])
+
+
+def test_guided_match_never_counts_toward_a_claim() -> None:
+    """Lessons never open a bounty; a claimed bounty stays claimed after import."""
+    with stores() as (_, opened):
+        store = opened()
+        lessons = dict(matches=[match('g1', 1000, mode='guided')], voyage=dict(receipts={'g1': receipt('guided', True, 1000)}))
+        device, _ = enable(store, lessons)
+        claim = dict(claim='First voyage', nonce=secrets.token_hex(16))
+        assert refused(lambda: profile(store, 'claim', device, **claim), 'unavailable')
+        device, reply = enable(store)
+        assert reply['profile']['captain']['claimed']['First voyage'] is True
+        assert refused(lambda: profile(store, 'claim', device, **dict(claim, nonce=secrets.token_hex(16))), 'already claimed')
+
+
+def test_imported_result_is_never_paid_twice() -> None:
+    """A match token already in a captain's results is not settled again; a new one is."""
+    with stores() as (_, opened):
+        store = opened()
+        _, reply = enable(store)
+        owner = reply['owner']
+        room = dict(players=[dict(captain=owner, leader='ST01-001'), dict(name='Computer', leader='ST02-001', face='ST02-001')])
+
+        def settle(token: str) -> dict:
+            state = dict(token=token, settings=dict(mode='bot'), view=dict(turn=5, result=dict(draw=False, winner=1, reason='life')))
+            with store.db:
+                store.profiles.settle(room, state, 4000)
+            return store.profiles.read(owner)
+
+        before = store.profiles.read(owner)
+        after = settle('a1')
+        assert (after['captain']['xp'], len(after['results'])) == (before['captain']['xp'], len(before['results']))
+        after = settle('fresh')
+        assert (after['captain']['xp'], len(after['results'])) == (before['captain']['xp']+150, len(before['results'])+1)
+
+
+def test_changed_card_data_with_an_open_game_keeps_captains() -> None:
+    """An open game that no longer replays is set aside whole; captains, results and friends stay."""
+    with stores() as (folder, opened):
+        store = opened()
+        device, reply = enable(store)
+        s = solo(store, device)
+        s = solo(store, device, 'new', token=s['token'], decision=s['ask']['decision'], seed=4)
+        solo(store, device, 'move', token=s['token'], decision=s['ask']['decision'], choice=0)
+        link = 'A'*16+':'+reply['owner']
+        store.table.rooms.friends.links[link] = {'from': 'A'*16, 'to': reply['owner'], 'accepted': True, 'names': {}}
+        with store.db:
+            store.checkpoint()
+        store.close()
+        with contextlib.closing(host_store.connect(folder/'host'/host_store.DB)) as db, db:
+            state = json.loads(db.execute('SELECT body FROM snapshot').fetchone()[0])
+            state['version'] = 'an earlier card update'
+            next(iter(state['games'].values()))['moves'][-1][2] = '00'*32
+            body = host_store.encode(state)
+            db.execute('UPDATE snapshot SET body=?, proof=?', (body, host_store.digest(body)))
+        assert refused(lambda: opened(strict=True), ''), 'the private host stays strict'
+        store = opened(strict=False)
+        assert profile(store, 'read', device)['owner'] == reply['owner']
+        assert profile(store, 'read', device)['profile']['results'] == reply['profile']['results']
+        assert store.solos == {}
+        assert json.loads((folder/'host'/store.unfinished['file']).read_text()) == state
+        assert link in store.table.rooms.friends.links
+        assert solo(store, device)['ask']['kind'] == 'mulligan'
+
+
+def test_one_app_copy_a_day_only_when_changed_keeping_fourteen() -> None:
+    """At most one app backup a day, only after a change; old app copies go, the owner's own copies stay."""
+    with stores() as (folder, opened):
+        store = opened()
+        backups = folder/'host'/'backups'
+        assert store.daily_backup() is None, 'nothing to keep yet'
+        enable(store)
+        first = store.daily_backup()
+        assert first and first.is_file()
+        assert store.daily_backup() is None, 'one copy a day'
+        os.utime(first, (0, 0))
+        assert store.daily_backup() is None, 'nothing changed since that copy'
+        enable(store)
+        (backups/'mine.sqlite3').write_bytes(b'a copy the owner made')
+        for _ in range(20):
+            made = store.daily_backup()
+            assert made
+            os.utime(made, (0, 0))
+            enable(store)
+        made = sorted(backups.glob('app-*.sqlite3'))
+        assert len(made) == 14
+        assert (backups/'mine.sqlite3').read_bytes() == b'a copy the owner made'
+        with contextlib.closing(host_store.connect(made[-1], True)) as db:
+            assert db.execute('SELECT count(*) FROM captains').fetchone()[0] == 21
+
+
+###############
+# Desktop server cases
+###############
+
+
+def test_second_window_stays_temporary() -> None:
+    """A second window cannot take the captains' lock and stays a session-only profile that still plays."""
+    with contextlib.ExitStack() as stack:
+        home = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+        first, url = launch(stack, home)
+        second, other = launch(stack, home)
+        catalog = call(other, '/catalog')
+        assert catalog['temporaryProfile'] and 'privateHost' not in catalog
+        assert call(url, '/catalog')['privateHost']
+        assert call(other, '/table', dict(op='state'))['ask']['kind'] == 'mulligan'
+        assert (stop(second), stop(first)) == (0, 0)
+
+
+def test_unreadable_database_is_left_untouched() -> None:
+    """A database that cannot be read is left byte for byte; the window says so and plays from the browser."""
+    with contextlib.ExitStack() as stack:
+        home = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+        db = home/STATE/'host'/host_store.DB
+        db.parent.mkdir(parents=True)
+        damaged = b'SQLite format 3\x00' + secrets.token_bytes(5000)
+        db.write_bytes(damaged)
+        app, url = launch(stack, home)
+        catalog = call(url, '/catalog')
+        assert 'could not be read' in catalog['storageIssue'] and 'privateHost' not in catalog
+        assert call(url, '/table', dict(op='state'))['ask']['kind'] == 'mulligan'
+        assert stop(app) == 0
+        assert db.read_bytes() == damaged
+        assert sorted(p.name for p in db.parent.iterdir()) == ['grandline.sqlite3', 'host.lock']
+
+
+def test_friendship_made_before_the_update_still_works() -> None:
+    """friends.json links come into the store on first run, keyed by the same tags; the file is left as it was."""
+    with contextlib.ExitStack() as stack:
+        home = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+        mac, phone = secrets.token_hex(32), secrets.token_hex(32)
+        me, them = friends.tag(mac), friends.tag(phone)
+        links = {':'.join(sorted([me, them])): {'from': them, 'to': me, 'accepted': True, 'names': {me: 'Mac', them: 'Phone'}}}
+        (home/STATE).mkdir(parents=True)
+        original = json.dumps(dict(schema=1, links=links))
+        (home/STATE/'friends.json').write_text(original)
+        _, url = launch(stack, home)
+        call(url, '/profile', dict(op='enable', device=mac, library={}))
+        book = call(url, '/room', dict(op='friends', action='list', device=mac, profileDevice=mac, name='Mac'))
+        assert book['tag'] == me
+        assert [(c['tag'], c['status']) for c in book['contacts']] == [(them, 'friend')]
+        assert (home/STATE/'friends.json').read_text() == original
+
+
+###############
+# Discovery (python3 -m unittest discover -s browser)
+###############
+
+CASES = (test_whole_library_is_kept, test_retry_after_a_lost_reply_adds_nothing,
+         test_invalid_library_stores_nothing, test_new_captain_has_the_starter_cards,
+         test_guided_match_never_counts_toward_a_claim, test_imported_result_is_never_paid_twice,
+         test_changed_card_data_with_an_open_game_keeps_captains,
+         test_one_app_copy_a_day_only_when_changed_keeping_fourteen, test_second_window_stays_temporary,
+         test_unreadable_database_is_left_untouched, test_friendship_made_before_the_update_still_works)
+
+
+def load_tests(loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: str | None) -> unittest.TestSuite:
+    """The cases above, for unittest discovery."""
+    return unittest.TestSuite(map(unittest.FunctionTestCase, CASES))

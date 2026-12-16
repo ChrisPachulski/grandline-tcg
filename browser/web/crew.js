@@ -34,6 +34,8 @@ window.crew=(()=>{
       state.owned[d.leader]=1;
       for(const [n,q] of d.cards) state.owned[n]=q;
     }
+    // Never write a fresh captain over a damaged one. It plays from memory until the player decides.
+    if(localRecords.broken(key)){state.started=true;return;}
     try{
       for(const r of JSON.parse(localStorage.getItem('grandline.matches')||'[]')) if(r.settings?.mode!=='guided') reward(r.token,r.result.winner===(r.seat||1));
     }catch{}

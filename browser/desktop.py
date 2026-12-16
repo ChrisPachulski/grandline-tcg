@@ -200,6 +200,9 @@ class DesktopHandler(gui.Handler):
                 if not server.guest:
                     guest=server_for(local_address(), server.server_port, gui.GuestHandler)
                     guest.table=server.table
+                    if server.table.host:
+                        catalog=json.loads(server.table.guest_catalog)
+                        server.table.guest_catalog=json.dumps(dict(catalog,autoLink=True)).encode()
                     threading.Thread(target=guest.serve_forever, daemon=True).start()
                     server.guest=guest
                 self.send(json.dumps({'url':'http://'+server.guest.authority+'/#lobby'}).encode())
@@ -235,7 +238,7 @@ def serve_window():
                 if issue:
                     extra['storageIssue'] = issue
                 if store:
-                    extra.update(privateHost=True, unfinished=store.unfinished)
+                    extra.update(privateHost=True, autoLink=True, unfinished=store.unfinished)
                 return json.dumps({**json.loads(table.catalog), **extra}).encode()
             server.catalog = catalog
 
