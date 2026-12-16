@@ -10,6 +10,13 @@ else:
     import gui, play
 
 
+def settle(table, state):
+    """Advance the computer one decision at a time until the player decides."""
+    while state['ask']['kind'] == 'waiting' and not state['view']['result']:
+        state = table.update(dict(op='advance', token=state['token'], decision=state['ask']['decision']))
+    return state
+
+
 class Parity(unittest.TestCase):
     def setUp(self):
         self.path = Path(self.enterContext(tempfile.TemporaryDirectory())) / 'solo.json'
@@ -34,7 +41,7 @@ class Parity(unittest.TestCase):
         self.table.start(dict(deck=self.spec(), seed=4))
         state = self.table.update(dict(op='state'))
         for index in (0, 1, 2):
-            state = self.move(state, choice=index)
+            state = settle(self.table, self.move(state, choice=index))
         ask = state['ask']
         self.assertEqual((ask['kind'], len(ask['choices'])), ('order', 24))
         order = [item['id'] for item in reversed(ask['cards'])]
@@ -77,9 +84,10 @@ class Parity(unittest.TestCase):
         state=self.table.update(dict(op='state'))
         state=self.table.update(dict(op='new',token=state['token'],decision=state['ask']['decision'],
                                      seed=9,first='ai',level='full'))
-        state=self.move(state,choice=0)
+        state=settle(self.table,state)
+        state=settle(self.table,self.move(state,choice=0))
         end=next(c for c in state['ask']['choices'] if c['do']=='end_turn')
-        state=self.move(state,choice=end['n'])
+        state=settle(self.table,self.move(state,choice=end['n']))
         self.assertNotIn('trace',state)
         self.assertTrue(self.table.ai_turns)
         original=play.call

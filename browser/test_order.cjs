@@ -24,7 +24,13 @@ async function run() {
       return res.json();
     };
     let s=await post({op:'state'});
-    const step=async data=>post({...data,token:s.token,decision:s.ask.decision});
+    // The computer answers one decision per request until the turn comes back.
+    const step=async data=>{
+      let reply=await post({...data,token:s.token,decision:s.ask.decision});
+      while(reply.ask.kind==='waiting'&&!reply.view.result)
+        reply=await post({op:'advance',token:reply.token,decision:reply.ask.decision});
+      return reply;
+    };
     s=await step({op:'new',deck,seed:4});
     for(const choice of [0,1,2])s=await step({op:'move',choice});
     assert.equal(s.ask.kind,'order');

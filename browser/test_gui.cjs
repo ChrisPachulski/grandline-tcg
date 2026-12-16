@@ -22,8 +22,10 @@ async function run() {
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
     const click = selector => page.locator(selector).first().click();
+    // The computer answers one decision per request: wait for the reply that hands the turn back.
+    const settled = async r => r.url()===url+'table' && r.request().postDataJSON()?.op!=='check' && (await r.json().catch(()=>({}))).ask?.kind!=='waiting';
     const table = async action => {
-      const [reply] = await Promise.all([page.waitForResponse(url+'table'), action()]);
+      const [reply] = await Promise.all([page.waitForResponse(settled), action()]);
       const data = await reply.json();
       assert(reply.ok(), data.error);
       assert.equal(data.view.opponent.hand, null);

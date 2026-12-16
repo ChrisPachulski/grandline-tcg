@@ -24,7 +24,10 @@ async function run(){
    await p.screenshot({path:path.join(__dirname,'../docs/mode-'+name+'.jpg'),quality:93});
   };
   const play=async action=>{
-   const [res]=await Promise.all([p.waitForResponse(r=>r.url()===url+'table'&&r.request().postDataJSON().op===action),
+   // The computer answers one decision per request: wait for the reply that hands the turn back.
+   const settled=async r=>r.url()===url+'table'&&[action,'advance'].includes(r.request().postDataJSON().op)&&
+     (await r.json().catch(()=>({}))).ask?.kind!=='waiting';
+   const [res]=await Promise.all([p.waitForResponse(settled),
       click(action==='new'?'#startDuel':'main [data-move]')]);
    const state=await res.json();
    assert(res.ok(),state.error);

@@ -8,6 +8,15 @@ else:
     import gui
 
 
+def settle(table, state):
+    """Advance the computer one decision at a time until the player decides, keeping every event."""
+    events = list(state['events'])
+    while state['ask']['kind'] == 'waiting' and not state['view']['result']:
+        state = table.update(dict(op='advance', token=state['token'], decision=state['ask']['decision']))
+        events += state['events']
+    return dict(state, events=events)
+
+
 class TableTests(unittest.TestCase):
     def setUp(self):
         log = self.enterContext(tempfile.TemporaryFile())
@@ -27,7 +36,7 @@ class TableTests(unittest.TestCase):
 
     def test_stale_move_does_not_advance_table(self):
         keep = dict(token=self.initial['token'], decision=self.initial['ask']['decision'], op='move', choice=0)
-        view = self.table.update(keep)['view']
+        view = settle(self.table, self.table.update(keep))['view']
         self.assertEqual(view['turn'], 1)
         with self.assertRaises(ValueError):
             self.table.update(keep)
@@ -57,8 +66,8 @@ class TableTests(unittest.TestCase):
         self.assertNotIn('OP02-024', started['cards'])
 
     def test_move_cues_are_seat_filtered_and_not_replayed(self):
-        state = self.table.update(dict(op='move', token=self.initial['token'],
-                                       decision=self.initial['ask']['decision'],choice=0))
+        state = settle(self.table, self.table.update(dict(op='move', token=self.initial['token'],
+                                                          decision=self.initial['ask']['decision'],choice=0)))
         self.assertTrue(any(e['kind']=='turn_started' for e in state['events']))
         self.assertFalse(any(e.get('seat')==2 and e.get('to')=='life' and e.get('card')
                              for e in state['events']))
