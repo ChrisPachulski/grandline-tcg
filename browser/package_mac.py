@@ -1,6 +1,7 @@
-"""Assemble a private Apple Silicon bundle using a built Tauri shell and a relocatable CPython."""
+"""Assemble a private single-architecture Mac bundle (arm64 or x86_64) using a built Tauri shell and a relocatable CPython."""
 import argparse
 import json
+import platform
 import plistlib
 import shutil
 import subprocess
@@ -21,16 +22,19 @@ def sign(file):
                    check=True,capture_output=True)
 
 
-def assemble(destination, runtime, shell):
+def assemble(destination, runtime, shell, arch=None):
     destination=destination.resolve()
     if destination.exists() or destination.suffix!='.app':
         raise ValueError('Choose a new .app path, leaving existing builds intact')
+    arch=arch or platform.machine()
+    if arch not in check_bundle.ARCHS:
+        raise ValueError(f'Unknown architecture {arch}; choose one of {check_bundle.ARCHS}')
     config=json.loads(check_bundle.CONFIG.read_text())
     exe=runtime/'bin/python3.11'
     lib=runtime/'lib/libpython3.11.dylib'
     for binary in (shell,exe,lib):
-        if 'arm64' not in subprocess.check_output(['lipo','-archs',str(binary)],text=True).split():
-            raise ValueError('Missing arm64 architecture')
+        if arch not in subprocess.check_output(['lipo','-archs',str(binary)],text=True).split():
+            raise ValueError(f'Missing {arch} architecture in {binary}')
     destination.parent.mkdir(parents=True,exist_ok=True)
     with tempfile.TemporaryDirectory(dir=destination.parent) as tmp:
         app=Path(tmp)/destination.name
@@ -63,7 +67,7 @@ def assemble(destination, runtime, shell):
                 sign(path)
         sign(target/'bin/python3.11')
         sign(app)
-        check_bundle.check(app,portable=True)
+        check_bundle.check(app,portable=True,arch=arch)
         app.rename(destination)
     return destination
 
@@ -73,5 +77,7 @@ if __name__=='__main__':
     parser.add_argument('destination',type=Path)
     parser.add_argument('--runtime',type=Path,required=True)
     parser.add_argument('--shell',type=Path,default=NATIVE/'target/release/grandline')
+    parser.add_argument('--arch',choices=check_bundle.ARCHS,default=None,
+                        help="The architecture to package (default: this Mac's own)")
     args=parser.parse_args()
-    print(assemble(args.destination,args.runtime,args.shell))
+    print(assemble(args.destination,args.runtime,args.shell,args.arch))
