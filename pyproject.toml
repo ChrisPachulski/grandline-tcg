@@ -16,7 +16,7 @@ dev = [
 [tool.ruff]
 target-version = "py311"
 line-length = 120
-src = ["engine", "tools"]
+src = ["engine", "tools", "browser"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "C4", "PIE", "SIM102", "RUF059", "ISC004", "BLE"]
@@ -32,14 +32,24 @@ ignore = [
 "engine/selfplay.py" = ["BLE001"]
 "engine/engine2/suite.py" = ["BLE001"]
 "engine/engine2/scenario.py" = ["BLE001"]
+# The browser client keeps a compact layout. These rules only restate layout there and catch no bug:
+# C408 dict(a=1) instead of {"a": 1}, I001 import order, E401 several imports on one line, E701 a one-line if or for
+# body, E731 a lambda bound to a name, PIE808 range(0, n).
+"browser/*.py" = ["C408", "I001", "E401", "E701", "E731", "PIE808"]
 
 [tool.pyright]
 pythonVersion = "3.11"
 venvPath = "."
 venv = ".venv"
-include = ["engine"]
+include = ["engine", "browser"]
 exclude = ["**/__pycache__", ".venv", "app", "trial"]
 extraPaths = ["engine"]
+# engine/ and browser/ each run their files as scripts with their own folder first on sys.path, and both have a
+# play.py, so each folder resolves bare imports against itself.
+executionEnvironments = [
+    { root = "browser", extraPaths = ["browser", ".", "engine/cards/effects"] },  # tests import tools from the root; roster.py imports the compiler
+    { root = "engine", extraPaths = ["engine"] },
+]
 typeCheckingMode = "basic"
 reportMissingImports = "error"
 reportUndefinedVariable = "error"

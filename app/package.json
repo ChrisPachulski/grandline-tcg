@@ -4,7 +4,9 @@
   "version": "0.4.0",
   "type": "module",
   "scripts": {
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "typecheck:web": "tsc-rs -p tsconfig.web.json && tsc -p tsconfig.web.json",
+    "lint:web": "cd .. && biome lint --config-path app/biome.json browser/web"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.9",

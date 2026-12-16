@@ -51,10 +51,12 @@ jobs:
           ./check properties
           ./check mutations
 
-      - name: Check private host, terminal and browser client integration
-        run: |
-          ./check client-python
-          for file in browser/web/*.js browser/test_*.cjs; do node --check "$file"; done
+      - name: Install the Playwright Chromium the browser scenarios use
+        working-directory: app
+        run: npx playwright install chromium
+
+      - name: Check the browser client (Python tests and every browser scenario)
+        run: ./check client
 
       - name: Run suite.py, eval_ai.py, and random-deck selfplay
         run: |
