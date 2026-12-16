@@ -113,8 +113,7 @@ def run_control(check: tuple[tuple[str, ...], str]) -> tuple[str, bool, float, s
 
 
 def run_mutant(spec: tuple[str, str, str, str, tuple[str, ...], str]) -> tuple[str, str, float, str]:
-    """Apply one mutant in an isolated temp dir: KILLED by a failing check, BROKEN by an import or syntax error,
-    else SURVIVED."""
+    """Apply one mutant in a temp sandbox and return its outcome: KILLED, BROKEN (import or syntax error) or SURVIVED."""
     name, rel_file, target, replacement, args, skip_env = spec
     started = time.perf_counter()
     with tempfile.TemporaryDirectory(prefix=f"grandline-mut-{name}-") as tmp:
