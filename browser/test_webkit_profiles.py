@@ -42,8 +42,7 @@ def records(name, xp):
 
 @functools.cache
 def real_saves() -> dict[str, bytes]:
-    """Solo saves written by browser/gui.py's Table in one fast game: the first one taken inside the computer's turn
-    (after one of its decisions, with more to come) and the one written when the match ended."""
+    """Two saves the real Table wrote in one fast game: one taken inside the computer's turn, one at the end."""
     found: dict[str, bytes] = {}
     with tempfile.TemporaryDirectory() as scratch, tempfile.TemporaryFile() as log, gui.play.open_server(log) as proc:
         save = Path(scratch) / "solo.json"
@@ -206,7 +205,7 @@ class OriginTests(unittest.TestCase):
         self.stage()
         self.assertEqual(save.read_bytes(), (self.out / "staged" / save.relative_to(self.root)).read_bytes())
 
-    def test_schema_two_saves_from_the_real_table(self):
+    def test_schema_two_saves_from_the_real_table(self: "OriginTests") -> None:
         saves = real_saves()
         self.assertEqual(sorted(saves), ["finished", "unfinished"])
         save = self.root / "Library/Application Support/dev.grandline.client/solo.json"
@@ -227,7 +226,7 @@ class OriginTests(unittest.TestCase):
         self.stage()
         self.assertEqual(save.read_bytes(), (self.out / "staged" / save.relative_to(self.root)).read_bytes())
 
-    def test_unknown_or_malformed_save_refused(self):
+    def test_unknown_or_malformed_save_refused(self: "OriginTests") -> None:
         save = self.root / "Library/Application Support/dev.grandline.client/solo.json"
         save.parent.mkdir(parents=True)
         whole = json.loads(real_saves()["finished"])
