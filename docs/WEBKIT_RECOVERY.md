@@ -86,8 +86,10 @@ friend device identity, linked private profile or pending sync command blocks
 promotion of that profile. Preserve these as part of the complete recovery
 copy. Resolve active play and device ownership separately before proceeding.
 Do not delete keys to force a migration. Session-only room seats do not
-survive this process. A supplied shared solo checkpoint must match a
-completed preferred-history entry. Its file stays in place.
+survive this process. A supplied shared solo checkpoint must be schema 1 or
+schema 2 and match a completed preferred-history entry. A schema 2 save can
+stop in the middle of the computer's turn; it is refused until that match is
+finished. Any other schema is refused. Its file stays in place.
 
 Only the observed Mac WebKit layout with paired loopback HTTP origins and
 UTF-16LE ItemTable values is supported. SQLite checks run on disposable
