@@ -381,6 +381,7 @@ body[data-sleeve="2"] .hand .card img{box-shadow:0 0 0 2px #aa8fff}
 #syncMessage{font-size:14px;color:var(--muted)}
 .hostStats{grid-column:1/-1;display:flex;gap:14px;align-items:center;flex-wrap:wrap;padding-top:8px;border-top:1px solid #ffde9333}
 .hostStats b{color:var(--gold)}
+[aria-label="Captains on this Mac"] p{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin:0 0 14px}
 @media(orientation:landscape) and (max-height:420px){
  .hostPanel{gap:7px;max-width:70vw;font-size:14px}
  .hostPanel>small{display:none}
