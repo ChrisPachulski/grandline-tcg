@@ -220,7 +220,9 @@ Buttons ease fill and edge in 150ms and sink 1px on press. Menu doors slide 5px 
 - **Do** take every colour, radius, panel and button from the tokens in `table.css`.
 - **Do** keep one gold button per screen and say in its label what it starts.
 - **Do** measure contrast on the rendered screen and keep hover, selected, disabled, focus and waiting distinct.
-- **Do** run `node browser/test_look.cjs` after a style change.
+- **Do** hang paired things from one line: the two seats, the two event cards and a row of bounties share their
+  tops and sizes whatever their text, and a copy count sits under a card face, never on its printed numbers.
+- **Do** run `node browser/test_look.cjs` after a style change; it measures those pairs to half a pixel.
 - **Don't** add web fonts, painted textures, paper or wood surfaces, or anything under `/design/`.
 - **Don't** use red for an action; red is Life, problems and attacks.
 - **Don't** put light panels on the sea or text straight on bright water without a shadow.

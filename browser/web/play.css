@@ -44,18 +44,20 @@
 #pickList em{font:12px var(--mono);font-style:normal;color:var(--mint)}
 #pickList button:disabled{opacity:.72}#pickList button:disabled em{color:#ffb4ae}
 #versusStage{min-width:0;display:grid;place-items:center;min-height:0}
-.showdown{justify-content:center;width:100%;gap:1vw}
+/* Seats hang from the same top line, so a longer name or a missing link never shifts one of them. */
+.showdown{justify-content:center;align-items:flex-start;width:100%;gap:1vw}
+.showdown .crossing{align-self:center}
 .sailPage .seatCard{flex:1;min-width:0;display:grid;justify-items:center;justify-content:stretch;gap:14px;padding:0;border:0;background:none;opacity:1;text-align:center;text-shadow:0 2px 5px #00141d;color:var(--frost)}
 .seatCard strong,.seatCard small{overflow-wrap:anywhere}
 .flag{font:700 17px var(--body);letter-spacing:.1em;text-transform:uppercase;color:var(--gold);justify-content:center}
-.stackFace{position:relative;width:min(95%,30vh,310px);aspect-ratio:737/1000;transform:rotate(-4deg);transition:transform .2s;isolation:isolate;margin:12px 0}
+.stackFace{position:relative;width:min(95%,30vh,310px);aspect-ratio:737/1000;min-height:0;transform:rotate(-4deg);transition:transform .2s;isolation:isolate;margin:12px 0}
 .stackFace:before,.stackFace:after{content:"";position:absolute;inset:0;z-index:-1;box-shadow:0 7px 13px #0007;border-radius:6%;background:#0b3043 url(/chart.svg) center/cover;border:2px solid #d2b475;transform:rotate(-8deg) translate(-4%,3%)}
 .stackFace:after{transform:rotate(-4deg) translate(-2%,2%)}
 .seatCard:last-child .stackFace{transform:rotate(4deg)}
 .seatCard:last-child .stackFace:before{transform:rotate(8deg) translate(4%,3%)}
 .seatCard:last-child .stackFace:after{transform:rotate(4deg) translate(2%,2%)}
 .seatCard:hover:enabled .stackFace{transform:translateY(-7px)}
-.stackFace img{display:block;width:100%;border-radius:6%;box-shadow:0 14px 27px #0008}
+.stackFace img{display:block;width:100%;height:100%;object-fit:cover;border-radius:6%;box-shadow:0 14px 27px #0008}
 .seatCard strong{font:clamp(21px,2vw,35px)/1.15 var(--head)}
 .seatCard small{color:var(--muted);font:16px var(--body);letter-spacing:0;text-transform:none}
 .changeSide{font:16px var(--body);color:var(--frost);border-bottom:1px solid var(--gold)}
@@ -83,7 +85,9 @@
 #app .pageTitle .setSail{font:600 15px/1.45 var(--body)}
 .eventChoices,.recentPlays{display:flex;justify-content:center;gap:18px;text-align:center;width:100%}
 .eventChoices button,.recentPlays button{background:var(--panel);border:1px solid var(--panel-edge);font:20px var(--head);padding:16px;display:grid;justify-items:center;width:45%}
-.eventChoices img{max-width:100%;max-height:36dvh;border-radius:6%}
+/* Both event cards: the same picture box, the title at the same height, the label on the bottom line. */
+.eventChoices button{grid-template-rows:auto 1fr auto;align-items:start;row-gap:8px}
+.eventChoices img{display:block;width:auto;height:min(36dvh,260px);max-width:100%;aspect-ratio:737/1000;object-fit:cover;border-radius:6%}
 .eventChoices small,.recentPlays small{font-family:var(--body)}
 .recentPlays{flex-direction:column;max-height:60vh;overflow:auto;justify-content:start;align-items:center}
 .recentPlays button{display:flex;width:90%;justify-content:start;text-align:left}
@@ -166,10 +170,11 @@
 .draftList h3,.draftList p{margin-bottom:14px}
 .draftList select{width:100%;padding:8px;font-size:16px}
 .draftCards{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px;align-content:start;overflow:auto;padding:6px}
-.draftCards button{padding:0;position:relative;max-width:24vh;border:0}
+.draftCards button{padding:0;position:relative;max-width:24vh;border:0;flex-direction:column;gap:0;align-items:stretch;align-self:start}
 .draftCards button[aria-pressed=true]{outline:3px solid var(--gold)}
 .draftCards img{width:100%;border-radius:6%}
-.draftCards b{position:absolute;bottom:0;padding:3px 6px;background:#081f31;color:var(--gold)}
+/* The copy count is a strip under the face, so it never covers a printed cost, power or counter. */
+.draftCards b{display:block;padding:3px 6px;background:#081f31;color:var(--gold);text-align:center;border-radius:0 0 7px 7px}
 .poolStrip{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
 .poolStrip img{width:100%}
 #eventFoot{display:flex;align-items:center;justify-content:center;gap:16px;background:var(--mast);border-top:1px solid var(--mast-edge);padding:12px}
@@ -208,7 +213,7 @@
  .draftList{min-width:0;padding:10px}
  .draftList h3,.draftList p{margin-bottom:7px}
  .draftCards button{max-width:24dvh}
- .eventChoices img{width:100%;object-fit:contain}
+ .eventChoices img{object-fit:contain}
  .eventChoices{gap:9px}
  .draftCards{gap:7px}
  .draftCards img{max-height:32dvh}
@@ -231,6 +236,7 @@
  .sailPage .matchform #startDuel{grid-column:auto}
  .eventChoices img{width:100%;max-width:100%;height:auto}
  .eventChoices button{padding:8px;min-width:0}
+ .eventChoices small{letter-spacing:.05em}
  .eventChoices{justify-content:space-around}
  .eventPage .setSail{padding:7px 11px!important;font-size:16px!important}
 }
@@ -316,9 +322,9 @@
 .bountyBoard article{display:flex;flex-direction:column;gap:14px}
 .bountyBoard article div,.bountyBoard span,.rivals article{display:flex;align-items:center;gap:8px}
 .bountyBoard article div{justify-content:space-between;color:var(--gold)}
-.bountyBoard article div:last-child{min-height:36px}
+.bountyBoard article div:last-child{min-height:40px}
 .bountyBoard strong{font:21px/1.12 var(--head);flex:1}
-.bountyBoard progress{height:8px;accent-color:var(--gold);width:100%}
+.bountyBoard progress{flex:none;height:8px;accent-color:var(--gold);width:100%}
 .bountyBoard button{padding:8px 14px;font-size:14px}
 .bountyBoard svg{width:20px;height:20px}
 .rivals{margin:14px 0 22px}
