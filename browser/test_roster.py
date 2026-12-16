@@ -77,6 +77,7 @@ class Updates(unittest.TestCase):
             self.assertEqual(operations.collection_only(),receipt['collection'])
         dest,tmp,active=store.resolve(area)
         self.assertEqual(active,version)
+        assert tmp is not None, 'a selected roster runs from a temporary copy'
         with tmp:
             self.assertEqual(store.digest(dest/'engine/serve.py'),store.digest(store.ROOT/'engine/serve.py'))
             self.assertEqual(store.select(area),'bundled')

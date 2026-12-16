@@ -11,6 +11,7 @@ import tempfile
 import unittest
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import Any
 
 if __package__:
     from . import gui
@@ -119,7 +120,7 @@ def test_stale_or_player_advance_is_refused() -> None:
     with tables() as (save, opened):
         table = opened()
         state = begin(table, first='ai', seed=21, level='fast')
-        valid = dict(op='advance', token=state['token'], decision=state['ask']['decision'])
+        valid: dict[str, Any] = dict(op='advance', token=state['token'], decision=state['ask']['decision'])
         saved = save.read_bytes()
         for stale in (dict(decision=valid['decision'] + 1), dict(token='0' * 24), dict(decision=None)):
             assert refused(table, {**valid, **stale}, 'another tab'), stale

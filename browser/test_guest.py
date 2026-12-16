@@ -4,7 +4,7 @@ import json
 import tempfile
 import threading
 import unittest
-from http.server import ThreadingHTTPServer
+from typing import cast
 
 if __package__:
     from . import gui
@@ -16,7 +16,7 @@ class GuestTests(unittest.TestCase):
     def test_guest_surface_and_deck_validation(self):
         log=self.enterContext(tempfile.TemporaryFile())
         worker=self.enterContext(gui.play.open_server(log))
-        server=self.enterContext(ThreadingHTTPServer(('127.0.0.1',0),gui.GuestHandler))
+        server=self.enterContext(gui.TableServer(('127.0.0.1',0),gui.GuestHandler))
         server.table=gui.Table(worker)
         server.authority='grandline.example.invalid'
         server.origin='https://'+server.authority
@@ -26,7 +26,7 @@ class GuestTests(unittest.TestCase):
         self.addCleanup(server.shutdown)
 
         def call(path,body=None,origin=server.origin,host=server.authority):
-            conn=http.client.HTTPConnection(*server.server_address,timeout=6)
+            conn=http.client.HTTPConnection(*cast(tuple[str, int], server.server_address),timeout=6)
             try:
                 conn.request('POST' if body else 'GET',path,json.dumps(body) if body else None,
                              {'Host':host,'Origin':origin,'Content-Type':'application/json'})
