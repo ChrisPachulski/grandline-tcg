@@ -1,7 +1,15 @@
 """The computer's turn one decision at a time: advance, refusals, saves taken mid-turn and schema 1 saves."""
+
+###############
+# Imports and constants
+###############
+
+import contextlib
 import json
+import subprocess
 import tempfile
 import unittest
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 if __package__:
@@ -18,18 +26,24 @@ OLD_SAVES = {
 }
 
 
-def advance(table, state):
+###############
+# Table helpers
+###############
+
+
+def advance(table: gui.Table, state: dict) -> dict:
+    """One computer decision."""
     return table.update(dict(op='advance', token=state['token'], decision=state['ask']['decision']))
 
 
-def settle(table, state):
+def settle(table: gui.Table, state: dict) -> dict:
     """Advance the computer one decision at a time until the player decides."""
     while state['ask']['kind'] == 'waiting' and not state['view']['result']:
         state = advance(table, state)
     return state
 
 
-def pick(ask):
+def pick(ask: dict) -> int:
     """A player who plays and attacks when it can, so computer turns have something to answer."""
     for kind in ('play_card', 'attack', 'give_don', 'no_block', 'no_counter'):
         found = [c for c in ask['choices'] if c['do'] == kind]
@@ -38,111 +52,148 @@ def pick(ask):
     return ask['choices'][0]['n']
 
 
-def recorded(table):
+def recorded(table: gui.Table) -> int:
+    """How many computer decisions the table has on record."""
     return sum(len(turn) for turn in table.ai_turns.values())
 
 
-class Steps(unittest.TestCase):
-    def setUp(self):
-        self.save = Path(self.enterContext(tempfile.TemporaryDirectory())) / 'solo.json'
+def begin(table: gui.Table, **settings: object) -> dict:
+    """Start a new match with these settings."""
+    state = table.update(dict(op='state'))
+    return table.update(dict(op='new', token=state['token'], decision=state['ask']['decision'], **settings))
 
-    def launch(self):
-        log = self.enterContext(tempfile.TemporaryFile())
-        return self.enterContext(gui.play.open_server(log))
 
-    def open(self):
-        return gui.Table(self.launch(), self.save, restart=self.launch)
+def move(table: gui.Table, state: dict) -> dict:
+    """The player's next decision."""
+    return table.update(dict(op='move', token=state['token'], decision=state['ask']['decision'],
+                             choice=pick(state['ask'])))
 
-    def begin(self, table, **settings):
-        state = table.update(dict(op='state'))
-        return table.update(dict(op='new', token=state['token'], decision=state['ask']['decision'], **settings))
 
-    def move(self, table, state):
-        return table.update(dict(op='move', token=state['token'], decision=state['ask']['decision'],
-                                 choice=pick(state['ask'])))
+def refused(table: gui.Table, command: dict, reason: str = '') -> bool:
+    """Whether the table refuses this command with a ValueError that mentions the reason."""
+    try:
+        table.update(command)
+    except ValueError as error:
+        return reason in str(error)
+    return False
 
-    def test_each_advance_makes_one_decision(self):
-        table = self.open()
-        state = self.begin(table, first='ai', seed=21, level='fast')
-        self.assertEqual((state['ask']['kind'], state['view']['decision']), ('waiting', 0))
-        self.assertEqual(recorded(table), 0)
+
+@contextlib.contextmanager
+def tables() -> Iterator[tuple[Path, Callable[[], gui.Table]]]:
+    """A temporary save file and a function that opens a table on it, each on its own engine."""
+    with contextlib.ExitStack() as stack:
+        save = Path(stack.enter_context(tempfile.TemporaryDirectory())) / 'solo.json'
+
+        def launch() -> subprocess.Popen:
+            return stack.enter_context(gui.play.open_server(stack.enter_context(tempfile.TemporaryFile())))
+
+        yield save, lambda: gui.Table(launch(), save, restart=launch)
+
+
+###############
+# Cases
+###############
+
+
+def test_each_advance_makes_one_decision() -> None:
+    """Every advance adds exactly one decision to the game, the record and the save."""
+    with tables() as (save, opened):
+        table = opened()
+        state = begin(table, first='ai', seed=21, level='fast')
+        assert (state['ask']['kind'], state['view']['decision'], recorded(table)) == ('waiting', 0, 0), state['ask']
         steps = 0
         while state['view']['turn'] < 5 and not state['view']['result']:
             if state['ask']['kind'] != 'waiting':
-                state = self.move(table, state)
+                state = move(table, state)
                 continue
             before, count = state['view']['decision'], recorded(table)
             state = advance(table, state)
             steps += 1
-            self.assertEqual(state['view']['decision'], before + 1)
-            self.assertEqual(recorded(table), count + 1)
-            self.assertEqual(json.loads(self.save.read_text())['schema'], 2)
-        self.assertGreater(steps, 5)
+            assert (state['view']['decision'], recorded(table)) == (before + 1, count + 1), steps
+            assert json.loads(save.read_text())['schema'] == 2
+        assert steps > 5, steps
 
-    def test_stale_or_player_advance_is_refused(self):
-        table = self.open()
-        state = self.begin(table, first='ai', seed=21, level='fast')
-        saved = self.save.read_bytes()
-        for stale in (dict(decision=state['ask']['decision'] + 1), dict(token='0' * 24), dict(decision=None)):
-            with self.subTest(stale=stale), self.assertRaises(ValueError):
-                table.update({**dict(op='advance', token=state['token'], decision=state['ask']['decision']), **stale})
-        self.assertEqual(table.fingerprint(table.update(dict(op='state'))), table.fingerprint(state))
-        self.assertEqual((recorded(table), self.save.read_bytes()), (0, saved))
+
+def test_stale_or_player_advance_is_refused() -> None:
+    """A stale advance, or one on the player's turn, changes neither the table nor its save."""
+    with tables() as (save, opened):
+        table = opened()
+        state = begin(table, first='ai', seed=21, level='fast')
+        valid = dict(op='advance', token=state['token'], decision=state['ask']['decision'])
+        saved = save.read_bytes()
+        for stale in (dict(decision=valid['decision'] + 1), dict(token='0' * 24), dict(decision=None)):
+            assert refused(table, {**valid, **stale}, 'another tab'), stale
+        assert table.fingerprint(table.update(dict(op='state'))) == table.fingerprint(state)
+        assert (recorded(table), save.read_bytes()) == (0, saved)
         state = advance(table, state)
-        with self.assertRaises(ValueError):
-            advance(table, dict(state, ask=dict(state['ask'], decision=state['ask']['decision'] - 1)))
+        assert refused(table, valid, 'another tab'), 'the same advance twice'
         state = settle(table, state)
-        self.assertNotEqual(state['ask']['kind'], 'waiting')
-        count, saved = recorded(table), self.save.read_bytes()
-        with self.assertRaisesRegex(ValueError, 'your turn'):
-            advance(table, state)
-        self.assertEqual(table.fingerprint(table.update(dict(op='state'))), table.fingerprint(state))
-        self.assertEqual((recorded(table), self.save.read_bytes()), (count, saved))
+        assert state['ask']['kind'] != 'waiting'
+        count, saved = recorded(table), save.read_bytes()
+        assert refused(table, dict(valid, decision=state['ask']['decision']), 'your turn')
+        assert table.fingerprint(table.update(dict(op='state'))) == table.fingerprint(state)
+        assert (recorded(table), save.read_bytes()) == (count, saved)
 
-    def test_save_in_the_middle_of_a_computer_turn(self):
-        table = self.open()
-        state = self.begin(table, first='ai', seed=21, level='fast')
+
+def test_save_in_the_middle_of_a_computer_turn() -> None:
+    """A save taken while the computer is deciding reopens there and finishes the turn the same way."""
+    with tables() as (save, opened):
+        table = opened()
+        state = begin(table, first='ai', seed=21, level='fast')
         for _ in range(600):
             if state['ask']['kind'] != 'waiting':
-                state = self.move(table, state)
+                state = move(table, state)
                 continue
             state = advance(table, state)
             if state['ask']['kind'] == 'waiting' and state['view']['active_seat'] == 2 and state['view']['turn'] >= 3:
                 break
-        self.assertEqual((state['ask']['kind'], state['view']['active_seat']), ('waiting', 2), 'the computer is deciding')
-        middle, snapshot = state, self.save.read_bytes()
+        assert (state['ask']['kind'], state['view']['active_seat']) == ('waiting', 2), 'the computer is deciding'
+        middle, snapshot = state, save.read_bytes()
         finished = settle(table, state)
         table.process.stdin.close()
         table.process.wait(timeout=5)
-        self.save.write_bytes(snapshot)
-        reopened = self.open()
+        save.write_bytes(snapshot)
+        reopened = opened()
         restored = reopened.update(dict(op='state'))
-        self.assertEqual(reopened.recovery, 'restored')
-        self.assertNotIn('saveWarning', restored)
-        self.assertEqual(reopened.fingerprint(restored), table.fingerprint(middle))
-        self.assertEqual(restored['history'], middle['history'])
+        assert reopened.recovery == 'restored' and 'saveWarning' not in restored, reopened.recovery
+        assert reopened.fingerprint(restored) == table.fingerprint(middle)
+        assert restored['history'] == middle['history']
         resumed = settle(reopened, restored)
-        self.assertEqual(reopened.fingerprint(resumed), table.fingerprint(finished))
-        self.assertEqual(resumed['history'], finished['history'])
-        self.assertEqual(reopened.ai_turns, table.ai_turns)
+        assert reopened.fingerprint(resumed) == table.fingerprint(finished)
+        assert resumed['history'] == finished['history']
+        assert reopened.ai_turns == table.ai_turns
 
-    def test_schema_one_saves_load_and_continue(self):
-        for name, text in OLD_SAVES.items():
-            with self.subTest(save=name):
-                old = json.loads(text)
-                self.assertEqual(old['schema'], 1)
-                self.save.write_text(text)
-                table = self.open()
-                state = table.update(dict(op='state'))
-                self.assertNotIn('saveWarning', state)
-                self.assertEqual(table.recovery, 'restored')
-                self.assertEqual(table.fingerprint(state), old['fingerprint'])
-                self.assertEqual((table.moves, table.ai_turns), (old['moves'], old['ai_turns']))
-                for _ in range(3):
-                    state = settle(table, self.move(table, state))
-                upgraded = json.loads(self.save.read_text())
-                self.assertEqual((upgraded['schema'], upgraded['token']), (2, old['token']))
-                self.assertEqual(upgraded['moves'][:len(old['moves'])], old['moves'])
-                again = self.open()
-                self.assertEqual(again.fingerprint(again.update(dict(op='state'))), table.fingerprint(state))
-                self.assertEqual(again.recovery, 'restored')
+
+def test_schema_one_saves_load_and_continue() -> None:
+    """Saves written by the previous client reopen exactly, play on and are saved in the new form."""
+    for name, text in OLD_SAVES.items():
+        with tables() as (save, opened):
+            old = json.loads(text)
+            assert old['schema'] == 1, name
+            save.write_text(text)
+            table = opened()
+            state = table.update(dict(op='state'))
+            assert table.recovery == 'restored' and 'saveWarning' not in state, (name, table.recovery)
+            assert table.fingerprint(state) == old['fingerprint'], name
+            assert (table.moves, table.ai_turns) == (old['moves'], old['ai_turns']), name
+            for _ in range(3):
+                state = settle(table, move(table, state))
+            upgraded = json.loads(save.read_text())
+            assert (upgraded['schema'], upgraded['token']) == (2, old['token']), name
+            assert upgraded['moves'][:len(old['moves'])] == old['moves'], name
+            again = opened()
+            assert again.fingerprint(again.update(dict(op='state'))) == table.fingerprint(state), name
+            assert again.recovery == 'restored', name
+
+
+###############
+# Discovery (python3 -m unittest discover -s browser)
+###############
+
+CASES = (test_each_advance_makes_one_decision, test_stale_or_player_advance_is_refused,
+         test_save_in_the_middle_of_a_computer_turn, test_schema_one_saves_load_and_continue)
+
+
+def load_tests(loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: str | None) -> unittest.TestSuite:
+    """The cases above, for unittest discovery."""
+    return unittest.TestSuite(map(unittest.FunctionTestCase, CASES))
