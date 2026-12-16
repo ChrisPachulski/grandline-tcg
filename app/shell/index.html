@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Grandline</title>
+<style>
+  :root {
+    --ink: #071725;
+    --gold: #f3cc86;
+    --frost: #eff4ed;
+    color-scheme: dark;
+  }
+  html, body {
+    height: 100%;
+    margin: 0;
+  }
+  body {
+    display: grid;
+    place-items: center;
+    background: radial-gradient(ellipse at 50% 35%, #0e2e48 0%, var(--ink) 70%);
+    color: var(--frost);
+    font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  main {
+    max-width: 36rem;
+    padding: 2rem;
+    text-align: center;
+  }
+  h1 {
+    margin: 0 0 0.75rem;
+    color: var(--gold);
+    font: 600 2.75rem/1.1 Georgia, "Times New Roman", serif;
+    letter-spacing: 0.02em;
+  }
+  p {
+    margin: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>Grandline</h1>
+  <p id="status" role="status">Setting sail…</p>
+</main>
+</body>
+</html>
