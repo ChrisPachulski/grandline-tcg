@@ -15,7 +15,7 @@ ARCHS=('arm64','x86_64')
 def runtime_files():
     mapping=json.loads(CONFIG.read_text())['bundle']['resources']
     for source,target in mapping.items():
-        if not target.startswith(('browser/','engine/','app/public/')):
+        if not target.startswith(('browser/','engine/')):
             continue
         source=CONFIG.parent/source
         if source.is_dir():

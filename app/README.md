@@ -22,5 +22,4 @@ The native view has separate browser storage for each port. When the app quits i
 ```
 shell/index.html  the splash shown while the service starts, and the reason when it cannot
 src-tauri/        the shell (src/main.rs): settings, starting and stopping browser/desktop.py, the window
-public/           painted pieces the browser client's match setup still loads under /design/
 ```

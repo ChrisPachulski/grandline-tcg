@@ -29,7 +29,6 @@
   "bundle": {
     "active": true,
     "resources": {
-      "../public/": "app/public/",
       "../../browser/web/": "browser/web/",
       "../../browser/illustrations.py": "browser/illustrations.py",
       "../../browser/friends.py": "browser/friends.py",
