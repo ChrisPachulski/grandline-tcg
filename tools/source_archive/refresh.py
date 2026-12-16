@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from typing import Any
 
 import receiver as wire
 from receiver import check, digest, encode, frame, generation, item, layout, send, spec, validate
@@ -132,7 +133,9 @@ def read_chain(ledger):
     return chain
 
 
-def package(bundle, work, tip, old):
+def package(
+    bundle: Path, work: Path, tip: str, old: dict[str, Any] | None
+) -> tuple[dict[str, Any], Path] | tuple[None, None]:
     check(bundle.stat().st_size <= wire.MAX, "size limit")
     source = work / "source.git"
     proof = restore(bundle, source, tip)
@@ -144,7 +147,7 @@ def package(bundle, work, tip, old):
             return None, None
     packs = list((source / "objects/pack").glob("*.pack"))
     check(len(packs) == 1, "expected one self-contained pack")
-    m = dict(
+    m: dict[str, Any] = dict(
         number=1 if not old else old["number"] + 1,
         commit=tip,
         previous=old["commit"] if old else None,

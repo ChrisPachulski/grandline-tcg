@@ -100,6 +100,9 @@ run_fast() {
   step "Python typecheck (pyright: engine)"
   "$PYRIGHT" --pythonpath "$PY" engine
 
+  step "Python typecheck (pyright: tools)"
+  "$PYRIGHT" --pythonpath "$PY" tools
+
   step "Rust unit tests and clippy"
   run_rust_checks
 
