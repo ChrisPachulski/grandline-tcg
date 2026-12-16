@@ -1,6 +1,7 @@
 """Mutation testing gate for core engine rules and serve.py seat masking and guards: copies engine/ into isolated temp
-directories, injects targeted high-severity mutants into core.py, game.py, and serve.py, runs the relevant test
-harness against each mutant in parallel, and asserts 100% mutant kill rate.
+directories, first runs every check command on the unmutated copy (each must pass), then injects targeted high-severity
+mutants into core.py, game.py and serve.py, runs the relevant check against each mutant in parallel, and asserts every
+mutant is killed by a failing check (a run that dies on an import or syntax error does not count).
 """
 
 ###############
@@ -8,6 +9,7 @@ harness against each mutant in parallel, and asserts 100% mutant kill rate.
 ###############
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -18,25 +20,32 @@ from pathlib import Path
 
 ENGINE_DIR = Path(__file__).resolve().parent
 DATA_DIRS = ("cards", "data")  # read-only data directories symlinked into mutant sandboxes
+# engine2 modules are imported as the package, never run as files: a file run puts engine2/ first on sys.path, where
+# engine2/types.py hides the standard library's types module. Importing with checks on runs each module's self-check.
+CORE_CHECK = ("-c", "import engine2.core")
+GAME_CHECK = ("-c", "import engine2.game")
+BROKEN = re.compile(r"^(ImportError|ModuleNotFoundError|SyntaxError|IndentationError|TabError)\b", re.MULTILINE)
+WHERE = re.compile(r'^\s*File "([^"]+)", line (\d+)', re.MULTILINE)
 
-# (name, relative_file, target_substring, mutant_substring, check_cmd, skip_checks_env)
+# (name, relative_file, target_substring, mutant_substring, check_args (run with cwd at the sandbox engine/),
+# skip_checks_env)
 MUTANTS: tuple[tuple[str, str, str, str, tuple[str, ...], str], ...] = (
     ("core_don_power", "engine2/core.py",
      'total += 1000 * len(obj["attached_don"])',
      'total += 0 * len(obj["attached_don"])',
-     ("engine2/core.py",), "0"),
+     CORE_CHECK, "0"),
     ("core_queue_priority", "engine2/core.py",
      'return min(oldest, key=lambda s: (oldest[s], s != state["active"]))',
      'return min(oldest, key=lambda s: (oldest[s], s == state["active"]))',
-     ("engine2/core.py",), "0"),
+     CORE_CHECK, "0"),
     ("core_deck_out_disabled", "engine2/core.py",
      'lost.setdefault(seat, "deck_out")',
      "pass",
-     ("engine2/core.py",), "0"),
+     CORE_CHECK, "0"),
     ("game_is_legal_bypass", "engine2/game.py",
      "return action in legal_actions(state, seat)",
      "return True",
-     ("engine2/game.py",), "0"),
+     GAME_CHECK, "0"),
     ("serve_visible_leak", "serve.py",
      'return (zone in PUBLIC_ZONES or (zone == "hand" and seat == viewer)',
      'return (True or zone in PUBLIC_ZONES or (zone == "hand" and seat == viewer)',
@@ -53,7 +62,7 @@ MUTANTS: tuple[tuple[str, str, str, str, tuple[str, ...], str], ...] = (
 
 
 ###############
-# Isolated mutant execution
+# Isolated runs
 ###############
 
 
@@ -74,9 +83,39 @@ def make_sandbox(root: Path) -> Path:
     return eng
 
 
-def run_mutant(spec: tuple[str, str, str, str, tuple[str, ...], str]) -> tuple[str, bool, float, str]:
-    """Apply one mutant in an isolated temp dir and verify the targeted test kills it (non-zero exit)."""
-    name, rel_file, target, replacement, cmd_rel, skip_env = spec
+def run_check(eng: Path, args: tuple[str, ...], skip_env: str) -> tuple[int, str]:
+    """Run one check command in a sandbox's engine/ folder: (exit code, stdout and stderr)."""
+    env = {**os.environ, "GRANDLINE_SKIP_CHECKS": skip_env, "PYTHONDONTWRITEBYTECODE": "1"}
+    proc = subprocess.run([sys.executable, *args], cwd=eng, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                          env=env, timeout=120)
+    return proc.returncode, proc.stdout + proc.stderr
+
+
+def last_line(output: str) -> str:
+    """The last non-blank line of a run's output (the exception, or the check's summary)."""
+    lines = [line for line in output.splitlines() if line.strip()]
+    return lines[-1].strip() if lines else ""
+
+
+def failed_at(output: str) -> str:
+    """file:line of the innermost frame of the run's last traceback ('' when there is none)."""
+    frames = WHERE.findall(output)
+    return f"{Path(frames[-1][0]).name}:{frames[-1][1]}" if frames else ""
+
+
+def run_control(check: tuple[tuple[str, ...], str]) -> tuple[str, bool, float, str]:
+    """Run one check command on an unmutated sandbox: it must pass."""
+    args, skip_env = check
+    started = time.perf_counter()
+    with tempfile.TemporaryDirectory(prefix="grandline-mut-control-") as tmp:
+        code, output = run_check(make_sandbox(Path(tmp)), args, skip_env)
+    return " ".join(args) + f" (GRANDLINE_SKIP_CHECKS={skip_env})", code == 0, time.perf_counter() - started, last_line(output)
+
+
+def run_mutant(spec: tuple[str, str, str, str, tuple[str, ...], str]) -> tuple[str, str, float, str]:
+    """Apply one mutant in an isolated temp dir: KILLED by a failing check, BROKEN by an import or syntax error,
+    else SURVIVED."""
+    name, rel_file, target, replacement, args, skip_env = spec
     started = time.perf_counter()
     with tempfile.TemporaryDirectory(prefix=f"grandline-mut-{name}-") as tmp:
         eng = make_sandbox(Path(tmp))
@@ -84,28 +123,29 @@ def run_mutant(spec: tuple[str, str, str, str, tuple[str, ...], str]) -> tuple[s
         src = fpath.read_text(encoding="utf-8")
         assert src.count(target) == 1, f"{name}: expected 1 match for target in {rel_file}, got {src.count(target)}"
         fpath.write_text(src.replace(target, replacement, 1), encoding="utf-8")
-        env = {**os.environ, "GRANDLINE_SKIP_CHECKS": skip_env}
-        cmd = [sys.executable, str(eng / cmd_rel[0]), *cmd_rel[1:]]
-        proc = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, env=env, timeout=45)
-        dt = time.perf_counter() - started
-        killed = proc.returncode != 0
-        detail = (proc.stderr or proc.stdout).strip().splitlines()[-1] if (proc.stderr or proc.stdout).strip() else ""
-        return name, killed, dt, detail
+        code, output = run_check(eng, args, skip_env)
+    status = "SURVIVED" if code == 0 else "BROKEN" if BROKEN.search(output) else "KILLED"
+    return name, status, time.perf_counter() - started, f"{failed_at(output)} {last_line(output)}".strip()
 
 
 ###############
-# Run all mutants in parallel
+# Controls, then all mutants in parallel
 ###############
 
 STARTED = time.perf_counter()
+CHECKS = list(dict.fromkeys((spec[4], spec[5]) for spec in MUTANTS))
+with ThreadPoolExecutor(max_workers=4) as POOL:
+    CONTROLS = list(POOL.map(run_control, CHECKS))
+for COMMAND, PASSED, DT, DETAIL in CONTROLS:
+    print(f"  [{'PASS' if PASSED else 'FAIL'}] control {COMMAND:<52} ({DT:.2f}s) {DETAIL[:90]}")
+assert all(c[1] for c in CONTROLS), f"check commands fail on unmutated code: {[c[0] for c in CONTROLS if not c[1]]}"
+
 with ThreadPoolExecutor(max_workers=4) as POOL:
     OUTCOMES = list(POOL.map(run_mutant, MUTANTS))
+for NAME, STATUS, DT, DETAIL in OUTCOMES:
+    print(f"  [{STATUS}] {NAME:<28} ({DT:.2f}s) {DETAIL[:110]}")
 
-SURVIVORS = [o for o in OUTCOMES if not o[1]]
-for NAME, KILLED, DT, DETAIL in OUTCOMES:
-    STATUS = "KILLED" if KILLED else "SURVIVED"
-    print(f"  [{STATUS}] {NAME:<28} ({DT:.2f}s) {DETAIL[:90]}")
-
-assert not SURVIVORS, f"{len(SURVIVORS)} mutant(s) survived: {[s[0] for s in SURVIVORS]}"
-print(f"check_mutations: passed; {len(OUTCOMES)}/{len(OUTCOMES)} mutants killed (100%) in "
-      f"{time.perf_counter() - STARTED:.1f}s")
+NOT_KILLED = [o[0] for o in OUTCOMES if o[1] != "KILLED"]
+assert not NOT_KILLED, f"{len(NOT_KILLED)} mutant(s) not killed by a failing check: {NOT_KILLED}"
+print(f"check_mutations: passed; {len(CONTROLS)}/{len(CONTROLS)} controls passed unmutated, "
+      f"{len(OUTCOMES)}/{len(OUTCOMES)} mutants killed (100%) in {time.perf_counter() - STARTED:.1f}s")

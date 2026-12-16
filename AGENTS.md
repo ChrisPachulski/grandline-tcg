@@ -21,7 +21,7 @@ Repo-specific contracts that automated tools cannot infer. Run `./check fast` af
 | :--- | :--- | :--- |
 | `./check fast` | ~20s | `ruff`, `pyright` (0 errors, 0 warnings), `cargo test`, `cargo clippy -D warnings`, `engine/check_contract.py`, `engine/replay.py`, `selfplay.py 0 fast fuzz`, silent `GRANDLINE_SKIP_CHECKS=1` import speed |
 | `./check properties` | ~12s | Full Draft 2020-12 JSON Schema validation of all 2,693 effect specs + Hypothesis property checks (`engine/cards/effects/verify_properties.py`) |
-| `./check mutations` | ~10s | Isolated mutation testing of core rules, legality, hidden-info masking and the stale-decision guard (`engine/check_mutations.py`, 7/7 killed) |
+| `./check mutations` | ~25s | Isolated mutation testing of core rules, legality, hidden-info masking and the stale-decision guard (`engine/check_mutations.py`): each check command must first pass on unmutated code, then 7/7 mutants killed by a failing check (an import or syntax error does not count). engine2 modules are imported (`-c "import engine2.core"`), never run as files: a file run lets `engine2/types.py` hide the standard library's `types` |
 | `./check eval` | ~65s | Deterministic AI win-rate vs random baseline and full-vs-fast latency regression gate (`engine/eval_ai.py`) |
 | `./check client` | ~5m | Python client tests (`browser/test_*.py`) and every browser scenario (`browser/test_*.cjs`); `./check client-python` runs the Python part alone |
 | `./check full` | ~8-12m | Everything above + `engine2/suite.py`, `engine2/check.py` (24 AI games + spec audit), random-deck `selfplay.py`, and `./check client` |
