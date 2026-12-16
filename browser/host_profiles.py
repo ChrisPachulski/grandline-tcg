@@ -373,10 +373,10 @@ class Profiles:
             self.save(owner,entry)
 
     @overload
-    def draft(self, owner: str, data: Any, launch: Literal[False] = False) -> dict[str, Any]: ...
+    def draft(self: 'Profiles', owner: str, data: Any, launch: Literal[False] = False) -> dict[str, Any]: ...
     @overload
-    def draft(self, owner: str, data: Any, launch: Literal[True]) -> None: ...
-    def draft(self, owner: str, data: Any, launch: bool = False) -> dict[str, Any] | None:
+    def draft(self: 'Profiles', owner: str, data: Any, launch: Literal[True]) -> None: ...
+    def draft(self: 'Profiles', owner: str, data: Any, launch: bool = False) -> dict[str, Any] | None:
         draft=data.get('draft')
         pool=formats.draft(self.host.table,draft,launch=launch)
         entry=self.read(owner)
