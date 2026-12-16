@@ -43,7 +43,18 @@ const localRecords=(()=>{
     if(localStorage.getItem(key)!==previous)throw Error('Save changed in another window');
     localStorage.setItem(key,next);
   }
-  return {read,write};
+  // A key that will not parse, or one whose damaged copy was set aside, is damaged until the player decides.
+  function inspect(key){
+    let raw;
+    try{raw=localStorage.getItem(key);}catch{return {damaged:true};}
+    const aside=Object.keys(localStorage).some(k=>k.startsWith(key+'.unreadable.'));
+    if(raw===null)return {damaged:aside,value:undefined};
+    try{return {damaged:aside,value:decode(key,raw)};}catch{return {damaged:true};}
+  }
+  const broken=key=>{
+    try{const raw=localStorage.getItem(key);if(raw!==null)decode(key,raw);return false;}catch{return true;}
+  };
+  return {read,write,inspect,broken};
 })();
 let match, busy = false, idle = Promise.resolve();
 const info = c => match.cards[c.number] || (c.number==='DON' ? {name:'DON!!',category:'DON!!'} : null);

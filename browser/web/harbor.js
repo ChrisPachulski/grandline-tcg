@@ -1,9 +1,24 @@
 'use strict';
 // Synced data stays separate from the pre-link, browser-local library.
 const harbor=(()=>{
-  const linked='grandline.private.link.v1',deviceKey='grandline.friends.device.v1';
+  const linked='grandline.private.link.v1',deviceKey='grandline.friends.device.v1',imported='grandline.private.imported.v1';
   const random=n=>Array.from(crypto.getRandomValues(new Uint8Array(n)),v=>v.toString(16).padStart(2,'0')).join('');
-  let solo=null,enabled=false,current=null,owner=null,devices=0,device,live=null,loading=false,issue='';
+  let solo=null,enabled=false,current=null,owner=null,devices=0,device,live=null,loading=false,issue='',catalog=null,damaged=[];
+  // Everything a browser kept before this Mac held the captains. The originals are only read, never changed.
+  const parts=[['captain','grandline.captain.v1','captain and collection'],['decks','grandline.decks.v1','saved decks'],
+    ['matches','grandline.matches','match history'],['voyage','grandline.voyage.v1','voyage and ranks'],
+    ['OP-01','grandline.draft.OP-01','Romance Dawn draft'],['OP-04','grandline.draft.OP-04','Kingdoms of Intrigue draft']];
+  function library(){
+    const lib={drafts:{}},broken=[];
+    for(const [name,key,label] of parts){
+      const record=localRecords.inspect(key);
+      if(record.damaged){broken.push(label);continue;}
+      if(record.value===undefined)continue;
+      if(name.startsWith('OP-'))lib.drafts[name]=record.value;
+      else lib[name]=record.value;
+    }
+    return {lib,broken};
+  }
   function notice(message){
     const target=$('#syncMessage')||$('#notice');
     target.hidden=false;target.textContent=message;
@@ -74,12 +89,55 @@ const harbor=(()=>{
       notice(issue);
     }
   }
-  async function boot(catalog){
+  // The permanent-address code comes first: before the stored link, before read and before any import.
+  async function permanent(){
+    const code=/^#link=([A-Fa-f0-9]{16})$/.exec(location.hash)?.[1];
+    if(!code)return;
+    history.replaceState(null,'',location.pathname+location.search);
+    const key=localStorage.getItem(linked)||localStorage.getItem(deviceKey)||random(32);
+    localStorage.setItem(deviceKey,localStorage.getItem(deviceKey)||key);
+    device=key;
+    try{
+      await request('link',{code});
+      localStorage.setItem(linked,key);
+      localStorage.setItem(imported,'1');
+    }catch(error){notice(error.message);}
+  }
+  // Sent once by an unlinked browser of the Mac app. A damaged part pauses it until the player decides.
+  async function adopt(skipDamaged=false){
+    const {lib,broken}=library();
+    damaged=broken;
+    if(broken.length&&!skipDamaged){
+      notice('Captain sync is paused. This device could not read its '+broken.join(', ')+'. Open Captain sync to continue without it.');
+      return;
+    }
+    const key=localStorage.getItem(deviceKey)||random(32);
+    localStorage.setItem(deviceKey,key);
+    device=key;
+    try{
+      await request('enable',{library:lib});
+      localStorage.setItem(linked,key);
+      localStorage.setItem(imported,'1');
+      damaged=[];
+    }catch(error){
+      device=null;current=null;
+      notice(error.refused?error.message+' Everything stays on this device.':'Host unavailable. Your library stays on this device.');
+    }
+  }
+  async function boot(data){
+    catalog=data;
     enabled=!!catalog.privateHost;
     if(!enabled)return;
-    try{device=localStorage.getItem(linked);}catch{return;}
-    await refresh();
-    catalog.guest=!current;
+    try{
+      await permanent();
+      device=catalog.windowKey||localStorage.getItem(linked);
+      await refresh();
+      if(!current&&catalog.autoLink&&!localStorage.getItem(imported))await adopt();
+      // Linked here, even if an earlier reply was lost: this browser never imports again by itself.
+      else if(current&&catalog.autoLink&&!localStorage.getItem(imported))localStorage.setItem(imported,'1');
+    }catch{return;}
+    // The Mac's own window keeps playing solo from browser storage while it is not linked.
+    catalog.guest=!current&&!catalog.desktop;
   }
   async function change(op,data){
     const nonce=random(16),id=outbox()+Date.now()+'.'+nonce;
@@ -88,7 +146,7 @@ const harbor=(()=>{
     catch{notice('Unable to save the change on this device. Check browser storage.');throw Error('Storage unavailable');}
     return deliver(id,command);
   }
-  const matches=()=>current.results.slice(-100).reverse().map(r=>({...r,settings:{mode:r.mode,level:r.human?'human':'fast'}}));
+  const matches=()=>current.results.filter(r=>!r.unlisted).slice(-100).reverse().map(r=>({...r,settings:{mode:r.mode,level:r.human?'human':'fast'}}));
   function voyage(){
     const receipts=Object.fromEntries(current.results.map(r=>[r.token,{
       mode:r.mode,won:r.result.winner===r.seat,draw:r.result.draw,kind:r.mode==='draft'?'draft':r.mode.endsWith('_ranked')?'deck':null,
@@ -106,26 +164,40 @@ const harbor=(()=>{
       '<p>Connected as <b>'+esc(current.captain.name)+'</b> · '+devices+' device'+(devices===1?'':'s')+'</p>'+
       (live?'<button id="resumeHost" class="gold">Resume battle</button>':'')+
       '<button id="linkCode">Link another device</button><button id="refreshHost">Sync now</button>'+
+      (catalog?.permanent&&location.origin!==catalog.permanent?'<button id="permanentHost">Use the permanent address</button>':'')+
       '<output id="pairCode" aria-live="polite"></output>'+
+      '<form id="pairDevice"><label>Switch captain<input id="pairInput" aria-label="Device code" required pattern="[a-fA-F0-9]{16}" maxlength="16" placeholder="16-character device code" autocomplete="off"></label><button>Switch</button></form>'+
       '<details><summary>Manage devices &amp; data</summary>'+(solo?'<button id="endSolo">Discard solo game</button>':'')+'<button id="profileExport">Export synced data</button><button id="recoveryKey">Make recovery key</button><button id="revokeDevices">Disconnect other devices</button>'+
       '<button id="deleteProfile">Delete host profile</button></details>':
-      '<p>Keep your captain, decks and collection on this private host. New multiplayer results and rewards follow you. Local history and rank stay here.</p>'+
-      '<button class="gold" id="enableHost">Use this captain</button><form id="pairDevice"><label>Already linked elsewhere?<input id="pairInput" aria-label="Device code" required pattern="[a-fA-F0-9]{16}" maxlength="16" placeholder="16-character device code" autocomplete="off"></label><button>Link device</button></form>'+
+      (catalog?.autoLink?'<p>Keep your captain, collection, decks, history, ranks and drafts on this Mac. The originals stay in this browser.</p>':
+      '<p>Keep your captain, decks and collection on this private host. New multiplayer results and rewards follow you. Local history and rank stay here.</p>')+
+      (damaged.length?'<p>This device could not read its '+esc(damaged.join(', '))+'. The damaged text stays here.</p>'+
+        '<button class="gold" id="adoptPartly">Use this captain without the damaged part</button>':
+        '<button class="gold" id="enableHost">Use this captain</button>')+'<form id="pairDevice"><label>Already linked elsewhere?<input id="pairInput" aria-label="Device code" required pattern="[a-fA-F0-9]{16}" maxlength="16" placeholder="16-character device code" autocomplete="off"></label><button>Link device</button></form>'+
       '<details><summary>Lost your devices?</summary><form id="recover"><input aria-label="Recovery key" type="password" autocomplete="off" maxlength="48" required placeholder="Recovery key"><button>Recover captain</button></form></details>';
     show('<div class="hostPanel"><small>Private host</small><h2 id="title">Captain sync</h2>'+body+
       '<p role="status" id="syncMessage">'+esc(issue||'Your original local library stays on this device.')+'</p></div>');
-    async function connect(op,data){
+    async function connect(op,data,whole=false){
       if(lobby.active()){notice('Leave your table before linking.');return;}
       try{
-        device=localStorage.getItem(deviceKey)||random(32);
-        localStorage.setItem(deviceKey,device);
+        if(!current||!device){
+          device=localStorage.getItem(deviceKey)||random(32);
+          localStorage.setItem(deviceKey,device);
+        }
         const response=await request(op,data);
-        localStorage.setItem(linked,device);
+        if(device!==catalog?.windowKey)localStorage.setItem(linked,device);
+        if(whole||catalog?.autoLink)localStorage.setItem(imported,'1');
         if(response.seat)recoverSeat();else location.reload();
       }catch(error){notice(error.message);}
     }
     if(!current){
-      $('#enableHost').onclick=()=>{
+      if(damaged.length){
+        $('#adoptPartly').onclick=async()=>{
+          await adopt(true);
+          if(current)location.reload();
+        };
+      }else $('#enableHost').onclick=()=>{
+        if(catalog?.autoLink)return connect('enable',{library:library().lib},true);
         const {name,face,owned,xp,packs,sky,sleeve,mat}=state;
         connect('enable',{captain:{name,face,owned,xp,packs,sky,sleeve,mat},
           decks:decks.saved().map(({id,name,deck})=>({id,name,deck}))});
@@ -137,6 +209,17 @@ const harbor=(()=>{
       $('#pairDevice').onsubmit=e=>{e.preventDefault();connect('link',{code:$('#pairInput').value});};
       return;
     }
+    $('#pairDevice').onsubmit=e=>{
+      e.preventDefault();
+      if(confirm('Move this device to another captain? Your current captain stays on the host unless it was never used.'))
+        connect('link',{code:$('#pairInput').value});
+    };
+    if($('#permanentHost'))$('#permanentHost').onclick=async()=>{
+      try{
+        const {code}=await request('pair');
+        location.href=catalog.permanent+'/#link='+code;
+      }catch(error){notice(error.message);}
+    };
     if(live)$('#resumeHost').onclick=recoverSeat;
     if(solo)$('#endSolo').onclick=async()=>{
       if(!confirm('Discard the synced solo match for every linked device?'))return;

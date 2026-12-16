@@ -3,7 +3,9 @@
 // is sufficient to join an empty seat, never to read an occupied one.
 const lobby=(()=>{
   const key='grandline.room';
-  let sharedAddress=null, remembered;
+  let sharedAddress=null, fallbackAddress=null, remembered;
+  // The Bonjour name stays the same when the Mac's number address changes. The number is shown too.
+  const also=hash=>fallbackAddress&&fallbackAddress!==sharedAddress?' (or '+fallbackAddress.replace('#lobby',hash)+')':'';
   let seat=null,room=null,clock,version=0,changing=false,library;
   try{seat=JSON.parse(sessionStorage.getItem(key));}catch{}
   function store(value){
@@ -84,14 +86,15 @@ const lobby=(()=>{
       connect.onclick=async()=>{
         try{
           await share();
-          $('#roomStatus').textContent=sharedAddress.replace('#lobby','#friends');
+          $('#roomStatus').textContent=sharedAddress.replace('#lobby','#friends')+also('#friends');
         }catch(error){report(error);}
       };
       $('#roomArt').nextElementSibling.append(connect);
     }
     const deviceKey='grandline.friends.device.v1';
     let device,refresh,pending=false,last='';
-    try{device=localStorage.getItem(deviceKey);}catch{}
+    // A linked device uses its captain's key, so friendships stay with the captain.
+    try{device=harbor.device||localStorage.getItem(deviceKey);}catch{}
     const status=$('#socialStatus');
     const button=(id,action,text,disabled=false)=>'<button type="button" data-peer="'+id+'" data-social="'+action+'" '+
       (disabled?'disabled':'')+'>'+text+'</button>';
@@ -196,7 +199,8 @@ const lobby=(()=>{
     const result=await response.json();
     if(!response.ok)throw Error(result.error);
     sharedAddress=result.url;
-    try{sessionStorage.setItem('grandline.share',sharedAddress);}catch{}
+    fallbackAddress=result.fallback||null;
+    try{sessionStorage.setItem('grandline.share',JSON.stringify([sharedAddress,fallbackAddress]));}catch{}
   }
   async function find(catalog,mode,deck,selection){
     if(seat){
@@ -235,9 +239,10 @@ const lobby=(()=>{
     room=data;
     const who=room.players[room.seat-1];
     const title=(selection.modes[seat.selection?.mode]||selection.modes[room.queue])[0];
-    if(!sharedAddress && library.desktop)try{sharedAddress=sessionStorage.getItem('grandline.share');}catch{}
-    const address=sharedAddress?.replace('#lobby',room.queue==='extra'?'#lobby':'?format='+room.queue+'#lobby');
-    const host=address && library.desktop?'<span class="queueAddress">Same Wi-Fi · '+esc(address)+'</span>':'';
+    if(!sharedAddress && library.desktop)try{[sharedAddress,fallbackAddress]=JSON.parse(sessionStorage.getItem('grandline.share'))||[];}catch{}
+    const format=room.queue==='extra'?'#lobby':'?format='+room.queue+'#lobby';
+    const address=sharedAddress?.replace('#lobby',format);
+    const host=address && library.desktop?'<span class="queueAddress">Same Wi-Fi · '+esc(address+also(format))+'</span>':'';
     $('#app').innerHTML='<main class="searchSea"><div class="seats searchCrew"><div class="stackFace"><img src="/art/'+who.leader+'" alt=""></div>'+
       '<div><small>'+esc(title)+' · Best of one</small><h1>Finding a player</h1><p>'+esc(library.cards[who.leader].name)+'</p>'+
       '<div class="tideLine"></div><p id="roomStatus" role="status">Waiting for another player in this format.</p>'+host+
@@ -285,7 +290,7 @@ const lobby=(()=>{
       note.textContent='For trusted networks. Sharing ends when you quit Grandline.';
       function showAddress(url){
         button.hidden=true;
-        note.textContent='Open '+url.replace('#lobby','#friends')+' and enter '+room.code+'.';
+        note.textContent='Open '+url.replace('#lobby','#friends')+also('#friends')+' and enter '+room.code+'.';
       }
       button.onclick=async()=>{
         button.disabled=true;

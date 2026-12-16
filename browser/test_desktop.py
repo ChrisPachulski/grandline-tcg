@@ -1,6 +1,7 @@
 """Launch the same child as the desktop window, without writing to its resources."""
 import json
 import os
+import socket
 from pathlib import Path
 import subprocess
 import sys
@@ -33,7 +34,11 @@ class DesktopTests(unittest.TestCase):
     def test_packaged_startup_and_shutdown(self):
         root = Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory() as scratch:
-            env = dict(os.environ, HOME=scratch, GRANDLINE_CARDS=str(root / 'assets/cards'), PYTHONPYCACHEPREFIX=scratch)
+            with socket.socket() as probe:
+                probe.bind(('127.0.0.1', 0))
+                free = probe.getsockname()[1]
+            env = dict(os.environ, HOME=scratch, GRANDLINE_CARDS=str(root / 'assets/cards'), PYTHONPYCACHEPREFIX=scratch,
+                       GRANDLINE_PORT=str(free))
             with subprocess.Popen([sys.executable, '-B', '-u', str(root / 'browser/desktop.py')],
                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   stderr=subprocess.PIPE, env=env) as app:
@@ -45,7 +50,9 @@ class DesktopTests(unittest.TestCase):
                     with urllib.request.urlopen(url+'/catalog', timeout=8) as response:
                         catalog=json.load(response)
                     self.assertTrue(catalog['desktop'])
-                    self.assertEqual(catalog['temporaryProfile'], port != 48787)
+                    self.assertEqual(port, free)
+                    self.assertFalse(catalog['temporaryProfile'])
+                    self.assertTrue(catalog['privateHost'])
                     self.assertGreater(len(catalog['cards']),2900)
                     def schedule(toggle=None):
                         path='/desktop/scan' if toggle is None else '/desktop/automatic/'+toggle

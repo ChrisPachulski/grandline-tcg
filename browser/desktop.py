@@ -7,7 +7,9 @@ import subprocess
 import sys
 import tempfile
 import threading
-from http.server import ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from collections.abc import Callable
+from typing import IO, cast
 from pathlib import Path
 
 if __package__:
@@ -18,15 +20,20 @@ if __name__=='__main__':
     roster_store.desktop_release()
 
 if __package__:
-    from . import gui, play, roster
+    from . import friends, gui, host_store, play, roster
 else:
+    import friends
     import gui
+    import host_store
     import play
     import roster
+import sqlite3
 import time
 
 
 def local_address():
+    if os.environ.get('GRANDLINE_SHARE_ADDRESS'):  # tests share on loopback instead of Wi-Fi
+        return os.environ['GRANDLINE_SHARE_ADDRESS']
     for interface in ('en0', 'en1', 'en2', 'en3'):
         read = subprocess.run(['/usr/sbin/ipconfig', 'getifaddr', interface], capture_output=True, text=True)
         if not read.stdout.strip():
@@ -37,21 +44,96 @@ def local_address():
     raise ValueError('Connect to a private network first.')
 
 
-PRIMARY_PORT = 48787
+VERSION = '0.4.0'  # the app version in app/src-tauri/tauri.conf.json
+PRIMARY_PORT = int(os.environ.get('GRANDLINE_PORT', '48787'))
+STATE = Path.home()/'Library/Application Support/dev.grandline.client'
+HOST = STATE/'host'
+WINDOW = HOST/'window.key'
 
 
-def server_for(address, port, handler, *, retries=0):
+def bonjour_name() -> str | None:
+    """This Mac's .local name in lower case, or None."""
+    name = os.environ.get('GRANDLINE_SHARE_NAME')
+    if name is None:
+        read = subprocess.run(['/usr/sbin/scutil', '--get', 'LocalHostName'], capture_output=True, text=True)
+        name = read.stdout.strip() and read.stdout.strip()+'.local'
+    return name.lower() or None
+
+
+def window_key(store: 'host_store.Store | None') -> str | None:
+    """The device key of the Mac window's captain, while that captain exists."""
+    try:
+        key = WINDOW.read_text().strip()
+        return key if store and store.profiles.owner(key) else None
+    except (OSError, ValueError):
+        return None
+
+
+def open_store(table: gui.Table, guard: IO[str]) -> 'tuple[host_store.Store | None, str | None]':
+    """The captains' database, or None with the reason. An unreadable database is left exactly as it is."""
+    db = HOST/host_store.DB
+    try:
+        fresh = not db.exists() or host_store.verify(db) is None
+        store = host_store.Store(HOST, table, guard, strict=False)
+    except (sqlite3.Error, ValueError, OSError, RuntimeError, KeyError, TypeError, IndexError, AttributeError) as error:
+        # No saved state may stop the app from starting: the window plays from browser storage instead.
+        print('Grandline.app: captains database unavailable:', error, file=sys.stderr, flush=True)
+        return None, 'The saved captains could not be read. They are untouched. This window plays from browser storage.'
+    if fresh and (STATE/'friends.json').exists():
+        try:
+            book = friends.Book(table.rooms, STATE/'friends.json')
+            book.load()
+            table.rooms.friends.links = {**book.links, **table.rooms.friends.links}
+            with store.db:
+                store.checkpoint()
+        except (ValueError, OSError, sqlite3.Error) as error:
+            print('Grandline.app: friends.json not imported:', error, file=sys.stderr, flush=True)
+    try:
+        store.daily_backup()
+    except (OSError, ValueError, sqlite3.Error) as error:
+        store.backup_issue = True
+        print('Grandline.app: backup failed:', error, file=sys.stderr, flush=True)
+    return store, None
+
+
+class DesktopServer(ThreadingHTTPServer):
+    next_sweep = 0
+    sweeps = False                 # only the window's server sweeps, not the guest listener it shares
+    authority: str
+    table: gui.Table
+    share_lock: threading.Lock
+    check_lock: threading.Lock
+    guest: 'DesktopServer | None' = None
+    catalog: Callable[[], bytes]
+    permanent: str
+    authorities: set[str]
+
+    def service_actions(self: 'DesktopServer') -> None:
+        """Every ten seconds, drop rooms whose players left, as the private host does."""
+        store = self.sweeps and self.table.host
+        if not store or store.failed or time.monotonic() < self.next_sweep:
+            return
+        self.next_sweep = time.monotonic()+10
+        with self.table.lock:
+            try:
+                store.maintain()
+            except (OSError, sqlite3.Error, ValueError, RuntimeError, KeyError) as error:
+                print('Grandline.app: expiry sweep failed:', error, file=sys.stderr, flush=True)
+
+
+def server_for(address: str, port: int, handler: type[BaseHTTPRequestHandler], *, retries: int = 0,
+               kind: type[DesktopServer] = DesktopServer) -> DesktopServer:
     # WebKit partitions local storage by port. A quitting window may still be
     # closing its socket while the next window starts.
     while True:
         try:
-            server = ThreadingHTTPServer((address, port), handler)
+            server = kind((address, port), handler)
             break
         except OSError as err:
             if err.errno != errno.EADDRINUSE:
                 raise
             if not retries:
-                server = ThreadingHTTPServer((address, 0), handler)
+                server = kind((address, 0), handler)
                 break
             retries -= 1
             time.sleep(0.1)
@@ -102,26 +184,68 @@ def scheduled_checks(server):
 
 
 class DesktopHandler(gui.Handler):
+    def desk(self: 'DesktopHandler') -> DesktopServer:
+        """This handler's server, with the attributes serve_window gives it."""
+        return cast(DesktopServer, self.server)
+
     def do_GET(self):
-        if self.headers.get('Host')!=self.server.authority:
+        server = self.desk()
+        if self.headers.get('Host')!=server.authority:
             return self.send_error(403)
         if self.path=='/':
             print('Grandline.app: loading packaged interface',file=sys.stderr,flush=True)
         if self.path=='/desktop/scan':
-            return self.send(json.dumps(dict(running=self.server.check_lock.locked(),auto=automatic())).encode())
+            return self.send(json.dumps(dict(running=server.check_lock.locked(),auto=automatic())).encode())
         if self.path=='/catalog':
-            return self.send(self.server.local_catalog)
+            return self.send(server.catalog())
         super().do_GET()
 
+    def linked(self: 'DesktopHandler', data: dict, result: dict) -> None:
+        """The first captain linked from this window becomes the Mac's own, kept apart from browser storage and port."""
+        store = self.desk().table.host
+        if not store or data.get('op') not in ('enable', 'link', 'recover') or not result.get('owner') or window_key(store):
+            return
+        try:
+            HOST.mkdir(parents=True, exist_ok=True)
+            spare = WINDOW.with_name('window.key.new')
+            spare.unlink(missing_ok=True)
+            with os.fdopen(os.open(spare, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), 'w') as out:
+                out.write(data['device'])
+                out.flush()
+                os.fsync(out.fileno())
+            os.replace(spare, WINDOW)
+            if store.adopt_solo(result['owner'], STATE/'solo.json'):
+                result['solo'] = store.solo_summary(result['owner'])
+        except (OSError, sqlite3.Error) as error:
+            print('Grandline.app: window captain not saved:', error, file=sys.stderr, flush=True)
+
     def do_POST(self):
-        if self.path not in ('/desktop/share','/desktop/ready','/desktop/scan','/desktop/automatic/on','/desktop/automatic/off'):
+        if self.path not in ('/desktop/share','/desktop/ready','/desktop/scan','/desktop/automatic/on','/desktop/automatic/off',
+                             '/desktop/captains','/desktop/reconnect'):
             return super().do_POST()
-        if (self.headers.get('Host')!=self.server.authority or
-                self.headers.get('Origin')!='http://'+self.server.authority or
+        server = self.desk()
+        if (self.headers.get('Host')!=server.authority or
+                self.headers.get('Origin')!='http://'+server.authority or
                 self.headers.get('Content-Type')!='application/json'):
             return self.send_error(403)
+        if self.path in ('/desktop/captains','/desktop/reconnect'):
+            # Only the Mac's own window can list captains or hand out a reconnect code.
+            store=server.table.host
+            try:
+                if not store or store.failed:
+                    raise ValueError('Captains are unavailable in this window.')
+                size=int(self.headers.get('Content-Length','0'))
+                body=json.loads(self.rfile.read(size)) if 0<size<=4096 else {}
+                with server.table.lock:
+                    if self.path=='/desktop/captains':
+                        result=dict(captains=store.profiles.captains())
+                    else:
+                        result=store.profiles.pair(str(body.get('captain','')))
+            except (ValueError,sqlite3.Error) as error:
+                return self.send(json.dumps({'error':str(error)}).encode(),status=400)
+            return self.send(json.dumps(result).encode())
         if self.path=='/desktop/scan':
-            return self.send(json.dumps(dict(started=start_scan(self.server))).encode())
+            return self.send(json.dumps(dict(started=start_scan(server))).encode())
         if self.path.startswith('/desktop/automatic/'):
             try:
                 gui.operations.publish(self.path.endswith('/on'),PREFERENCE)
@@ -129,16 +253,26 @@ class DesktopHandler(gui.Handler):
             except OSError:
                 return self.send(b'{"error":"Could not save preference."}',status=500)
         if self.path=='/desktop/ready':
-            print('Grandline.app 0.3.0: main menu rendered', file=sys.stderr, flush=True)
+            print(f'Grandline.app {VERSION}: main menu rendered', file=sys.stderr, flush=True)
             return self.send(b'{}')
-        with self.server.share_lock:
+        with server.share_lock:
             try:
-                if not self.server.guest:
-                    guest=server_for(local_address(), self.server.server_port, gui.GuestHandler)
-                    guest.table=self.server.table
+                if not server.guest:
+                    guest=server_for(local_address(), server.server_port, gui.GuestHandler)
+                    name=bonjour_name()
+                    # Phones may use the Bonjour name or the number address, and nothing else.
+                    guest.permanent=f'{name}:{guest.server_port}' if name else guest.authority
+                    guest.authorities={guest.authority.lower(),guest.permanent}
+                    guest.table=server.table
+                    if server.table.host:
+                        catalog=json.loads(server.table.guest_catalog)
+                        server.table.guest_catalog=json.dumps(dict(catalog,autoLink=True,
+                            permanent='http://'+guest.permanent)).encode()
                     threading.Thread(target=guest.serve_forever, daemon=True).start()
-                    self.server.guest=guest
-                self.send(json.dumps({'url':'http://'+self.server.guest.authority+'/#lobby'}).encode())
+                    server.guest=guest
+                guest=server.guest
+                self.send(json.dumps({'url':'http://'+guest.permanent+'/#lobby',
+                                      'fallback':'http://'+guest.authority+'/#lobby'}).encode())
             except (OSError, ValueError) as error:
                 self.send(json.dumps({'error':str(error)}).encode(),status=400)
 
@@ -146,24 +280,44 @@ class DesktopHandler(gui.Handler):
 def serve_window():
     gui.ART = Path(os.environ['GRANDLINE_CARDS'])
     with server_for('127.0.0.1', PRIMARY_PORT, DesktopHandler, retries=15) as server:
+        server.sweeps=True
         server.share_lock=threading.Lock()
         server.check_lock=threading.Lock()
         server.guest=None
+        try:
+            guard=host_store.lock_directory(HOST)
+        except (RuntimeError, OSError) as error:
+            # Another Grandline window owns the saved captains: this one stays a session-only profile.
+            print('Grandline.app: temporary profile:', error, file=sys.stderr, flush=True)
+            guard=None
         with tempfile.TemporaryFile() as log, gui.ExitStack() as workers:
             def launch():
                 return workers.enter_context(play.open_server(log))
-            checkpoint=Path.home()/'Library/Application Support/dev.grandline.client/solo.json'
-            # An extra window on a fallback port must never replace the primary save.
-            server.table = gui.Table(launch(),checkpoint if server.server_port==PRIMARY_PORT else None,restart=launch,
-                                     friend_file=checkpoint.with_name("friends.json") if server.server_port==PRIMARY_PORT else None)
-            server.local_catalog=json.dumps({**json.loads(server.table.catalog),'desktop':True,
-                                          'temporaryProfile':server.server_port!=PRIMARY_PORT}).encode()
+            # Unlinked windows keep the browser-only solo table and its save, so a failed import still plays.
+            server.table = table = gui.Table(launch(), STATE/'solo.json' if guard else None, restart=launch)
+            store, issue = open_store(table, guard) if guard else (None, None)
+            if guard and not store:
+                table.rooms.friends.path = STATE/'friends.json'
+
+            def catalog() -> bytes:
+                """This window's catalog, with the Mac window's key while its captain exists."""
+                extra: dict[str, object] = dict(desktop=True, temporaryProfile=guard is None)
+                if issue:
+                    extra['storageIssue'] = issue
+                if store:
+                    with table.lock:
+                        key = window_key(store)
+                    extra.update(privateHost=True, autoLink=True, unfinished=store.unfinished)
+                    if key:
+                        extra['windowKey'] = key
+                return json.dumps({**json.loads(table.catalog), **extra}).encode()
+            server.catalog = catalog
 
             def parent_closed():
                 sys.stdin.buffer.read()
                 server.shutdown()
 
-            if server.server_port==PRIMARY_PORT:
+            if guard:
                 threading.Thread(target=scheduled_checks,args=(server,),daemon=True).start()
             threading.Thread(target=parent_closed, daemon=True).start()
             print(server.server_port, flush=True)
@@ -173,7 +327,12 @@ def serve_window():
                 if server.guest:
                     server.guest.shutdown()
                     server.guest.server_close()
-
+                if store:
+                    with table.lock:
+                        store.failed=True
+                        store.close()
+                elif guard:
+                    guard.close()
 
 if __name__=='__main__':
     serve_window()

@@ -1,5 +1,34 @@
 'use strict';
 const maintenance={
+  // Only the Mac window lists its captains and hands out a code to put a phone back on one.
+  async captains(box){
+    const post=async(path,body={})=>{
+      const result=await fetch('/desktop/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+      const data=await result.json();
+      if(!result.ok)throw Error(data.error||'Unavailable');
+      return data;
+    };
+    const section=document.createElement('section');
+    section.setAttribute('aria-label','Captains on this Mac');
+    box.after(section);
+    try{
+      const {captains}=await post('captains');
+      section.innerHTML='<h2>Captains on this Mac</h2>'+captains.map(c=>'<p><strong>'+esc(c.name)+'</strong> <small>'+
+        (c.used?'Last used '+esc(new Date(c.used*1000).toLocaleString()):'Not used yet')+' · '+c.devices+(c.devices===1?' device':' devices')+'</small> '+
+        '<button data-reconnect="'+esc(c.id)+'">Reconnect a device</button> <output data-code="'+esc(c.id)+'" aria-live="polite"></output></p>').join('')+
+        '<p><small>Type the code in Captain sync on the phone within two minutes. It works once.</small></p>';
+      section.onclick=async e=>{
+        const id=/** @type {HTMLElement} */(e.target).closest('[data-reconnect]')?.getAttribute('data-reconnect');
+        if(!id)return;
+        const out=section.querySelector('[data-code="'+id+'"]');
+        try{
+          const {code}=await post('reconnect',{captain:id});
+          out.textContent=code;
+          setTimeout(()=>{if(out.textContent===code)out.textContent='Expired';},120000);
+        }catch(error){out.textContent=error.message;}
+      };
+    }catch(error){section.innerHTML='<p>'+esc(error.message)+'</p>';}
+  },
   async page(catalog){
     const root=$('#pageBody');
     root.innerHTML='<div class="pageTitle"><h1>Maintenance</h1><a href="#settings">‹ Settings</a></div><section class="roomPanel" id="health"><p>Checking the local engine…</p></section>';
@@ -29,11 +58,12 @@ const maintenance={
       box.innerHTML='<div>'+field('Engine',d.engine+(d.restarts?' · '+d.restarts+' restored':''))+field('Multiplayer rooms',d.rooms)+field('Card faces',d.art+' scans · '+(d.cards-d.art)+' illustrations')+
         field('Standard season',d.season)+'</div><div>'+field('Roster',d.cards+' playable · '+d.held+' held'+(d.version?.includes('unavailable')?' · Using backup':''))+
         field('Restrictions',d.restrictions)+field('Source check',d.source.reason)+(d.source.checked?'<time>'+esc(new Date(d.source.checked).toLocaleString())+'</time>':'')+
-        '<small>Solo recovery · '+esc(d.checkpoint)+'</small><small>Roster SHA-256</small><p class="digest">'+esc(d.digest)+'</p></div>';
+        field('Solo recovery',d.checkpoint)+'<small>Roster SHA-256</small><p class="digest">'+esc(d.digest)+'</p></div>';
     }catch{box.innerHTML='<p>Health check failed. The engine or roster is unavailable.</p>';}
     box.insertAdjacentHTML('beforeend','<button id="againHealth">Recheck local status</button>');
     box.querySelector('button').onclick=()=>maintenance.page(catalog);
     if(!catalog.desktop){box.insertAdjacentHTML('beforeend',changes);return;}
+    if(catalog.privateHost)maintenance.captains(box);
     const post=async path=>{
       const result=await fetch('/desktop/'+path,{method:'POST',headers:{'Content-Type':'application/json'}});
       if(!result.ok)throw Error('Could not save. Retry.');

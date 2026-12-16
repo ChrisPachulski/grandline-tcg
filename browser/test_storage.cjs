@@ -41,6 +41,12 @@ async function run(){
     const copy=await page.evaluate(()=>({...localStorage}));
     for(const key of keys){
       assert.equal(copy[key+'.unreadable.1'],'older copy');
+      // A fresh captain is never written over a damaged one: it stays in place until the player decides.
+      if(key==='grandline.captain.v1'){
+        assert.equal(copy[key],'{"partial":"'+key);
+        assert.equal(copy[key+'.unreadable.2'],undefined);
+        continue;
+      }
       assert.equal(copy[key+'.unreadable.2'],'{"partial":"'+key);
       assert.equal(copy[key+'.unreadable.3'],undefined);
     }
@@ -61,7 +67,7 @@ async function run(){
     });
     assert(retained);
     assert.deepEqual(errors,[]);
-    console.log('Captain, deck and draft backups survived reload. Full storage preserved original history.');
+    console.log('Damaged captain left in place; deck and draft backups survived reload. Full storage preserved original history.');
   }finally{await browser?.close();server.kill('SIGINT');}
 }
 run().catch(e=>{console.error(e);process.exitCode=1;});

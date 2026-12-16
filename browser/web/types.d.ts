@@ -354,7 +354,7 @@ declare namespace Wire {
     ? Omit<D, "choices"> & { choices: Labelled<C>[]; lesson?: number }
     : D;
 
-  // POST /table {op: "state" | "new" | "move"}: the solo table (gui.Table.step, Table.update).
+  // POST /table {op: "state" | "new" | "move" | "advance"}: the solo table (gui.Table.step, Table.update).
   interface SoloSettings {
     deck: DeckRef;
     opponent: DeckRef;
@@ -365,13 +365,13 @@ declare namespace Wire {
     draft?: unknown;       // the draft record a draft match started from
   }
   interface TableState {
-    token: string;                          // sent back with the next new or move
+    token: string;                          // sent back with the next new, move or advance
     settings: SoloSettings;
     view: View;                             // seat 1
     ask: TableAsk;
     history: string[];                      // the battle log in words, oldest first, at most 150 lines
     cards: Record<CardNumber, LibraryCard>; // the records of both decks
-    events: WireEvent[];                    // what the last move caused; empty for state and new
+    events: WireEvent[];                    // what the last move or advance caused; empty for state and new
     saveWarning?: "save failed" | "incompatible";
   }
 
@@ -397,7 +397,9 @@ declare namespace Wire {
   }
   type RoomReply = Room | { left: true } | { waiting: Record<string, 0 | 1> };
 
-  // GET /catalog (gui.Table.catalog; the desktop window's adds desktop and temporaryProfile).
+  // GET /catalog (gui.Table.catalog). The desktop server adds desktop and temporaryProfile; with its captains
+  // database open it adds privateHost and autoLink, the Mac window's windowKey once linked, unfinished when an open
+  // game was set aside, storageIssue when the database could not be read, and permanent for phones it shares with.
   interface FormatDeck {
     id: string; leader: CardNumber; cards: [CardNumber, number][]; standard: boolean; problems: DeckProblem[];
     [field: string]: unknown;
@@ -407,10 +409,41 @@ declare namespace Wire {
     held: Record<CardNumber, { number: CardNumber; held: true; [field: string]: unknown }>;
     starters: DeckList[];
     formats: { decks: FormatDeck[]; season: string; asOf: string; pairs: unknown };
-    guest?: true;
+    guest?: boolean;
     desktop?: true;
     temporaryProfile?: boolean;
+    privateHost?: true;
+    autoLink?: true;
+    windowKey?: string;
+    unfinished?: { file: string; reason: string } | null;
+    storageIssue?: string;
+    permanent?: string;
   }
+
+  // POST /profile on a private host or the Mac app (host_profiles.Profiles.request). Shapes as stored.
+  interface ProfileResult {
+    token: string; mode: OpenString; seat: Seat; result: GameResult; turn: number;
+    finished: number;                 // ms since 1970
+    you: CardNumber;
+    opponent: CardNumber | null;      // null for a result moved from a Voyage receipt without its match entry
+    name: string; face: CardNumber | null; before: number; after: number; human: boolean;
+    unlisted?: true;                  // counted in Voyage and bounties, not shown in History
+  }
+  interface ProfileRecord {
+    revision: number; appearance: number;
+    captain: { name: string; face: CardNumber; sky: number; mat: number; sleeve: number; owned: Record<CardNumber, number>;
+      xp: number; packs: number; started: true; awards: Record<string, number>; claimed: Record<string, true>;
+      last?: { name: string; picks: CardNumber[] } };
+    decks: Record<string, { id: string; name: string; deck: DeckSpec; legal: boolean; version: number }>;
+    rank: number; draftRank?: number; swap?: string; results: ProfileResult[];
+    drafts?: Record<string, { edition: string; seed: number; picks: number[]; chosen: CardNumber[]; leader: CardNumber | null;
+      results: Record<string, boolean | null>; version: number }>;
+    used?: number;                    // seconds since 1970, the last change
+  }
+  // POST /desktop/captains and /desktop/reconnect: the Mac window only.
+  interface MacCaptain { id: string; name: string; face: CardNumber; used: number; devices: number; xp: number; matches: number }
+  // POST /desktop/share: the .local address and the number address of the guest listener.
+  interface ShareReply { url: string; fallback: string }
 
   // Any reply from the page's server that failed: a message for people.
   interface ServerError { error: string }
