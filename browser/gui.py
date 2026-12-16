@@ -29,7 +29,7 @@ ART = ROOT.parent / 'assets' / 'cards'
 class Table:
     """One shared local match. Only the human seat's view crosses the HTTP boundary."""
 
-    def __init__(self, process: subprocess.Popen, checkpoint: Path | None = None,
+    def __init__(self: 'Table', process: subprocess.Popen, checkpoint: Path | None = None,
                  restart: Callable[[], subprocess.Popen] | None = None, friend_file: Path | None = None) -> None:
         self.host: host_store.Store | None = None
         self.restart=restart
@@ -94,7 +94,7 @@ class Table:
     def action_proof(outcome: dict[str, Any]) -> bytes:
         return hashlib.sha256(json.dumps({k:v for k,v in outcome.items() if k not in ('game','seconds')},sort_keys=True).encode()).digest()
 
-    def call(self, op: str, **args: Any) -> dict[str, Any]:
+    def call(self: 'Table', op: str, **args: Any) -> dict[str, Any]:
         if self.restart is None:
             return play.call(self.process,self.ids,op,**args)
         key=args.pop('game',None)
@@ -130,7 +130,7 @@ class Table:
             result['game']=key
         return result
 
-    def deck_spec(self, deck: Any) -> str | dict[str, Any]:
+    def deck_spec(self: 'Table', deck: Any) -> str | dict[str, Any]:
         """Bound client input before the engine expands copy counts."""
         if isinstance(deck, str) and deck in ('ST-01', 'ST-02'):
             return deck
@@ -144,7 +144,7 @@ class Table:
                 return dict(leader=lead, cards=rows)
         raise ValueError('Choose a starter or a deck of up to 50 known cards.')
 
-    def start(self, data: dict[str, Any]) -> None:
+    def start(self: 'Table', data: dict[str, Any]) -> None:
         mode = data.get('mode','bot')
         if mode not in formats.MODES:
             raise ValueError('Unknown format.')
@@ -195,7 +195,7 @@ class Table:
         stable = [{k:v for k,v in state[part].items() if k!='game'} for part in ('view','ask')]
         return hashlib.sha256(json.dumps(stable,sort_keys=True).encode()).hexdigest()
 
-    def restore(self) -> dict[str, Any]:
+    def restore(self: 'Table') -> dict[str, Any]:
         saved=json.loads(self.checkpoint.read_text())
         if (saved['schema'] not in (1,2) or not isinstance(saved['moves'],list) or len(saved['moves'])>10000
                 or not isinstance(saved['token'],str) or len(saved['token'])!=24):
@@ -227,7 +227,7 @@ class Table:
         self.recovery='restored'
         return dict(state,events=[])
 
-    def update(self, data: dict[str, Any]) -> dict[str, Any]:
+    def update(self: 'Table', data: dict[str, Any]) -> dict[str, Any]:
         with self.lock:
             op=data.get('op')
             if op in ('check','draft'):
@@ -257,7 +257,7 @@ class Table:
                 result['saveWarning']=self.recovery
             return result
 
-    def step(self, data: dict[str, Any], recorded: dict[str, Any] | None = None) -> dict[str, Any]:
+    def step(self: 'Table', data: dict[str, Any], recorded: dict[str, Any] | None = None) -> dict[str, Any]:
         """One table command. `advance` makes one computer decision, or replays `recorded` from a save."""
         op = data.get('op')
         if op == 'check':
