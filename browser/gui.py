@@ -371,11 +371,6 @@ class Handler(BaseHTTPRequestHandler):
             files['/' + name] = (name, 'text/css' if name.endswith('.css') else 'text/javascript')
         for file in ('harbor.js','play.js','play.css','voyage.js','draft.js','ops.js'):
             files['/'+file]=(file,'text/javascript' if file.endswith('.js') else 'text/css')
-        if self.path in ('/design/cloth_sheet.png','/design/wall_timber.png','/design/tack_red.png',
-                          '/design/rope.png','/design/pennant_red.png','/design/fonts/Fondamento-Regular.ttf',
-                          '/design/fonts/AlegreyaSans-Medium.ttf','/design/fonts/StardosStencil-Bold.ttf'):
-            picture=ROOT.parent/'app'/'public'/self.path.removeprefix('/design/')
-            return self.send(picture.read_bytes(),'font/ttf' if picture.suffix=='.ttf' else 'image/png')
         if self.path == '/health':
             return self.send(json.dumps(operations.health(self.server.table,ART)).encode())
         if self.path == '/catalog':

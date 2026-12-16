@@ -79,7 +79,8 @@ const harbor=(()=>{
     if(!enabled)return;
     try{device=localStorage.getItem(linked);}catch{return;}
     await refresh();
-    catalog.guest=!current;
+    // The Mac's own window keeps playing solo from browser storage while it is not linked.
+    catalog.guest=!current&&!catalog.desktop;
   }
   async function change(op,data){
     const nonce=random(16),id=outbox()+Date.now()+'.'+nonce;

@@ -166,7 +166,12 @@ window.hub = (() => {
     if(catalog.desktop){
       if(catalog.temporaryProfile&&!temporaryWarningShown){
         temporaryWarningShown=true;
-        show('<h2 id="title">Temporary profile</h2><p>The usual Grandline port is busy. Your main profile is separate. This window cannot resume or save solo matches.</p><p>Return to the original window or quit and reopen Grandline when the port is free.</p>');
+        show('<h2 id="title">Temporary profile</h2><p>Another Grandline window holds your saved captains. This window cannot resume or save solo matches.</p><p>Return to the original window or quit it and reopen Grandline.</p>');
+      }else if((catalog.storageIssue||catalog.unfinished)&&!temporaryWarningShown){
+        temporaryWarningShown=true;
+        show(catalog.storageIssue?'<h2 id="title">Saved captains unavailable</h2><p>'+esc(catalog.storageIssue)+'</p>':
+          '<h2 id="title">An open game was set aside</h2><p>After the update, an unfinished game could not be replayed. Captains, friends and results are safe. '+
+          'Its record is kept in '+esc(catalog.unfinished.file)+' in the Grandline folder.</p>');
       }
       // A covered WKWebView can pause animation frames indefinitely.
       const menu=document.querySelector('.destinations');
