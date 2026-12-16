@@ -220,6 +220,21 @@ def test_whole_library_is_kept() -> None:
         assert profile(store, 'read', device)['owner'] == reply['owner']
 
 
+def test_drawn_matches_move_with_the_library() -> None:
+    """The engine reports a draw as winner 0. It moves as a draw, listed or known only from its receipt."""
+    with stores() as (_, opened):
+        store = opened()
+        lib = library(store.table)
+        lib['matches'].append(dict(match('a5', 3000), result=dict(draw=True, winner=0, reason='draw')))
+        lib['voyage']['receipts']['a6'] = dict(receipt('bot', False, 4000), draw=True)
+        _, reply = enable(store, lib)
+        by = {r['token']: r['result'] for r in reply['profile']['results']}
+        assert by['a5'] == dict(draw=True, winner=0, reason='draw')
+        assert (by['a6']['draw'], by['a6']['winner']) == (True, 0)
+        lib['matches'][-1]['result']['winner'] = False
+        assert refused(lambda: enable(store, lib), 'History could not be moved')
+
+
 def test_retry_after_a_lost_reply_adds_nothing() -> None:
     """Sending the same library again from the same device returns the same captain and adds nothing."""
     with stores() as (_, opened):
@@ -577,7 +592,7 @@ def test_phones_use_two_names_and_never_reach_mac_only_endpoints() -> None:
 # Discovery (python3 -m unittest discover -s browser)
 ###############
 
-CASES = (test_whole_library_is_kept, test_retry_after_a_lost_reply_adds_nothing, test_invalid_library_stores_nothing,
+CASES = (test_whole_library_is_kept, test_drawn_matches_move_with_the_library, test_retry_after_a_lost_reply_adds_nothing, test_invalid_library_stores_nothing,
          test_new_captain_has_the_starter_cards, test_guided_match_never_counts_toward_a_claim,
          test_imported_result_is_never_paid_twice, test_reconnect_code_moves_devices_and_removes_only_untouched_leftovers,
          test_changed_card_data_with_an_open_game_keeps_captains, test_solo_json_unfinished_moves_and_finished_stays,

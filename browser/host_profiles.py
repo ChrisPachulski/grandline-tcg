@@ -231,7 +231,7 @@ class Profiles:
         def outcome(r: Any) -> dict:
             """A game result as the engine reports it."""
             if (not isinstance(r,dict) or type(r.get('draw')) is not bool or not isinstance(r.get('reason'),str)
-                    or r.get('winner') not in (None,1,2)):
+                    or type(r.get('winner')) is bool or r.get('winner') not in (None,0,1,2)):  # the engine's draw is winner 0
                 raise ValueError('unreadable result')
             return dict(draw=r['draw'],winner=r['winner'],reason=r['reason'][:40])
         def ticket(r: Any) -> dict:
@@ -268,7 +268,7 @@ class Profiles:
             draw=bool(r.get('draw'))
             extra=ticket(r)
             rows[token]=dict(token=token,mode=r['mode'],seat=1,
-                result=dict(draw=draw,winner=None if draw else 1 if r.get('won') else 2,
+                result=dict(draw=draw,winner=0 if draw else 1 if r.get('won') else 2,
                             reason='concession' if r.get('conceded') else 'imported'),
                 turn=r.get('turn',0),finished=r.get('completed',0),you=r['you'],opponent=None,
                 name=extra['name'] or 'Computer',face=extra['face'],before=extra['before'],after=extra['after'],
