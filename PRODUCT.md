@@ -8,8 +8,8 @@ shapes or screen layouts come from another card game's client (owner's mandate, 
 
 ## Platform
 
-Grandline uses a web interface in the browser and inside a Tauri 2 desktop shell on macOS. The classic desktop
-client uses TypeScript and PixiJS on WebGPU for the table.
+Grandline uses a web interface in the browser and inside a Tauri 2 desktop shell on macOS. There is one client: the
+Mac window and phones load the same pages, and the duel table is drawn in HTML and CSS.
 
 - On Mac, support mouse and keyboard. Target the Intel iMac at 60 Hz (windows around 1440 x 900 to 2560 x 1440
   points) and the M4 Pro MacBook at 120 Hz (1512 x 982 and 1728 x 1117 points).
@@ -43,7 +43,7 @@ Preserve existing decks, collections, progress, ranks, match history and saves a
 
 1. The player always knows whose turn it is, what phase, what they can do now and what just happened.
 2. Cards are the stars: the official card faces, large enough to read power, cost and the first line of text.
-3. It feels like One Piece (a ship's timber, wanted posters, sailcloth, ink, one red) and like nothing else.
+3. It feels like One Piece (the open sea, a ship's chart and brass) and like nothing else.
 4. Sizes, spacing and alignment are exact and consistent from screen to screen. The owner's standing complaint about
    the previous build was sizing, spacing and layout that varied from screen to screen.
 5. It is fast: display-rate motion, nothing that makes the player wait.
@@ -59,5 +59,6 @@ Trigger, active, rested). Short labels. No jokes in controls.
 - Card faces are the official card images. The official card list stamps most of them "SAMPLE": the client shows a
   clean scan where one exists, else the stamped image with the stamp painted out and the result reviewed by eye, else
   (21 cards, lettering the cleaning garbled) the stamped image. Nothing else on a face is changed.
-- The typefaces are Fondamento (names and headings), Stardos Stencil (numbers and labels) and Alegreya Sans (reading
-  text), all under the OFL. The painted pieces (timber, planks, tags, posters, rope) are the project's own.
+- The typefaces are the system's own: Georgia for headings and names, the system sans-serif for reading text and
+  labels, and monospace for codes and tags. No font is downloaded. The painted pieces (timber, planks, tags, posters,
+  rope) are the project's own.
