@@ -2,12 +2,14 @@
 import argparse
 import hashlib
 import json
+import platform
 import plistlib
 import subprocess
 from pathlib import Path
 
 ROOT=Path(__file__).resolve().parents[1]
 CONFIG=ROOT/'app/src-tauri/tauri.conf.json'
+ARCHS=('arm64','x86_64')
 
 
 def runtime_files():
@@ -37,7 +39,10 @@ def compare(resources):
     return checked
 
 
-def check(app,portable=False):
+def check(app,portable=False,arch=None):
+    arch=arch or platform.machine()
+    if arch not in ARCHS:
+        raise ValueError(f'Unknown architecture {arch}; choose one of {ARCHS}')
     contents=app/'Contents'
     info=plistlib.loads((contents/'Info.plist').read_bytes())
     if info['CFBundleShortVersionString']!=json.loads(CONFIG.read_text())['version']:
@@ -49,8 +54,8 @@ def check(app,portable=False):
         raise ValueError('Expected both Mac architectures')
     resources=contents/'Resources'
     if portable:
-        if 'arm64' not in archs:
-            raise ValueError('Missing Apple Silicon shell')
+        if arch not in archs:
+            raise ValueError(f'Missing {arch} shell')
         runtime=resources/'runtime'
         probe=('import sys,ssl,sqlite3,hashlib,subprocess;from pathlib import Path;'
                'assert Path(sys.prefix).resolve()==Path(sys.argv[1]).resolve();'
@@ -67,5 +72,7 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('bundle',type=Path)
     parser.add_argument('--portable',action='store_true')
+    parser.add_argument('--arch',choices=ARCHS,default=None,
+                        help="The portable build's architecture (default: this Mac's own)")
     args=parser.parse_args()
-    print(json.dumps(check(args.bundle,portable=args.portable)))
+    print(json.dumps(check(args.bundle,portable=args.portable,arch=args.arch)))

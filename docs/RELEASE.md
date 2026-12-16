@@ -15,7 +15,7 @@ The target is one trusted Grandline host with local profiles. This checklist des
 
 ## Build and verify a private Mac artifact
 
-Use an existing release build environment and a **relocatable Apple Silicon CPython 3.11** with its license, shared library and standard library. A system symlink or a virtual environment is insufficient. No interpreter is fetched by the packager. Use a new output path.
+Use an existing release build environment and a **relocatable CPython 3.11 for the Mac's architecture** (arm64 or x86_64) with its license, shared library and standard library. A system symlink or a virtual environment is insufficient. No interpreter is fetched by the packager. Use a new output path.
 
 ```sh
 (cd app && CARGO_NET_OFFLINE=true npm_config_offline=true npm run tauri build -- --no-bundle)
@@ -24,7 +24,7 @@ python3 -B browser/check_bundle.py --portable "$output/Grandline.app"
 python3 -B browser/smoke_mac.py "$output/Grandline.app"
 ```
 
-The smoke command starts only the packaged Python service on loopback using a disposable home. It checks the engine, catalog, SVG rendering route, legal play with the ST37 and ST38 sample decks, orderly shutdown and post-run signature. Check the native window separately. The universal checker remains the default for the original two-architecture build.
+`package_mac.py` and `check_bundle.py --portable` take `--arch arm64` or `--arch x86_64`; the default is the architecture of the Mac running them, so each Mac builds and checks its own. The smoke command starts only the packaged Python service on loopback using a disposable home. It checks the engine, catalog, SVG rendering route, legal play with the ST37 and ST38 sample decks, orderly shutdown and post-run signature. Check the native window separately. The universal checker remains the default for the original two-architecture build.
 
 ## Host boundary
 
@@ -34,20 +34,17 @@ Run the host as a dedicated unprivileged user. Keep the friend file and roster d
 
 ## Verification gates
 
-Use a machine with the Python 3.11+ development environment from `uv.lock`, Java, TLC,
-Node, `app/node_modules` from the npm lock, both Playwright Chromium builds, Rust with Clippy,
-and cached Cargo dependencies. The environment is ignored by Git. Set `GRANDLINE_VENV` to an
-existing environment and `GRANDLINE_TLC_JAR` to an existing JAR if they live outside the
-default `.venv` and `.venv/share/tla/tla2tools.jar`. Use absolute paths and put Java on PATH.
+Use a machine with the Python 3.11+ development environment from `uv.lock`, Node,
+`app/node_modules` from the npm lock, both Playwright Chromium builds, Rust with Clippy, and
+cached Cargo dependencies. The environment is ignored by Git. Set `GRANDLINE_VENV` to an
+existing environment if it lives outside the default `.venv`. Use absolute paths.
 
 Run `./tools/check_snapshot.sh HEAD` from the checkout. It uses existing dependencies, sets
 offline mode for Cargo, npm and uv, and exercises committed files with only the bundled
-images. Set `GRANDLINE_TEST_PORT` to a free loopback port if 1431 is occupied. Each classic
-test run gets its own deck file and bridge log directory. The full gate includes the Python
-tests, each browser scenario, a second friend challenge and the classic Playwright tests.
-The eight optional design captures require a separate run with `GL_SHOTS=1`.
+images. The full gate includes the Python tests, each browser scenario and a second friend
+challenge.
 
-Record the revision, tool versions, JAR checksum and both exit results. The workflow checks
+Record the revision, tool versions and both exit results. The workflow checks
 fast, properties, mutations, Python integration, browser syntax, the engine suite and AI games.
 Graphical runs remain a separate local requirement. Check Actions for the exact pushed SHA
 before reporting a hosted result. Keep running hosts pinned until a separate rollout with

@@ -3,8 +3,7 @@
 Run the commands below from the directory containing this README, `PRODUCT.md` and `check`.
 In the shared workspace that directory is `~/grandline-game/release`. Its `engine/` is the source of
 truth. The sibling `../engine/` is an older prototype. The browser and terminal clients use the release
-engine with the selected compatible roster. The Mac app normally opens the bundled browser client.
-The classic PixiJS client remains available with `--classic`.
+engine with the selected compatible roster. The Mac app opens the bundled browser client.
 
 ## macOS app
 
@@ -12,9 +11,9 @@ If a captain appears missing after a port change, preserve both profiles.
 The [offline WebKit recovery guide](docs/WEBKIT_RECOVERY.md) explains how
 to compare and stage a complete historical profile on a disposable copy.
 
-Grandline.app 0.3.0 opens the ocean menu inside the Mac window. The bundle contains the web UI, local service and rules engine. The normal build uses your existing Python 3.11+ interpreter. The private Apple Silicon portable build includes a relocatable runtime. Both accept your existing local art folder. No terminal or separately started web server is needed.
+Grandline.app 0.4.0 opens the ocean menu inside the Mac window. The bundle contains the web UI, local service and rules engine. The normal build uses your existing Python 3.11+ interpreter. The private portable build, made for one Mac architecture (arm64 or x86_64), includes a relocatable runtime. Both accept your existing local art folder. No terminal or separately started web server is needed.
 
-Choose **Multiplayer**, a deck, then **Find match**. On a trusted Wi-Fi network the desktop search opens a guest listener and displays the address for a second device. Open that link on the phone, choose a deck and press **Find match**. Only private friend invitations use codes. Sharing stops when the app quits. The app uses its own local storage, separate from external browsers. The old desktop interface and its deck file are preserved. See the [Mac build and launch notes](app/README.md).
+Choose **Multiplayer**, a deck, then **Find match**. On a trusted Wi-Fi network the desktop search opens a guest listener and displays the address for a second device. Open that link on the phone, choose a deck and press **Find match**. Only private friend invitations use codes. Sharing stops when the app quits. The app uses its own local storage, separate from external browsers. See the [Mac build and launch notes](app/README.md).
 
 ## Standalone browser
 
@@ -26,7 +25,7 @@ python3 browser/gui.py --port 8787
 
 Open [the main menu](http://127.0.0.1:8787/). If the port is busy, use `python3 browser/gui.py --port 0` and open the address printed by the server.
 
-This browser client runs alongside the [native desktop app](app/README.md) and uses the same rules process. The full local art library goes in `assets/cards/` with small images in `assets/cards/thumbs/`. Card faces and thumbnails can substitute for each other. If both are missing the client renders an original seascape with the card number, name and stats. Maintenance distinguishes scans from illustrations. Select the card to read its effects. Private scans stay local.
+This is the same client the [Mac app](app/README.md) opens, and it uses the same rules process. The full local art library goes in `assets/cards/` with small images in `assets/cards/thumbs/`. Card faces and thumbnails can substitute for each other. If both are missing the client renders an original seascape with the card number, name and stats. Maintenance distinguishes scans from illustrations. Select the card to read its effects. Private scans stay local.
 
 ## Main menu
 The app opens on the main menu. **Play solo** opens match setup. **My decks** lists starter decks, drafts and playable decks. Browse **Card collection** to inspect, favorite or start a deck from any eligible card. **Settings** controls motion, water and new match defaults. **How to play** has seven illustrated lessons.
@@ -126,8 +125,8 @@ browser cache is elsewhere. No software is installed by this command.
 
 For the Python portion alone, run `./check client-python`. Both commands use the project virtual
 environment when available and otherwise require Python 3.11 or newer on PATH. The separate `fast` and
-`full` gates still require the development environment. The full gate includes both browser and classic
-client scenarios. CI runs the Python portion and checks JavaScript syntax. Run the graphical tests locally
+`full` gates still require the development environment. The full gate includes the browser
+scenarios. CI runs the Python portion and checks JavaScript syntax. Run the graphical tests locally
 before shipping.
 
 ```sh
@@ -138,7 +137,7 @@ python3 engine/selfplay.py 3 fast wide
 
 Self-play checks each offered action on a copy and compares seat visibility with engine state. The separate `engine/engine2/suite.py` program also regenerates two JSON files. Run it in a disposable copy to preserve the originals.
 
-See the [engine protocol](engine/PROTOCOL.md) for custom decks, network tables, and the JSON-lines interface.
+See the [engine protocol](engine/PROTOCOL.md) for custom decks and the JSON-lines interface.
 
 
 ### Browser checks
@@ -154,9 +153,9 @@ Run `node browser/test_crew.cjs` for profile persistence, preferences, pack acqu
 
 ## Play and formats
 
-Version 0.3 opens Set sail as a full-window screen. Select a format, pick either Leader to browse the corresponding deck shelf, or swap the crews. Back and Escape return to the previous page. The interface lists the owner's 36 starter and 108 preconstructed recipes alongside saved decks. Each is evaluated against the engine and a dated restriction snapshot. The first two starters are Extra-only.
+Play opens Set sail as a full-window screen. Select a format, pick either Leader to browse the corresponding deck shelf, or swap the crews. Back and Escape return to the previous page. The interface lists the owner's 36 starter and 108 preconstructed recipes alongside saved decks. Each is evaluated against the engine and a dated restriction snapshot. The first two starters are Extra-only.
 
-- Bot Match is open practice using constructed decks. Standard uses the 2026–27 rotation and includes eligible reprints. Extra allows every block. Each uses the dated restrictions in `browser/web/formats.json`. The standalone format policy calls the engine for deck composition and Leader restrictions, replacing the older individual ban flags with the November 27 snapshot and enforcing banned pairs. The classic app and engine protocol remain unchanged.
+- Bot Match is open practice using constructed decks. Standard uses the 2026–27 rotation and includes eligible reprints. Extra allows every block. Each uses the dated restrictions in `browser/web/formats.json`. The standalone format policy calls the engine for deck composition and Leader restrictions, replacing the older individual ban flags with the November 27 snapshot and enforcing banned pairs. The engine protocol is unchanged.
 - Standard Ranked and Extra Ranked support human and AI opponents with a local Deck Rank. Friendly Battle matches humans under Extra rules. Guided First Game marks one legal move at a time through a fixed beginner match, without paying rewards.
 - Events offers Romance Dawn and Kingdoms of Intrigue drafts. Six twelve-card packs pass around three bots and one player. The picks and draft results are saved locally. Choose a set Leader and 30 matching cards from your pool. The run ends at three wins or two losses. Only the bots can receive on-color filler if their pool falls short. Draft Rank and Deck Rank are separate.
 - Voyage shows recent opponents, one-time achievements, rotating daily bounties, a weekly win chest and a monthly goal. One daily swap is allowed. Local calendar periods reset at midnight, with Monday beginning each week. Claim earned packs before reset. Completed games and rank changes are stored per browser origin. There is no online ladder or commercial economy.
@@ -211,12 +210,12 @@ python3 -B browser/roster_store.py bundled
 
 Use the reviewed `version` from the verifier for `reviewed_version`. The optional review file makes held cards searchable in Card collection → Collection only. These entries never enter the engine, packs, draft or deck builder.
 
-Selection under `~/grandline-game/maintenance/rosters` takes effect on the next launch of the browser, packaged desktop or browser/play.py terminal client. Finish games before relaunching. Already running processes keep their original data. Each process uses the bundled engine code with seven data files from its verified selection. An incompatible or damaged selection falls back to the bundled roster. The classic client remains independent. No scheduled system job or global MCP configuration is required.
+Selection under `~/grandline-game/maintenance/rosters` takes effect on the next launch of the browser, packaged desktop or browser/play.py terminal client. Finish games before relaunching. Already running processes keep their original data. Each process uses the bundled engine code with seven data files from its verified selection. An incompatible or damaged selection falls back to the bundled roster. No scheduled system job or global MCP configuration is required.
 
 Run `node browser/test_formats.cjs` with the same module path as above for full-screen Play, Standard, ranked results, a complete lesson, Friendly Battle navigation and a draft including reload and deck construction.
 
 ## Private release checks
 
-Run `python3 -B browser/check_bundle.py /path/to/Grandline.app` against each assembled copy. It checks the two Mac architectures, code signature, app version and runtime files against the checkout. It does not certify notarization, data rights or visual quality. The [release checklist](docs/RELEASE.md) covers those separately.
+Run `python3 -B browser/check_bundle.py /path/to/Grandline.app` against each assembled copy. It checks the Mac architectures (both for a universal build; with `--portable`, the one `--arch` names, by default this Mac's own), code signature, app version and runtime files against the checkout. It does not certify notarization, data rights or visual quality. The [release checklist](docs/RELEASE.md) covers those separately.
 
 Run `python3 -B -m unittest discover -s browser` and `node browser/test_voyage.cjs` in addition to the preceding browser checks. The desktop save lives at `~/Library/Application Support/dev.grandline.client/solo.json`. A second desktop process on a fallback port uses session-only play to protect the primary save.

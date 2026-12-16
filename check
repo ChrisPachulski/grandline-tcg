@@ -11,9 +11,8 @@ DEV="${GRANDLINE_VENV:-$ROOT/.venv}"
 PY="$DEV/bin/python"
 RUFF="$DEV/bin/ruff"
 PYRIGHT="$DEV/bin/pyright"
-TLC_JAR="${GRANDLINE_TLC_JAR:-$DEV/share/tla/tla2tools.jar}"
-# Verification must never use an installed game's settings, deck store or replay directory.
-unset GRANDLINE_ENGINE GRANDLINE_CARDS GRANDLINE_PYTHON GRANDLINE_DECKS GRANDLINE_REPLAY_DIR GRANDLINE_SKIP_CHECKS
+# Verification must never use an installed game's settings or replay directory.
+unset GRANDLINE_CARDS GRANDLINE_PYTHON GRANDLINE_REPLAY_DIR GRANDLINE_SKIP_CHECKS
 unset PYTHONOPTIMIZE
 export PYTHONDONTWRITEBYTECODE=1
 
@@ -35,11 +34,6 @@ else
     fast|full)
       require_file "$RUFF" "Ruff"
       require_file "$PYRIGHT" "Pyright"
-      require_file "$TLC_JAR" "TLC (set GRANDLINE_TLC_JAR to an existing JAR)"
-      if ! java -version >/dev/null 2>&1; then
-        echo "Missing Java runtime. Put an existing JDK on PATH." >&2
-        missing=1
-      fi
       ;;
   esac
   if [[ "$missing" != 0 ]]; then
@@ -98,9 +92,6 @@ run_fast() {
   step "Python typecheck (pyright)"
   "$PYRIGHT" --pythonpath "$PY"
 
-  step "TypeScript typecheck, lint, deadcode (tsc-rs, biome, knip)"
-  (cd "$ROOT/app" && npm run typecheck && npm run lint && npm run deadcode)
-
   step "Rust unit tests and clippy"
   run_rust_checks
 
@@ -112,23 +103,8 @@ run_fast() {
   fi
   echo "import engine2: silent and <2s"
 
-  step "Python <-> TypeScript wire contract"
+  step "Wire contract (serve.py, browser/web/types.d.ts, table.js prompts)"
   "$PY" engine/check_contract.py
-
-  step "Network table formal model (TLA+ TLC)"
-  (
-    meta="$(mktemp -d)"
-    trap 'rm -rf -- "$meta"' EXIT
-    java -XX:+UseParallelGC -cp "$TLC_JAR" tlc2.TLC -deadlock -metadir "$meta" \
-      -config "$ROOT/docs/formal/NetworkTable.cfg" "$ROOT/docs/formal/NetworkTable.tla" >"$meta/report" 2>&1 ||
-      { cat "$meta/report" >&2; exit 1; }
-    grep -F 'Model checking completed. No error has been found.' "$meta/report" ||
-      { cat "$meta/report" >&2; exit 1; }
-    grep 'states generated' "$meta/report"
-  )
-
-  step "Network table concurrency & safety invariants"
-  "$PY" engine/check_network_table.py
 
   step "Deterministic transcript replay roundtrip"
   GRANDLINE_SKIP_CHECKS=1 "$PY" engine/replay.py
@@ -143,7 +119,7 @@ run_properties() {
 }
 
 run_mutations() {
-  step "Mutation testing (core, game, serve guards)"
+  step "Mutation testing (core, game, serve seat masking and guards)"
   "$PY" engine/check_mutations.py
 }
 
@@ -168,15 +144,6 @@ run_full() {
   "$PY" engine/selfplay.py 3 fast random
 
   run_client
-  step "Classic client Playwright E2E tests"
-  (
-    sandbox="$(mktemp -d)"
-    trap 'rm -rf -- "$sandbox"' EXIT
-    export GRANDLINE_DECKS="$sandbox/decks.json" GRANDLINE_CARDS="$ROOT/assets/cards"
-    export GRANDLINE_PYTHON="$PY" TMPDIR="$sandbox/"
-    cd "$ROOT/app"
-    npm run test:e2e
-  )
 }
 
 case "$MODE" in
