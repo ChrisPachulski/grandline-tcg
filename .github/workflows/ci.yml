@@ -13,35 +13,38 @@ env:
   PYRIGHT_PYTHON_GLOBAL_NODE: "on"
   PYRIGHT_PYTHON_FORCE_VERSION: "1.1.414"
 
+# Runs on the owner's own Macs, one job per processor type. Each Mac supplies uv, Node, Rust with Clippy and Java.
+# Remove these runners before making the repository public: a pull request could then run code on them.
 jobs:
-  fast:
-    name: Fast verification gate
-    runs-on: macos-latest
-    timeout-minutes: 20
+  checks:
+    name: All checks (${{ matrix.mac }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - mac: Apple Silicon
+            arch: ARM64
+          - mac: Intel
+            arch: X64
+    runs-on: [self-hosted, macOS, grandline, "${{ matrix.arch }}"]
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - name: Set up uv
-        uses: astral-sh/setup-uv@v5
-        with:
-          enable-cache: false
+      - name: Show tool versions
+        run: |
+          uname -m
+          uv --version
+          node --version
+          cargo clippy --version
+          java -version
 
       - name: Sync Python dev environment
         run: uv sync --locked --group dev
 
-      - name: Set up Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: 24
-
       - name: Install app dependencies
         working-directory: app
         run: npm ci --no-audit --no-fund
-
-      - name: Set up Rust
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy
 
       - name: Install TLA+ Tools (TLC)
         run: |
@@ -60,17 +63,6 @@ jobs:
           ./check client-python
           for file in browser/web/*.js browser/test_*.cjs; do node --check "$file"; done
 
-  engine-suite:
-    name: Engine scenarios, AI eval, and card smoke suite
-    runs-on: macos-latest
-    timeout-minutes: 20
-    needs: fast
-    steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
-        with:
-          enable-cache: false
-      - run: uv sync --locked --group dev
       - name: Run suite.py, eval_ai.py, and random-deck selfplay
         run: |
           .venv/bin/python -P engine/engine2/suite.py
