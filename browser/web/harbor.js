@@ -3,7 +3,7 @@
 const harbor=(()=>{
   const linked='grandline.private.link.v1',deviceKey='grandline.friends.device.v1',imported='grandline.private.imported.v1';
   const random=n=>Array.from(crypto.getRandomValues(new Uint8Array(n)),v=>v.toString(16).padStart(2,'0')).join('');
-  let solo=null,enabled=false,current=null,owner=null,devices=0,device,live=null,loading=false,issue='',catalog=null,damaged=[];
+  let solo=null,enabled=false,current=null,owner=null,devices=0,device,live=null,loading=/** @type {Promise<void>|false} */(false),issue='',catalog=null,damaged=[];
   // Everything a browser kept before this Mac held the captains. The originals are only read, never changed.
   const parts=[['captain','grandline.captain.v1','captain and collection'],['decks','grandline.decks.v1','saved decks'],
     ['matches','grandline.matches','match history'],['voyage','grandline.voyage.v1','voyage and ranks'],
@@ -38,7 +38,7 @@ const harbor=(()=>{
         signal:controller.signal,body:JSON.stringify({op,device,...props})});
       const data=await res.json();
       if(!res.ok){
-        const error=Error(data.error||'Host unavailable');
+        const error=/** @type {Error & {refused?: boolean}} */(Error(data.error||'Host unavailable'));
         error.refused=res.status===400;
         throw error;
       }

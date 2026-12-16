@@ -80,9 +80,9 @@ const voyage=(()=>{
   }
   function page(){
     const games=played();
-    const achievements=[['First voyage','Finish a match',games.length,1],['Helmsman','Win three duels',games.filter(r=>r.won).length,3],
+    const achievements=/** @type {[string,string,number,number][]} */([['First voyage','Finish a match',games.length,1],['Helmsman','Win three duels',games.filter(r=>r.won).length,3],
       ['New waters','Play three formats',new Set(games.map(r=>r.mode)).size,3],
-      ['Draft crew','Finish a draft match',games.filter(r=>r.kind==='draft').length,1],['Captain','Play five Leaders',new Set(games.map(r=>r.you)).size,5]];
+      ['Draft crew','Finish a draft match',games.filter(r=>r.kind==='draft').length,1],['Captain','Play five Leaders',new Set(games.map(r=>r.you)).size,5]]);
     $('#pageBody').innerHTML='<div class="pageTitle"><h1>Voyage</h1>'+crew.packLink()+'<a href="#play" class="setSail">Set sail</a></div>'+
       board(games)+'<p class="subtle bountyNote">Local resets at midnight, Monday and the first of each month. Lessons and concessions don’t count toward these packs.</p>'+
       '<div class="rankPair">'+progress('deck')+progress('draft')+'</div>'+
@@ -92,7 +92,7 @@ const voyage=(()=>{
   }
   document.addEventListener('click',async e=>{
     if(location.hash!=='#voyage')return;
-    const swap=e.target.closest('[data-swap-bounty]');
+    const swap=/** @type {HTMLElement|null} */(/** @type {Element} */(e.target).closest('[data-swap-bounty]'));
     if(swap){
       const [id,,,n,max,allowed]=goals(played())[0];
       if(id===swap.dataset.swapBounty&&allowed&&n<max&&confirm('Swap today’s bounty? You can do this once per day.')){
@@ -102,7 +102,7 @@ const voyage=(()=>{
       }
       page();return;
     }
-    const claim=e.target.closest('[data-claim]');
+    const claim=/** @type {HTMLElement|null} */(/** @type {Element} */(e.target).closest('[data-claim]'));
     if(!claim || location.hash!=='#voyage')return;
     if(/^(day|week|month)-/.test(claim.dataset.claim)&&!goals(played()).some(([id,,,n,max])=>id===claim.dataset.claim&&n>=max)){
       page();return;

@@ -11,6 +11,7 @@ import tempfile
 import shutil
 import zlib
 from pathlib import Path
+from typing import Any
 
 if __package__:
     from . import roster_store
@@ -401,7 +402,7 @@ class Store:
         game=self.solos.get(owner)
         return game.summary if game and not game.finished else None
 
-    def solo(self,data):
+    def solo(self,data) -> dict[str, Any]:
         owner=data.get('_captain')
         if not owner:
             raise ValueError('A linked captain is required.')
@@ -461,7 +462,7 @@ class Store:
         if inserted:
             self.profiles.settle(personal or self.table.rooms.rooms[reply['code']],state,stamp)
 
-    def request(self,path,body):
+    def request(self,path,body) -> dict[str, Any]:
         if self.failed:
             raise OSError('Host paused')
         started=time.monotonic()
@@ -477,7 +478,7 @@ class Store:
         finally:
             self.last_ms=round((time.monotonic()-started)*1000,2)
 
-    def _request(self,path,body):
+    def _request(self,path,body) -> dict[str, Any]:
         if path=='/profile':
             return self.profiles.request(body)
         if path=='/table':

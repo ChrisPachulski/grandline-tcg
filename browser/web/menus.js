@@ -23,7 +23,7 @@ $('#help').onclick=()=>{
   const select=i=>{
     const [,art,heading,text]=guides[i];
     $('#lesson').innerHTML='<img src="/thumb/'+art+'" alt=""><section><h3>'+heading+'</h3><p>'+text+'</p></section>';
-    document.querySelectorAll('[data-guide]').forEach(b=>b.setAttribute('aria-pressed',Number(b.dataset.guide)===i));
+    /** @type {NodeListOf<HTMLElement>} */(document.querySelectorAll('[data-guide]')).forEach(b=>{b.setAttribute('aria-pressed',String(Number(b.dataset.guide)===i));});
   };
   $('.guideTabs').onclick=e=>{if(e.target.dataset.guide) select(+e.target.dataset.guide);};
   select(0);
@@ -52,7 +52,7 @@ $('#preferences').onclick=()=>{
 };
 
 // Outside the table the browser only needs the public catalog and local data.
-window.hub = (() => {
+const hub = (() => {
   const app=$('#app');
   const screens={home:'Main menu',decks:'My decks',collection:'Card collection',history:'Match history',
     play:'Play',events:'Draft',voyage:'Voyage',health:'Maintenance',audio:'Audio',duel:'Multiplayer table',profile:'Captain profile',style:'Customize',packs:'Packs',lobby:'Multiplayer',friends:'Play a friend',settings:'Settings',guide:'How to play',table:'Table'};
@@ -174,7 +174,7 @@ window.hub = (() => {
           'Its record is kept in '+esc(catalog.unfinished.file)+' in the Grandline folder.</p>');
       }
       // A covered WKWebView can pause animation frames indefinitely.
-      const menu=document.querySelector('.destinations');
+      const menu=/** @type {HTMLElement|null} */(document.querySelector('.destinations'));
       if(menu?.offsetWidth && menu.querySelector('[data-solo]') && menu.querySelector('a[href="#lobby"]'))
         fetch('/desktop/ready',{method:'POST',headers:{'Content-Type':'application/json'}}).catch(()=>{});
     }
@@ -345,7 +345,7 @@ window.hub = (() => {
       if(id==='events')return draftRun.render(catalog);
       app.innerHTML=mast()+'<main id="pageBody"></main>';
       if(['profile','style','packs'].includes(id)) return crew.page(id);
-      if(id==='voyage')return voyage.page(catalog);
+      if(id==='voyage')return voyage.page();
       if(id==='health')return maintenance.page(catalog);
       if(id==='audio')return audioDeck.screen();
       if(id==='lobby'||id==='friends')return lobby.open(catalog);
@@ -395,3 +395,4 @@ window.hub = (() => {
   }
   return {init,start,record,defaults,refreshDecks:()=>{if(route==='decks') deckPage();}};
 })();
+window.hub=hub;

@@ -6,15 +6,20 @@ import itertools
 import json
 import random
 import secrets
+import subprocess
 import tempfile
 import threading
+from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 if __package__:
     from . import play, rooms, formats, operations, illustrations
 else:
     import play, rooms, formats, operations, illustrations
+if TYPE_CHECKING:
+    import host_store
 
 ROOT = Path(__file__).resolve().parent
 WEB = ROOT / 'web'
@@ -24,24 +29,25 @@ ART = ROOT.parent / 'assets' / 'cards'
 class Table:
     """One shared local match. Only the human seat's view crosses the HTTP boundary."""
 
-    def __init__(self, process, checkpoint=None, restart=None, friend_file=None):
-        self.host=None
+    def __init__(self, process: subprocess.Popen, checkpoint: Path | None = None,
+                 restart: Callable[[], subprocess.Popen] | None = None, friend_file: Path | None = None) -> None:
+        self.host: host_store.Store | None = None
         self.restart=restart
         self.restarts=0
-        self.games={}
+        self.games: dict[str, dict[str, Any]] = {}
         self.next_game=itertools.count(1)
         self.checkpoint = checkpoint
         self.recovery = None
         self.finished = False
-        self.moves = []
+        self.moves: list[Any] = []
         self.process = process
         self.ids = itertools.count()
         self.lock = threading.Lock()
         self.rooms = rooms.Rooms(self,friend_file)
         self.game = None
         self.token = None
-        self.library = {c['number']: c for c in self.call('card_list')['cards']}
-        self.starters = self.call('decks')['decks']
+        self.library: dict[str, dict[str, Any]] = {c['number']: c for c in self.call('card_list')['cards']}
+        self.starters: list[dict[str, Any]] = self.call('decks')['decks']
         for n, card in self.library.items():
             card.update(standard=n not in formats.ROTATED, banned=n in formats.BANNED)
         self.held = {n:c for n,c in operations.collection_only().items() if n not in self.library}
@@ -73,6 +79,7 @@ class Table:
 
     def recover_worker(self):
         """Replay only accepted actions in a fresh worker before serving another choice."""
+        assert self.restart is not None, 'only a table with a restart function recovers its worker'
         candidate=self.restart()
         try:
             self.replay_games(candidate)
@@ -84,10 +91,10 @@ class Table:
         self.restarts+=1
 
     @staticmethod
-    def action_proof(outcome):
+    def action_proof(outcome: dict[str, Any]) -> bytes:
         return hashlib.sha256(json.dumps({k:v for k,v in outcome.items() if k not in ('game','seconds')},sort_keys=True).encode()).digest()
 
-    def call(self, op, **args):
+    def call(self, op: str, **args: Any) -> dict[str, Any]:
         if self.restart is None:
             return play.call(self.process,self.ids,op,**args)
         key=args.pop('game',None)
@@ -123,7 +130,7 @@ class Table:
             result['game']=key
         return result
 
-    def deck_spec(self, deck):
+    def deck_spec(self, deck: Any) -> str | dict[str, Any]:
         """Bound client input before the engine expands copy counts."""
         if isinstance(deck, str) and deck in ('ST-01', 'ST-02'):
             return deck
@@ -137,7 +144,7 @@ class Table:
                 return dict(leader=lead, cards=rows)
         raise ValueError('Choose a starter or a deck of up to 50 known cards.')
 
-    def start(self, data):
+    def start(self, data: dict[str, Any]) -> None:
         mode = data.get('mode','bot')
         if mode not in formats.MODES:
             raise ValueError('Unknown format.')
@@ -170,25 +177,25 @@ class Table:
                          first={'you': 1, 'ai': 2, 'roll': None}[first])['game']
         if self.game:
             self.call('end', game=self.game)
-        self.cards = {n: self.library[n] for n in numbers}
+        self.cards: dict[str, dict[str, Any]] = {n: self.library[n] for n in numbers}
         self.game = game
         self.token = secrets.token_hex(12)
-        self.settings = dict(deck=deck, opponent=opponent, first=first, level=level, seed=seed, mode=mode)
+        self.settings: dict[str, Any] = dict(deck=deck, opponent=opponent, first=first, level=level, seed=seed, mode=mode)
         if mode=='draft':
             self.settings['draft']=data['draft']
         self.moves=[]
         self.lesson_step=0
-        self.ai_turns={}
-        self.history = []
+        self.ai_turns: dict[str, list[dict[str, Any]]] = {}
+        self.history: list[str] = []
         self.seq = 0
 
     @staticmethod
-    def fingerprint(state):
+    def fingerprint(state: dict[str, Any]) -> str:
         # Game ids are assigned per process. Everything else must replay exactly.
         stable = [{k:v for k,v in state[part].items() if k!='game'} for part in ('view','ask')]
         return hashlib.sha256(json.dumps(stable,sort_keys=True).encode()).hexdigest()
 
-    def restore(self):
+    def restore(self) -> dict[str, Any]:
         saved=json.loads(self.checkpoint.read_text())
         if (saved['schema'] not in (1,2) or not isinstance(saved['moves'],list) or len(saved['moves'])>10000
                 or not isinstance(saved['token'],str) or len(saved['token'])!=24):
@@ -220,7 +227,7 @@ class Table:
         self.recovery='restored'
         return dict(state,events=[])
 
-    def update(self, data):
+    def update(self, data: dict[str, Any]) -> dict[str, Any]:
         with self.lock:
             op=data.get('op')
             if op in ('check','draft'):
@@ -250,7 +257,7 @@ class Table:
                 result['saveWarning']=self.recovery
             return result
 
-    def step(self, data, recorded=None):
+    def step(self, data: dict[str, Any], recorded: dict[str, Any] | None = None) -> dict[str, Any]:
         """One table command. `advance` makes one computer decision, or replays `recorded` from a save."""
         op = data.get('op')
         if op == 'check':
@@ -326,9 +333,18 @@ def card_image(root, size, number, record):
     return illustrations.face(number,record), 'image/svg+xml'
 
 
+class TableServer(ThreadingHTTPServer):
+    """The server the handlers read: its table, the Host it answers to and, when set, the Origin a POST must carry.
+    The values are set by whoever starts the server."""
+    table: Table
+    authority: str
+    origin: str
+
+
 class Handler(BaseHTTPRequestHandler):
     timeout = 12
     guest = False
+    server: TableServer
 
     def log_message(self, *args):
         pass
@@ -456,7 +472,7 @@ def main():
         if not any(ip in ipaddress.ip_network(n) for n in ('10.0.0.0/8','172.16.0.0/12','192.168.0.0/16')):
             parser.error('Use a private LAN address.')
         address = str(ip)
-    with ThreadingHTTPServer((address, args.port), GuestHandler if args.https_origin else Handler) as server:
+    with TableServer((address, args.port), GuestHandler if args.https_origin else Handler) as server:
         server.authority = origin.netloc if args.https_origin else f'{address}:{server.server_port}'
         server.origin = args.https_origin or 'http://'+server.authority
         with tempfile.TemporaryFile() as log, ExitStack() as workers:

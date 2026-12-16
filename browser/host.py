@@ -11,18 +11,26 @@ import subprocess
 import sys
 import time
 from http.server import ThreadingHTTPServer
+from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
 if __package__:
     from . import host_store
 else:
     import host_store
+if TYPE_CHECKING:
+    import gui
 
 
 class PrivateServer(ThreadingHTTPServer):
     request_queue_size=64
     next_backup=0
     next_sweep=0
+    # Set by serve() once the server is listening (gui is imported only after host_store.prepare).
+    table: 'gui.Table'
+    authority: str
+    origin: str
+    backup_interval: float
 
     def service_actions(self):
         store=self.table.host

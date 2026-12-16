@@ -7,6 +7,7 @@ import unittest
 from datetime import datetime,timezone
 from pathlib import Path
 from collections import Counter
+from typing import Any
 
 if __package__:
     from . import gui, formats, play, operations
@@ -60,14 +61,14 @@ class Formats(unittest.TestCase):
 
     def test_pod_and_draft_limits(self):
         for edition in formats.EVENTS:
-            data=dict(edition=edition,seed=111,picks=[])
+            data: dict[str, Any]=dict(edition=edition,seed=111,picks=[])
             for i in range(72):
                 state=formats.draft(self.table,data)
                 self.assertEqual(len(state['pack']),12-i%12)
                 self.assertEqual(len(state['pool']),i)
                 data['picks'].append(0)
             state=formats.draft(self.table,data)
-            available=lambda lead:[n for n in state['pool'] if set(self.table.library[n]['colors'])&set(self.table.library[lead]['colors'])]
+            available=lambda lead,state=state:[n for n in state['pool'] if set(self.table.library[n]['colors'])&set(self.table.library[lead]['colors'])]
             leader=max(state['leaders'],key=lambda n:len(available(n)))
             data.update(leader=leader,chosen=available(leader)[:30],opponent=0)
             start=self.start(mode='draft',draft=data)

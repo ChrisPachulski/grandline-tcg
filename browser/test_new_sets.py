@@ -3,6 +3,7 @@ import tempfile
 import unittest
 from xml.etree import ElementTree
 from pathlib import Path
+from typing import Any, cast
 
 if __package__:
     from . import gui, formats
@@ -31,7 +32,7 @@ class NewSets(unittest.TestCase):
         table=self.table
         lists=[d for d in formats.RULES['decks'] if d['id'] in ('deck_GL37','deck_GL38')]
         self.assertEqual(len(lists),2)
-        specs=[table.deck_spec(d) for d in lists]
+        specs=[cast(dict[str, Any], table.deck_spec(d)) for d in lists]  # a deck record, not a starter id
         for d in specs:
             self.assertTrue(formats.verdict(table,d,'standard')['legal'])
         illegal=dict(specs[0],cards=[['ST01-002',4],*specs[0]['cards'][1:]])
@@ -39,7 +40,7 @@ class NewSets(unittest.TestCase):
         for i in (0,1):
             table.start(dict(deck=specs[i],opponent=specs[1-i],mode='standard',seed=17+i))
             state=table.update(dict(op='state'))
-            for step in range(1200):
+            for step in range(1200):  # noqa: B007 - the count is printed after the loop
                 if state['view']['result']:
                     break
                 if state['ask']['kind']=='waiting':

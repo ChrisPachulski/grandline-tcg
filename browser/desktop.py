@@ -160,7 +160,7 @@ def start_scan(server):
         try:
             with tempfile.TemporaryDirectory() as scratch:
                 roster.refresh(Path(scratch)/'scan',publish=True)
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 - a background roster check reports any failure, then frees its lock
             print('Roster check failed',error,file=sys.stderr,flush=True)
         finally:
             server.check_lock.release()
