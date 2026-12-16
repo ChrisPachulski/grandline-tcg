@@ -58,7 +58,7 @@ const maintenance={
       box.innerHTML='<div>'+field('Engine',d.engine+(d.restarts?' · '+d.restarts+' restored':''))+field('Multiplayer rooms',d.rooms)+field('Card faces',d.art+' scans · '+(d.cards-d.art)+' illustrations')+
         field('Standard season',d.season)+'</div><div>'+field('Roster',d.cards+' playable · '+d.held+' held'+(d.version?.includes('unavailable')?' · Using backup':''))+
         field('Restrictions',d.restrictions)+field('Source check',d.source.reason)+(d.source.checked?'<time>'+esc(new Date(d.source.checked).toLocaleString())+'</time>':'')+
-        '<small>Solo recovery · '+esc(d.checkpoint)+'</small><small>Roster SHA-256</small><p class="digest">'+esc(d.digest)+'</p></div>';
+        field('Solo recovery',d.checkpoint)+'<small>Roster SHA-256</small><p class="digest">'+esc(d.digest)+'</p></div>';
     }catch{box.innerHTML='<p>Health check failed. The engine or roster is unavailable.</p>';}
     box.insertAdjacentHTML('beforeend','<button id="againHealth">Recheck local status</button>');
     box.querySelector('button').onclick=()=>maintenance.page(catalog);

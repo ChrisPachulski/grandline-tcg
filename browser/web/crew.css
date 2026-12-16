@@ -361,6 +361,7 @@ body[data-sleeve="2"] .hand .card img{box-shadow:0 0 0 2px #aa8fff}
  #app .passport .totals strong{font-size:18px;line-height:1}
  #app .passport .totals small{line-height:1.2}
  #app .passport #transfer{margin-top:3px}
+ #app .passport .profileTools{margin-top:6px}
 }
 
 #roomStatus{overflow-wrap:anywhere}
