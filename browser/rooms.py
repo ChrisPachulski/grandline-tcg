@@ -19,7 +19,7 @@ class Rooms:
         self.table = table
         self.rooms: dict[str, dict[str, Any]] = {}
 
-    def player(self, data: dict[str, Any], mode: str = 'extra') -> dict[str, Any]:
+    def player(self: 'Rooms', data: dict[str, Any], mode: str = 'extra') -> dict[str, Any]:
         deck = self.table.deck_spec(data.get('deck'))
         check = formats.verdict(self.table,deck,mode)
         if not check['legal']:
@@ -45,7 +45,7 @@ class Rooms:
     def active_count(self):
         return len(self.rooms)-len(list(self.expired(time.monotonic())))
 
-    def update(self, data: dict[str, Any]) -> dict[str, Any]:
+    def update(self: 'Rooms', data: dict[str, Any]) -> dict[str, Any]:
         now = time.monotonic()
         op = data.get('op')
         code = str(data.get('code', '')).upper()

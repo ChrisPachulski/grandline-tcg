@@ -20,7 +20,8 @@ class FriendTests(unittest.TestCase):
         self.ids=[secrets.token_hex(32) for _ in range(3)]
         self.tags=[friends.tag(x) for x in self.ids]
 
-    def action(self,who,action='list',peer=None,deck: str | dict[str, Any] = 'ST-01'):
+    def action(self: 'FriendTests', who: int, action: str = 'list', peer: int | None = None,
+               deck: str | dict[str, Any] = 'ST-01') -> dict[str, Any]:
         return self.table.rooms.update(dict(op='friends',action=action,device=self.ids[who],name='Test '+str(who),
                   friend=self.tags[peer] if peer is not None else '',deck=deck))
 
