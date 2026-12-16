@@ -10,7 +10,10 @@ from receiver import check
 def acquire(origin, approved, space):
     """Simulate advertised main, unchanged pin checks and a fresh fetch without writing a remote."""
     check(
-        isinstance(origin, Path) and origin.resolve() == origin and origin.is_relative_to(r.HERE),
+        isinstance(origin, Path)
+        and origin.resolve() == origin
+        and r.HERE is not None
+        and origin.is_relative_to(r.HERE),
         "local rehearsal origin required",
     )
 

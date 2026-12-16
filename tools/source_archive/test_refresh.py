@@ -6,6 +6,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 import refresh as r
@@ -77,7 +78,7 @@ class Rehearse(unittest.TestCase):
         self.pins = r.anchors(self.parent)
         self.gens = self.parent / wire.ROOT / wire.GEN
 
-    def apply(self, source, **kwargs):
+    def apply(self: "Rehearse", source: tuple[Path, str], **kwargs: Any) -> str:
         return refresh(*source, self.ledger, self.parent, self.pins, **kwargs)
 
     def tearDown(self):
@@ -224,6 +225,7 @@ class Rehearse(unittest.TestCase):
 
     def test_unsafe_manifest_paths(self):
         m, _ = r.package(self.a[0], self.dir, self.a[1], None)
+        assert m is not None, "a first package always has a manifest"
         for name in ("../escape", "repo.git/hooks/update", "repo.git/objects/info/alternates"):
             bad = dict(m, files={**m["files"], name: wire.item(b"X")})
             with self.assertRaisesRegex(RuntimeError, "allowlist"):

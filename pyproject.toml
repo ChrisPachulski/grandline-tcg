@@ -41,7 +41,7 @@ ignore = [
 pythonVersion = "3.11"
 venvPath = "."
 venv = ".venv"
-include = ["engine", "browser"]
+include = ["engine", "tools", "browser"]
 exclude = ["**/__pycache__", ".venv", "app", "trial"]
 extraPaths = ["engine"]
 # engine/ and browser/ each run their files as scripts with their own folder first on sys.path, and both have a

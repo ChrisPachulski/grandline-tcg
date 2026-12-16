@@ -15,7 +15,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image  # pyright: ignore[reportMissingImports]  # run by hand with Pillow; not a project dependency
 
 ROOT = Path(__file__).resolve().parent.parent
 CARD_FILE = ROOT / "engine" / "data" / "corpus" / "cards.json"
@@ -64,8 +64,9 @@ def chosen(lib: Path, number: str, kind: str | None, clean: dict, kept: dict, ok
     stamped = next((f for f in official if f.is_file()), None)
     picks = {"print-res": PRINT_SCANS.get(number), "clean": (clean.get(number) or {}).get("file"),
              "cleaned": CLEANED_DIR / f"{number}.png", "kept": (kept.get(number) or {}).get("file")}
-    pick = lib / picks[kind] if picks.get(kind) else None
-    if pick and pick.is_file():
+    source = picks.get(kind) if kind else None
+    pick = lib / source if source else None
+    if kind and pick and pick.is_file():
         return kind, pick
     own = lib / CLEANED_DIR / f"{number}.png"
     if ok.get(number) and own.is_file() and hashlib.sha256(own.read_bytes()).hexdigest() == ok[number]:
