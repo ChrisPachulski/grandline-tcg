@@ -32,6 +32,8 @@ import time
 
 
 def local_address():
+    if os.environ.get('GRANDLINE_SHARE_ADDRESS'):  # tests share on loopback instead of Wi-Fi
+        return os.environ['GRANDLINE_SHARE_ADDRESS']
     for interface in ('en0', 'en1', 'en2', 'en3'):
         read = subprocess.run(['/usr/sbin/ipconfig', 'getifaddr', interface], capture_output=True, text=True)
         if not read.stdout.strip():
@@ -47,6 +49,15 @@ PRIMARY_PORT = int(os.environ.get('GRANDLINE_PORT', '48787'))
 STATE = Path.home()/'Library/Application Support/dev.grandline.client'
 HOST = STATE/'host'
 WINDOW = HOST/'window.key'
+
+
+def bonjour_name() -> str | None:
+    """This Mac's .local name in lower case, or None."""
+    name = os.environ.get('GRANDLINE_SHARE_NAME')
+    if name is None:
+        read = subprocess.run(['/usr/sbin/scutil', '--get', 'LocalHostName'], capture_output=True, text=True)
+        name = read.stdout.strip() and read.stdout.strip()+'.local'
+    return name.lower() or None
 
 
 def window_key(store: 'host_store.Store | None') -> str | None:
@@ -93,6 +104,8 @@ class DesktopServer(ThreadingHTTPServer):
     check_lock: threading.Lock
     guest: 'DesktopServer | None' = None
     catalog: Callable[[], bytes]
+    permanent: str
+    authorities: set[str]
 
     def service_actions(self: 'DesktopServer') -> None:
         """Every ten seconds, drop rooms whose players left, as the private host does."""
@@ -245,13 +258,20 @@ class DesktopHandler(gui.Handler):
             try:
                 if not server.guest:
                     guest=server_for(local_address(), server.server_port, gui.GuestHandler)
+                    name=bonjour_name()
+                    # Phones may use the Bonjour name or the number address, and nothing else.
+                    guest.permanent=f'{name}:{guest.server_port}' if name else guest.authority
+                    guest.authorities={guest.authority.lower(),guest.permanent}
                     guest.table=server.table
                     if server.table.host:
                         catalog=json.loads(server.table.guest_catalog)
-                        server.table.guest_catalog=json.dumps(dict(catalog,autoLink=True)).encode()
+                        server.table.guest_catalog=json.dumps(dict(catalog,autoLink=True,
+                            permanent='http://'+guest.permanent)).encode()
                     threading.Thread(target=guest.serve_forever, daemon=True).start()
                     server.guest=guest
-                self.send(json.dumps({'url':'http://'+server.guest.authority+'/#lobby'}).encode())
+                guest=server.guest
+                self.send(json.dumps({'url':'http://'+guest.permanent+'/#lobby',
+                                      'fallback':'http://'+guest.authority+'/#lobby'}).encode())
             except (OSError, ValueError) as error:
                 self.send(json.dumps({'error':str(error)}).encode(),status=400)
 

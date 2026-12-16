@@ -7,9 +7,15 @@ engine with the selected compatible roster. The Mac app opens the bundled browse
 
 ## macOS app
 
-If a captain appears missing after a port change, preserve both profiles.
-The [offline WebKit recovery guide](docs/WEBKIT_RECOVERY.md) explains how
-to compare and stage a complete historical profile on a disposable copy.
+The app keeps captains, collections, decks, history, ranks and drafts in one
+database on the Mac (`~/Library/Application Support/dev.grandline.client/host/`),
+so a port change keeps the Mac window's captain. On first use, each browser of
+the app sends its existing library there once and keeps its own copy unchanged.
+A damaged saved part pauses that until you choose to go on without it in
+Captain sync. Settings → Maintenance lists the captains and gives a one-use code
+to put a phone back on one. If a captain from before this version appears
+missing, preserve both profiles: the [offline WebKit recovery guide](docs/WEBKIT_RECOVERY.md)
+explains how to compare and stage a complete historical profile on a disposable copy.
 
 Grandline.app 0.4.0 opens the ocean menu inside the Mac window. The bundle contains the web UI, local service and rules engine. The normal build uses your existing Python 3.11+ interpreter. The private portable build, made for one Mac architecture (arm64 or x86_64), includes a relocatable runtime. Both accept your existing local art folder. No terminal or separately started web server is needed.
 
@@ -34,7 +40,7 @@ Select the helm in a match to return to the menu. **Resume match** requests the 
 
 ## Captain and collection
 
-Select the portrait to choose a name and avatar. Your browser keeps one local captain for this address. Every 250 XP raises your level. A completed match grants 100 XP and a pack, with 50 extra XP for a win. Returning to a completed result does not grant another reward. On first use, previous results in this browser count toward progress.
+Select the portrait to choose a name and avatar. In the Mac app your captain is kept on the Mac and follows every linked device. A browser-only server (`gui.py`) keeps one local captain for its address. Every 250 XP raises your level. A completed match grants 100 XP and a pack, with 50 extra XP for a win. Returning to a completed result does not grant another reward. On first use, previous results in this browser count toward progress.
 
 Both starter decks are included in your inventory. Open **Packs** for the welcome pack, then choose from three color pairs. Each free pack adds five different cards and prioritizes cards missing from the collection. Inspect your last pull again from Packs. Choose **Owned** or **Missing** in Card collection to track copies. Deck building remains unrestricted except for the engine's normal legality checks.
 
@@ -46,7 +52,7 @@ Use separate browsers or profiles for independent collections. Everyone must con
 
 Green markers on Play and Ranked show where a human is waiting. Standard and Extra each have an unranked and a ranked queue. Friendly Battle opens the unranked Extra queue. The first two players to press **Find match** with valid decks in the same queue automatically start a best-of-one game. The server validates each deck and the game decides who gets first choice. Discovery exposes only queue availability. **Cancel** leaves a search. A disconnected search expires after 15 seconds without a heartbeat. Reload the same tab to resume. To play solo choose **Play against AI** or Bot Match. An empty queue never silently switches to a bot.
 
-**Profile → Friends & challenges** opens your device friend card. Select **Connect this device** on each browser, share the displayed tag and accept the request on the second device. Keep Friends open on both sides. Choose a deck and challenge a connected friend, then accept with a legal deck. No room code is needed. The primary desktop host keeps mutual links in its application support folder. For a persistent standalone list, supply `--friend-file /path/to/private/friends.json`. Without that option the CLI list lasts one host session. A device key stays in browser storage and is presented to that host. Only use trusted networks. Clearing site data loses this device identity.
+**Profile → Friends & challenges** opens your device friend card. Select **Connect this device** on each browser, share the displayed tag and accept the request on the second device. Keep Friends open on both sides. Choose a deck and challenge a connected friend, then accept with a legal deck. No room code is needed. The primary desktop host keeps mutual links in its application support folder. For a persistent standalone list, supply `--friend-file /path/to/private/friends.json`. Without that option the CLI list lasts one host session. A device key stays in browser storage and is presented to that host. On the Mac app, friendships belong to the linked captain. Only use trusted networks. Clearing site data loses this device identity.
 
 **Profile → Transfer library** saves a local JSON copy of your captain name, portrait, style, collection and decks. A merge previews changes, retains existing decks, checks the incoming lists with the current server and keeps the higher count per card. Use it with a trusted host. It excludes friend keys, seats, rewards, ranks and history.
 
@@ -80,7 +86,7 @@ Use the sliders icon to change card animation speed or pause the water. The devi
 
 Open **Decks** to edit a starter, load a saved list or choose an empty deck. Select a Leader and use the plus and minus buttons to build a 50-card list. Remove a copy first if the list is already full. Search by number, name, type or effect. Turn off the Leader colors filter to browse the entire catalog. Select a card image for its full details.
 
-The engine checks the list as you edit. **Save draft** keeps incomplete lists. **Save deck** makes a legal deck available to both seats in New match. **Duplicate** creates a separate working copy. **Play deck** opens match setup with the edited list. Save before reloading. Decks and preferences are stored in this browser for the exact local address, including the port. Returning to the same port after restarting keeps access to them.
+The engine checks the list as you edit. **Save draft** keeps incomplete lists. **Save deck** makes a legal deck available to both seats in New match. **Duplicate** creates a separate working copy. **Play deck** opens match setup with the edited list. Save before reloading. In the Mac app decks are kept with your captain on the Mac. With a browser-only server they are stored in this browser for the exact local address, including the port. Preferences always stay in the browser.
 
 
 
@@ -159,7 +165,7 @@ Play opens Set sail as a full-window screen. Select a format, pick either Leader
 - Bot Match is open practice using constructed decks. Standard uses the 2026–27 rotation and includes eligible reprints. Extra allows every block. Each uses the dated restrictions in `browser/web/formats.json`. The standalone format policy calls the engine for deck composition and Leader restrictions, replacing the older individual ban flags with the November 27 snapshot and enforcing banned pairs. The engine protocol is unchanged.
 - Standard Ranked and Extra Ranked support human and AI opponents with a local Deck Rank. Friendly Battle matches humans under Extra rules. Guided First Game marks one legal move at a time through a fixed beginner match, without paying rewards.
 - Events offers Romance Dawn and Kingdoms of Intrigue drafts. Six twelve-card packs pass around three bots and one player. The picks and draft results are saved locally. Choose a set Leader and 30 matching cards from your pool. The run ends at three wins or two losses. Only the bots can receive on-color filler if their pool falls short. Draft Rank and Deck Rank are separate.
-- Voyage shows recent opponents, one-time achievements, rotating daily bounties, a weekly win chest and a monthly goal. One daily swap is allowed. Local calendar periods reset at midnight, with Monday beginning each week. Claim earned packs before reset. Completed games and rank changes are stored per browser origin. There is no online ladder or commercial economy.
+- Voyage shows recent opponents, one-time achievements, rotating daily bounties, a weekly win chest and a monthly goal. One daily swap is allowed. Local calendar periods reset at midnight, with Monday beginning each week. Claim earned packs before reset. In the Mac app completed games and rank changes are kept with the captain on the Mac; with a browser-only server they are stored per browser origin. There is no online ladder or commercial economy.
 
 ## Maintenance and MCP
 

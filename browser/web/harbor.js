@@ -89,6 +89,20 @@ const harbor=(()=>{
       notice(issue);
     }
   }
+  // The permanent-address code comes first: before the stored link, before read and before any import.
+  async function permanent(){
+    const code=/^#link=([A-Fa-f0-9]{16})$/.exec(location.hash)?.[1];
+    if(!code)return;
+    history.replaceState(null,'',location.pathname+location.search);
+    const key=localStorage.getItem(linked)||localStorage.getItem(deviceKey)||random(32);
+    localStorage.setItem(deviceKey,localStorage.getItem(deviceKey)||key);
+    device=key;
+    try{
+      await request('link',{code});
+      localStorage.setItem(linked,key);
+      localStorage.setItem(imported,'1');
+    }catch(error){notice(error.message);}
+  }
   // Sent once by an unlinked browser of the Mac app. A damaged part pauses it until the player decides.
   async function adopt(skipDamaged=false){
     const {lib,broken}=library();
@@ -115,6 +129,7 @@ const harbor=(()=>{
     enabled=!!catalog.privateHost;
     if(!enabled)return;
     try{
+      await permanent();
       device=catalog.windowKey||localStorage.getItem(linked);
       await refresh();
       if(!current&&catalog.autoLink&&!localStorage.getItem(imported))await adopt();
@@ -149,6 +164,7 @@ const harbor=(()=>{
       '<p>Connected as <b>'+esc(current.captain.name)+'</b> · '+devices+' device'+(devices===1?'':'s')+'</p>'+
       (live?'<button id="resumeHost" class="gold">Resume battle</button>':'')+
       '<button id="linkCode">Link another device</button><button id="refreshHost">Sync now</button>'+
+      (catalog?.permanent&&location.origin!==catalog.permanent?'<button id="permanentHost">Use the permanent address</button>':'')+
       '<output id="pairCode" aria-live="polite"></output>'+
       '<form id="pairDevice"><label>Switch captain<input id="pairInput" aria-label="Device code" required pattern="[a-fA-F0-9]{16}" maxlength="16" placeholder="16-character device code" autocomplete="off"></label><button>Switch</button></form>'+
       '<details><summary>Manage devices &amp; data</summary>'+(solo?'<button id="endSolo">Discard solo game</button>':'')+'<button id="profileExport">Export synced data</button><button id="recoveryKey">Make recovery key</button><button id="revokeDevices">Disconnect other devices</button>'+
@@ -197,6 +213,12 @@ const harbor=(()=>{
       e.preventDefault();
       if(confirm('Move this device to another captain? Your current captain stays on the host unless it was never used.'))
         connect('link',{code:$('#pairInput').value});
+    };
+    if($('#permanentHost'))$('#permanentHost').onclick=async()=>{
+      try{
+        const {code}=await request('pair');
+        location.href=catalog.permanent+'/#link='+code;
+      }catch(error){notice(error.message);}
     };
     if(live)$('#resumeHost').onclick=recoverSeat;
     if(solo)$('#endSolo').onclick=async()=>{

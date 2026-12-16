@@ -471,19 +471,42 @@ def test_unfinished_solo_continues_for_the_mac_window() -> None:
         assert (resumed['token'], gui.Table.fingerprint(resumed)) == (s['token'], gui.Table.fingerprint(s))
 
 
+def test_phones_use_two_names_and_never_reach_mac_only_endpoints() -> None:
+    """Phones reach the Mac by its .local name in any case or by its number, nothing else, and never list captains."""
+    with contextlib.ExitStack() as stack:
+        home = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+        _, url = launch(stack, home)
+        share = call(url, '/desktop/share', {})
+        port = share['fallback'].split(':')[2].split('/')[0]
+        guest = f'http://127.0.0.1:{port}'
+        assert share['url'] == f'http://localhost:{port}/#lobby'
+        for host, expected in ((f'localhost:{port}', 200), (f'LocalHost:{port}', 200), (f'127.0.0.1:{port}', 200),
+                               (f'other.local:{port}', 403), (f'192.0.2.1:{port}', 403)):
+            assert status(guest, '/catalog', host) == expected, host
+        assert status(guest, '/room', f'LOCALHOST:{port}', f'http://localhost:{port}', dict(op='available')) == 200
+        assert status(guest, '/room', f'localhost:{port}', f'http://127.0.0.1:{port}', dict(op='available')) == 403
+        catalog = call(guest, '/catalog', host=f'localhost:{port}', origin=f'http://localhost:{port}')
+        assert (catalog['guest'], catalog['autoLink'], catalog['permanent']) == (True, True, f'http://localhost:{port}')
+        assert 'windowKey' not in catalog
+        for path in ('/desktop/reconnect', '/desktop/captains'):
+            assert status(guest, path, f'localhost:{port}', f'http://localhost:{port}', {}) == 403, path
+        owner = call(url, '/profile', dict(op='enable', device=secrets.token_hex(32), library={}))['owner']
+        assert len(call(url, '/desktop/reconnect', dict(captain=owner))['code']) == 16
+        assert [c['id'] for c in call(url, '/desktop/captains', {})['captains']] == [owner]
+
+
 ###############
 # Discovery (python3 -m unittest discover -s browser)
 ###############
 
-CASES = (test_whole_library_is_kept, test_retry_after_a_lost_reply_adds_nothing,
-         test_invalid_library_stores_nothing, test_new_captain_has_the_starter_cards,
-         test_guided_match_never_counts_toward_a_claim, test_imported_result_is_never_paid_twice,
-         test_reconnect_code_moves_devices_and_removes_only_untouched_leftovers,
-         test_changed_card_data_with_an_open_game_keeps_captains,
-         test_solo_json_unfinished_moves_and_finished_stays,
+CASES = (test_whole_library_is_kept, test_retry_after_a_lost_reply_adds_nothing, test_invalid_library_stores_nothing,
+         test_new_captain_has_the_starter_cards, test_guided_match_never_counts_toward_a_claim,
+         test_imported_result_is_never_paid_twice, test_reconnect_code_moves_devices_and_removes_only_untouched_leftovers,
+         test_changed_card_data_with_an_open_game_keeps_captains, test_solo_json_unfinished_moves_and_finished_stays,
          test_one_app_copy_a_day_only_when_changed_keeping_fourteen, test_port_change_keeps_the_mac_captain,
          test_second_window_stays_temporary, test_unreadable_database_is_left_untouched,
-         test_friendship_made_before_the_update_still_works, test_unfinished_solo_continues_for_the_mac_window)
+         test_friendship_made_before_the_update_still_works, test_unfinished_solo_continues_for_the_mac_window,
+         test_phones_use_two_names_and_never_reach_mac_only_endpoints)
 
 
 def load_tests(loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: str | None) -> unittest.TestSuite:

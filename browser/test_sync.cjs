@@ -1,5 +1,6 @@
 // Captain sync on the Mac app: a damaged local save pauses the automatic import until the player chooses,
-// and a refused import leaves the browser library working.
+// a refused import leaves the browser library working, and the permanent-address link puts a phone that
+// opened the .local name first back on its old captain.
 const {chromium}=require('playwright');
 const {spawn}=require('node:child_process');
 const {once}=require('node:events');
@@ -113,6 +114,35 @@ async function run(){
       console.log('A refused import left the browser library and solo play working.');
     }
 
+    // A phone that opened the .local name first, then played on the number address, comes back to that captain.
+    {
+      const mac=await desktop();stops.push(mac);
+      const window=await page(await browser.newContext({reducedMotion:'reduce'}));
+      await window.goto(mac.url);await window.waitForSelector('.destinations');
+      const share=await window.evaluate(async()=>(await fetch('/desktop/share',{method:'POST',headers:{'Content-Type':'application/json'}})).json());
+      const named=share.url.replace('/#lobby',''),number=share.fallback.replace('/#lobby','');
+      assert.match(named,/^http:\/\/localhost:\d+$/);
+      const phone=await browser.newContext({reducedMotion:'reduce',viewport:{width:390,height:844}});
+      const first=await page(phone);
+      await first.goto(named+'/');await first.waitForSelector('.destinations');
+      const leftover=await first.evaluate(()=>harbor.profile&&harbor.device);
+      assert(leftover,'the .local address made its own captain');
+      const p=await page(phone);
+      await p.goto(number+'/#packs');await p.waitForSelector('[data-pack="1"]');
+      await p.click('[data-pack="1"]');await p.waitForSelector('#keepPack');await p.click('#keepPack');
+      assert.equal(await p.evaluate(()=>harbor.profile.captain.last.name),'Deep sea');
+      assert.equal((await captains(window)).length,3);
+      await p.goto(number+'/#profile');await p.click('#hostSync');
+      await Promise.all([p.waitForURL(new RegExp('^'+named)),p.click('#permanentHost')]);
+      await p.waitForSelector('.destinations');
+      assert.equal(new URL(p.url()).hash,'','the code is removed from the address');
+      assert.equal(await p.evaluate(()=>harbor.profile.captain.last.name),'Deep sea');
+      assert.equal(await p.evaluate(()=>harbor.device),leftover,'the same .local device key now holds the old captain');
+      const listed=await captains(window);
+      assert.equal(listed.length,2,'the untouched .local captain was removed');
+      assert.equal(listed.find(c=>c.devices===2)?.devices,2);
+      console.log('Permanent-address link moved the .local phone onto its played captain and removed only the empty one.');
+    }
     assert.deepEqual(errors,[]);
   }finally{
     await browser.close();
