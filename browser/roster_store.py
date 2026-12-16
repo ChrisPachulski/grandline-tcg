@@ -8,6 +8,7 @@ import re
 import shutil
 import tempfile
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
 STORE = Path.home()/'grandline-game/maintenance/rosters'
@@ -15,9 +16,10 @@ CORPUS = 'engine/data/corpus/cards.json'
 RULES = 'browser/web/formats.json'
 FILES = (CORPUS, RULES, 'engine/cards/effects/census.json', 'engine/cards/effects/compiled_specs.json',
          'engine/cards/effects/property_results.json', 'engine/engine2/check_cards.json', 'engine/playable.json')
+PINNED_SEASON: str | None = None  # host_store sets it to the season a private host's store opened with
 
 
-def current_season(rules, day=None):
+def current_season(rules: dict[str, Any], day: str | None = None) -> dict[str, Any]:
     day=day or date.today().isoformat()
     published=sorted((s for s in rules['seasons'] if s['published']),key=lambda s:s['from'])
     for season in published:
@@ -266,7 +268,7 @@ def deployment_status(store):
 def resolve(store):
     """Use only bundled executable code. Recheck the exact bytes used by this process."""
     try:
-        current,base=baseline(store)
+        current,_base=baseline(store)
         if current=='bundled':
             version='bundled' if selection(store)['current']=='bundled' else 'bundled (previous cards included)'
             return ROOT,None,version

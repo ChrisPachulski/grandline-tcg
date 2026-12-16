@@ -8,6 +8,7 @@ import sys
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 if __package__:
     from . import operations, roster_source
@@ -158,10 +159,10 @@ def collection(fresh,held):
             for n in sorted(held)}
 
 
-def refresh(folder, offline=None, validate=False, publish=False):
+def refresh(folder: Path, offline: Path | None = None, validate: bool = False, publish: bool = False) -> dict[str, Any]:
     if offline and publish:
         raise ValueError('Cached pages cannot certify live freshness')
-    report = dict(kind='full', checked=datetime.now(timezone.utc).isoformat(), ok=False)
+    report: dict[str, Any] = dict(kind='full', checked=datetime.now(timezone.utc).isoformat(), ok=False)
     try:
         report = scan(folder, offline)
         save(folder/'scan.json', report)

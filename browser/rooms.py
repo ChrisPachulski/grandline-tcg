@@ -1,6 +1,7 @@
 """Two-player tables, separate from solo play. Call while holding Table.lock."""
 import secrets
 import time
+from typing import Any
 
 if __package__:
     from . import play, formats, friends
@@ -16,9 +17,9 @@ class Rooms:
     def __init__(self, table, friend_file=None):
         self.friends = friends.Book(self,friend_file)
         self.table = table
-        self.rooms = {}
+        self.rooms: dict[str, dict[str, Any]] = {}
 
-    def player(self, data, mode='extra'):
+    def player(self, data: dict[str, Any], mode: str = 'extra') -> dict[str, Any]:
         deck = self.table.deck_spec(data.get('deck'))
         check = formats.verdict(self.table,deck,mode)
         if not check['legal']:
@@ -44,7 +45,7 @@ class Rooms:
     def active_count(self):
         return len(self.rooms)-len(list(self.expired(time.monotonic())))
 
-    def update(self, data):
+    def update(self, data: dict[str, Any]) -> dict[str, Any]:
         now = time.monotonic()
         op = data.get('op')
         code = str(data.get('code', '')).upper()
@@ -73,7 +74,7 @@ class Rooms:
                 if len(self.rooms)>=32:
                     raise ValueError('This server is full.')
                 code=secrets.token_hex(16).upper()
-                room=dict(players=[player],first='roll',game=None,queue=mode)
+                room: dict[str, Any] | None=dict(players=[player],first='roll',game=None,queue=mode)
                 self.rooms[code]=room
                 seat=1
         elif op == 'create':
@@ -144,16 +145,16 @@ class Rooms:
                 raise ValueError('Complete the current friend challenge first.')
             viewer['ready']=True
             op='poll'
-        if op=='poll' and room.get('complete') and not room.get('queue'):
-            if not data.get('_draining') and all(p.get('ready') and not p.get('offline') and now-p['seen']<15 for p in players):
-                next_game=self.table.call('start',seats=['human','human'],decks=[p['deck'] for p in players],
-                                          check_decks=False,first={'host':1,'guest':2,'roll':None}[room['first']])
-                self.table.call('end',game=room['game'])
-                room.pop('finished_at',None)
-                room.pop('conceded',None)
-                room.update(game=next_game['game'],token=secrets.token_hex(12),complete=False)
-                for player in players:
-                    player.pop('ready',None)
+        if (op=='poll' and room.get('complete') and not room.get('queue') and not data.get('_draining')
+                and all(p.get('ready') and not p.get('offline') and now-p['seen']<15 for p in players)):
+            next_game=self.table.call('start',seats=['human','human'],decks=[p['deck'] for p in players],
+                                      check_decks=False,first={'host':1,'guest':2,'roll':None}[room['first']])
+            self.table.call('end',game=room['game'])
+            room.pop('finished_at',None)
+            room.pop('conceded',None)
+            room.update(game=next_game['game'],token=secrets.token_hex(12),complete=False)
+            for player in players:
+                player.pop('ready',None)
         if op == 'start':
             if seat != 1 or len(players) != 2 or room['game'] or players[1].get('offline') or now-players[1]['seen']>15:
                 raise ValueError('The host needs two connected players to start.')
@@ -162,7 +163,7 @@ class Rooms:
             room.update(game=game['game'], token=secrets.token_hex(12))
         if op not in ('create','join','start','poll','move','find'):
             raise ValueError('Unknown room action.')
-        out = dict(code=code, seat=seat, first=room['first'], started=bool(room['game']),
+        out: dict[str, Any] = dict(code=code, seat=seat, first=room['first'], started=bool(room['game']),
                    players=[dict(name=p['name'],face=p['face'],leader=p['leader'],online=not p.get('offline') and now-p['seen']<15)
                             for p in players])
         if room.get('direct'):

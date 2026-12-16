@@ -5,7 +5,7 @@ import re
 import secrets
 import time
 from collections.abc import Callable
-from typing import Any, cast
+from typing import Any, Literal, cast, overload
 
 if __package__:
     from . import formats, friends
@@ -133,7 +133,7 @@ class Profiles:
                 or not isinstance(face,str) or face not in self.host.table.library):
             raise ValueError('Invalid captain name or portrait.')
         options={k:values.get(k,0) for k in ('sky','mat','sleeve')}
-        if any(type(v)!=int or v not in range(3) for v in options.values()):
+        if any(type(v) is not int or v not in range(3) for v in options.values()):
             raise ValueError('Invalid captain style.')
         return dict(name=name.strip(),face=face,**options)
 
@@ -141,7 +141,7 @@ class Profiles:
         c=body.get('captain')
         appearance=self.appearance(c)
         owned=c.get('owned',{})
-        if not isinstance(owned,dict) or any(n not in self.host.table.library or type(q)!=int
+        if not isinstance(owned,dict) or any(n not in self.host.table.library or type(q) is not int
                                                or not 0<=q<=100000 for n,q in owned.items()):
             raise ValueError('Invalid collection.')
         lists=body.get('decks',[])
@@ -152,7 +152,7 @@ class Profiles:
             raise ValueError('Duplicate deck IDs.')
         # Preserve the chosen local starting balance for private play only.
         xp,packs=c.get('xp',0),c.get('packs',1)
-        if any(type(x)!=int or not 0<=x<=100000000 for x in (xp,packs)):
+        if any(type(x) is not int or not 0<=x<=100000000 for x in (xp,packs)):
             raise ValueError('Invalid opening balance.')
         return dict(revision=1,appearance=1,captain=dict(appearance,owned=owned,xp=xp,packs=packs,
                      started=True,awards={},claimed={}),decks=decks,rank=0,results=[])
@@ -372,7 +372,11 @@ class Profiles:
                 name=other['name'],face=other['face'],before=before,after=entry[track],human='players' in state))
             self.save(owner,entry)
 
-    def draft(self,owner,data,launch=False):
+    @overload
+    def draft(self, owner: str, data: Any, launch: Literal[False] = False) -> dict[str, Any]: ...
+    @overload
+    def draft(self, owner: str, data: Any, launch: Literal[True]) -> None: ...
+    def draft(self, owner: str, data: Any, launch: bool = False) -> dict[str, Any] | None:
         draft=data.get('draft')
         pool=formats.draft(self.host.table,draft,launch=launch)
         entry=self.read(owner)
@@ -412,7 +416,7 @@ class Profiles:
         return dict(pool,run=updated)
 
     def open_pack(self,c,index):
-        if type(index)!=int or not 0<=index<len(PACKS) or c['packs']<1:
+        if type(index) is not int or not 0<=index<len(PACKS) or c['packs']<1:
             raise ValueError('No available pack of this type.')
         name,*colors=PACKS[index]
         pool=[n for n,card in self.host.table.library.items() if not card['banned']
