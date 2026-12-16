@@ -207,6 +207,7 @@ body{background:radial-gradient(ellipse at center,#19536a,#081d2e) fixed}
 @media (orientation:landscape) and (max-height:620px) {
  :root{--bar:clamp(34px,10dvh,48px)}
  header{height:var(--bar);padding:0 1.7vw}
+ #log{height:calc(var(--bar) - 1px);padding-block:0}
  .brand{font-size:16px;gap:7px}.brand svg{width:24px;height:24px}
  #status{display:block;font-size:12px}
  .opening{height:calc(100dvh - var(--bar));min-height:0;padding:0 3vw;display:grid;
