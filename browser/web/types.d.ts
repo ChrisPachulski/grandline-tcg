@@ -1,0 +1,417 @@
+// Types for the browser client (browser/web/*.js), which are classic scripts sharing one global scope; JSDoc names
+// them as Wire.View, Wire.Decision and so on. Two layers:
+// 1. The engine's wire protocol, version 1 (engine/PROTOCOL.md is the contract): every request, reply, view,
+//    decision kind and event kind serve.py names. engine/check_contract.py checks the op names (Results), error
+//    codes (ErrorCode), decision kinds (DecisionKind) and event kinds (EventKind) against serve.py.
+// 2. What browser/gui.py and browser/rooms.py add on top when they answer the page: labelled choices, the guided
+//    lesson step, the token, settings, history and card records.
+// Sets the protocol calls open (kind, do, purpose, reason, phase) carry their known members plus OpenString, so code
+// that switches on them keeps a default branch for what it does not know.
+
+declare namespace Wire {
+  type OpenString = string & { readonly __open?: never };
+  type Seat = 1 | 2;
+  type SeatKind = "human" | "ai";
+  type AiLevel = "fast" | "full";
+  type CardId = number;
+  type CardNumber = string;
+
+  type Area =
+    | "deck" | "hand" | "trash" | "life" | "leader_area" | "character_area" | "stage_area" | "cost_area"
+    | "don_deck" | "given_don" | "resolving" | OpenString;
+  type Phase = "setup" | "mulligan" | "refresh" | "draw" | "don" | "main" | "end" | "game_over" | OpenString;
+  type BattleStep = "attack" | "block" | "counter" | "damage" | OpenString;
+
+  type ErrorCode =
+    | "bad_json" | "bad_request" | "unknown_op" | "no_game" | "game_over" | "not_your_decision" | "stale_decision"
+    | "bad_choice" | "illegal_choice" | "not_ai_seat" | "truth_not_allowed" | "illegal_deck" | "internal";
+
+  // ---- requests (PROTOCOL.md section 3) -----------------------------------------------------------------
+
+  type DeckEntry = CardNumber | [CardNumber, number];
+  interface DeckSpec { leader: CardNumber; cards: DeckEntry[] }
+  type DeckRef = string | DeckSpec;
+  // A deck being built may have no Leader yet (check_deck only).
+  interface DraftSpec { leader: CardNumber | null; cards: DeckEntry[] }
+
+  interface HelloReq { op: "hello" }
+  interface DecksReq { op: "decks" }
+  interface CardsReq { op: "cards"; numbers?: CardNumber[]; deck?: string }
+  interface CardListReq { op: "card_list" }
+  interface CheckDeckReq { op: "check_deck"; deck: string | DraftSpec }
+  interface StartReq {
+    op: "start";
+    decks?: [DeckRef, DeckRef];
+    seats?: [SeatKind, SeatKind];
+    seed?: number;
+    first?: Seat | null;
+    allow_truth?: boolean;
+    check_decks?: boolean;
+  }
+  interface ViewReq { op: "view"; game: string; seat: Seat }
+  interface DecisionReq { op: "decision"; game: string; seat: Seat }
+  interface ActReq { op: "act"; game: string; seat: Seat; decision?: number; choice?: number; answer?: Answer }
+  interface TryReq { op: "try"; game: string; seat: Seat; decision?: number; choice?: number; answer?: Answer }
+  interface AiReq { op: "ai"; game: string; repeat?: boolean; level?: AiLevel; capture?: boolean }
+  interface EventsReq { op: "events"; game: string; seat: Seat; since: number }
+  interface EndReq { op: "end"; game: string }
+  interface TruthReq { op: "truth"; game: string }
+
+  type Request =
+    | HelloReq | DecksReq | CardsReq | CardListReq | CheckDeckReq | StartReq | ViewReq | DecisionReq | ActReq
+    | TryReq | AiReq | EventsReq | EndReq | TruthReq;
+  type Op = Request["op"];
+
+  // ---- replies ------------------------------------------------------------------------------------------
+
+  interface ProtocolError { code: ErrorCode | OpenString; message: string }
+  type Envelope =
+    | { id: number | string | null; ok: true; result: unknown }
+    | { id: number | string | null; ok: false; error: ProtocolError };
+
+  interface Hello {
+    protocol: number;
+    engine: string;
+    cards: number;
+    decks: string[];
+    ai_levels: AiLevel[];
+    seat_kinds: SeatKind[];
+  }
+  interface DeckList { id: string; leader: CardNumber; cards: [CardNumber, number][]; don: number }
+  interface Decks { decks: DeckList[] }
+
+  type Category = "leader" | "character" | "event" | "stage" | OpenString;
+  interface Ability { id: string; kind: OpenString; text: string }
+  interface CardRecord {
+    number: CardNumber;
+    name: string;
+    category: Category;
+    colors: string[];
+    cost: number | null;
+    power: number | null;
+    counter: number | null;
+    life: number | null;
+    attributes: string[];
+    types: string[];
+    effect: string | null;
+    trigger: string | null;
+    keywords: string[];
+    rarity: string | null;
+    set: string | null;
+    abilities: Ability[];
+  }
+  interface Cards { cards: CardRecord[] }
+  // card_list: every card, the printed record without abilities, with the banned list and the copy limit
+  // (4, or null for a card whose own text allows any number).
+  interface ListedCard extends Omit<CardRecord, "abilities"> { banned: boolean; copy_limit: number | null }
+  interface CardList { cards: ListedCard[] }
+  interface DeckProblem { code: OpenString; message: string; cards: CardNumber[] }
+  interface DeckCheck {
+    legal: boolean; leader: CardNumber | null; size: number; needs: number; don: number; problems: DeckProblem[];
+  }
+
+  interface Started { game: string; seed: number; seats: [SeatKind, SeatKind]; first_seat: Seat | null; seq: number }
+  interface ActResult { decision: number; seq: number; events: WireEvent[] }
+  interface TryResult { accepted: boolean; error: string | null }
+  interface AiTrace { seat: Seat; decision: number; answer: Answer }
+  interface AiResult {
+    played: number; decision: number; seq: number; game_over: boolean; seconds: number; trace?: AiTrace[];
+  }
+  interface EventsResult { seq: number; events: WireEvent[] }
+  interface Ended { ended: string }
+  interface TruthCard { id: CardId; number: CardNumber; face_up: boolean }
+  interface TruthSeat {
+    seat: Seat;
+    deck: TruthCard[]; hand: TruthCard[]; life: TruthCard[]; trash: TruthCard[]; leader_area: TruthCard[];
+    character_area: TruthCard[]; stage_area: TruthCard[]; don_deck: TruthCard[]; cost_area: TruthCard[];
+    resolving: TruthCard[]; given_don: TruthCard[];
+  }
+  interface Truth { seats: TruthSeat[] }
+
+  // The result of each op, by op name.
+  interface Results {
+    hello: Hello;
+    decks: Decks;
+    cards: Cards;
+    card_list: CardList;
+    check_deck: DeckCheck;
+    start: Started;
+    view: View;
+    decision: WireDecision;
+    act: ActResult;
+    try: TryResult;
+    ai: AiResult;
+    events: EventsResult;
+    end: Ended;
+    truth: Truth;
+  }
+
+  // ---- the view (section 4) -----------------------------------------------------------------------------
+
+  interface FieldCard {
+    id: CardId;
+    number: CardNumber;
+    rested: boolean;
+    power?: number;  // Leaders and Characters
+    don?: CardId[];  // given DON!!
+    keywords?: string[];
+    cost?: number;   // Characters and Stages
+    played_turn?: number;
+  }
+  interface CostDon { id: CardId; rested: boolean }
+  interface HandCard { id: CardId; number: CardNumber; category: Category; cost: number; counter: number }
+  type LifeCard = { face_up: false } | { face_up: true; id: CardId; number: CardNumber };
+  interface PileCard { id: CardId; number: CardNumber }
+  interface SeatView {
+    seat: Seat;
+    leader: FieldCard;
+    character_area: FieldCard[];
+    stage_area: FieldCard[];
+    cost_area: CostDon[];
+    don_active: number;
+    don_rested: number;
+    don_deck_count: number;
+    hand: HandCard[] | null;
+    hand_count: number;
+    deck_count: number;
+    life: LifeCard[];
+    life_count: number;
+    trash: PileCard[];
+    resolving: PileCard[];
+  }
+  interface Battle { attacker: CardId; target: CardId; step: BattleStep }
+  interface GameResult { winner: 0 | Seat; draw: boolean; reason: OpenString }
+  interface View {
+    game: string;
+    seat: Seat;
+    seq: number;
+    decision: number;
+    turn: number;
+    active_seat: Seat;
+    first_seat: 0 | Seat;
+    phase: Phase;
+    battle: Battle | null;
+    result: GameResult | null;
+    you: SeatView;
+    opponent: SeatView;
+  }
+
+  // ---- decisions (section 5) ----------------------------------------------------------------------------
+
+  type DecisionKind =
+    | "first_player" | "mulligan" | "main" | "block" | "counter" | "pick_cards" | "order" | "top_or_bottom"
+    | "pick_number" | "pick_modes" | "yes_no" | "trigger" | "game_over" | "waiting";
+
+  interface OptionCard { id: CardId; number: CardNumber | null; seat: Seat | null; zone: Area | null }
+  type N<T> = T & { n: number };
+
+  type FirstPlayerChoice = N<{ do: "go_first" }> | N<{ do: "go_second" }>;
+  type MulliganChoice = N<{ do: "keep_hand" }> | N<{ do: "redraw_hand" }>;
+  type PlayCardChoice = N<{ do: "play_card"; card: CardId; number: CardNumber; category: Category; cost: number }>;
+  type GiveDonChoice = N<{ do: "give_don"; card: CardId; don?: CardId }>;
+  type ActivateChoice = N<{ do: "activate_effect"; card: CardId; number: CardNumber; effect: string; text: string }>;
+  type AttackChoice = N<{ do: "attack"; card: CardId; target: CardId }>;
+  type EndTurnChoice = N<{ do: "end_turn" }>;
+  type MainChoice = PlayCardChoice | GiveDonChoice | ActivateChoice | AttackChoice | EndTurnChoice;
+  type BlockChoice = N<{ do: "block"; card: CardId }> | N<{ do: "no_block" }>;
+  type CounterCardChoice = N<{
+    do: "counter"; card: CardId; number: CardNumber; category: Category; counter: number; target?: CardId;
+  }>;
+  type CounterChoice = CounterCardChoice | N<{ do: "no_counter" }>;
+  type PickCardsChoice = N<{ do: "pick_cards"; cards: CardId[] }>;
+  type OrderChoice = N<{ do: "order"; order: number[] }>;
+  type TopOrBottomChoice = N<{ do: "top_or_bottom"; top: CardId[]; bottom: CardId[] }>;
+  type PickNumberChoice = N<{ do: "pick_number"; value: number }>;
+  type PickModesChoice = N<{ do: "pick_modes"; modes: number[] }>;
+  type YesNoChoice = N<{ do: "yes" }> | N<{ do: "no" }>;
+  type TriggerChoice = N<{ do: "use_trigger" }> | N<{ do: "skip_trigger" }>;
+  type AnyChoice =
+    | FirstPlayerChoice | MulliganChoice | MainChoice | BlockChoice | CounterChoice | PickCardsChoice | OrderChoice
+    | TopOrBottomChoice | PickNumberChoice | PickModesChoice | YesNoChoice | TriggerChoice;
+
+  // An answer is a choice object without its number (or another answer with the same verb the rules allow).
+  type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
+  type Answer = DistributiveOmit<AnyChoice, "n">;
+
+  interface DecisionBase { game: string; decision: number; seq: number; deciding_seat: 0 | Seat }
+  interface Yours<K extends DecisionKind, C> extends DecisionBase { kind: K; yours: true; choices: C[] }
+  interface EffectContext {
+    purpose: OpenString | null;  // target, ko, discard, don_minus, life, optional_effect, optional_cost, ...
+    ability: string | null;
+    text: string;
+    source: OptionCard | null;
+  }
+
+  type FirstPlayerDecision = Yours<"first_player", FirstPlayerChoice>;
+  type MulliganDecision = Yours<"mulligan", MulliganChoice>;
+  type MainDecision = Yours<"main", MainChoice>;
+  type BlockDecision = Yours<"block", BlockChoice> & { attacker: CardId; target: CardId };
+  type CounterDecision = Yours<"counter", CounterChoice> & { attacker: CardId; target: CardId };
+  type PickCardsDecision = Yours<"pick_cards", PickCardsChoice> & EffectContext & {
+    options: OptionCard[]; min: number; max: number; paying_cost: boolean; set_rule: boolean;
+  };
+  interface EffectItem { effect: number; ability: string; text: string; card: OptionCard | null }
+  type OrderDecision = Yours<"order", OrderChoice> & EffectContext & {
+    cards?: OptionCard[]; effects?: EffectItem[]; one_end_for_all?: boolean;
+  };
+  type TopOrBottomDecision = Yours<"top_or_bottom", TopOrBottomChoice> & EffectContext & {
+    cards: OptionCard[]; one_end_for_all: boolean;
+  };
+  type PickNumberDecision = Yours<"pick_number", PickNumberChoice> & EffectContext & { min: number; max: number };
+  type PickModesDecision = Yours<"pick_modes", PickModesChoice> & EffectContext & {
+    count: number; pick: number; mode_texts: string[] | null;
+  };
+  type YesNoDecision = Yours<"yes_no", YesNoChoice> & EffectContext & { target?: OptionCard; process?: string | null };
+  type TriggerDecision = Yours<"trigger", TriggerChoice> & EffectContext & { card: OptionCard };
+  interface GameOverDecision extends DecisionBase { kind: "game_over"; yours: false; result: GameResult }
+  interface WaitingDecision extends DecisionBase { kind: "waiting"; yours: false; waiting_on: OpenString }
+
+  type YourDecision =
+    | FirstPlayerDecision | MulliganDecision | MainDecision | BlockDecision | CounterDecision | PickCardsDecision
+    | OrderDecision | TopOrBottomDecision | PickNumberDecision | PickModesDecision | YesNoDecision | TriggerDecision;
+  type Decision = YourDecision | GameOverDecision | WaitingDecision;
+  // What the wire can hold: a kind this client knows, or one added to the protocol after it (section 7).
+  interface UnknownDecision extends DecisionBase { kind: OpenString; yours: boolean; choices?: unknown[] }
+  type WireDecision = Decision | UnknownDecision;
+  // Lists the engine caps (section 5): pick_cards 256, order 24, top_or_bottom 256 choices. A list this long may
+  // not hold every legal answer.
+
+  // ---- events (section 6) -------------------------------------------------------------------------------
+
+  type EventKind =
+    | "game_started" | "mulligan" | "turn_started" | "phase_started" | "card_moved" | "card_played"
+    | "event_activated" | "trigger_activated" | "effect_started" | "effect_ended" | "card_rested"
+    | "card_set_active" | "don_given" | "don_taken_back" | "don_returned" | "attack_declared" | "block_declared"
+    | "counter_used" | "battle_step" | "battle_result" | "damage_dealt" | "life_lost" | "knocked_out"
+    | "battle_ended" | "power_changed" | "cards_revealed" | "cards_looked_at" | "deck_shuffled"
+    | "life_card_turned" | "replacement_applied" | "game_over" | "engine_note";
+
+  interface EventCard { id: CardId; number: CardNumber }
+  interface Ev<K extends EventKind> { seq: number; kind: K }
+  type GameStartedEvent = Ev<"game_started"> & { seats: [SeatKind, SeatKind]; first_seat: Seat | null };
+  type MulliganEvent = Ev<"mulligan"> & { seat: Seat; redraw: boolean };
+  type TurnStartedEvent = Ev<"turn_started"> & { turn: number; seat: Seat };
+  type PhaseStartedEvent = Ev<"phase_started"> & { phase: Phase; seat: Seat };
+  type CardMovedEvent = Ev<"card_moved"> & {
+    seat: Seat; from: Area; to: Area; reason: OpenString; card: EventCard | null;
+  };
+  type CardPlayedEvent = Ev<"card_played"> & { seat: Seat; card: EventCard; from: Area; by_effect: boolean };
+  type EventActivatedEvent = Ev<"event_activated"> & { seat: Seat; card: EventCard };
+  type TriggerActivatedEvent = Ev<"trigger_activated"> & { seat: Seat; card: EventCard };
+  type EffectStartedEvent = Ev<"effect_started"> & { card: EventCard | null; ability: string; text: string };
+  type EffectEndedEvent = Ev<"effect_ended"> & { card: EventCard | null; ability: string; text: string };
+  type CardRestedEvent = Ev<"card_rested"> & { seat: Seat; card: CardId | null };
+  type CardSetActiveEvent = Ev<"card_set_active"> & { seat: Seat; card: CardId | null };
+  type DonGivenEvent = Ev<"don_given"> & { seat: Seat; don: CardId | null; card: CardId | null };
+  type DonTakenBackEvent = Ev<"don_taken_back"> & { seat: Seat; don: CardId | null; card: CardId | null };
+  type DonReturnedEvent = Ev<"don_returned"> & { seat: Seat; dons: CardId[]; count: number };
+  type AttackDeclaredEvent = Ev<"attack_declared"> & { seat: Seat; attacker: CardId; target: CardId };
+  type BlockDeclaredEvent = Ev<"block_declared"> & { seat: Seat; blocker: CardId; attacker: CardId };
+  type CounterUsedEvent = Ev<"counter_used"> & {
+    seat: Seat; card: EventCard | null; target: CardId | null; power: number;
+  };
+  type BattleStepEvent = Ev<"battle_step"> & { step: BattleStep };
+  type BattleResultEvent = Ev<"battle_result"> & {
+    attacker: CardId; target: CardId; attacker_power: number; target_power: number; attacker_won: boolean;
+  };
+  type DamageDealtEvent = Ev<"damage_dealt"> & { seat: Seat; attacker: CardId | null };
+  type LifeLostEvent = Ev<"life_lost"> & { seat: Seat; life_count: number; to: Area };
+  type KnockedOutEvent = Ev<"knocked_out"> & { seat: Seat; card: EventCard };
+  type BattleEndedEvent = Ev<"battle_ended"> & { attacker: CardId; target: CardId };
+  type PowerChangedEvent = Ev<"power_changed"> & { card: CardId | null; power: number };
+  type CardsRevealedEvent = Ev<"cards_revealed"> & { seat: Seat; cards: EventCard[] };
+  type CardsLookedAtEvent = Ev<"cards_looked_at"> & {
+    seat: Seat; owner: Seat; count: number; cards: EventCard[] | null;
+  };
+  type DeckShuffledEvent = Ev<"deck_shuffled"> & { seat: Seat };
+  type LifeCardTurnedEvent = Ev<"life_card_turned"> & {
+    seat: Seat; face_up: boolean; card: EventCard | { id: CardId; number: null };
+  };
+  type ReplacementAppliedEvent = Ev<"replacement_applied"> & { seat: Seat; card: CardId | null; process: string };
+  type GameOverEvent = Ev<"game_over"> & { winner: 0 | Seat; loser: 0 | Seat; reason: OpenString; draw: boolean };
+  type EngineNoteEvent = Ev<"engine_note"> & { type: string };
+
+  type GameEvent =
+    | GameStartedEvent | MulliganEvent | TurnStartedEvent | PhaseStartedEvent | CardMovedEvent | CardPlayedEvent
+    | EventActivatedEvent | TriggerActivatedEvent | EffectStartedEvent | EffectEndedEvent | CardRestedEvent
+    | CardSetActiveEvent | DonGivenEvent | DonTakenBackEvent | DonReturnedEvent | AttackDeclaredEvent
+    | BlockDeclaredEvent | CounterUsedEvent | BattleStepEvent | BattleResultEvent | DamageDealtEvent | LifeLostEvent
+    | KnockedOutEvent | BattleEndedEvent | PowerChangedEvent | CardsRevealedEvent | CardsLookedAtEvent
+    | DeckShuffledEvent | LifeCardTurnedEvent | ReplacementAppliedEvent | GameOverEvent | EngineNoteEvent;
+  interface UnknownEvent { seq: number; kind: OpenString }
+  type WireEvent = GameEvent | UnknownEvent;
+
+  // ---- what browser/gui.py and browser/rooms.py add ----------------------------------------------------
+
+  // A card record in the server's library: card_list plus standard (legal in the current Standard rotation);
+  // banned follows the format snapshot (browser/web/formats.json), not the engine's list.
+  type LibraryCard = ListedCard & { standard: boolean };
+  // A choice with its words (play.choice_text).
+  type Labelled<C> = C & { label: string };
+  // A decision as the page receives it: every choice labelled; lesson is the step number (from 1) of the guided
+  // first game, whose decisions list only the marked choice.
+  type TableAsk<D = WireDecision> = D extends { choices: (infer C)[] }
+    ? Omit<D, "choices"> & { choices: Labelled<C>[]; lesson?: number }
+    : D;
+
+  // POST /table {op: "state" | "new" | "move"}: the solo table (gui.Table.step, Table.update).
+  interface SoloSettings {
+    deck: DeckRef;
+    opponent: DeckRef;
+    first: "you" | "ai" | "roll";
+    level: AiLevel;
+    seed: number;
+    mode: OpenString;      // a key of formats.MODES
+    draft?: unknown;       // the draft record a draft match started from
+  }
+  interface TableState {
+    token: string;                          // sent back with the next new or move
+    settings: SoloSettings;
+    view: View;                             // seat 1
+    ask: TableAsk;
+    history: string[];                      // the battle log in words, oldest first, at most 150 lines
+    cards: Record<CardNumber, LibraryCard>; // the records of both decks
+    events: WireEvent[];                    // what the last move caused; empty for state and new
+    saveWarning?: "save failed" | "incompatible";
+  }
+
+  // POST /room: two-player tables (rooms.Rooms.update).
+  interface RoomPlayer { name: string; face: CardNumber; leader: CardNumber; online: boolean }
+  interface RoomState extends Omit<TableState, "settings" | "saveWarning"> {
+    settings: { level: "human"; mode?: OpenString };  // mode: the matchmaking queue
+    players: RoomPlayer[];
+  }
+  interface Room {
+    code: string;
+    seat: Seat;
+    first: "host" | "guest" | "roll";
+    started: boolean;
+    players: RoomPlayer[];
+    direct?: true;
+    queue?: OpenString;    // standard, extra, standard_ranked or extra_ranked
+    key?: string;          // the seat's key, on create, join and find
+    finished?: boolean;
+    rematch?: boolean[];   // who asked for a rematch, per seat (private rooms)
+    departed?: boolean;    // a player released the finished room
+    state?: RoomState;     // absent before the game starts and when nothing changed since token and decision
+  }
+  type RoomReply = Room | { left: true } | { waiting: Record<string, 0 | 1> };
+
+  // GET /catalog (gui.Table.catalog; the desktop window's adds desktop and temporaryProfile).
+  interface FormatDeck {
+    id: string; leader: CardNumber; cards: [CardNumber, number][]; standard: boolean; problems: DeckProblem[];
+    [field: string]: unknown;
+  }
+  interface Catalog {
+    cards: Record<CardNumber, LibraryCard>;
+    held: Record<CardNumber, { number: CardNumber; held: true; [field: string]: unknown }>;
+    starters: DeckList[];
+    formats: { decks: FormatDeck[]; season: string; asOf: string; pairs: unknown };
+    guest?: true;
+    desktop?: true;
+    temporaryProfile?: boolean;
+  }
+
+  // Any reply from the page's server that failed: a message for people.
+  interface ServerError { error: string }
+}

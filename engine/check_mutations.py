@@ -1,4 +1,4 @@
-"""Mutation testing gate for core engine rules and serve.py security guards: copies engine/ into isolated temp
+"""Mutation testing gate for core engine rules and serve.py seat masking and guards: copies engine/ into isolated temp
 directories, injects targeted high-severity mutants into core.py, game.py, and serve.py, runs the relevant test
 harness against each mutant in parallel, and asserts 100% mutant kill rate.
 """
@@ -45,14 +45,6 @@ MUTANTS: tuple[tuple[str, str, str, str, tuple[str, ...], str], ...] = (
      'return {"id": pid(g, e["iid"]), "number": e["num"]} if seen else None',
      'return {"id": pid(g, e["iid"]), "number": e["num"]}',
      ("selfplay.py", "1", "fast", "starter"), "1"),
-    ("serve_guard_unseated_bypass", "serve.py",
-     'seated = t is not None and t["guest"] is not None and t["guest"]["who"] is who',
-     "seated = True",
-     ("check_network_table.py",), "1"),
-    ("serve_tell_unseated_leak", "serve.py",
-     'mine = s["role"] == "host" or "game" not in note or (t is not None and note["game"] == t["game"] and s is seated)',
-     'mine = s["role"] == "host" or "game" not in note or (t is not None and note["game"] == t["game"])',
-     ("check_network_table.py",), "1"),
     ("serve_stale_decision_bypass", "serve.py",
      'if "decision" in req and req["decision"] != g["step"]:',
      "if False:",

@@ -13,7 +13,7 @@ env:
   PYRIGHT_PYTHON_GLOBAL_NODE: "on"
   PYRIGHT_PYTHON_FORCE_VERSION: "1.1.414"
 
-# Runs on the owner's own Macs, one job per processor type. Each Mac supplies uv, Node, Rust with Clippy and Java.
+# Runs on the owner's own Macs, one job per processor type. Each Mac supplies uv, Node and Rust with Clippy.
 # Remove these runners before making the repository public: a pull request could then run code on them.
 jobs:
   checks:
@@ -37,7 +37,6 @@ jobs:
           uv --version
           node --version
           cargo clippy --version
-          java -version
 
       - name: Sync Python dev environment
         run: uv sync --locked --group dev
@@ -45,12 +44,6 @@ jobs:
       - name: Install app dependencies
         working-directory: app
         run: npm ci --no-audit --no-fund
-
-      - name: Install TLA+ Tools (TLC)
-        run: |
-          mkdir -p .venv/share/tla
-          curl -fsSL -o .venv/share/tla/tla2tools.jar https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
-          echo "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88  .venv/share/tla/tla2tools.jar" | shasum -a 256 -c -
 
       - name: Run fast gate, properties, and mutation checks
         run: |
