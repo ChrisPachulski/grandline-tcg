@@ -415,3 +415,14 @@ declare namespace Wire {
   // Any reply from the page's server that failed: a message for people.
   interface ServerError { error: string }
 }
+
+// Objects the scripts publish on window: crew (crew.js), hub (menus.js), motion (motion.js) and audioDeck (sound.js).
+// Their shapes are not written down yet, so calls into them from other files are not checked; the code inside each
+// file is.
+declare var crew: any;
+declare var hub: any;
+declare var motion: any;
+declare var audioDeck: any;
+
+// Safari before 14.1 named the Web Audio constructor webkitAudioContext (sound.js falls back to it).
+interface Window { webkitAudioContext?: typeof AudioContext }

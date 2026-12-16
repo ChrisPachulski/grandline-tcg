@@ -126,8 +126,9 @@ browser cache is elsewhere. No software is installed by this command.
 For the Python portion alone, run `./check client-python`. Both commands use the project virtual
 environment when available and otherwise require Python 3.11 or newer on PATH. The separate `fast` and
 `full` gates still require the development environment. The full gate includes the browser
-scenarios. CI runs the Python portion and checks JavaScript syntax. Run the graphical tests locally
-before shipping.
+scenarios. `./check fast` also lints and type-checks the browser client: Ruff and Pyright on `browser/*.py`,
+`tsc-rs` and `tsc` on `browser/web/*.js` with `browser/web/types.d.ts`, and Biome on the same scripts. CI installs
+Playwright's Chromium and runs `./check client` on both Macs.
 
 ```sh
 python3 -m unittest discover -s browser -v

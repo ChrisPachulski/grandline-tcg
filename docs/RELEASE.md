@@ -45,7 +45,8 @@ images. The full gate includes the Python tests, each browser scenario and a sec
 challenge.
 
 Record the revision, tool versions and both exit results. The workflow checks
-fast, properties, mutations, Python integration, browser syntax, the engine suite and AI games.
-Graphical runs remain a separate local requirement. Check Actions for the exact pushed SHA
+fast (which lints and type-checks the browser client), properties, mutations, `./check client`
+(the Python tests and every browser scenario, after installing Playwright's Chromium), the engine
+suite and AI games, on both Macs. Run the native window by hand. Check Actions for the exact pushed SHA
 before reporting a hosted result. Keep running hosts pinned until a separate rollout with
 a verified roster, drained matches and backups.
