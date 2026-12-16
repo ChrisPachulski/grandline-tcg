@@ -43,10 +43,13 @@ def run(app):
                 state=request('/table',dict(op='state'))
                 state=request('/table',dict(op='new',token=state['token'],decision=state['ask']['decision'],
                             deck=decks['deck_GL37'],opponent=decks['deck_GL38'],mode='standard',seed=17))
-                for step in range(400):
+                for step in range(1200):
                     if state['view']['result']:
                         metadata.update(cards=status['cards'],steps=step,result=state['view']['result'])
                         break
+                    if state['ask']['kind']=='waiting':
+                        state=request('/table',dict(op='advance',token=state['token'],decision=state['ask']['decision']))
+                        continue
                     options=state['ask']['choices']
                     choice=next((x for x in options if x['do'] in ('attack','play')),options[0])
                     state=request('/table',dict(op='move',token=state['token'],
