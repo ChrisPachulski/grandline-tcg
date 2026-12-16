@@ -1,4 +1,4 @@
-// Types for the browser client (browser/web/*.js), which are classic scripts sharing one global scope; JSDoc names
+// Types for the browser client (browser/web/*.js), which are plain scripts (not ES modules) sharing one global scope; JSDoc names
 // them as Wire.View, Wire.Decision and so on. Two layers:
 // 1. The engine's wire protocol, version 1 (engine/PROTOCOL.md is the contract): every request, reply, view,
 //    decision kind and event kind serve.py names. engine/check_contract.py checks the op names (Results), error
