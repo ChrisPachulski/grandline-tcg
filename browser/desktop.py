@@ -46,6 +46,16 @@ VERSION = '0.4.0'  # the app version in app/src-tauri/tauri.conf.json
 PRIMARY_PORT = int(os.environ.get('GRANDLINE_PORT', '48787'))
 STATE = Path.home()/'Library/Application Support/dev.grandline.client'
 HOST = STATE/'host'
+WINDOW = HOST/'window.key'
+
+
+def window_key(store: 'host_store.Store | None') -> str | None:
+    """The device key of the Mac window's captain, while that captain exists."""
+    try:
+        key = WINDOW.read_text().strip()
+        return key if store and store.profiles.owner(key) else None
+    except (OSError, ValueError):
+        return None
 
 
 def open_store(table: gui.Table, guard: IO[str]) -> 'tuple[host_store.Store | None, str | None]':
@@ -176,14 +186,50 @@ class DesktopHandler(gui.Handler):
             return self.send(server.catalog())
         super().do_GET()
 
+    def linked(self: 'DesktopHandler', data: dict, result: dict) -> None:
+        """The first captain linked from this window becomes the Mac's own, kept apart from browser storage and port."""
+        store = self.desk().table.host
+        if not store or data.get('op') not in ('enable', 'link', 'recover') or not result.get('owner') or window_key(store):
+            return
+        try:
+            HOST.mkdir(parents=True, exist_ok=True)
+            spare = WINDOW.with_name('window.key.new')
+            spare.unlink(missing_ok=True)
+            with os.fdopen(os.open(spare, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), 'w') as out:
+                out.write(data['device'])
+                out.flush()
+                os.fsync(out.fileno())
+            os.replace(spare, WINDOW)
+            if store.adopt_solo(result['owner'], STATE/'solo.json'):
+                result['solo'] = store.solo_summary(result['owner'])
+        except (OSError, sqlite3.Error) as error:
+            print('Grandline.app: window captain not saved:', error, file=sys.stderr, flush=True)
+
     def do_POST(self):
-        if self.path not in ('/desktop/share','/desktop/ready','/desktop/scan','/desktop/automatic/on','/desktop/automatic/off'):
+        if self.path not in ('/desktop/share','/desktop/ready','/desktop/scan','/desktop/automatic/on','/desktop/automatic/off',
+                             '/desktop/captains','/desktop/reconnect'):
             return super().do_POST()
         server = self.desk()
         if (self.headers.get('Host')!=server.authority or
                 self.headers.get('Origin')!='http://'+server.authority or
                 self.headers.get('Content-Type')!='application/json'):
             return self.send_error(403)
+        if self.path in ('/desktop/captains','/desktop/reconnect'):
+            # Only the Mac's own window can list captains or hand out a reconnect code.
+            store=server.table.host
+            try:
+                if not store or store.failed:
+                    raise ValueError('Captains are unavailable in this window.')
+                size=int(self.headers.get('Content-Length','0'))
+                body=json.loads(self.rfile.read(size)) if 0<size<=4096 else {}
+                with server.table.lock:
+                    if self.path=='/desktop/captains':
+                        result=dict(captains=store.profiles.captains())
+                    else:
+                        result=store.profiles.pair(str(body.get('captain','')))
+            except (ValueError,sqlite3.Error) as error:
+                return self.send(json.dumps({'error':str(error)}).encode(),status=400)
+            return self.send(json.dumps(result).encode())
         if self.path=='/desktop/scan':
             return self.send(json.dumps(dict(started=start_scan(server))).encode())
         if self.path.startswith('/desktop/automatic/'):
@@ -233,12 +279,16 @@ def serve_window():
                 table.rooms.friends.path = STATE/'friends.json'
 
             def catalog() -> bytes:
-                """This window's catalog."""
+                """This window's catalog, with the Mac window's key while its captain exists."""
                 extra: dict[str, object] = dict(desktop=True, temporaryProfile=guard is None)
                 if issue:
                     extra['storageIssue'] = issue
                 if store:
+                    with table.lock:
+                        key = window_key(store)
                     extra.update(privateHost=True, autoLink=True, unfinished=store.unfinished)
+                    if key:
+                        extra['windowKey'] = key
                 return json.dumps({**json.loads(table.catalog), **extra}).encode()
             server.catalog = catalog
 

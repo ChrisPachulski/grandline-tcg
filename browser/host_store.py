@@ -344,6 +344,40 @@ class Store:
             old.unlink()
         return copy
 
+    def adopt_solo(self: 'Store', owner: str, path: Path) -> bool:
+        """Replay an unfinished solo.json for this captain. Rename it only after the store holds the game."""
+        if not path.is_file() or (owner in self.solos and self.solos[owner].game):
+            return False
+        solo=self.personal_table(owner)
+        solo.checkpoint=path
+        try:
+            state=solo.restore()
+        except (KeyError,ValueError,TypeError,RuntimeError,OSError,IndexError,AttributeError):
+            state=None
+        finally:
+            solo.checkpoint=None
+        if not state or state['view']['result']:
+            # A finished game already paid its rewards in the browser. It stays where it is.
+            if solo.game:
+                solo.call('end',game=solo.game)
+            del self.solos[owner]
+            return False
+        solo.finished=False
+        solo.summary=dict(token=solo.token,turn=state['view']['turn'],you=state['view']['you']['leader']['number'])
+        with self.db:
+            self.checkpoint()
+        moved=path.with_name(path.name+'.moved')
+        n=1
+        while moved.exists():
+            moved=path.with_name(f'{path.name}.moved.{n}')
+            n+=1
+        path.rename(moved)
+        if self.table.game and self.table.token==solo.token:
+            # The unlinked table must not write this game back to solo.json.
+            self.table.call('end',game=self.table.game)
+            self.table.game=None
+        return True
+
     def status(self):
         return dict(durable=True,unfinished=self.unfinished,mode='paused' if self.failed else 'draining' if self.draining else 'online',
                     solos=sum(bool(s.game) and not s.finished for s in self.solos.values()),

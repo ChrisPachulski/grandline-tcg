@@ -115,7 +115,7 @@ const harbor=(()=>{
     enabled=!!catalog.privateHost;
     if(!enabled)return;
     try{
-      device=localStorage.getItem(linked);
+      device=catalog.windowKey||localStorage.getItem(linked);
       await refresh();
       if(!current&&catalog.autoLink&&!localStorage.getItem(imported))await adopt();
       // Linked here, even if an earlier reply was lost: this browser never imports again by itself.
@@ -150,6 +150,7 @@ const harbor=(()=>{
       (live?'<button id="resumeHost" class="gold">Resume battle</button>':'')+
       '<button id="linkCode">Link another device</button><button id="refreshHost">Sync now</button>'+
       '<output id="pairCode" aria-live="polite"></output>'+
+      '<form id="pairDevice"><label>Switch captain<input id="pairInput" aria-label="Device code" required pattern="[a-fA-F0-9]{16}" maxlength="16" placeholder="16-character device code" autocomplete="off"></label><button>Switch</button></form>'+
       '<details><summary>Manage devices &amp; data</summary>'+(solo?'<button id="endSolo">Discard solo game</button>':'')+'<button id="profileExport">Export synced data</button><button id="recoveryKey">Make recovery key</button><button id="revokeDevices">Disconnect other devices</button>'+
       '<button id="deleteProfile">Delete host profile</button></details>':
       (catalog?.autoLink?'<p>Keep your captain, collection, decks, history, ranks and drafts on this Mac. The originals stay in this browser.</p>':
@@ -163,10 +164,12 @@ const harbor=(()=>{
     async function connect(op,data,whole=false){
       if(lobby.active()){notice('Leave your table before linking.');return;}
       try{
-        device=localStorage.getItem(deviceKey)||random(32);
-        localStorage.setItem(deviceKey,device);
+        if(!current||!device){
+          device=localStorage.getItem(deviceKey)||random(32);
+          localStorage.setItem(deviceKey,device);
+        }
         const response=await request(op,data);
-        localStorage.setItem(linked,device);
+        if(device!==catalog?.windowKey)localStorage.setItem(linked,device);
         if(whole||catalog?.autoLink)localStorage.setItem(imported,'1');
         if(response.seat)recoverSeat();else location.reload();
       }catch(error){notice(error.message);}
@@ -190,6 +193,11 @@ const harbor=(()=>{
       $('#pairDevice').onsubmit=e=>{e.preventDefault();connect('link',{code:$('#pairInput').value});};
       return;
     }
+    $('#pairDevice').onsubmit=e=>{
+      e.preventDefault();
+      if(confirm('Move this device to another captain? Your current captain stays on the host unless it was never used.'))
+        connect('link',{code:$('#pairInput').value});
+    };
     if(live)$('#resumeHost').onclick=recoverSeat;
     if(solo)$('#endSolo').onclick=async()=>{
       if(!confirm('Discard the synced solo match for every linked device?'))return;

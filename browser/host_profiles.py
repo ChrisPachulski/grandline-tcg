@@ -53,6 +53,7 @@ class Profiles:
         self.host=host
         self.db=host.db
         self.pairs={}
+        self.seen={}
         self.db.executescript("""
           CREATE TABLE IF NOT EXISTS captains (id TEXT PRIMARY KEY, data TEXT NOT NULL);
           CREATE TABLE IF NOT EXISTS devices (proof TEXT PRIMARY KEY, captain TEXT NOT NULL
@@ -78,6 +79,7 @@ class Profiles:
 
     def save(self,owner,record):
         record['revision']+=1
+        record['used']=time.time()
         self.db.execute('UPDATE captains SET data=? WHERE id=?',(json.dumps(record),owner))
 
     def live(self,owner):
@@ -95,6 +97,7 @@ class Profiles:
         if proof and not owner:
             raise ValueError('This device is no longer linked.')
         if owner:
+            self.seen[owner]=time.time()
             data['_captain']=owner
             record=self.read(owner)
             data.update(name=record['captain']['name'],face=record['captain']['face'])
@@ -294,6 +297,49 @@ class Profiles:
                                results=results,version=1)
         return kept
 
+    def untouched(self: 'Profiles', owner: str) -> bool:
+        """Only a captain nobody has used yet may be removed when its last device moves to another captain."""
+        record=self.read(owner)
+        c=record['captain']
+        solo=self.host.solos.get(owner)
+        book=self.host.table.rooms.friends
+        return (not self.db.execute('SELECT 1 FROM devices WHERE captain=?',(owner,)).fetchone()
+                and c['xp']==0 and c['packs']==1 and not c.get('awards') and not c.get('claimed') and not c.get('last')
+                and c['owned']==starter_collection(self.host.table) and not record['results'] and not record['decks']
+                and not record.get('drafts') and not record.get('rank') and not record.get('draftRank')
+                and not (solo and solo.game) and not any(owner in k.split(':') for k in [*book.links,*book.pending]))
+
+    def remove(self: 'Profiles', owner: str) -> None:
+        """Delete a captain with its pairing codes, solo game and friendships."""
+        self.pairs={k:v for k,v in self.pairs.items() if v[0]!=owner}
+        solo=self.host.solos.pop(owner,None)
+        if solo and solo.game:
+            solo.call('end',game=solo.game)
+        book=self.host.table.rooms.friends
+        book.links={k:v for k,v in book.links.items() if owner not in k.split(':')}
+        book.pending={k:v for k,v in book.pending.items() if owner not in k.split(':')}
+        self.db.execute('DELETE FROM captains WHERE id=?',(owner,))
+        self.host.checkpoint()
+
+    def captains(self: 'Profiles') -> list[dict]:
+        """Every captain on this Mac, most recently used first."""
+        devices=dict(self.db.execute('SELECT captain,count(*) FROM devices GROUP BY captain').fetchall())
+        listed=[]
+        for owner,body in self.db.execute('SELECT id,data FROM captains').fetchall():
+            record=json.loads(body)
+            used=max([self.seen.get(owner,0),record.get('used',0)]+[r['finished']/1000 for r in record['results']])
+            listed.append(dict(id=owner,name=record['captain']['name'],face=record['captain']['face'],used=used,
+                               devices=devices.get(owner,0),xp=record['captain']['xp'],matches=len(record['results'])))
+        return sorted(listed,key=lambda row:-row['used'])
+
+    def pair(self: 'Profiles', owner: str) -> dict:
+        """A one-use code, valid two minutes, that puts another device on this captain."""
+        self.read(owner)
+        self.pairs={k:v for k,v in self.pairs.items() if v[0]!=owner}
+        code=secrets.token_hex(8).upper()
+        self.pairs[code]=(owner,time.monotonic()+120)
+        return dict(code=code,expires=120)
+
     def settle(self,room,state,stamp):
         result=state['view']['result']
         mode=state['settings'].get('mode','friendly')
@@ -385,6 +431,8 @@ class Profiles:
         proof=device_hash(body.get('device'))
         op=body.get('op')
         owner=self.lookup(proof)
+        if owner:
+            self.seen[owner]=time.time()
         now=time.monotonic()
         self.pairs={k:v for k,v in self.pairs.items() if v[1]>now}
         with self.db:
@@ -408,14 +456,20 @@ class Profiles:
                 self.db.execute('DELETE FROM devices WHERE captain=?',(owner,))
                 self.db.execute('INSERT INTO devices VALUES(?,?)',(proof,owner))
                 self.pairs={k:v for k,v in self.pairs.items() if v[0]!=owner}
-            if op=='link' and owner:
-                raise ValueError('Device already linked. Refresh this captain.')
-            if op=='link' and not owner:
+            if op=='link':
                 code=str(body.get('code','')).strip().upper()
                 if code not in self.pairs:
                     raise ValueError('Pairing code expired or already used.')
-                owner=self.pairs.pop(code)[0]
-                self.db.execute('INSERT INTO devices VALUES(?,?)',(proof,owner))
+                if owner and self.live(owner):
+                    raise ValueError('Finish your current battle first.')
+                target=self.pairs.pop(code)[0]
+                if owner!=target:
+                    # A linked device may switch captains. The one it leaves goes only if nobody has used it.
+                    self.db.execute('DELETE FROM devices WHERE proof=?',(proof,))
+                    self.db.execute('INSERT INTO devices VALUES(?,?)',(proof,target))
+                    if owner and self.untouched(owner):
+                        self.remove(owner)
+                owner=target
             if not owner:
                 raise ValueError('Link this device to the host first.')
             data=self.read(owner)
@@ -429,23 +483,13 @@ class Profiles:
                 self.db.execute('INSERT OR REPLACE INTO recovery VALUES(?,?)',(hashed,owner))
                 return dict(code=code)
             if op=='pair':
-                self.pairs={k:v for k,v in self.pairs.items() if v[0]!=owner}
-                code=secrets.token_hex(8).upper()
-                self.pairs[code]=(owner,now+120)
-                return dict(code=code,expires=120)
+                return self.pair(owner)
             if op in ('revoke','delete'):
                 self.pairs={k:v for k,v in self.pairs.items() if v[0]!=owner}
                 if op=='delete':
                     if self.live(owner) or body.get('confirm')!=owner:
                         raise ValueError('Leave the table and confirm deletion first.')
-                    solo=self.host.solos.pop(owner,None)
-                    if solo and solo.game:
-                        solo.call('end',game=solo.game)
-                    book=self.host.table.rooms.friends
-                    book.links={k:v for k,v in book.links.items() if owner not in k.split(':')}
-                    book.pending={k:v for k,v in book.pending.items() if owner not in k.split(':')}
-                    self.db.execute('DELETE FROM captains WHERE id=?',(owner,))
-                    self.host.checkpoint()
+                    self.remove(owner)
                     return dict(deleted=True)
                 self.db.execute('DELETE FROM devices WHERE captain=? AND proof!=?',(owner,proof))
                 self.db.execute('DELETE FROM recovery WHERE captain=?',(owner,))

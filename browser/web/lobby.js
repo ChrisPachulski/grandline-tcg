@@ -91,7 +91,8 @@ const lobby=(()=>{
     }
     const deviceKey='grandline.friends.device.v1';
     let device,refresh,pending=false,last='';
-    try{device=localStorage.getItem(deviceKey);}catch{}
+    // A linked device uses its captain's key, so friendships stay with the captain.
+    try{device=harbor.device||localStorage.getItem(deviceKey);}catch{}
     const status=$('#socialStatus');
     const button=(id,action,text,disabled=false)=>'<button type="button" data-peer="'+id+'" data-social="'+action+'" '+
       (disabled?'disabled':'')+'>'+text+'</button>';

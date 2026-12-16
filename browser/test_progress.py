@@ -1,4 +1,4 @@
-"""Progress kept on the Mac: whole-library import, the captains' store, open games and the desktop server."""
+"""Progress kept on the Mac: whole-library import, captains, reconnect codes, open games and the desktop server."""
 
 ###############
 # Imports and constants
@@ -269,6 +269,29 @@ def test_imported_result_is_never_paid_twice() -> None:
         assert (after['captain']['xp'], len(after['results'])) == (before['captain']['xp']+150, len(before['results'])+1)
 
 
+def test_reconnect_code_moves_devices_and_removes_only_untouched_leftovers() -> None:
+    """A code puts a fresh device or a linked one on an old captain; only an unused captain it leaves is removed."""
+    with stores() as (_, opened):
+        store = opened()
+        _, reply = enable(store)
+        owner = reply['owner']
+        assert [c['name'] for c in store.profiles.captains()] == ['Reef']
+        fresh = secrets.token_hex(32)
+        assert profile(store, 'link', fresh, code=store.profiles.pair(owner)['code'])['owner'] == owner
+        automatic, _ = enable(store, {})
+        assert captains(store) == 2
+        moved = profile(store, 'link', automatic, code=store.profiles.pair(owner)['code'])
+        assert (moved['owner'], moved['devices']) == (owner, 3)
+        assert captains(store) == 1, 'the untouched captain it left is gone'
+        played, kept = enable(store, dict(captain=dict(name='Tide', face='ST01-001', xp=100, packs=2, owned={})))
+        profile(store, 'link', played, code=store.profiles.pair(owner)['code'])
+        assert captains(store) == 2, 'a captain with progress stays and is listed on the Mac'
+        assert 'Tide' in [c['name'] for c in store.profiles.captains()]
+        assert refused(lambda: profile(store, 'link', played, code='0'*16), 'expired')
+        assert store.profiles.read(owner)['captain']['xp'] == 350
+        assert store.profiles.read(kept['owner'])['captain']['xp'] == 100
+
+
 def test_changed_card_data_with_an_open_game_keeps_captains() -> None:
     """An open game that no longer replays is set aside whole; captains, results and friends stay."""
     with stores() as (folder, opened):
@@ -296,6 +319,34 @@ def test_changed_card_data_with_an_open_game_keeps_captains() -> None:
         assert json.loads((folder/'host'/store.unfinished['file']).read_text()) == state
         assert link in store.table.rooms.friends.links
         assert solo(store, device)['ask']['kind'] == 'mulligan'
+
+
+def test_solo_json_unfinished_moves_and_finished_stays() -> None:
+    """An unfinished solo.json moves to the captain and is renamed; a finished one stays and pays nothing."""
+    with stores() as (folder, opened):
+        store = opened()
+        save = folder/'solo.json'
+        old = gui.Table(store.table.process, save)
+        s = play(old, **dict(op='state'))
+        s = play(old, **dict(op='new', token=s['token'], decision=s['ask']['decision'], seed=5))
+        s = play(old, **dict(op='move', token=s['token'], decision=s['ask']['decision'], choice=0))
+        device, reply = enable(store)
+        assert store.adopt_solo(reply['owner'], save)
+        assert not save.exists() and (folder/'solo.json.moved').exists()
+        resumed = solo(store, device)
+        assert (resumed['token'], gui.Table.fingerprint(resumed)) == (s['token'], gui.Table.fingerprint(s))
+        assert store.solo_summary(reply['owner'])['token'] == s['token']
+        s = play(old, **dict(op='new', token=s['token'], decision=s['ask']['decision'], mode='guided'))
+        while not s['view']['result']:
+            waiting = s['ask']['kind'] == 'waiting'
+            s = play(old, **dict(op='advance' if waiting else 'move', token=s['token'], decision=s['ask']['decision'],
+                                **({} if waiting else dict(choice=s['ask']['choices'][0]['n']))))
+        finished = save.read_bytes()
+        _, second = enable(store, {})
+        assert not store.adopt_solo(second['owner'], save)
+        assert save.read_bytes() == finished
+        assert store.profiles.read(second['owner'])['captain']['xp'] == 0
+        assert store.solo_summary(second['owner']) is None
 
 
 def test_one_app_copy_a_day_only_when_changed_keeping_fourteen() -> None:
@@ -327,6 +378,30 @@ def test_one_app_copy_a_day_only_when_changed_keeping_fourteen() -> None:
 ###############
 # Desktop server cases
 ###############
+
+
+def test_port_change_keeps_the_mac_captain() -> None:
+    """The Mac window's key outlives its port: a busy port moves the window, not its captain."""
+    with contextlib.ExitStack() as stack:
+        home = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+        app, url = launch(stack, home)
+        catalog = call(url, '/catalog')
+        assert (catalog['privateHost'], catalog['autoLink'], catalog['temporaryProfile']) == (True, True, False)
+        assert 'windowKey' not in catalog
+        device = secrets.token_hex(32)
+        owner = call(url, '/profile', dict(op='enable', device=device, library={}))['owner']
+        assert oct((home/STATE/'host/window.key').stat().st_mode & 0o777) == '0o600'
+        assert stop(app) == 0
+        port = int(url.rsplit(':', 1)[1])
+        busy = stack.enter_context(contextlib.closing(socket.socket()))
+        busy.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        busy.bind(('127.0.0.1', port))
+        busy.listen()
+        _, moved = launch(stack, home, port)
+        assert moved != url
+        catalog = call(moved, '/catalog')
+        assert (catalog['temporaryProfile'], catalog['windowKey']) == (False, device)
+        assert call(moved, '/profile', dict(op='read', device=catalog['windowKey']))['owner'] == owner
 
 
 def test_second_window_stays_temporary() -> None:
@@ -377,6 +452,25 @@ def test_friendship_made_before_the_update_still_works() -> None:
         assert (home/STATE/'friends.json').read_text() == original
 
 
+def test_unfinished_solo_continues_for_the_mac_window() -> None:
+    """The first link from the Mac window takes over an unfinished solo.json and renames it."""
+    with contextlib.ExitStack() as stack:
+        home = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+        (home/STATE).mkdir(parents=True)
+        with tempfile.TemporaryFile() as log, gui.play.open_server(log) as proc:
+            old = gui.Table(proc, home/STATE/'solo.json')
+            s = play(old, **dict(op='state'))
+            s = play(old, **dict(op='new', token=s['token'], decision=s['ask']['decision'], seed=6))
+            s = play(old, **dict(op='move', token=s['token'], decision=s['ask']['decision'], choice=0))
+            proc.stdin.close()
+        _, url = launch(stack, home)
+        device = secrets.token_hex(32)
+        assert call(url, '/profile', dict(op='enable', device=device, library={}))['solo']['token'] == s['token']
+        assert not (home/STATE/'solo.json').exists() and (home/STATE/'solo.json.moved').exists()
+        resumed = call(url, '/table', dict(op='state', profileDevice=device))
+        assert (resumed['token'], gui.Table.fingerprint(resumed)) == (s['token'], gui.Table.fingerprint(s))
+
+
 ###############
 # Discovery (python3 -m unittest discover -s browser)
 ###############
@@ -384,9 +478,12 @@ def test_friendship_made_before_the_update_still_works() -> None:
 CASES = (test_whole_library_is_kept, test_retry_after_a_lost_reply_adds_nothing,
          test_invalid_library_stores_nothing, test_new_captain_has_the_starter_cards,
          test_guided_match_never_counts_toward_a_claim, test_imported_result_is_never_paid_twice,
+         test_reconnect_code_moves_devices_and_removes_only_untouched_leftovers,
          test_changed_card_data_with_an_open_game_keeps_captains,
-         test_one_app_copy_a_day_only_when_changed_keeping_fourteen, test_second_window_stays_temporary,
-         test_unreadable_database_is_left_untouched, test_friendship_made_before_the_update_still_works)
+         test_solo_json_unfinished_moves_and_finished_stays,
+         test_one_app_copy_a_day_only_when_changed_keeping_fourteen, test_port_change_keeps_the_mac_captain,
+         test_second_window_stays_temporary, test_unreadable_database_is_left_untouched,
+         test_friendship_made_before_the_update_still_works, test_unfinished_solo_continues_for_the_mac_window)
 
 
 def load_tests(loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: str | None) -> unittest.TestSuite:

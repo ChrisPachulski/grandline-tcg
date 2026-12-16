@@ -349,6 +349,9 @@ class Handler(BaseHTTPRequestHandler):
             # Switching pages can cancel an in-flight thumbnail or poll.
             self.close_connection=True
 
+    def linked(self: 'Handler', data: dict, result: dict) -> None:
+        """Called with the table lock held after a successful profile request. The Mac window adds to it."""
+
     def do_GET(self):
         if self.headers.get('Host')!=self.server.authority:
             return self.send_error(403)
@@ -408,6 +411,8 @@ class Handler(BaseHTTPRequestHandler):
                 with self.server.table.lock:
                     if host:
                         result=host.request(self.path,data)
+                        if self.path=='/profile':
+                            self.linked(data,result)
                     else:
                         result = self.server.table.rooms.update(data)
             else:
