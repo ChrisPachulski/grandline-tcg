@@ -156,7 +156,7 @@ const lobby=(()=>{
       sync('request',input.value);input.value='';
     };
     root.onclick=e=>{
-      const target=e.target.closest('[data-social]');
+      const target=/** @type {HTMLElement|null} */(/** @type {Element} */(e.target).closest('[data-social]'));
       if(!target||pending)return;
       if(target.dataset.social==='remove'&&target.textContent==='Remove'&&!confirm('Remove this friend from both lists?'))return;
       sync(target.dataset.social,target.dataset.peer);

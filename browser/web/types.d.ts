@@ -450,12 +450,13 @@ declare namespace Wire {
 }
 
 // Objects the scripts publish on window: crew (crew.js), hub (menus.js), motion (motion.js) and audioDeck (sound.js).
-// Their shapes are not written down yet, so calls into them from other files are not checked; the code inside each
-// file is.
-declare var crew: any;
-declare var hub: any;
-declare var motion: any;
-declare var audioDeck: any;
+// Each file also binds its object to a global const, whose type the window property takes.
+interface Window {
+  crew: typeof crew;
+  hub: typeof hub;
+  motion: typeof motion;
+  audioDeck: typeof audioDeck;
+}
 
 // Safari before 14.1 named the Web Audio constructor webkitAudioContext (sound.js falls back to it).
 interface Window { webkitAudioContext?: typeof AudioContext }

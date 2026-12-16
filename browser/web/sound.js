@@ -1,6 +1,6 @@
 'use strict';
 // A browser-local mix. No sound is scheduled until the player opts in.
-window.audioDeck=(()=>{
+const audioDeck=(()=>{
   const defaults={enabled:false,volume:55,music:35,surf:36,effects:72};
   let mix={...defaults},ctx,master,bus={},noise,musicTimer,bar=0;
   try{Object.assign(mix,JSON.parse(localStorage.getItem('grandline.mix')));}catch{}
@@ -41,7 +41,7 @@ window.audioDeck=(()=>{
     bar++;
   }
   function sync(){
-    document.querySelectorAll('[data-mute]').forEach(button=>{
+    /** @type {NodeListOf<HTMLElement>} */(document.querySelectorAll('[data-mute]')).forEach(button=>{
       button.setAttribute('aria-pressed',String(mix.enabled));
       button.title=mix.enabled?'Mute audio':'Enable audio';
       button.setAttribute('aria-label',button.title);
@@ -78,7 +78,7 @@ window.audioDeck=(()=>{
       case 'play':wash('effects',1600,.16,.35);tone(212,.17,.32,.04,77);break;
       case 'strike':wash('effects',780,.36,.58);tone(167,.36,.51,.04,40);break;
       case 'don':tone(659,.3,.16);tone(988,.45,.16,.06);break;
-      case 'pack':case 'victory': [293.66,369.99,440,587.33,880].forEach((f,i)=>tone(f,1,.19,i*.12));break;
+      case 'pack':case 'victory': [293.66,369.99,440,587.33,880].forEach((f,i)=>{tone(f,1,.19,i*.12);});break;
       case 'defeat':tone(293.66,.75,.18);tone(220,1.2,.17,.24);break;
       default:tone(580,.085,.085,0,380);
     }
@@ -110,8 +110,8 @@ window.audioDeck=(()=>{
   document.addEventListener('pointerdown',unlock);
   document.addEventListener('keydown',unlock);
   document.addEventListener('click',e=>{
-    if(e.target.closest('[data-mute]')){mix.enabled=!mix.enabled;save();}
-    if(e.target.closest('button,a')&&!e.target.closest('[data-preview-sound]'))cue('tap');
+    if(/** @type {Element} */(e.target).closest('[data-mute]')){mix.enabled=!mix.enabled;save();}
+    if(/** @type {Element} */(e.target).closest('button,a')&&!/** @type {Element} */(e.target).closest('[data-preview-sound]'))cue('tap');
   },true);
   function events(state){
     if(state.view.result){if(state.earned)cue(state.view.result.winner===state.view.seat?'victory':'defeat');return;}
@@ -123,3 +123,4 @@ window.audioDeck=(()=>{
   }
   return {cue,screen,events,sync,button:()=>'<button data-mute aria-label="'+(mix.enabled?'Mute audio':'Enable audio')+'" aria-pressed="'+mix.enabled+'">'+icon('music')+'</button>'};
 })();
+window.audioDeck=audioDeck;

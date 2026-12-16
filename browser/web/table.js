@@ -396,14 +396,14 @@ function markMove(e) {
   const highlight = e.type==='pointerover' || e.type==='focusin';
   for (const id of button.dataset.refs.split(' ')) {
     if (!id) continue;
-    document.querySelectorAll('main [data-card="'+id+'"]').forEach(c=>c.classList.toggle('preview',highlight));
+    document.querySelectorAll('main [data-card="'+id+'"]').forEach(c=>{c.classList.toggle('preview',highlight);});
   }
 }
 for (const event of ['pointerover','pointerout','focusin','focusout']) {
   document.addEventListener(event,markMove);
 }
 document.addEventListener('click', e=>{
-  const b=e.target.closest('button');
+  const b=/** @type {Element} */(e.target).closest('button');
   if(!b || busy) return;
   const d=b.dataset;
   if (b.id==='composeAnswer')composeAnswer(match.ask);
@@ -424,7 +424,7 @@ function ocean(canvas) {
   // sample at different scales and velocities to separate swell from ripples.
   const size = 256, slopes = new Float32Array(size*size*2);
   let seed = 93;
-  const rand = () => (seed = seed*16807 % 2147483647)/2147483647;
+  const rand = () => { seed = seed*16807 % 2147483647; return seed/2147483647; };
   const wave = Float32Array.from({length:size}, (_,i)=>Math.cos(i*2*Math.PI/size));
   for (let k=0; k<96; k++) {
     const a = rand()*Math.PI, f = 3*Math.pow(7,rand());
@@ -538,7 +538,7 @@ function ocean(canvas) {
   const splash=gl.getUniformLocation(program,'splash');
   gl.uniform3f(splash,0,0,-3);
   document.addEventListener('pointerdown',event=>{
-    if (reduced.matches || dialog.open || !event.target.closest('main')) return;
+    if (reduced.matches || dialog.open || !/** @type {Element} */(event.target).closest('main')) return;
     gl.uniform3f(splash,event.clientX/canvas.clientWidth,1-event.clientY/canvas.clientHeight,elapsed);
   });
   function draw(){

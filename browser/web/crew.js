@@ -1,5 +1,5 @@
 'use strict';
-window.crew=(()=>{
+const crew=(()=>{
   const key='grandline.captain.v1';
   const faces=['ST01-001','ST02-001','OP01-001','EB03-001','OP03-040','EB05-010','OP01-002','OP03-001','OP02-026','EB03-061'];
   const ranks=['Deckhand','Navigator','First mate','Captain','Commodore','Admiral'];
@@ -149,8 +149,8 @@ window.crew=(()=>{
   }
   async function openPack(index){
     if(harbor.profile){
-      const buttons=Array.from(document.querySelectorAll('#packs button'));
-      buttons.forEach(b=>b.disabled=true);
+      const buttons=/** @type {HTMLButtonElement[]} */(Array.from(document.querySelectorAll('#packs button')));
+      buttons.forEach(b=>{b.disabled=true;});
       try{
         const {pull}=await harbor.change('pack',{index});
         if(location.hash==='#packs'){state.last=pull;page('packs');reveal(true);}
@@ -183,3 +183,4 @@ window.crew=(()=>{
   window.addEventListener('storage',e=>{if(e.key===key&&!harbor.profile){state=read();apply();}});
   return {init,badge,packLink,claim,claimed:key=>!!state.claimed?.[key],finish,page,count,identity:()=>({name:state.name,face:state.face}),back:()=>['helm','sail','star'][state.sleeve]};
 })();
+window.crew=crew;
