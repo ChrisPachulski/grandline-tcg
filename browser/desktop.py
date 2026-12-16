@@ -75,7 +75,8 @@ def open_store(table: gui.Table, guard: IO[str]) -> 'tuple[host_store.Store | No
     try:
         fresh = not db.exists() or host_store.verify(db) is None
         store = host_store.Store(HOST, table, guard, strict=False)
-    except (sqlite3.Error, ValueError, OSError) as error:
+    except (sqlite3.Error, ValueError, OSError, RuntimeError, KeyError, TypeError, IndexError, AttributeError) as error:
+        # No saved state may stop the app from starting: the window plays from browser storage instead.
         print('Grandline.app: captains database unavailable:', error, file=sys.stderr, flush=True)
         return None, 'The saved captains could not be read. They are untouched. This window plays from browser storage.'
     if fresh and (STATE/'friends.json').exists():

@@ -420,6 +420,31 @@ declare namespace Wire {
     permanent?: string;
   }
 
+  // POST /profile on a private host or the Mac app (host_profiles.Profiles.request). Shapes as stored.
+  interface ProfileResult {
+    token: string; mode: OpenString; seat: Seat; result: GameResult; turn: number;
+    finished: number;                 // ms since 1970
+    you: CardNumber;
+    opponent: CardNumber | null;      // null for a result moved from a Voyage receipt without its match entry
+    name: string; face: CardNumber | null; before: number; after: number; human: boolean;
+    unlisted?: true;                  // counted in Voyage and bounties, not shown in History
+  }
+  interface ProfileRecord {
+    revision: number; appearance: number;
+    captain: { name: string; face: CardNumber; sky: number; mat: number; sleeve: number; owned: Record<CardNumber, number>;
+      xp: number; packs: number; started: true; awards: Record<string, number>; claimed: Record<string, true>;
+      last?: { name: string; picks: CardNumber[] } };
+    decks: Record<string, { id: string; name: string; deck: DeckSpec; legal: boolean; version: number }>;
+    rank: number; draftRank?: number; swap?: string; results: ProfileResult[];
+    drafts?: Record<string, { edition: string; seed: number; picks: number[]; chosen: CardNumber[]; leader: CardNumber | null;
+      results: Record<string, boolean | null>; version: number }>;
+    used?: number;                    // seconds since 1970, the last change
+  }
+  // POST /desktop/captains and /desktop/reconnect: the Mac window only.
+  interface MacCaptain { id: string; name: string; face: CardNumber; used: number; devices: number; xp: number; matches: number }
+  // POST /desktop/share: the .local address and the number address of the guest listener.
+  interface ShareReply { url: string; fallback: string }
+
   // Any reply from the page's server that failed: a message for people.
   interface ServerError { error: string }
 }

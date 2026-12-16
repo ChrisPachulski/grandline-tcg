@@ -9,11 +9,18 @@ engine with the selected compatible roster. The Mac app opens the bundled browse
 
 The app keeps captains, collections, decks, history, ranks and drafts in one
 database on the Mac (`~/Library/Application Support/dev.grandline.client/host/`),
-so a port change keeps the Mac window's captain. On first use, each browser of
-the app sends its existing library there once and keeps its own copy unchanged.
-A damaged saved part pauses that until you choose to go on without it in
-Captain sync. Settings → Maintenance lists the captains and gives a one-use code
-to put a phone back on one. If a captain from before this version appears
+so a port change keeps the Mac window's captain: the key of the first captain
+linked from the window is kept in `host/window.key` (mode 0600). On first use,
+each browser of the app sends its existing library there once and keeps its own
+copy unchanged. A damaged saved part pauses that until you choose to go on
+without it in Captain sync. At startup the app makes one copy a day in
+`host/backups/` when something changed and keeps the newest 14 of its own copies.
+An open game that no longer replays after an update is kept in
+`host/unfinished-<time>.json` and dropped; captains, friends and results stay.
+Settings → Maintenance lists the captains with **Reconnect a device**, which shows
+a one-use, two-minute code to type in Captain sync on the phone. The Wi-Fi
+share link uses the Mac's `.local` name, with the number address as a fallback;
+a phone linked through the number can choose **Use the permanent address**. If a captain from before this version appears
 missing, preserve both profiles: the [offline WebKit recovery guide](docs/WEBKIT_RECOVERY.md)
 explains how to compare and stage a complete historical profile on a disposable copy.
 

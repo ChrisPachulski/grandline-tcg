@@ -20,8 +20,9 @@ from pathlib import Path
 from typing import Any, cast
 
 if __package__:
-    from . import friends, gui, host_profiles, host_store
+    from . import desktop, friends, gui, host_profiles, host_store
 else:
+    import desktop
     import friends
     import gui
     import host_profiles
@@ -123,6 +124,23 @@ def refused(call: Callable[[], object], reason: str) -> bool:
 def play(table: gui.Table, **command: Any) -> dict:
     """One command to a browser-only solo table."""
     return cast(dict, table.update(command))
+
+
+def rewrite(db_path: Path, change: Callable[[dict], None]) -> dict:
+    """Change the saved snapshot in place, with a matching checksum, and return it."""
+    with contextlib.closing(host_store.connect(db_path)) as db, db:
+        state = json.loads(db.execute('SELECT body FROM snapshot').fetchone()[0])
+        change(state)
+        body = host_store.encode(state)
+        db.execute('UPDATE snapshot SET body=?, proof=?', (body, host_store.digest(body)))
+    return state
+
+
+def open_game(store: host_store.Store, device: str) -> None:
+    """Start a linked solo game and make one move, so the snapshot holds an engine game."""
+    s = solo(store, device)
+    s = solo(store, device, 'new', token=s['token'], decision=s['ask']['decision'], seed=4)
+    solo(store, device, 'move', token=s['token'], decision=s['ask']['decision'], choice=0)
 
 
 def free_port() -> int:
@@ -375,6 +393,45 @@ def test_one_app_copy_a_day_only_when_changed_keeping_fourteen() -> None:
             assert db.execute('SELECT count(*) FROM captains').fetchone()[0] == 21
 
 
+def test_wrong_typed_saved_game_is_set_aside() -> None:
+    """A saved game with a field of the wrong type is set aside like any other that cannot replay."""
+    with stores() as (folder, opened):
+        store = opened()
+        device, reply = enable(store)
+        open_game(store, device)
+        store.close()
+
+        def wrong(state: dict) -> None:
+            next(iter(state['games'].values()))['moves'][0][2] = 12345
+        state = rewrite(folder/'host'/host_store.DB, wrong)
+        store = opened(strict=False)
+        assert profile(store, 'read', device)['profile']['results'] == reply['profile']['results']
+        assert store.solos == {} and store.unfinished
+        assert json.loads((folder/'host'/store.unfinished['file']).read_text()) == state
+
+
+def test_sweep_drops_expired_rooms_and_survives_errors() -> None:
+    """The desktop server drops a room nobody is in without any request, and a failing sweep stops nothing."""
+    with stores() as (_, opened):
+        store = opened()
+        table = store.table
+        found = table.rooms.update(dict(op='find', mode='extra', deck='ST-01'))
+        for player in table.rooms.rooms[found['code']]['players']:
+            player['seen'] -= 10**6
+        with desktop.DesktopServer(('127.0.0.1', 0), desktop.DesktopHandler) as server:
+            server.table, server.sweeps = table, True
+            server.service_actions()
+            assert found['code'] not in table.rooms.rooms
+            assert json.loads(store.db.execute('SELECT body FROM snapshot').fetchone()[0])['rooms'] == {}
+
+            def broken() -> None:
+                raise RuntimeError('sweep failed')
+            store.maintain = broken
+            server.next_sweep = 0
+            server.service_actions()
+            assert server.next_sweep > 0 and not store.failed
+
+
 ###############
 # Desktop server cases
 ###############
@@ -471,6 +528,27 @@ def test_unfinished_solo_continues_for_the_mac_window() -> None:
         assert (resumed['token'], gui.Table.fingerprint(resumed)) == (s['token'], gui.Table.fingerprint(s))
 
 
+def test_unusable_saved_state_never_stops_the_app() -> None:
+    """A snapshot that cannot even be set aside leaves the database as it is and the window still starts and plays."""
+    with contextlib.ExitStack() as stack:
+        home = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+        folder = home/STATE/'host'
+        with tempfile.TemporaryFile() as log, gui.play.open_server(log) as proc:
+            store = host_store.Store(folder, gui.Table(proc, restart=lambda: proc))
+            device, _ = enable(store)
+            open_game(store, device)
+            store.close()
+            proc.stdin.close()
+        rewrite(folder/host_store.DB, lambda state: state.pop('friends'))
+        saved = (folder/host_store.DB).read_bytes()
+        app, url = launch(stack, home)
+        catalog = call(url, '/catalog')
+        assert 'could not be read' in catalog['storageIssue'] and 'privateHost' not in catalog
+        assert call(url, '/table', dict(op='state'))['ask']['kind'] == 'mulligan'
+        assert stop(app) == 0
+        assert (folder/host_store.DB).read_bytes() == saved
+
+
 def test_phones_use_two_names_and_never_reach_mac_only_endpoints() -> None:
     """Phones reach the Mac by its .local name in any case or by its number, nothing else, and never list captains."""
     with contextlib.ExitStack() as stack:
@@ -506,7 +584,8 @@ CASES = (test_whole_library_is_kept, test_retry_after_a_lost_reply_adds_nothing,
          test_one_app_copy_a_day_only_when_changed_keeping_fourteen, test_port_change_keeps_the_mac_captain,
          test_second_window_stays_temporary, test_unreadable_database_is_left_untouched,
          test_friendship_made_before_the_update_still_works, test_unfinished_solo_continues_for_the_mac_window,
-         test_phones_use_two_names_and_never_reach_mac_only_endpoints)
+         test_phones_use_two_names_and_never_reach_mac_only_endpoints, test_wrong_typed_saved_game_is_set_aside,
+         test_sweep_drops_expired_rooms_and_survives_errors, test_unusable_saved_state_never_stops_the_app)
 
 
 def load_tests(loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: str | None) -> unittest.TestSuite:

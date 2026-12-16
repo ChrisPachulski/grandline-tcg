@@ -229,7 +229,7 @@ class Store:
         manager=self.table.rooms
         try:
             self.reopen(state)
-        except (ValueError,RuntimeError,KeyError) as error:
+        except (ValueError,RuntimeError,KeyError,TypeError,IndexError,AttributeError,OSError) as error:
             if self.strict:
                 raise
             # A saved game must never lock out the captains. Keep the raw record and drop only open games.
