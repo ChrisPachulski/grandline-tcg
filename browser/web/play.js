@@ -20,12 +20,12 @@ const selection=(()=>{
   const human=()=>canQueue()&&(mode==='friendly'||!computer);
   function discovery(){
     for(const group of ['play','ranked']){
-      const button=document.querySelector('[data-group="'+group+'"]');
+      const button=/** @type {HTMLElement|null} */(document.querySelector('[data-group="'+group+'"]'));
       const ready=['standard','extra'].some(key=>available?.[key+(group==='ranked'?'_ranked':'')]);
       button?.classList.toggle('hasPlayer',ready);
       if(button)button.title=ready?'A player is waiting in this group':'';
     }
-    document.querySelectorAll('[data-pool]').forEach(el=>{
+    /** @type {NodeListOf<HTMLElement>} */(document.querySelectorAll('[data-pool]')).forEach(el=>{
       const waiting=available?.[el.dataset.pool];
       el.classList.toggle('occupied',!!waiting);
       el.textContent=waiting?'Player ready':waiting===0?'No one waiting':available===false?'Server unavailable':'Checking…';

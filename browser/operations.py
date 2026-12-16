@@ -12,6 +12,7 @@ import sys
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 ROOT=Path(__file__).resolve().parent
 if __package__:
@@ -108,7 +109,7 @@ def check_index():
     """Preview additions and removals. Never overwrite a roster or restart a game."""
     records,digest=roster(ROSTER)
     baseline={s for card in records.values() for entry in card['printings'] for s in entry['series']}
-    result=dict(kind='series-index',corpus_sha256=digest,ok=False,
+    result: dict[str, Any]=dict(kind='series-index',corpus_sha256=digest,ok=False,
                 checked=datetime.now(timezone.utc).isoformat())
     def fetch(suffix):
         req=urllib.request.Request('https://en.onepiece-cardgame.com/cardlist/'+suffix,
@@ -204,8 +205,8 @@ def source_report(digest, path=None):
         keys=('new_cards','removed_cards','card_changes','new_printings','removed_printings',
               'printing_changes','new_series','removed_series')
         if (report.get('kind')!='full' or any(not isinstance(report.get(k),list) for k in keys)
-                or any(type(report.get(k))!=int or report[k]<=0 for k in ('series','printings'))
-                or not isinstance(report.get('errata'),dict) or type(report.get('restrictions_changed'))!=bool):
+                or any(type(report.get(k)) is not int or report[k]<=0 for k in ('series','printings'))
+                or not isinstance(report.get('errata'),dict) or type(report.get('restrictions_changed')) is not bool):
             raise ValueError
         changed=any(report[k] for k in keys) or report['restrictions_changed'] or report['errata']
         reason=(f"{report['series']} sets · {len(report['new_cards'])} new cards · "

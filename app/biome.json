@@ -1,7 +1,12 @@
 {
-  "$schema": "https://biomejs.dev/schemas/2.6.9/schema.json",
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "vcs": {
+    "enabled": false
+  },
   "files": {
-    "includes": ["src/**/*.ts", "bridge/**/*.ts", "tests/**/*.ts", "playwright.config.ts", "vite.config.ts"]
+    "includes": [
+      "browser/web/*.js"
+    ]
   },
   "assist": {
     "enabled": false
@@ -12,23 +17,14 @@
   "linter": {
     "enabled": true,
     "rules": {
-      "style": {
-        "noNonNullAssertion": "error",
-        "useConst": "error",
-        "noParameterAssign": "off",
-        "useTemplate": "off"
+      "preset": "none",
+      "correctness": {
+        "preset": "recommended",
+        "noUnusedVariables": "off"
       },
       "suspicious": {
-        "noExplicitAny": "error",
-        "noAssignInExpressions": "off",
-        "useIterableCallbackReturn": "off"
-      },
-      "correctness": {
-        "noVoidTypeReturn": "error"
-      },
-      "complexity": {
-        "useArrowFunction": "off",
-        "useOptionalChain": "off"
+        "preset": "recommended",
+        "noRedundantUseStrict": "off"
       }
     }
   }

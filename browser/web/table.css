@@ -1,18 +1,25 @@
-:root{color-scheme:dark;--ink:#071725;--gold:#f3cc86;--frost:#eff4ed;--muted:#adc4d0;--line:#94bfce38;--mint:#69e5c9;--head:Georgia,serif}
+/* The one token set. Every screen draws from these; DESIGN.md lists what each is for. */
+:root{color-scheme:dark;
+ --ink:#071725;--gold:#f3cc86;--frost:#eff4ed;--muted:#adc4d0;--line:#94bfce38;--mint:#69e5c9;--warn:#ff9392;
+ --head:Georgia,serif;--body:system-ui,sans-serif;--mono:monospace;
+ --control:#102c40;--control-hover:#1e465c;--control-edge:#7595aa70;--field:#051e30ef;--selected:#234658;--radius:7px;
+ --gold-face:linear-gradient(#ffde9b,#e8b564);--gold-hover:#ffe3a7;--gold-ink:#281908;--gold-edge:#ffe2ad;--gold-shadow:0 3px 0 #875727,0 6px 18px #0004;
+ --panel:#071d2de8;--panel-edge:#99c0c84d;--panel-radius:14px;--panel-shadow:0 10px 25px #00142944;
+ --mast:#061623eb;--mast-edge:#b8c2c74a}
 *{box-sizing:border-box}
-body{margin:0;background:var(--ink);color:var(--frost);font:15px/1.45 system-ui,sans-serif}
+body{margin:0;background:var(--ink);color:var(--frost);font:15px/1.45 var(--body)}
 #ocean{position:fixed;inset:0;z-index:-2;width:100%;height:100%;pointer-events:none}
 body:before{content:"";position:fixed;inset:0;z-index:-1;background:linear-gradient(#05192938,transparent 45%,#04142189),radial-gradient(ellipse at 50% 35%,#072337a8,transparent 62%),url(chart.svg) center/cover}
 body:has(.table):before{background-color:#051c3099;background-blend-mode:multiply}
 #log{display:none}
 .defs{position:absolute;width:0;height:0}
-button,input,select{font:inherit;color:inherit;background:#102c40;border:1px solid #7595aa70;border-radius:7px;padding:11px 17px}
+button,input,select{font:inherit;color:inherit;background:var(--control);border:1px solid var(--control-edge);border-radius:var(--radius);padding:11px 17px}
 button{display:inline-flex;gap:9px;justify-content:center;align-items:center;font-weight:600;cursor:pointer;transition:background .15s,transform .16s,border-color .15s}
-button:hover{background:#1e465c;border-color:#bbdce2}
+button:hover{background:var(--control-hover);border-color:#bbdce2}
 button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
 button:active{transform:translateY(1px)}
-.gold{color:#281908;background:linear-gradient(#ffde9b,#e8b564);border-color:#ffe2ad;box-shadow:0 3px 0 #875727,0 6px 18px #0004}
-.gold:hover{background:#ffe3a7;border-color:#fff6db}
+.gold{color:var(--gold-ink);background:var(--gold-face);border-color:var(--gold-edge);box-shadow:var(--gold-shadow)}
+.gold:hover{background:var(--gold-hover);border-color:#fff6db}
 svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round}
 header,.brand,nav,.duel,.openingActions,.captain,.divide,.pips{display:flex;align-items:center}
 header{height:74px;background:#061624ed;box-shadow:0 3px 18px #0002;border-bottom:1px solid #c4a77560;justify-content:space-between;padding:0 3vw}
@@ -61,7 +68,7 @@ h1:after{transform:rotate(180deg)}
 .stats span,.stats button{display:flex;justify-content:space-between}
 .stats button{padding:2px 0;background:none;border:none;font-weight:400;border-bottom:1px dashed var(--line);border-radius:0}
 .stats button:hover{color:var(--gold)}
-.life{color:#ff9392;font-weight:700}
+.life{color:var(--warn);font-weight:700}
 .board{display:grid;grid-template-columns:repeat(7, minmax(0,1fr));gap:.7vw;justify-items:center;align-items:center}
 .board>*{width:min(100%,14.4vh);aspect-ratio:737/1000}
 .slot{background:#031a2b47;border:1px dashed #b5dbed47;border-radius:7px;display:grid;place-items:center;color:#a5c0cb;font-size:12px}

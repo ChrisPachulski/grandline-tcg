@@ -164,7 +164,7 @@ def random_legal_deck(proc: subprocess.Popen, ids: Iterator[int], cards: list[di
 
 
 def fuzz_protocol(proc: subprocess.Popen, ids: Iterator[int]) -> int:
-    """Send malformed JSON, wrong types, unknown ops, stale decisions, and unauthorized requests; assert clean errors."""
+    """Send malformed JSON, wrong types, unknown ops, stale decisions, and refused requests; assert clean errors."""
     assert proc.stdin is not None and proc.stdout is not None
     raw_bad = ["{broken json", "[]", "42", '"hello"', "null"]
     for bad in raw_bad:
@@ -178,7 +178,7 @@ def fuzz_protocol(proc: subprocess.Popen, ids: Iterator[int]) -> int:
         ({"op": "start", "seed": "not-an-int"}, "bad_request"),
         ({"op": "view", "game": "missing", "seat": 1}, "no_game"),
         ({"op": "cards", "numbers": ["NO-SUCH"]}, "bad_request"),
-        ({"op": "sit", "deck": "ST-01"}, "not_allowed"),
+        ({"op": "open_table", "port": 0}, "unknown_op"),
     ]
     for req, want in cases:
         rep = call(proc, ids, str(req["op"]), **{k: v for k, v in req.items() if k != "op"})

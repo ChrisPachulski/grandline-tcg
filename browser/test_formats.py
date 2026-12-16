@@ -7,11 +7,19 @@ import unittest
 from datetime import datetime,timezone
 from pathlib import Path
 from collections import Counter
+from typing import Any
 
 if __package__:
     from . import gui, formats, play, operations
 else:
     import gui, formats, play, operations
+
+
+def settle(table,state):
+    """Advance the computer one decision at a time until the player decides."""
+    while state['ask']['kind']=='waiting' and not state['view']['result']:
+        state=table.update(dict(op='advance',token=state['token'],decision=state['ask']['decision']))
+    return state
 
 
 class Formats(unittest.TestCase):
@@ -47,19 +55,20 @@ class Formats(unittest.TestCase):
         for i in range(58):
             self.assertEqual(s['ask']['lesson'],i+1)
             self.assertEqual(len(s['ask']['choices']),1)
-            s=self.table.update(dict(op='move',token=s['token'],decision=s['ask']['decision'],choice=s['ask']['choices'][0]['n']))
+            s=settle(self.table,self.table.update(dict(op='move',token=s['token'],decision=s['ask']['decision'],
+                                                       choice=s['ask']['choices'][0]['n'])))
         self.assertEqual(s['view']['result']['winner'],1)
 
     def test_pod_and_draft_limits(self):
         for edition in formats.EVENTS:
-            data=dict(edition=edition,seed=111,picks=[])
+            data: dict[str, Any]=dict(edition=edition,seed=111,picks=[])
             for i in range(72):
                 state=formats.draft(self.table,data)
                 self.assertEqual(len(state['pack']),12-i%12)
                 self.assertEqual(len(state['pool']),i)
                 data['picks'].append(0)
             state=formats.draft(self.table,data)
-            available=lambda lead:[n for n in state['pool'] if set(self.table.library[n]['colors'])&set(self.table.library[lead]['colors'])]
+            available=lambda lead,state=state:[n for n in state['pool'] if set(self.table.library[n]['colors'])&set(self.table.library[lead]['colors'])]
             leader=max(state['leaders'],key=lambda n:len(available(n)))
             data.update(leader=leader,chosen=available(leader)[:30],opponent=0)
             start=self.start(mode='draft',draft=data)

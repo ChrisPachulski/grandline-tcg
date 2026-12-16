@@ -2,6 +2,7 @@
 import json
 import random
 from collections import Counter
+from typing import Any, Literal, overload
 if __package__:
     from . import roster_store
 else:
@@ -17,7 +18,7 @@ MODES = ('bot','guided','standard','extra','standard_ranked','extra_ranked','dra
 EVENTS = ('OP-01','OP-04')
 
 
-def verdict(table, spec, mode='extra'):
+def verdict(table: Any, spec: Any, mode: str = 'extra') -> dict[str, Any]:
     """Use engine composition and Leader checks with the newer dated restriction list."""
     if mode not in MODES:
         raise ValueError('Choose a supported format.')
@@ -38,7 +39,7 @@ def verdict(table, spec, mode='extra'):
     return dict(result, legal=not problems, problems=problems)
 
 
-def library(table):
+def library(table: Any) -> dict[str, Any]:
     decks=[]
     for d in RULES['decks']:
         spec=table.deck_spec(d['id'] if d['id'] in ('ST-01','ST-02') else d)
@@ -48,7 +49,13 @@ def library(table):
     return dict(decks=decks,season=SEASON['id'],asOf=RULES['asOf'],pairs=RULES['pairs'])
 
 
-def draft(table, data, launch=False):
+@overload
+def draft(table: Any, data: Any, launch: Literal[False] = False) -> dict[str, Any]: ...
+@overload
+def draft(table: Any, data: Any, launch: Literal[True]) -> tuple[dict[str, Any], dict[str, Any]]: ...
+@overload
+def draft(table: Any, data: Any, launch: bool) -> Any: ...
+def draft(table: Any, data: Any, launch: bool = False) -> dict[str, Any] | tuple[dict[str, Any], dict[str, Any]]:
     """Replay picks from the seed so the server can verify every drafted copy."""
     if not isinstance(data,dict):
         raise ValueError('Missing draft.')
@@ -93,7 +100,7 @@ def draft(table, data, launch=False):
     def deck(leader,numbers):
         return dict(leader=leader,cards=[[n,q] for n,q in Counter(numbers).items()])
     bot=crews[opponent+1]
-    captain=max([captains[opponent],*leaders],key=lambda l:sum(fits(n,l) for n in bot))
+    captain=max([captains[opponent],*leaders],key=lambda lead:sum(fits(n,lead) for n in bot))
     candidates=[n for n in bot if fits(n,captain)]
     while len(candidates)<30:
         candidates.append(rng.choice([n for n in pool if fits(n,captain)]))

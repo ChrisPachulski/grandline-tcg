@@ -257,6 +257,33 @@ class Host(unittest.TestCase):
         self.assertEqual(social(tablet)['seat'],before)
         self.assertNotEqual(social(b)['seat']['key'],before['key'])
 
+    def test_linked_solo_keeps_each_computer_step(self):
+        device=self.register('Tide')
+        def play(op='state',**data):
+            return self.call('/table',dict(profileDevice=device,op=op,**data))
+        s=play()
+        s=play('new',token=s['token'],decision=s['ask']['decision'],first='ai',seed=21,level='fast')
+        for _ in range(400):
+            if s['ask']['kind']!='waiting':
+                end=next((c for c in s['ask']['choices'] if c['do']=='end_turn'),s['ask']['choices'][0])
+                s=play('move',token=s['token'],decision=s['ask']['decision'],choice=end['n'])
+                continue
+            s=play('advance',token=s['token'],decision=s['ask']['decision'])
+            if s['ask']['kind']=='waiting' and s['view']['active_seat']==2 and s['view']['turn']>=3:
+                break
+        self.assertEqual((s['ask']['kind'],s['view']['active_seat']),('waiting',2))
+        self.reject('/table',op='advance',profileDevice=device,token=s['token'],decision=s['ask']['decision']-1)
+        self.halt()
+        self.start()
+        recovered=play()
+        self.assertEqual((recovered['view'],recovered['ask']),(s['view'],s['ask']))
+        while recovered['ask']['kind']=='waiting':
+            before=recovered['view']['decision']
+            recovered=play('advance',token=recovered['token'],decision=recovered['ask']['decision'])
+            self.assertEqual(recovered['view']['decision'],before+1)
+        self.assertEqual(recovered['view']['active_seat'],1)
+        self.reject('/table',op='advance',profileDevice=device,token=recovered['token'],decision=recovered['ask']['decision'])
+
     def test_shared_solo_and_draft_are_isolated_by_captain(self):
         a=self.register('Dawn')
         b=self.register('Ocean')
@@ -268,7 +295,10 @@ class Host(unittest.TestCase):
         other=play(b)
         self.assertNotEqual(initial['token'],other['token'])
         def change(device,s,op,**params):
-            return play(device,op,token=s['token'],decision=s['ask']['decision'],**params)
+            s=play(device,op,token=s['token'],decision=s['ask']['decision'],**params)
+            while s['ask']['kind']=='waiting' and not s['view']['result']:
+                s=play(device,'advance',token=s['token'],decision=s['ask']['decision'])
+            return s
         s=change(a,initial,'new',mode='guided')
         for _ in range(20):
             s=change(a,s,'move',choice=s['ask']['choices'][0]['n'])

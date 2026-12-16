@@ -43,9 +43,20 @@ const localRecords=(()=>{
     if(localStorage.getItem(key)!==previous)throw Error('Save changed in another window');
     localStorage.setItem(key,next);
   }
-  return {read,write};
+  // A key that will not parse, or one whose damaged copy was set aside, is damaged until the player decides.
+  function inspect(key){
+    let raw;
+    try{raw=localStorage.getItem(key);}catch{return {damaged:true};}
+    const aside=Object.keys(localStorage).some(k=>k.startsWith(key+'.unreadable.'));
+    if(raw===null)return {damaged:aside,value:undefined};
+    try{return {damaged:aside,value:decode(key,raw)};}catch{return {damaged:true};}
+  }
+  const broken=key=>{
+    try{const raw=localStorage.getItem(key);if(raw!==null)decode(key,raw);return false;}catch{return true;}
+  };
+  return {read,write,inspect,broken};
 })();
-let match, busy = false;
+let match, busy = false, idle = Promise.resolve();
 const info = c => match.cards[c.number] || (c.number==='DON' ? {name:'DON!!',category:'DON!!'} : null);
 const image = c => '<img draggable="false" src="/art/'+c.number+'" alt="'+esc(info(c).name)+'">';
 const title = c => esc(info(c).name);
@@ -57,17 +68,28 @@ function lookup(id) {
     ask.source, ask.target].find(c => c?.id === id && c.number);
 }
 
+// The computer's turn arrives one decision at a time, so each of its actions is drawn on the board it happened on.
+const computerTurn = () => match?.ask.kind==='waiting' && !match.view.result && !match.players &&
+  (!window.hub || location.hash==='#table');
+
 async function update(data, origin) {
   if(location.hash==='#duel' && data.op==='move') return lobby.move(data.answer??data.choice);
+  // A new match waits for a computer step still in flight instead of being dropped.
+  if (busy && data.op==='new') await idle;
   if (busy) return;
   busy = true;
-  dialog.close();
+  let release;
+  idle = new Promise(resolve=>{release=resolve;});
+  const advance = data.op==='advance';
+  // An inspected card stays open while the computer plays.
+  if(!advance) dialog.close();
   const notice = $('#notice');
   const previous=match;
   const positions=window.motion?.snapshot();
-  const pending=setTimeout(()=>{notice.hidden=false;},420);
-  notice.textContent = data.op === 'move' ? 'Resolving moves…' : 'Dealing cards…';
+  const pending=advance?0:setTimeout(()=>{notice.hidden=false;},420);
+  if(!advance) notice.textContent = data.op === 'move' ? 'Resolving moves…' : 'Dealing cards…';
   $('#game').inert = $('nav').inert = true;
+  let next=false;
   try {
     const response = await fetch('/table', {method:'POST', headers:{'Content-Type':'application/json'},
       body:JSON.stringify({...data, profileDevice:harbor.device,token:match?.token, decision:match?.ask.decision})});
@@ -82,7 +104,7 @@ async function update(data, origin) {
     }
     clearTimeout(pending);
     notice.hidden=true;
-    if (previous && data.op==='move') await window.motion?.combat(result.events || []);
+    if (previous && (data.op==='move' || advance)) await window.motion?.combat(result.events || []);
     if(harbor.device&&result.view.result)await harbor.refresh();
     match = result;
     window.hub?.record(match);
@@ -93,6 +115,7 @@ async function update(data, origin) {
     notice.hidden = !result.saveWarning;
     if(result.saveWarning)notice.textContent=result.saveWarning==='incompatible'
       ?'The saved game could not be replayed. A backup was kept.':'Could not save this turn. Keep this window open.';
+    next=computerTurn();
   } catch (error) {
     notice.hidden=false;
     notice.innerHTML = esc(error.message)+' <button id="reload">Refresh table</button>';
@@ -101,7 +124,13 @@ async function update(data, origin) {
     clearTimeout(pending);
     busy = false;
     $('#game').inert = $('nav').inert = false;
+    release();
   }
+  if(!next) return;
+  // Leaving the table, or another command replacing this state, ends this loop. Reopening the table restarts it.
+  const shown=match;
+  await window.motion?.pause(380);
+  if(match===shown && !busy && computerTurn()) return update({op:'advance'});
 }
 
 function playerLabel(you){
@@ -255,6 +284,12 @@ function composeAnswer(ask){
   paint();
 }
 
+// The computer's most recent action, in the words of the battle log.
+function latest(){
+  const line=!match.players&&match.history.at(-1);
+  return line?esc(line):playerLabel(false)+' is choosing…';
+}
+
 function actions() {
   const {ask,view} = match;
   if (view.result) {
@@ -262,7 +297,7 @@ function actions() {
     return '<h2>'+(r.draw?'Draw':r.winner===view.seat?'Victory':'Defeat')+'</h2><p>Turn '+view.turn+' · '+
       esc(r.reason.replaceAll('_',' '))+'</p>'+(match.earned?'<a class="earned" href="#packs">+'+match.earned+' XP · 1 pack →</a>':'')+voyage.receipt()+(match.players?'<a class="roomReturn" href="#lobby">'+(match.settings.mode?'Play again':'Back to friends')+'</a>':match.settings.mode==='draft'?'':'<button class="gold" id="rematch">Play again</button>');
   }
-  if(ask.kind==='waiting') return '<h2>Waiting</h2><p>'+playerLabel(false)+' is choosing…</p>';
+  if(ask.kind==='waiting') return '<h2>Waiting</h2><p role="status">'+latest()+'</p>';
   const source = ask.source?.number && info(ask.source) ? card(ask.source,'source') : '';
   let detail = esc(ask.text);
   if(ask.kind==='main') detail='<span class="extra">Drag to play, attack or attach DON!!</span>';
@@ -320,7 +355,7 @@ function render() {
   $('#status').textContent = setup ? 'Match setup' : 'Turn '+view.turn+'  /  '+(prompts[ask.kind] || 'Game over');
   const waiting=ask.kind==='waiting' && !view.turn;
   $('#log').hidden=setup||waiting;
-  $('#game').innerHTML = waiting?'<section class="opening waiting"><div class="duel">'+portrait('you')+'<i>VS</i>'+portrait('opponent')+'</div><div class="intro"><h1>Waiting for '+playerLabel(false)+'</h1><p>Your table is connected.</p></div></section>':setup ? opening() :
+  $('#game').innerHTML = waiting?'<section class="opening waiting"><div class="duel">'+portrait('you')+'<i>VS</i>'+portrait('opponent')+'</div><div class="intro"><h1>Waiting for '+playerLabel(false)+'</h1><p>'+(match.players?'Your table is connected.':latest())+'</p></div></section>':setup ? opening() :
     '<div class="table"><div class="mat">'+side('opponent')+'<div class="divide"><span>'+
     (view.result?'Match complete':battleText())+'</span></div>'+side('you')+
     '<section class="hand"><button class="scrollHand back" aria-label="Previous cards" hidden>‹</button>'+
@@ -361,14 +396,14 @@ function markMove(e) {
   const highlight = e.type==='pointerover' || e.type==='focusin';
   for (const id of button.dataset.refs.split(' ')) {
     if (!id) continue;
-    document.querySelectorAll('main [data-card="'+id+'"]').forEach(c=>c.classList.toggle('preview',highlight));
+    document.querySelectorAll('main [data-card="'+id+'"]').forEach(c=>{c.classList.toggle('preview',highlight);});
   }
 }
 for (const event of ['pointerover','pointerout','focusin','focusout']) {
   document.addEventListener(event,markMove);
 }
 document.addEventListener('click', e=>{
-  const b=e.target.closest('button');
+  const b=/** @type {Element} */(e.target).closest('button');
   if(!b || busy) return;
   const d=b.dataset;
   if (b.id==='composeAnswer')composeAnswer(match.ask);
@@ -389,7 +424,7 @@ function ocean(canvas) {
   // sample at different scales and velocities to separate swell from ripples.
   const size = 256, slopes = new Float32Array(size*size*2);
   let seed = 93;
-  const rand = () => (seed = seed*16807 % 2147483647)/2147483647;
+  const rand = () => { seed = seed*16807 % 2147483647; return seed/2147483647; };
   const wave = Float32Array.from({length:size}, (_,i)=>Math.cos(i*2*Math.PI/size));
   for (let k=0; k<96; k++) {
     const a = rand()*Math.PI, f = 3*Math.pow(7,rand());
@@ -503,7 +538,7 @@ function ocean(canvas) {
   const splash=gl.getUniformLocation(program,'splash');
   gl.uniform3f(splash,0,0,-3);
   document.addEventListener('pointerdown',event=>{
-    if (reduced.matches || dialog.open || !event.target.closest('main')) return;
+    if (reduced.matches || dialog.open || !/** @type {Element} */(event.target).closest('main')) return;
     gl.uniform3f(splash,event.clientX/canvas.clientWidth,1-event.clientY/canvas.clientHeight,elapsed);
   });
   function draw(){

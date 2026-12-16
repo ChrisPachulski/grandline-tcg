@@ -35,9 +35,41 @@ KEYS = {
 }
 
 
+# solo.json formats browser/gui.py writes. Schema 2 records the computer's turn decision by decision, so a save can
+# stop in the middle of that turn; schema 1 always ended on the player's turn.
+SAVE_SCHEMAS = (1, 2)
+SAVE_TOKEN_LENGTH = 24  # secrets.token_hex(12), as Table.restore requires
+
+
 def require(ok, reason):
     if not ok:
         raise ValueError(reason)
+
+
+def known_save(checkpoint: object) -> bool:
+    """True for a solo save in a schema this tool knows, with the fields that schema always holds."""
+    if not isinstance(checkpoint, dict) or checkpoint.get("schema") not in SAVE_SCHEMAS:
+        return False
+    if not isinstance(checkpoint.get("token"), str):
+        return False
+    if checkpoint["schema"] == 1:
+        return True
+    turns = checkpoint.get("ai_turns")
+    return (
+        len(checkpoint["token"]) == SAVE_TOKEN_LENGTH
+        and isinstance(checkpoint.get("settings"), dict)
+        and isinstance(checkpoint.get("moves"), list)
+        and isinstance(turns, dict)
+        and all(isinstance(turn, list) for turn in turns.values())
+        and isinstance(checkpoint.get("fingerprint"), str)
+    )
+
+
+def save_finished(checkpoint: dict, history: bytes | None) -> bool:
+    """True when the preferred profile's match history holds the save's match with a result."""
+    return bool(history) and any(
+        m.get("token") == checkpoint["token"] and m["result"] for m in json.loads(history.decode("utf-16le"))
+    )
 
 
 def inventory(root):
@@ -295,13 +327,7 @@ def stage(root, out, source, expect, replace):
         checkpoint = json.loads(saves[0].read_bytes(), object_pairs_hook=unique_object)
         history = dict(records(root / paths[PREFERRED])).get("grandline.matches")
         require(
-            isinstance(checkpoint, dict)
-            and checkpoint.get("schema") == 1
-            and isinstance(checkpoint.get("token"), str)
-            and history
-            and any(
-                m.get("token") == checkpoint["token"] and m["result"] for m in json.loads(history.decode("utf-16le"))
-            ),
+            known_save(checkpoint) and save_finished(checkpoint, history),
             "Unresolved shared solo checkpoint. Finish or recover it on a copy first",
         )
     out.mkdir(mode=0o700)

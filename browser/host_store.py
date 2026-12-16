@@ -11,6 +11,7 @@ import tempfile
 import shutil
 import zlib
 from pathlib import Path
+from typing import Any
 
 if __package__:
     from . import roster_store
@@ -106,6 +107,26 @@ def read_snapshot(db):
     return state
 
 
+def verify(path: Path) -> dict | None:
+    """Read an existing database without writing to it. Raises sqlite3.Error or ValueError when it cannot be used."""
+    with contextlib.closing(connect(path,True)) as db:
+        if db.execute('PRAGMA quick_check').fetchone()!=('ok',):
+            raise ValueError('The database failed its integrity check.')
+        if db.execute("SELECT 1 FROM sqlite_master WHERE name='snapshot'").fetchone():
+            return read_snapshot(db)
+        return None
+
+
+def content(path: Path) -> str:
+    """Digest of what players would miss: captains, devices, results and open games, not timestamps."""
+    with contextlib.closing(connect(path,True)) as db:
+        state=read_snapshot(db) or {}
+        tables=[db.execute(f'SELECT * FROM {name} ORDER BY 1').fetchall()
+                for name in ('captains','devices','results','receipts','recovery')]
+    kept={k:state.get(k) for k in ('version','games','solos','friends')}
+    return digest(encode([kept,sorted(state.get('rooms',{})),tables]))
+
+
 def inspect(db):
     state=read_snapshot(db)
     return dict(schema=SCHEMA,draining=bool(db.execute('SELECT drain FROM control').fetchone()[0]),
@@ -134,13 +155,16 @@ def copy_database(source, destination):
 
 
 class Store:
-    def __init__(self,folder,table,guard=None):
+    def __init__(self,folder,table,guard=None,strict: bool = True) -> None:
         if __package__:
             from . import formats,host_profiles
         else:
             import formats,host_profiles
+        borrowed=guard is not None
         self.guard=guard or lock_directory(folder)
         try:
+            self.strict=strict
+            self.unfinished=None
             self.db=connect(folder/DB)
             self.table=table
             self.solos={}
@@ -175,7 +199,10 @@ class Store:
             catalog=json.loads(self.table.guest_catalog)
             self.table.guest_catalog=encode(dict(catalog,privateHost=True)).encode()
         except Exception:
-            self.close()
+            if hasattr(self,'db'):
+                self.db.close()
+            if not borrowed:
+                self.guard.close()
             raise
 
     def setup(self):
@@ -200,6 +227,30 @@ class Store:
         state=read_snapshot(self.db)
         if not state:
             return
+        manager=self.table.rooms
+        try:
+            self.reopen(state)
+        except (ValueError,RuntimeError,KeyError,TypeError,IndexError,AttributeError,OSError) as error:
+            if self.strict:
+                raise
+            # A saved game must never lock out the captains. Keep the raw record and drop only open games.
+            body=self.db.execute('SELECT body FROM snapshot WHERE id=1').fetchone()[0]
+            target=self.folder/f"unfinished-{time.strftime('%Y%m%d-%H%M%S')}-{time.time_ns()%10**6}.json"
+            fd=os.open(target,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)
+            with os.fdopen(fd,'w',encoding='utf-8') as out:
+                out.write(body)
+                out.flush()
+                os.fsync(out.fileno())
+            manager.rooms.clear()
+            self.solos.clear()
+            self.table.games.clear()
+            manager.friends.links=state['friends']
+            manager.friends.loaded=True
+            self.unfinished=dict(file=target.name,reason=str(error)[:200])
+            self.restored=0
+
+    def reopen(self: 'Store', state: dict) -> None:
+        """Bring back rooms, solo games and friends from a snapshot and replay every open game."""
         now=time.monotonic()
         delta=now-state['clock']-max(0,time.time()-state['saved'])
         manager=self.table.rooms
@@ -223,7 +274,7 @@ class Store:
             for field in SOLO_FIELDS:
                 setattr(solo,field,entry[field])
             solo.cards={n:self.table.library[n] for n in entry['numbers']}
-        if (manager.rooms or self.solos) and state['version']!=self.version:
+        if self.strict and (manager.rooms or self.solos) and state['version']!=self.version:
             raise ValueError('Roster, season or engine has changed. Restart with the previous build and drain first.')
         for key in [r['game'] for r in manager.rooms.values()]+[s.game for s in self.solos.values()]:
             if not key:
@@ -279,8 +330,57 @@ class Store:
         self.last_backup=now
         self.backup_issue=False
 
+    def daily_backup(self: 'Store', keep: int = 14) -> Path | None:
+        """At most one app copy a day, and only when something changed. Removes app copies beyond the newest `keep`."""
+        if not self.db.execute('SELECT 1 FROM captains').fetchone():
+            return None
+        folder=self.folder/'backups'
+        made=sorted(folder.glob('app-*.sqlite3'))
+        if made and (time.time()-made[-1].stat().st_mtime<86400 or content(made[-1])==content(self.folder/DB)):
+            return None
+        copy=folder/f'app-{time.time_ns()}.sqlite3'
+        copy_database(self.folder/DB,copy)
+        self.last_backup=time.time()
+        for old in sorted(folder.glob('app-*.sqlite3'))[:-keep]:
+            old.unlink()
+        return copy
+
+    def adopt_solo(self: 'Store', owner: str, path: Path) -> bool:
+        """Replay an unfinished solo.json for this captain. Rename it only after the store holds the game."""
+        if not path.is_file() or (owner in self.solos and self.solos[owner].game):
+            return False
+        solo=self.personal_table(owner)
+        solo.checkpoint=path
+        try:
+            state=solo.restore()
+        except (KeyError,ValueError,TypeError,RuntimeError,OSError,IndexError,AttributeError):
+            state=None
+        finally:
+            solo.checkpoint=None
+        if not state or state['view']['result']:
+            # A finished game already paid its rewards in the browser. It stays where it is.
+            if solo.game:
+                solo.call('end',game=solo.game)
+            del self.solos[owner]
+            return False
+        solo.finished=False
+        solo.summary=dict(token=solo.token,turn=state['view']['turn'],you=state['view']['you']['leader']['number'])
+        with self.db:
+            self.checkpoint()
+        moved=path.with_name(path.name+'.moved')
+        n=1
+        while moved.exists():
+            moved=path.with_name(f'{path.name}.moved.{n}')
+            n+=1
+        path.rename(moved)
+        if self.table.game and self.table.token==solo.token:
+            # The unlinked table must not write this game back to solo.json.
+            self.table.call('end',game=self.table.game)
+            self.table.game=None
+        return True
+
     def status(self):
-        return dict(durable=True,mode='paused' if self.failed else 'draining' if self.draining else 'online',
+        return dict(durable=True,unfinished=self.unfinished,mode='paused' if self.failed else 'draining' if self.draining else 'online',
                     solos=sum(bool(s.game) and not s.finished for s in self.solos.values()),
                     uptime=int(time.time()-self.started),restored=self.restored,checkpoints=self.writes,
                     active=sum(bool(r['game']) and not r.get('complete') for r in self.table.rooms.rooms.values()),
@@ -302,7 +402,7 @@ class Store:
         game=self.solos.get(owner)
         return game.summary if game and not game.finished else None
 
-    def solo(self,data):
+    def solo(self: 'Store', data: dict[str, Any]) -> dict[str, Any]:
         owner=data.get('_captain')
         if not owner:
             raise ValueError('A linked captain is required.')
@@ -362,7 +462,7 @@ class Store:
         if inserted:
             self.profiles.settle(personal or self.table.rooms.rooms[reply['code']],state,stamp)
 
-    def request(self,path,body):
+    def request(self: 'Store', path: str, body: dict[str, Any]) -> dict[str, Any]:
         if self.failed:
             raise OSError('Host paused')
         started=time.monotonic()
@@ -378,7 +478,7 @@ class Store:
         finally:
             self.last_ms=round((time.monotonic()-started)*1000,2)
 
-    def _request(self,path,body):
+    def _request(self: 'Store', path: str, body: dict[str, Any]) -> dict[str, Any]:
         if path=='/profile':
             return self.profiles.request(body)
         if path=='/table':

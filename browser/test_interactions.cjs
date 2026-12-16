@@ -19,12 +19,20 @@ async function run(){
     page.on('pageerror',e=>errors.push(e.message));
     let moves=0;
     page.on('request',r=>{if(r.url()===url+'table' && r.postDataJSON().op==='move') moves++});
+    // The computer answers one decision per request. Keep the events of every reply until the turn comes back.
     async function table(action){
-      const [response]=await Promise.all([page.waitForResponse(r=>r.url()===url+'table' && r.request().postDataJSON().op!=='check'),action()]);
+      const events=[];
+      const settled=async r=>{
+        if(r.url()!==url+'table' || r.request().postDataJSON().op==='check') return false;
+        const body=await r.json().catch(()=>({}));
+        events.push(...(body.events||[]));
+        return body.ask?.kind!=='waiting';
+      };
+      const [response]=await Promise.all([page.waitForResponse(settled),action()]);
       const state=await response.json();
       assert(response.ok(),state.error);
       await page.waitForSelector('main:not([inert])');
-      return state;
+      return {...state,events};
     }
     const click=selector=>page.locator(selector).first().click();
     const choice=action=>table(()=>click('main [data-action="'+action+'"]'));

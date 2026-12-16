@@ -77,7 +77,10 @@ async function run(){
     }
     await phone.goto(url+'#health');await phone.waitForSelector('.hostStats');await shot(phone,'service');
     const command=async(p,op,selector)=>{
-      const [res]=await Promise.all([p.waitForResponse(r=>r.url()===url+'table'&&r.request().postDataJSON().op===op),
+      // The computer answers one decision per request: wait for the reply that hands the turn back.
+      const settled=async r=>r.url()===url+'table'&&(r.request().postDataJSON().op===op||op!=='draft'&&r.request().postDataJSON().op==='advance')&&
+        (await r.json().catch(()=>({}))).ask?.kind!=='waiting';
+      const [res]=await Promise.all([p.waitForResponse(settled),
         p.locator(selector).first().click()]);
       const state=await res.json();assert(res.ok(),state.error);
       if(op!=='draft')await p.waitForSelector('#game:not([inert])');return state;

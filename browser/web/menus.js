@@ -23,7 +23,7 @@ $('#help').onclick=()=>{
   const select=i=>{
     const [,art,heading,text]=guides[i];
     $('#lesson').innerHTML='<img src="/thumb/'+art+'" alt=""><section><h3>'+heading+'</h3><p>'+text+'</p></section>';
-    document.querySelectorAll('[data-guide]').forEach(b=>b.setAttribute('aria-pressed',Number(b.dataset.guide)===i));
+    /** @type {NodeListOf<HTMLElement>} */(document.querySelectorAll('[data-guide]')).forEach(b=>{b.setAttribute('aria-pressed',String(Number(b.dataset.guide)===i));});
   };
   $('.guideTabs').onclick=e=>{if(e.target.dataset.guide) select(+e.target.dataset.guide);};
   select(0);
@@ -52,7 +52,7 @@ $('#preferences').onclick=()=>{
 };
 
 // Outside the table the browser only needs the public catalog and local data.
-window.hub = (() => {
+const hub = (() => {
   const app=$('#app');
   const screens={home:'Main menu',decks:'My decks',collection:'Card collection',history:'Match history',
     play:'Play',events:'Draft',voyage:'Voyage',health:'Maintenance',audio:'Audio',duel:'Multiplayer table',profile:'Captain profile',style:'Customize',packs:'Packs',lobby:'Multiplayer',friends:'Play a friend',settings:'Settings',guide:'How to play',table:'Table'};
@@ -166,10 +166,15 @@ window.hub = (() => {
     if(catalog.desktop){
       if(catalog.temporaryProfile&&!temporaryWarningShown){
         temporaryWarningShown=true;
-        show('<h2 id="title">Temporary profile</h2><p>The usual Grandline port is busy. Your main profile is separate. This window cannot resume or save solo matches.</p><p>Return to the original window or quit and reopen Grandline when the port is free.</p>');
+        show('<h2 id="title">Temporary profile</h2><p>Another Grandline window holds your saved captains. This window cannot resume or save solo matches.</p><p>Return to the original window or quit it and reopen Grandline.</p>');
+      }else if((catalog.storageIssue||catalog.unfinished)&&!temporaryWarningShown){
+        temporaryWarningShown=true;
+        show(catalog.storageIssue?'<h2 id="title">Saved captains unavailable</h2><p>'+esc(catalog.storageIssue)+'</p>':
+          '<h2 id="title">An open game was set aside</h2><p>After the update, an unfinished game could not be replayed. Captains, friends and results are safe. '+
+          'Its record is kept in '+esc(catalog.unfinished.file)+' in the Grandline folder.</p>');
       }
       // A covered WKWebView can pause animation frames indefinitely.
-      const menu=document.querySelector('.destinations');
+      const menu=/** @type {HTMLElement|null} */(document.querySelector('.destinations'));
       if(menu?.offsetWidth && menu.querySelector('[data-solo]') && menu.querySelector('a[href="#lobby"]'))
         fetch('/desktop/ready',{method:'POST',headers:{'Content-Type':'application/json'}}).catch(()=>{});
     }
@@ -340,7 +345,7 @@ window.hub = (() => {
       if(id==='events')return draftRun.render(catalog);
       app.innerHTML=mast()+'<main id="pageBody"></main>';
       if(['profile','style','packs'].includes(id)) return crew.page(id);
-      if(id==='voyage')return voyage.page(catalog);
+      if(id==='voyage')return voyage.page();
       if(id==='health')return maintenance.page(catalog);
       if(id==='audio')return audioDeck.screen();
       if(id==='lobby'||id==='friends')return lobby.open(catalog);
@@ -390,3 +395,4 @@ window.hub = (() => {
   }
   return {init,start,record,defaults,refreshDecks:()=>{if(route==='decks') deckPage();}};
 })();
+window.hub=hub;

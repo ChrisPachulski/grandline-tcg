@@ -25,7 +25,10 @@ async function run(){
       await page.screenshot({path:path.join(__dirname,'../docs/'+file+'.jpg'),quality:91});
     };
     const change=async selector=>{
-      const [res]=await Promise.all([page.waitForResponse(r=>r.url()===url+'table'&&r.request().postDataJSON().op==='move'),click(selector)]);
+      // The computer answers one decision per request: wait for the reply that hands the turn back.
+      const settled=async r=>r.url()===url+'table'&&['move','advance'].includes(r.request().postDataJSON().op)&&
+        (await r.json().catch(()=>({}))).ask?.kind!=='waiting';
+      const [res]=await Promise.all([page.waitForResponse(settled),click(selector)]);
       const result=await res.json();
       await page.waitForSelector('main:not([inert])');
       return result;

@@ -20,7 +20,11 @@ class Restart(unittest.TestCase):
         return gui.Table(proc,self.save)
 
     def change(self,table,state,op='move',**args):
-        return table.update(dict(op=op,token=state['token'],decision=state['ask']['decision'],**args))
+        """One player command, then the computer's decisions one advance at a time."""
+        state=table.update(dict(op=op,token=state['token'],decision=state['ask']['decision'],**args))
+        while state['ask']['kind']=='waiting' and not state['view']['result']:
+            state=table.update(dict(op='advance',token=state['token'],decision=state['ask']['decision']))
+        return state
 
     def test_new_process_restores_decisions_and_preserves_receipt(self):
         table=self.open()

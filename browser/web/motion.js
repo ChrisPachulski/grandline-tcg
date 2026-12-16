@@ -2,7 +2,7 @@
 
 // Only legal choices ever become drop targets. The engine rechecks the
 // decision number and applies the move before any board state is replaced.
-window.motion = (() => {
+const motion = (() => {
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   const speed=()=>reduced.matches || document.body.dataset.motion==='off' ? 0 :
     document.body.dataset.motion==='quick' ? .5 : 1;
@@ -30,7 +30,7 @@ window.motion = (() => {
   }
   function snapshot() {
     const positions=new Map();
-    for(const node of document.querySelectorAll('.mat [data-card],.fan [data-card]')){
+    for(const node of /** @type {NodeListOf<HTMLElement>} */(document.querySelectorAll('.mat [data-card],.fan [data-card]'))){
       positions.set(+node.dataset.card,rect(node));
     }
     return positions;
@@ -175,7 +175,7 @@ window.motion = (() => {
     if (!previous || !$('.mat')) return;
     let dealt=0;
     const jobs=[];
-    for (const node of document.querySelectorAll('.mat [data-card]')){
+    for (const node of /** @type {NodeListOf<HTMLElement>} */(document.querySelectorAll('.mat [data-card]'))){
       const id=+node.dataset.card, dest=rect(node);
       const start=origin?.play===id?origin.box:positions.get(id);
       if(start){
@@ -214,7 +214,7 @@ window.motion = (() => {
     return legal;
   }
   function reset(){
-    document.querySelectorAll('.aim,.over,.lifted').forEach(n=>n.classList.remove('aim','over','lifted'));
+    document.querySelectorAll('.aim,.over,.lifted').forEach(n=>{n.classList.remove('aim','over','lifted');});
     $('#don')?.setAttribute('aria-pressed','false');
     armed=false;
     selected?.classList.remove('selected');
@@ -246,7 +246,7 @@ window.motion = (() => {
   document.addEventListener('pointerdown',e=>{
     if(busy || !match || !e.isPrimary || e.button!==0 || dialog.open) return;
     swallow=false;
-    const node=e.target.closest('.hand .card,.you .board .card,#don');
+    const node=/** @type {Element} */(e.target).closest('.hand .card,.you .board .card,#don');
     if(!node || selected || (armed && node.id!=='don')) return;
     const legal=targets(node);
     if(legal.size) drag={node,legal,r:rect(node),x:e.clientX,y:e.clientY,pointer:e.pointerId};
@@ -286,7 +286,7 @@ window.motion = (() => {
   document.addEventListener('click',e=>{
     if(swallow && e.detail){swallow=false;e.stopImmediatePropagation();return;}
     if(busy || !match) return;
-    const start=e.target.closest('[data-aim]');
+    const start=/** @type {HTMLElement|null} */(/** @type {Element} */(e.target).closest('[data-aim]'));
     if(start){
       dialog.close();
       selected=element(+start.dataset.aim);
@@ -300,7 +300,7 @@ window.motion = (() => {
     }
     if(dialog.open) return;
     if(selected){
-      const action=targets(selected).get(e.target.closest('.card'));
+      const action=targets(selected).get(/** @type {Element} */(e.target).closest('.card'));
       reset();
       e.stopImmediatePropagation();
       if(action) update({op:'move',choice:action.n});
@@ -313,10 +313,11 @@ window.motion = (() => {
       don.setAttribute('aria-pressed','true');
       for(const node of targets(don).keys()) node.classList.add('aim');
     } else if(armed){
-      const move=don && targets(don).get(e.target.closest('.card'));
+      const move=don && targets(don).get(/** @type {Element} */(e.target).closest('.card'));
       reset();
       if(move){e.stopImmediatePropagation();update({op:'move',choice:move.n});}
     }
   },true);
-  return {snapshot,combat,settle};
+  return {snapshot,combat,settle,pause:delay};
 })();
+window.motion=motion;

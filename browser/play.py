@@ -13,7 +13,7 @@ import subprocess
 import sys
 import tempfile
 from collections.abc import Iterator
-from pathlib import Path
+from typing import Any
 
 if __package__:
     from . import roster_store
@@ -135,7 +135,7 @@ def table_text(view: dict, cards: dict[str, dict]) -> str:
                      + side_text(view["you"], cards, "You"))
 
 
-def choice_text(c: dict, names: dict[int, str], cards: dict[str, dict], ask: dict) -> str:
+def choice_text(c: dict, names: dict[Any, str], cards: dict[str, dict], ask: dict) -> str:
     """One numbered choice in words."""
     do, of = c["do"], (lambda key: names.get(c.get(key), f"#{c.get(key)}"))
     options = {o["id"]: f"#{o['id']} {name(cards, o['number'])}" for o in ask.get("options", []) + ask.get("cards", [])}
@@ -174,7 +174,7 @@ def choice_text(c: dict, names: dict[int, str], cards: dict[str, dict], ask: dic
     return f"Modes {c['modes']}" if do == "pick_modes" else json.dumps(c)
 
 
-def event_text(e: dict, names: dict[int, str], cards: dict[str, dict]) -> str | None:
+def event_text(e: dict, names: dict[Any, str], cards: dict[str, dict]) -> str | None:
     """One event as a line, or None for a quiet one."""
     k, who = e["kind"], f"seat {e.get('seat')}"
     card = e.get("card")
@@ -209,7 +209,7 @@ def event_text(e: dict, names: dict[int, str], cards: dict[str, dict]) -> str | 
     return f"{k.replace('_', ' ')}: " + ", ".join(f"{a}={b}" for a, b in e.items() if a not in ("kind", "seq"))
 
 
-def inspect_card(query: str, cards: dict, visible: dict) -> str:
+def inspect_card(query: str, cards: dict[str, dict[str, Any]], visible: dict) -> str:
     key = query.strip().removeprefix("#").casefold()
     number = next((n for i, n in visible.items() if str(i) == key), None)
     if not number:

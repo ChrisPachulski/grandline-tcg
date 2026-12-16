@@ -14,10 +14,8 @@ import json
 import os
 import random
 import re
-import socket
 import sys
 import tempfile
-import threading
 import time
 import traceback
 from collections import Counter
@@ -53,13 +51,7 @@ CARD_FIELDS = ("name", "category", "colors", "cost", "power", "counter", "life",
                "trigger", "keywords", "rarity", "set")
 ERROR_CODES = ("bad_json", "bad_request", "unknown_op", "no_game", "game_over", "not_your_decision",
                "stale_decision", "bad_choice", "illegal_choice", "illegal_deck", "not_ai_seat", "truth_not_allowed",
-               "not_allowed", "internal")
-TABLE_PORT = 47474                                                            # where a host's table listens by default
-GUEST_SEAT = 2                                                                # the host plays seat 1, the guest seat 2
-GUEST_OPS = ("hello", "card_list", "cards", "decks", "check_deck", "table", "sit", "leave", "view", "decision",
-             "act", "try", "events")                                          # all a guest's connection may ask
-SEAT_OPS = ("view", "decision", "act", "try", "events")                       # requests that name a game and a seat
-NAME_LENGTH = 40                                                              # characters kept of a player's name
+               "internal")
 DECK_SIZE = 50                                                                # CR 5-1-2
 COPY_LIMIT = 4                                                                # CR 5-1-2-3
 DECK_CATEGORIES = ("character", "event", "stage")                             # CR 5-1-2-1
@@ -545,183 +537,13 @@ def check_deck(req: dict) -> dict:
 
 
 ###############
-# A table on the network: the host's engine, one guest connection held to its own seat
+# The server: the games one process holds
 ###############
 
 
 def new_server() -> dict:
-    """An engine server with no games, no table and nobody attached."""
-    return {"games": {}, "next": 0, "lock": threading.RLock(), "sinks": [], "table": None}
-
-
-def sink_for(write: Callable[[str], None], role: str, close: Callable[[], None] | None = None) -> dict:
-    """A connection that can be told things: its role ("host" or "guest") and a line sender safe across threads."""
-    lock = threading.Lock()
-
-    def send(obj: dict) -> None:
-        with lock, contextlib.suppress(OSError, ValueError):  # a connection that went away is found by its reader
-            write(json.dumps(obj, separators=(",", ":")) + "\n")
-    return {"role": role, "send": send, "open": True, "close": close}
-
-
-def own_addresses() -> list[str]:
-    """This machine's name and its addresses on its networks, the likeliest first (no packet is sent)."""
-    probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    with contextlib.closing(probe), contextlib.suppress(OSError):
-        probe.connect(("10.255.255.255", 1))
-        first = [probe.getsockname()[0]]
-    with contextlib.suppress(OSError):
-        named = [a[4][0] for a in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)]
-    found = locals().get("first", []) + locals().get("named", [])
-    return list(dict.fromkeys([a for a in found if not a.startswith("127.")] + [socket.gethostname()]))
-
-
-def table_view(server: dict) -> dict:
-    """The table as either player may see it: who sits there and which game is being played."""
-    t = server["table"]
-    if t is None:
-        return {"open": False}
-    guest = t["guest"] and {"name": t["guest"]["name"], "leader": t["guest"]["leader"],
-                            "connected": t["guest"]["connected"]}
-    return {"open": True, "port": t["port"], "addresses": t["addresses"], "game": t["game"],
-            "host": {"name": t["name"], "leader": t["leader"]}, "guest": guest}
-
-
-def tell(server: dict, note: dict, skip: dict | None = None) -> None:
-    """Send a notification to every open connection but skip; only the seated guest hears of the table's game."""
-    t = server["table"]
-    seated = t["guest"]["who"] if t is not None and t["guest"] is not None else None
-    for s in list(server["sinks"]):
-        mine = s["role"] == "host" or "game" not in note or (t is not None and note["game"] == t["game"] and s is seated)
-        if s is not skip and s["open"] and mine:
-            s["send"](note)
-
-
-def guard(server: dict, req: dict, who: dict | None) -> None:
-    """Refuse what a guest's connection may not ask: a host's request, another game, another seat, or unseated play."""
-    if who is None or who["role"] != "guest":
-        return
-    op, t = req.get("op"), server["table"]
-    if op not in GUEST_OPS:
-        fail("not_allowed", f"a guest may not ask {op!r}")
-    seated = t is not None and t["guest"] is not None and t["guest"]["who"] is who
-    if op in SEAT_OPS and (not seated or req.get("game") != t["game"] or req.get("seat") != GUEST_SEAT):
-        fail("not_allowed", f"a guest plays seat {GUEST_SEAT} of the table's game and no other")
-
-
-def named(req: dict, fallback: str) -> str:
-    """A player's name as the table shows it."""
-    return (str(req.get("name") or "").strip() or fallback)[:NAME_LENGTH]
-
-
-def legal_deck(spec: object) -> str:
-    """The Leader of a deck that may be played (illegal_deck with every reason otherwise)."""
-    cards, leader = deck_of(spec)
-    problems = deck_problems(leader, cards)
-    if problems or leader is None:
-        fail("illegal_deck", " ".join(p["message"] for p in problems) or "Choose a Leader.")
-    return leader
-
-
-def close_table(server: dict) -> dict:
-    """Close the table: stop listening, tell the guest, drop its connection and the table's game."""
-    t, server["table"] = server["table"], None
-    if t is None:
-        return {"open": False}
-    server["games"].pop(t["game"], None)
-    with contextlib.suppress(OSError):
-        t["listener"].close()
-    tell(server, {"notify": "table", "table": {"open": False}})
-    for s in [s for s in server["sinks"] if s["role"] == "guest" and s["close"]]:
-        s["close"]()
-    return {"open": False}
-
-
-def serve_guest(server: dict, conn: socket.socket) -> None:
-    """Answer one guest connection until it ends, then tell the host the guest is gone."""
-    def hang_up() -> None:
-        with contextlib.suppress(OSError):
-            conn.shutdown(socket.SHUT_RDWR)
-    who = sink_for(lambda text: conn.sendall(text.encode("utf-8")), "guest", hang_up)
-    with server["lock"]:
-        server["sinks"].append(who)
-    with contextlib.suppress(OSError, UnicodeDecodeError), conn, conn.makefile("r", encoding="utf-8") as lines:
-        for line in lines:
-            if line.strip():
-                answer(server, line, who)
-    with server["lock"]:
-        who["open"] = False
-        server["sinks"].remove(who)
-        t = server["table"]
-        if t is not None and t["guest"] is not None and t["guest"]["who"] is who:
-            t["guest"]["connected"] = False
-            tell(server, {"notify": "table", "table": table_view(server)})
-
-
-def accept_guests(server: dict, listener: socket.socket) -> None:
-    """Give each connection to the table its own thread until the table closes."""
-    with contextlib.suppress(OSError):  # accept fails once the listener is closed
-        while True:
-            conn, _ = listener.accept()
-            threading.Thread(target=serve_guest, args=(server, conn), daemon=True).start()
-
-
-def open_table(server: dict, req: dict) -> dict:
-    """Open a table for one guest: check the host's deck, listen on the port (any free one when it is taken)."""
-    close_table(server)
-    deck = req.get("deck", "ST-01")
-    leader = legal_deck(deck)
-    port = req.get("port", TABLE_PORT)
-    if not isinstance(port, int) or not 0 <= port < 65536:
-        fail("bad_request", "port is a number from 0 to 65535 (0: any free port)")
-    where = "127.0.0.1" if req.get("local") else ""  # local: this machine only (the self-check and tests)
-    try:
-        listener = socket.create_server((where, port))
-    except OSError:
-        listener = socket.create_server((where, 0))
-    server["table"] = {"listener": listener, "port": listener.getsockname()[1], "addresses": own_addresses(),
-                       "name": named(req, "Host"), "deck": deck, "leader": leader, "guest": None, "game": None}
-    threading.Thread(target=accept_guests, args=(server, listener), daemon=True).start()
-    return table_view(server)
-
-
-def sit_down(server: dict, req: dict, who: dict | None) -> dict:
-    """Seat a guest's connection at the table with its deck; a guest who comes back keeps the game in progress."""
-    t = server["table"]
-    if t is None or who is None or who["role"] != "guest":
-        fail("not_allowed", "only a connection to an open table can sit at it")
-    old = t["guest"]
-    if old is not None and old["connected"] and old["who"] is not who:
-        fail("not_allowed", "the table already has a guest")
-    playing = old is not None and t["game"] in server["games"]
-    deck = old["deck"] if playing else req.get("deck")
-    t["guest"] = {"name": named(req, "Guest"), "deck": deck, "leader": old["leader"] if playing else legal_deck(deck),
-                  "connected": True, "who": who}
-    tell(server, {"notify": "table", "table": table_view(server)}, skip=who)
-    return {**table_view(server), "seat": GUEST_SEAT}
-
-
-def leave_table(server: dict, who: dict | None) -> dict:
-    """A guest leaves its seat (the game in progress, if any, stays for it to come back to)."""
-    t = server["table"]
-    if t is not None and t["guest"] is not None and t["guest"]["who"] is who:
-        t["guest"] = {**t["guest"], "connected": False} if t["game"] in server["games"] else None
-        tell(server, {"notify": "table", "table": table_view(server)}, skip=who)
-    return table_view(server)
-
-
-def start_table(server: dict, req: dict) -> dict:
-    """Start (or start again) the table's game: host seat 1, guest seat 2, both decks checked, a rolled seat chooses."""
-    t = server["table"]
-    if t is None or t["guest"] is None or not t["guest"]["connected"]:
-        fail("bad_request", "the table has no guest yet")
-    server["games"].pop(t["game"], None)
-    began = start(server, {"decks": [t["deck"], t["guest"]["deck"]], "seats": ["human", "human"], "check_decks": True,
-                           "first": req.get("first"), **({"seed": req["seed"]} if "seed" in req else {})})
-    t["game"] = began["game"]
-    tell(server, {"notify": "started", "game": began["game"], "seat": GUEST_SEAT, "table": table_view(server)},
-         skip=next((s for s in server["sinks"] if s["role"] == "host"), None))
-    return {**began, "seat": 1, "table": table_view(server)}
+    """An engine server with no games."""
+    return {"games": {}, "next": 0}
 
 
 def seat_of(req: dict) -> int:
@@ -894,14 +716,9 @@ def truth(g: dict) -> dict:
     return {"seats": out}
 
 
-def dispatch(server: dict, req: dict, who: dict | None = None) -> dict:
-    """The result of one request from connection who (ValueError(code, message) for a protocol error)."""
-    guard(server, req, who)
+def dispatch(server: dict, req: dict) -> dict:
+    """The result of one request (ValueError(code, message) for a protocol error)."""
     op = req.get("op")
-    if op in ("open_table", "close_table", "start_table", "table", "sit", "leave"):
-        return {"open_table": lambda: open_table(server, req), "close_table": lambda: close_table(server),
-                "start_table": lambda: start_table(server, req), "table": lambda: table_view(server),
-                "sit": lambda: sit_down(server, req, who), "leave": lambda: leave_table(server, who)}[op]()
     if op == "hello":
         return {"protocol": PROTOCOL_VERSION, "engine": "engine2", "cards": len(core.CARDS) - 1,
                 "decks": sorted(core.DECKS), "ai_levels": sorted(AI_LEVELS), "seat_kinds": list(SEAT_KINDS)}
@@ -944,8 +761,8 @@ def dispatch(server: dict, req: dict, who: dict | None = None) -> dict:
     return truth(g)
 
 
-def reply(server: dict, line: str, who: dict | None = None) -> dict:
-    """The reply object for one request line from connection who."""
+def reply(server: dict, line: str) -> dict:
+    """The reply object for one request line."""
     try:
         req = json.loads(line)
     except json.JSONDecodeError as err:
@@ -953,7 +770,7 @@ def reply(server: dict, line: str, who: dict | None = None) -> dict:
     if not isinstance(req, dict):
         return {"id": None, "ok": False, "error": {"code": "bad_request", "message": "a request is a JSON object"}}
     try:
-        return {"id": req.get("id"), "ok": True, "result": dispatch(server, req, who)}
+        return {"id": req.get("id"), "ok": True, "result": dispatch(server, req)}
     except ValueError as err:
         if len(err.args) == 2 and err.args[0] in ERROR_CODES:
             return {"id": req.get("id"), "ok": False, "error": {"code": err.args[0], "message": err.args[1]}}
@@ -970,35 +787,20 @@ def reply(server: dict, line: str, who: dict | None = None) -> dict:
                 "error": {"code": "internal", "message": f"{err!r} at {Path(where.filename).name}:{where.lineno}"}}
 
 
-def answer(server: dict, line: str, who: dict) -> None:
-    """Answer one request on its own connection, after telling the other connections which games it moved."""
-    with server["lock"]:
-        before = {gid: g["seq"] for gid, g in server["games"].items()}
-        out = reply(server, line, who)
-        for gid, g in server["games"].items():
-            if g["seq"] != before.get(gid):
-                tell(server, {"notify": "changed", "game": gid, "seq": g["seq"]}, skip=who)
-        who["send"](out)
-
-
 def write_line(out: TextIO, text: str) -> None:
-    """One line onto a stream, flushed."""
-    out.write(text)
-    out.flush()
+    """One line onto a stream, flushed; a stream that went away is found by the reader closing."""
+    with contextlib.suppress(OSError, ValueError):
+        out.write(text)
+        out.flush()
 
 
 def serve(server: dict, lines: Iterable[str], out: TextIO) -> int:
-    """Answer every non-blank line of the host's connection with one reply line; returns how many were answered."""
-    who = sink_for(lambda text: write_line(out, text), "host")
-    server["sinks"].append(who)
+    """Answer every non-blank line with one reply line; returns how many were answered."""
     count = 0
     for line in lines:
         if line.strip():
-            answer(server, line, who)
+            write_line(out, json.dumps(reply(server, line), separators=(",", ":")) + "\n")
             count += 1
-    with server["lock"]:
-        server["sinks"].remove(who)
-        close_table(server)
     return count
 
 
@@ -1007,22 +809,6 @@ def ask(server: dict, req: dict) -> dict:
     sink = io.StringIO()
     serve(server, [json.dumps(req)], sink)
     return json.loads(sink.getvalue())
-
-
-def asks(server: dict, who: dict, heard: list, req: dict) -> dict:
-    """One request on a connection that collects what it hears, for the network check: its reply."""
-    answer(server, json.dumps(req), who)
-    return next(m for m in reversed(heard) if m.get("id") == req["id"])
-
-
-def wire(conn: socket.socket, lines: Iterable[str], seen: list, req: dict) -> dict:
-    """One request over a guest's socket, for the network check: its reply (what came before it goes to seen)."""
-    conn.sendall((json.dumps(req) + "\n").encode("utf-8"))
-    for heard in map(json.loads, lines):
-        seen.append(heard)
-        if heard.get("id") == req["id"]:
-            return heard
-    return {}
 
 
 def ids_anywhere(node: object) -> set[int]:
@@ -1110,43 +896,9 @@ if os.environ.get("GRANDLINE_SKIP_CHECKS") != "1":
     MODES = [mode_texts("OP06-093#1", 2), mode_texts("ST07-010#1", 2), mode_texts("OP05-096#2", 2), mode_texts(None, 2)]
     assert MODES[0] and MODES[0][0] == "Your opponent trashes 1 card from their hand." and len(MODES[0]) == 2, MODES
     assert MODES[1] and MODES[1][0].startswith("Trash 1 card") and MODES[2] is None and MODES[3] is None, MODES
-    NET, HEARD, SEEN = new_server(), [], []
-    HOST = sink_for(lambda text: HEARD.append(json.loads(text)), "host")
-    NET["sinks"].append(HOST)
-    TABLE = asks(NET, HOST, HEARD, {"id": 40, "op": "open_table", "name": "Host", "deck": "ST-01", "port": 0,
-                                    "local": True})["result"]
-    assert TABLE["open"] and TABLE["guest"] is None and TABLE["port"] > 0 and TABLE["host"]["leader"] == "ST01-001", TABLE
-    GUEST = socket.create_connection(("127.0.0.1", TABLE["port"]), timeout=5)
-    GUEST_LINES = GUEST.makefile("r", encoding="utf-8")
-    assert wire(GUEST, GUEST_LINES, SEEN, {"id": 41, "op": "start"})["error"]["code"] == "not_allowed"
-    SAT = wire(GUEST, GUEST_LINES, SEEN, {"id": 42, "op": "sit", "name": "Guest", "deck": "ST-02"})["result"]
-    assert SAT["seat"] == GUEST_SEAT and SAT["guest"] == {"name": "Guest", "leader": "ST02-001", "connected": True}, SAT
-    assert any(m.get("notify") == "table" and m["table"]["guest"]["name"] == "Guest" for m in HEARD), HEARD
-    with socket.create_connection(("127.0.0.1", TABLE["port"]), timeout=5) as SECOND:
-        assert wire(SECOND, SECOND.makefile("r", encoding="utf-8"), [], {"id": 43, "op": "sit", "deck": "ST-01"}
-                    )["error"]["code"] == "not_allowed", "a second guest sat down"
-    BEGAN = asks(NET, HOST, HEARD, {"id": 44, "op": "start_table", "seed": 7, "first": 1})["result"]
-    NET_GAME = BEGAN["game"]
-    assert wire(GUEST, GUEST_LINES, SEEN, {"id": 45, "op": "decision", "game": NET_GAME, "seat": 1}
-                )["error"]["code"] == "not_allowed"
-    assert [m["notify"] for m in SEEN if "notify" in m] == ["started", "changed"], SEEN
-    assert wire(GUEST, GUEST_LINES, SEEN, {"id": 46, "op": "truth", "game": NET_GAME})["error"]["code"] == "not_allowed"
-    assert asks(NET, HOST, HEARD, {"id": 47, "op": "act", "game": NET_GAME, "seat": 1, "answer": {"do": "keep_hand"}})["ok"]
-    KEPT = wire(GUEST, GUEST_LINES, SEEN, {"id": 48, "op": "act", "game": NET_GAME, "seat": GUEST_SEAT,
-                                           "answer": {"do": "keep_hand"}})
-    assert KEPT["ok"] and any(m.get("notify") == "changed" and m["seq"] == KEPT["result"]["seq"] for m in HEARD), KEPT
-    assert sum(m.get("notify") == "changed" for m in SEEN) == 2, "the guest was not told of the host's move"
-    GUEST_VIEW = wire(GUEST, GUEST_LINES, SEEN, {"id": 49, "op": "view", "game": NET_GAME, "seat": GUEST_SEAT})["result"]
-    assert GUEST_VIEW["seat"] == GUEST_SEAT and GUEST_VIEW["opponent"]["hand"] is None, GUEST_VIEW
-    assert len(GUEST_VIEW["you"]["hand"]) == 5, GUEST_VIEW["you"]
-    assert asks(NET, HOST, HEARD, {"id": 50, "op": "close_table"})["result"] == {"open": False}
-    assert json.loads(GUEST_LINES.readline()) == {"notify": "table", "table": {"open": False}}
-    assert GUEST_LINES.readline() == "" and NET["table"] is None and not NET["games"], "the table did not close"
-    GUEST.close()
     print(f"serve: self-check passed; protocol {PROTOCOL_VERSION}, {HELLO['result']['cards']} cards; seat 1 main "
           f"decision {len(MAIN['choices'])} choices all accepted; {len(EVENTS_1)} events to seat 1 after the mulligans; "
-          f"fast AI game over in {AI_RUN['played']} decisions ({AI_RUN['seconds']} s), result {AI_OVER['result']}; "
-          f"a table on port {TABLE['port']}: one guest held to seat {GUEST_SEAT}, both sides told of each move",
+          f"fast AI game over in {AI_RUN['played']} decisions ({AI_RUN['seconds']} s), result {AI_OVER['result']}",
           file=sys.stderr)
 with contextlib.redirect_stdout(sys.stderr):
     SERVED = serve(new_server(), sys.stdin, REPLY_OUT)

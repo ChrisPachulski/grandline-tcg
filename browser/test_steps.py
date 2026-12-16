@@ -1,0 +1,200 @@
+"""The computer's turn one decision at a time: advance, refusals, saves taken mid-turn and schema 1 saves."""
+
+###############
+# Imports and constants
+###############
+
+import contextlib
+import json
+import subprocess
+import tempfile
+import unittest
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import Any
+
+if __package__:
+    from . import gui
+else:
+    import gui
+
+# Written by the client at commit 37ffd75, which ran each computer turn to its end (schema 1), then compacted.
+# Its random match tokens were fixed to one repeated letter, so a secret scanner does not read them as keys.
+OLD_SAVES = {
+    'ai_first_fast': r'''{"schema":1,"token":"aaaaaaaaaaaaaaaaaaaaaaaa","settings":{"deck":"ST-01","opponent":"ST-02","first":"ai","level":"fast","seed":21,"mode":"bot"},"moves":[0,0,0,0,0,0,0,0,0,0,0,0,1,1,0,0,0,0],"ai_turns":{"0":[{"seat":2,"decision":0,"answer":{"do":"keep_hand"}}],"1":[{"seat":2,"decision":2,"answer":{"do":"end_turn"}}],"6":[{"seat":2,"decision":8,"answer":{"do":"play_card","card":175,"number":"ST02-002","category":"character","cost":3}},{"seat":2,"decision":9,"answer":{"do":"attack","card":209,"target":198}}],"10":[{"seat":2,"decision":14,"answer":{"do":"end_turn"}}],"13":[{"seat":2,"decision":18,"answer":{"do":"no_counter"}}],"14":[{"seat":2,"decision":20,"answer":{"do":"no_counter"}}],"17":[{"seat":2,"decision":24,"answer":{"do":"play_card","card":205,"number":"ST02-010","category":"character","cost":5}},{"seat":2,"decision":25,"answer":{"do":"attack","card":209,"target":166}}],"18":[{"seat":2,"decision":27,"answer":{"do":"attack","card":175,"target":166}},{"seat":2,"decision":28,"answer":{"do":"end_turn"}}]},"fingerprint":"ee04cb8335a178c8b8003814e5d4fd6bc2e71b571b9125edc14c368bc20340a3"}''',
+    'full_search': r'''{"schema":1,"token":"bbbbbbbbbbbbbbbbbbbbbbbb","settings":{"deck":"ST-02","opponent":"ST-01","first":"you","level":"full","seed":33,"mode":"bot"},"moves":[0,0,0,0,4,4,0,0,0,0,0,0,0,5,5,4,0,0],"ai_turns":{"1":[{"seat":2,"decision":1,"answer":{"do":"keep_hand"}}],"3":[{"seat":2,"decision":4,"answer":{"do":"play_card","card":185,"number":"ST01-006","category":"character","cost":1}},{"seat":2,"decision":5,"answer":{"do":"end_turn"}}],"5":[{"seat":2,"decision":8,"answer":{"do":"no_block"}},{"seat":2,"decision":9,"answer":{"do":"no_counter"}}],"6":[{"seat":2,"decision":11,"answer":{"do":"no_block"}},{"seat":2,"decision":12,"answer":{"do":"no_counter"}}],"8":[{"seat":2,"decision":15,"answer":{"do":"play_card","card":210,"number":"ST01-010","category":"character","cost":4}},{"seat":2,"decision":16,"answer":{"do":"attack","card":186,"target":211}}],"12":[{"seat":2,"decision":21,"answer":{"do":"end_turn"}}],"14":[{"seat":2,"decision":24,"answer":{"do":"no_block"}},{"seat":2,"decision":25,"answer":{"do":"counter","card":114,"number":"ST01-002","category":"character","counter":1000,"target":186}},{"seat":2,"decision":26,"answer":{"do":"no_counter"}}],"15":[{"seat":2,"decision":28,"answer":{"do":"no_block"}},{"seat":2,"decision":29,"answer":{"do":"no_counter"}}],"16":[{"seat":2,"decision":31,"answer":{"do":"no_block"}},{"seat":2,"decision":32,"answer":{"do":"no_counter"}}],"18":[{"seat":2,"decision":35,"answer":{"do":"play_card","card":153,"number":"ST01-015","category":"event","cost":4}},{"seat":2,"decision":36,"answer":{"do":"pick_cards","cards":[135]}},{"seat":2,"decision":37,"answer":{"do":"play_card","card":218,"number":"ST01-004","category":"character","cost":2}},{"seat":2,"decision":38,"answer":{"do":"attack","card":186,"target":171}},{"seat":2,"decision":39,"answer":{"do":"attack","card":210,"target":211}},{"seat":2,"decision":40,"answer":{"do":"end_turn"}}]},"fingerprint":"0b5d5cff13f73649b9e2b22a4b1ad97c71c2a1d534e913cca996a93e0d360f6e"}''',
+    'guided': r'''{"schema":1,"token":"cccccccccccccccccccccccc","settings":{"deck":"ST-01","opponent":"ST-02","first":"you","level":"fast","seed":11,"mode":"guided"},"moves":[0,0,1,0,6,7,2,0,0,3,2,4],"ai_turns":{"1":[{"seat":2,"decision":1,"answer":{"do":"keep_hand"}}],"3":[{"seat":2,"decision":4,"answer":{"do":"end_turn"}}],"5":[{"seat":2,"decision":7,"answer":{"do":"no_counter"}}],"6":[{"seat":2,"decision":9,"answer":{"do":"play_card","card":109,"number":"ST02-006","category":"character","cost":4}},{"seat":2,"decision":10,"answer":{"do":"attack","card":175,"target":194}}],"10":[{"seat":2,"decision":15,"answer":{"do":"end_turn"}}],"12":[{"seat":2,"decision":18,"answer":{"do":"no_counter"}}]},"fingerprint":"49a1d4c3aa2a1d481930f209fdbc29d83c12f464ee03c1c65662c5724b99dc18"}''',
+}
+
+
+###############
+# Table helpers
+###############
+
+
+def advance(table: gui.Table, state: dict) -> dict:
+    """One computer decision."""
+    return table.update(dict(op='advance', token=state['token'], decision=state['ask']['decision']))
+
+
+def settle(table: gui.Table, state: dict) -> dict:
+    """Advance the computer one decision at a time until the player decides."""
+    while state['ask']['kind'] == 'waiting' and not state['view']['result']:
+        state = advance(table, state)
+    return state
+
+
+def pick(ask: dict) -> int:
+    """A player who plays and attacks when it can, so computer turns have something to answer."""
+    for kind in ('play_card', 'attack', 'give_don', 'no_block', 'no_counter'):
+        found = [c for c in ask['choices'] if c['do'] == kind]
+        if found:
+            return found[0]['n']
+    return ask['choices'][0]['n']
+
+
+def recorded(table: gui.Table) -> int:
+    """How many computer decisions the table has on record."""
+    return sum(len(turn) for turn in table.ai_turns.values())
+
+
+def begin(table: gui.Table, **settings: object) -> dict:
+    """Start a new match with these settings."""
+    state = table.update(dict(op='state'))
+    return table.update(dict(op='new', token=state['token'], decision=state['ask']['decision'], **settings))
+
+
+def move(table: gui.Table, state: dict) -> dict:
+    """The player's next decision."""
+    return table.update(dict(op='move', token=state['token'], decision=state['ask']['decision'],
+                             choice=pick(state['ask'])))
+
+
+def refused(table: gui.Table, command: dict, reason: str = '') -> bool:
+    """Whether the table refuses this command with a ValueError that mentions the reason."""
+    try:
+        table.update(command)
+    except ValueError as error:
+        return reason in str(error)
+    return False
+
+
+@contextlib.contextmanager
+def tables() -> Iterator[tuple[Path, Callable[[], gui.Table]]]:
+    """A temporary save file and a function that opens a table on it, each on its own engine."""
+    with contextlib.ExitStack() as stack:
+        save = Path(stack.enter_context(tempfile.TemporaryDirectory())) / 'solo.json'
+
+        def launch() -> subprocess.Popen:
+            return stack.enter_context(gui.play.open_server(stack.enter_context(tempfile.TemporaryFile())))
+
+        yield save, lambda: gui.Table(launch(), save, restart=launch)
+
+
+###############
+# Cases
+###############
+
+
+def test_each_advance_makes_one_decision() -> None:
+    """Every advance adds exactly one decision to the game, the record and the save."""
+    with tables() as (save, opened):
+        table = opened()
+        state = begin(table, first='ai', seed=21, level='fast')
+        assert (state['ask']['kind'], state['view']['decision'], recorded(table)) == ('waiting', 0, 0), state['ask']
+        steps = 0
+        while state['view']['turn'] < 5 and not state['view']['result']:
+            if state['ask']['kind'] != 'waiting':
+                state = move(table, state)
+                continue
+            before, count = state['view']['decision'], recorded(table)
+            state = advance(table, state)
+            steps += 1
+            assert (state['view']['decision'], recorded(table)) == (before + 1, count + 1), steps
+            assert json.loads(save.read_text())['schema'] == 2
+        assert steps > 5, steps
+
+
+def test_stale_or_player_advance_is_refused() -> None:
+    """A stale advance, or one on the player's turn, changes neither the table nor its save."""
+    with tables() as (save, opened):
+        table = opened()
+        state = begin(table, first='ai', seed=21, level='fast')
+        valid: dict[str, Any] = dict(op='advance', token=state['token'], decision=state['ask']['decision'])
+        saved = save.read_bytes()
+        for stale in (dict(decision=valid['decision'] + 1), dict(token='0' * 24), dict(decision=None)):
+            assert refused(table, {**valid, **stale}, 'another tab'), stale
+        assert table.fingerprint(table.update(dict(op='state'))) == table.fingerprint(state)
+        assert (recorded(table), save.read_bytes()) == (0, saved)
+        state = advance(table, state)
+        assert refused(table, valid, 'another tab'), 'the same advance twice'
+        state = settle(table, state)
+        assert state['ask']['kind'] != 'waiting'
+        count, saved = recorded(table), save.read_bytes()
+        assert refused(table, dict(valid, decision=state['ask']['decision']), 'your turn')
+        assert table.fingerprint(table.update(dict(op='state'))) == table.fingerprint(state)
+        assert (recorded(table), save.read_bytes()) == (count, saved)
+
+
+def test_save_in_the_middle_of_a_computer_turn() -> None:
+    """A save taken while the computer is deciding reopens there and finishes the turn the same way."""
+    with tables() as (save, opened):
+        table = opened()
+        state = begin(table, first='ai', seed=21, level='fast')
+        for _ in range(600):
+            if state['ask']['kind'] != 'waiting':
+                state = move(table, state)
+                continue
+            state = advance(table, state)
+            if state['ask']['kind'] == 'waiting' and state['view']['active_seat'] == 2 and state['view']['turn'] >= 3:
+                break
+        assert (state['ask']['kind'], state['view']['active_seat']) == ('waiting', 2), 'the computer is deciding'
+        middle, snapshot = state, save.read_bytes()
+        finished = settle(table, state)
+        table.process.stdin.close()
+        table.process.wait(timeout=5)
+        save.write_bytes(snapshot)
+        reopened = opened()
+        restored = reopened.update(dict(op='state'))
+        assert reopened.recovery == 'restored' and 'saveWarning' not in restored, reopened.recovery
+        assert reopened.fingerprint(restored) == table.fingerprint(middle)
+        assert restored['history'] == middle['history']
+        resumed = settle(reopened, restored)
+        assert reopened.fingerprint(resumed) == table.fingerprint(finished)
+        assert resumed['history'] == finished['history']
+        assert reopened.ai_turns == table.ai_turns
+
+
+def test_schema_one_saves_load_and_continue() -> None:
+    """Saves written by the previous client reopen exactly, play on and are saved in the new form."""
+    for name, text in OLD_SAVES.items():
+        with tables() as (save, opened):
+            old = json.loads(text)
+            assert old['schema'] == 1, name
+            save.write_text(text)
+            table = opened()
+            state = table.update(dict(op='state'))
+            assert table.recovery == 'restored' and 'saveWarning' not in state, (name, table.recovery)
+            assert table.fingerprint(state) == old['fingerprint'], name
+            assert (table.moves, table.ai_turns) == (old['moves'], old['ai_turns']), name
+            for _ in range(3):
+                state = settle(table, move(table, state))
+            upgraded = json.loads(save.read_text())
+            assert (upgraded['schema'], upgraded['token']) == (2, old['token']), name
+            assert upgraded['moves'][:len(old['moves'])] == old['moves'], name
+            again = opened()
+            assert again.fingerprint(again.update(dict(op='state'))) == table.fingerprint(state), name
+            assert again.recovery == 'restored', name
+
+
+###############
+# Discovery (python3 -m unittest discover -s browser)
+###############
+
+CASES = (test_each_advance_makes_one_decision, test_stale_or_player_advance_is_refused,
+         test_save_in_the_middle_of_a_computer_turn, test_schema_one_saves_load_and_continue)
+
+
+def load_tests(loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: str | None) -> unittest.TestSuite:
+    """The cases above, for unittest discovery."""
+    return unittest.TestSuite(map(unittest.FunctionTestCase, CASES))

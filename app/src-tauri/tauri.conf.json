@@ -1,13 +1,10 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Grandline",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "identifier": "dev.grandline.client",
   "build": {
-    "frontendDist": "../dist",
-    "devUrl": "http://localhost:1420",
-    "beforeDevCommand": "npm run dev",
-    "beforeBuildCommand": "npm run build"
+    "frontendDist": "../shell"
   },
   "app": {
     "windows": [
@@ -20,7 +17,7 @@
         "minHeight": 600,
         "resizable": true,
         "center": true,
-        "backgroundColor": "#1c2430",
+        "backgroundColor": "#071725",
         "backgroundThrottling": "disabled",
         "acceptFirstMouse": true
       }
@@ -32,7 +29,6 @@
   "bundle": {
     "active": true,
     "resources": {
-      "../public/": "app/public/",
       "../../browser/web/": "browser/web/",
       "../../browser/illustrations.py": "browser/illustrations.py",
       "../../browser/friends.py": "browser/friends.py",
