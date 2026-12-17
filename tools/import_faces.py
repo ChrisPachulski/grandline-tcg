@@ -1,6 +1,6 @@
 """Card faces for the client: each card's face as assets/cards/<number>.jpg and a 300-wide thumbnail as
 assets/cards/thumbs/<number>.jpg, taken from the art library the way its own card build chooses a face (a print
-scan, a clean scan, a reviewed cleaned face, a kept face, else the stamped official image). The library's folder is
+scan, a clean scan, a reviewed cleaned face, a kept face, else a face rebuilt here, else the stamped official image). The library's folder is
 named in tools/faces_source.txt (or GRANDLINE_ART). A face is remade only when its chosen source changed.
 """
 
@@ -21,14 +21,15 @@ ROOT = Path(__file__).resolve().parent.parent
 CARD_FILE = ROOT / "engine" / "data" / "corpus" / "cards.json"
 OUT = ROOT / "assets" / "cards"
 THUMBS = OUT / "thumbs"
-MADE_FROM = OUT / "sources.json"                                      # number -> the source each face was made from
+REPAIRED = OUT / "repaired"                                          # kind "repaired": stamped faces rebuilt here
+MADE_FROM = OUT / "sources.json"                                     # number -> the source each face was made from
 SOURCE_NOTE = Path(__file__).resolve().parent / "faces_source.txt"   # one line: the art library's folder
 REVIEWED = Path(__file__).resolve().parent / "faces_reviewed.json"   # cleaned faces accepted here: number -> sha256
-REPORT = Path("build") / "cards_report.json"                          # the library's last card build: number -> kind
-CLEAN_LIST = Path("data") / "art" / "clean_sources.json"              # kind "clean": number -> {"file"}
-KEPT_LIST = Path("data") / "art" / "kept_faces.json"                  # kind "kept": number -> {"file"}
-CLEANED_DIR = Path("data") / "art_clean"                              # kind "cleaned": <number>.png, stamp painted out
-FACES_DIR = Path("data") / "art" / "faces"                            # kind "stamped": the official image
+REPORT = Path("build") / "cards_report.json"                         # the library's last card build: number -> kind
+CLEAN_LIST = Path("data") / "art" / "clean_sources.json"             # kind "clean": number -> {"file"}
+KEPT_LIST = Path("data") / "art" / "kept_faces.json"                 # kind "kept": number -> {"file"}
+CLEANED_DIR = Path("data") / "art_clean"                             # kind "cleaned": <number>.png, stamp painted out
+FACES_DIR = Path("data") / "art" / "faces"                           # kind "stamped": the official image
 PDF_IMG = Path("theme") / "research" / "art-sourcing" / "pdf" / "img"
 PRINT_SCANS = {                                                       # kind "print-res": faces from the rules PDFs
     "ST01-001": PDF_IMG / "rule_m_p3_2_953x1293.png", "ST01-002": PDF_IMG / "rule_m_p4_1_953x1293.png",
@@ -71,6 +72,9 @@ def chosen(lib: Path, number: str, kind: str | None, clean: dict, kept: dict, ok
     own = lib / CLEANED_DIR / f"{number}.png"
     if ok.get(number) and own.is_file() and hashlib.sha256(own.read_bytes()).hexdigest() == ok[number]:
         return "reviewed-here", own
+    mended = REPAIRED / f"{number}.png"
+    if mended.is_file():
+        return "repaired", mended
     return ("stamped" if stamped else "missing"), stamped
 
 

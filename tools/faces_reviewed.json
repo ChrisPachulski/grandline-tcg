@@ -2,7 +2,7 @@
  "what": "Cleaned faces (the SAMPLE stamp painted out by the art library's own tool) that the library has not reviewed yet, accepted for this client after a by-eye look. Each is bound to the bytes looked at: number -> sha256 of the library's data/art_clean/<number>.png.",
  "reviewed_on": "2026-11-26",
  "how": "Six contact sheets, each face 300 pixels wide. A trace visible only at full size is possible.",
- "left_stamped": {
+ "garbled_by_cleaning": {
   "garbled lettering, flagged by the library": [
    "OP01-028",
    "OP01-057",
