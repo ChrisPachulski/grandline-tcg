@@ -134,9 +134,9 @@ components:
 
 ## The look
 
-Night water. The animated ocean (`#ocean`, with `chart.svg` behind it for devices without WebGL) fills every
-screen; on it sit dark translucent panels with a thin cool edge, frost-white text, and brass gold for what matters
-now: the heading, the selected thing and the one primary button. Mint means something is ready or legal. The
+Night water. The animated ocean (`#ocean`, with `chart.svg` laid over it; without WebGL the chart sits on a plain
+teal gradient) fills every screen; on it sit dark translucent panels with a thin cool edge, frost-white text, and
+brass gold for what matters now: the heading, the selected thing and the one primary button. Mint means something is ready or legal. The
 official card faces are the only bright pictures, so everything of ours stays dark and flat enough to sit behind
 them. The main menu and the duel are the reference; match setup, opponent search, Events, the draft and Voyage use
 the same tokens, panels and buttons.
@@ -178,7 +178,7 @@ tracking, muted or gold.
 ## Spacing and layout
 
 Header 74px (58px at 800px and narrower); menu bar (`.mast`) 76px; page body min(1320px, 92%) wide. Controls pad
-11px 17px; panels 18 to 46px inside, 20 to 22px apart. Setup screens are three rows (bar, stage, footer) that fit the
+11px 17px; panels 12 to 46px inside, 20 to 22px apart. Setup screens are three rows (bar, stage, footer) that fit the
 window without scrolling: format list, matchup and deck list side by side above 900px, the deck list as an overlay
 below that. Breakpoints stay where the files put them: width steps from 1210 down to 410, short-landscape steps
 from 775 down to 340 high.
@@ -197,10 +197,11 @@ from 775 down to 340 high.
 
 Panels (`.box`, `.quiet`, `.record`, the format list, the deck list, the draft list, Voyage bounties and
 ranks) are `--panel` with `--panel-edge` and `--panel-radius`. The deck-list overlay on small screens is the same
-colour without transparency. A selected item is `--selected` with a gold edge and gold text; in lists it also gets
-a 4 to 5px gold bar at its left. Hover is the control-hover fill with a light edge, never gold. Tabs: the current one
-is gold with a gold underline, hover is frost with a faint underline. A player waiting is a mint dot with "Player
-ready"; it never changes the item's fill or edge.
+colour without transparency. On the setup screens a selected item is `--selected` with a gold edge and gold text
+(frost text in the deck list); in lists it also gets a 4 to 5px gold bar at its left. Hover is the control-hover fill
+with a light edge; cards, links, menu doors, event choices, recent plays and the swap-crews button turn gold instead.
+Tabs: the current one is gold with a gold underline, hover is frost with a faint underline. A player waiting is a mint
+dot with "Player ready"; it never changes the item's fill or edge.
 
 ## Card states
 
@@ -220,8 +221,8 @@ strip they scroll in cuts off anything taller. Their copy tag (#157) sits on the
 
 Buttons ease fill and edge in 150ms and sink 1px on press. Menu doors slide 5px on hover. Setup screens rise in
 (360ms ease-out) and leader cards turn in (500ms); the search line runs a 2s loop. Duel moves are animated in
-`motion.js` (roughly 110 to 950ms per step), halved by the Quick setting. Motion off stops the duel motion and the setup entrances;
-`prefers-reduced-motion` stops everything.
+`motion.js` (roughly 330 to 610ms per step, 1.1s for the opening deal), halved by the Quick setting. Motion off stops
+the duel motion and the setup entrances; `prefers-reduced-motion` stops everything.
 
 ## Do and don't
 

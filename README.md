@@ -1,11 +1,109 @@
-# Grandline for macOS, browser and terminal
+<h1 align="center">
+  <img src="app/src-tauri/icons/128x128@2x.png" width="152" alt="A straw hat with a red band"><br>
+  Grandline
+</h1>
 
-Run the commands below from the directory containing this README, `PRODUCT.md` and `check`.
-In the shared workspace that directory is `~/grandline-game/release`. Its `engine/` is the source of
-truth. The sibling `../engine/` is an older prototype. The browser and terminal clients use the release
-engine with the selected compatible roster. The Mac app opens the bundled browser client.
+<p align="center">
+  <em>The sea is yours. So is the server.</em>
+</p>
 
-## macOS app
+<p align="center">
+  <a href="https://github.com/ChrisPachulski/grandline-game/actions/workflows/ci.yml"><img src="https://github.com/ChrisPachulski/grandline-game/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status"></a>
+  <img src="https://img.shields.io/badge/cards-3%2C004-c9962f?style=flat-square" alt="3,004 cards">
+  <img src="https://img.shields.io/badge/macOS-app-0b3a4f?style=flat-square" alt="macOS app">
+  <img src="https://img.shields.io/badge/python-3.11%2B-0b3a4f?style=flat-square" alt="Python 3.11 or newer">
+</p>
+
+Every card night stalls on the same four words: *can they do that?* Somebody reaches for the rulebook. Somebody else squints at a paragraph printed on two square inches of cardboard. The turn goes cold.
+
+Grandline is a private One Piece Card Game client for macOS, phones and the terminal, with the referee built in. Your Mac hosts the table. Nobody signs in to anything.
+
+## What you get
+
+- **A referee who read every card.** The rules engine works out the legal moves and the table offers you those, nothing else.
+- **Cards you can read.** Point at one and it opens large, with its rules text beside it.
+- **3,004 cards, written as data.** The engine reads what each card does from a file. Four of them are strange enough to need code of their own, and even those are never named in the rules.
+- **Company, or none.** Play the AI, find a match on your Wi-Fi, or challenge someone from your friends list or with a code.
+- **More than one match.** Build decks that are checked as you edit, draft a set against three bots, open packs, chase a daily bounty.
+- **A game you can walk away from.** The Mac app saves captains, decks and open games on your Mac, and picks up where you left off.
+
+## Quick start
+
+You need Python 3.11 or newer. That is the whole list. From the folder holding this README:
+
+```sh
+python3 browser/gui.py --port 8787
+```
+
+It answers with an address:
+
+```
+Grandline  http://127.0.0.1:8787/  (Ctrl+C to stop)
+```
+
+Open it, press **Set sail** and choose your crew.
+
+| Rather have | Do this |
+| --- | --- |
+| The Mac app | Open Grandline.app. It brings its own service. [Build notes](app/README.md). |
+| A friend on their phone | In the Mac app choose **Multiplayer**, a deck, then **Find match**. Open the address it shows on the phone. |
+| No pictures at all | `python3 browser/play.py` |
+
+<p align="center">
+  <img src="docs/images/table.jpg" alt="A solo match on the ocean table: both crews on the field, the legal moves listed on the right and the hand below">
+</p>
+
+## How it works
+
+Four ways in, one set of rules. Every client asks the same engine what is legal, and the engine never sends a player a card they should not see.
+
+```mermaid
+%%{init: {"flowchart": {"defaultRenderer": "elk"}} }%%
+graph TD
+  window["Grandline.app window"] --> desktop["browser/desktop.py"]
+  phone["Phone on your Wi-Fi"] -->|"the address Multiplayer shows"| desktop
+  page["Any browser on this Mac"] --> gui["browser/gui.py"]
+  shell["Terminal"] --> play["browser/play.py"]
+  desktop --> serve{{"engine/serve.py"}}
+  gui -->|"one JSON line in, one out"| serve
+  play --> serve
+  desktop -->|"captains, decks, open games"| saves[("host/grandline.sqlite3")]
+  serve --> rules["engine2: rules, legal moves, AI"]
+  effects[("Card effects, as data")] --> rules
+  classDef way fill:#2a4858,stroke:#00f0ff,color:#e0e0e0
+  classDef service fill:#3a3a1a,stroke:#ffcc00,color:#e0e0e0
+  classDef store fill:#1a1a2a,stroke:#8888cc,color:#c0c0c0
+  classDef engine fill:#1a3a2a,stroke:#00ff88,color:#e0e0e0
+  class window,phone,page,shell way
+  class desktop,gui,play service
+  class saves,effects store
+  class serve,rules engine
+```
+
+## At the table
+
+Keep or redraw the opening hand. Point at a card to read it, or select it to enlarge it. The action list shows your legal moves. When a choice has too many combinations to list, **Choose a different set** or **Choose a different order** lets you build your own. On phones, rotate sideways for a move panel beside the board or use the controls under the hand in portrait.
+
+| Gesture | Result |
+| --- | --- |
+| Drag a playable hand card onto your field | Play it and pay its cost. |
+| Drag the gold DON!! stack to your Leader or Character | Attach one DON!!. You can also tap the stack and then the recipient. |
+| Drag an attacker onto a highlighted enemy | Attack. Alternatively select the attacker, choose **Choose attack target**, then pick the enemy. |
+| Drag a blocker to the attacker or a counter to a defender | Respond to an attack. The attacker wins ties. |
+| Release outside the highlighted area or press Escape | Cancel a drag. |
+
+Use the sliders icon to change card animation speed or pause the water. The device's reduced motion setting takes priority. The chart remains visible if WebGL is unavailable.
+
+**New match** controls both decks, turn order, AI strength and the optional seed. A browser-only server holds one shared solo game alongside its private multiplayer rooms. The Mac app keeps one for each captain. Reload to resume. Starting another match replaces the solo game. The browser-only server keeps no save after shutdown.
+
+## The captain's manual
+
+Everything else the game does, folded so you can find it. Open what you need.
+
+<details>
+<summary><strong>macOS app</strong> · where your captains live, backups and sharing</summary>
+
+### macOS app
 
 The app keeps captains, collections, decks, history, ranks and drafts in one
 database on the Mac (`~/Library/Application Support/dev.grandline.client/host/`),
@@ -28,7 +126,12 @@ Grandline.app 0.4.0 opens the ocean menu inside the Mac window. The bundle conta
 
 Choose **Multiplayer**, a deck, then **Find match**. On a trusted Wi-Fi network the desktop search opens a guest listener and displays the address for a second device. Open that link on the phone, choose a deck and press **Find match**. Only private friend invitations use codes. Sharing stops when the app quits. The app uses its own local storage, separate from external browsers. See the [Mac build and launch notes](app/README.md).
 
-## Standalone browser
+</details>
+
+<details>
+<summary><strong>Standalone browser</strong> · the same table without the app</summary>
+
+### Standalone browser
 
 Play solo or invite a friend to a private browser table. The terminal client supports solo play. The Python engine and card data run locally using the standard library. Run from the repository root with Python 3.11 or newer.
 
@@ -40,12 +143,23 @@ Open [the main menu](http://127.0.0.1:8787/). If the port is busy, use `python3 
 
 This is the same client the [Mac app](app/README.md) opens, and it uses the same rules process. The full local art library goes in `assets/cards/` with small images in `assets/cards/thumbs/`. Card faces and thumbnails can substitute for each other. If both are missing the client renders an original seascape with the card number, name and stats. Maintenance distinguishes scans from illustrations. Select the card to read its effects. Private scans stay local.
 
-## Main menu
-The app opens on the main menu. **Play solo** opens match setup. **My decks** lists starter decks, drafts and playable decks. Browse **Card collection** to inspect, favorite or start a deck from any eligible card. **Settings** controls motion, water and new match defaults. **How to play** has seven illustrated lessons.
+</details>
 
-Select the helm in a match to return to the menu. **Resume match** requests the server’s current table. In the primary desktop window a solo match is saved after each accepted decision. The rules engine replays the seed and decisions on demand after a restart. It verifies the board and legal choices before resuming. Unreadable saves are kept beside the original path. Standalone browser sessions and live multiplayer require the original server. **Match history** stores the most recent 100 completed results locally. Replay setup reuses the decks and seed, not the move sequence.
+<details>
+<summary><strong>Main menu</strong> · finding your way, resuming and replaying</summary>
 
-## Captain and collection
+### Main menu
+
+The app opens on the main menu. **Set sail** (**New match** while a game is open) opens match setup. **My decks** lists starter decks, drafts and playable decks. Browse **Card collection** to inspect, favorite or start a deck from any eligible card. **Settings** controls motion, water and new match defaults. **How to play** has seven illustrated lessons.
+
+Select the helm in a match to return to the menu. **Resume match** requests the server’s current table. In the primary desktop window a solo match is saved after each accepted decision. The rules engine replays the seed and decisions on demand after a restart. It verifies the board and legal choices before resuming. Unreadable saves are kept beside the original path. Standalone browser sessions and live multiplayer require the original server. **Match history** stores the most recent 100 completed results locally. **Replay setup** reuses the decks and seed, not the move sequence. It appears for solo results kept in the browser. Drafts, multiplayer games and captains kept on the Mac show the result only.
+
+</details>
+
+<details>
+<summary><strong>Captain and collection</strong> · levels, packs and dressing the table</summary>
+
+### Captain and collection
 
 Select the portrait to choose a name and avatar. In the Mac app your captain is kept on the Mac and follows every linked device. A browser-only server (`gui.py`) keeps one local captain for its address. Every 250 XP raises your level. A completed match grants 100 XP and a pack, with 50 extra XP for a win. Returning to a completed result does not grant another reward. On first use, previous results in this browser count toward progress.
 
@@ -53,7 +167,12 @@ Both starter decks are included in your inventory. Open **Packs** for the welcom
 
 **Customize** changes the water, mat and sleeves. Select **Settings → Audio** to enable the original soundtrack and surf, adjust master, music, ambience and effects levels, or preview cues. Audio is off initially. The music note on the home screen toggles the mix.
 
-## Multiplayer
+</details>
+
+<details>
+<summary><strong>Multiplayer</strong> · queues, friends, private codes and your Wi-Fi</summary>
+
+### Multiplayer
 
 Use separate browsers or profiles for independent collections. Everyone must connect to the same Grandline server. Two independent desktop windows hosting their own servers do not share a queue. On a second Mac open the address shown by the first Mac.
 
@@ -61,9 +180,9 @@ Green markers on Play and Ranked show where a human is waiting. Standard and Ext
 
 **Profile → Friends & challenges** opens your device friend card. Select **Connect this device** on each browser, share the displayed tag and accept the request on the second device. Keep Friends open on both sides. Choose a deck and challenge a connected friend, then accept with a legal deck. No room code is needed. The primary desktop host keeps mutual links in its application support folder. For a persistent standalone list, supply `--friend-file /path/to/private/friends.json`. Without that option the CLI list lasts one host session. A device key stays in browser storage and is presented to that host. On the Mac app, friendships belong to the linked captain. Only use trusted networks. Clearing site data loses this device identity.
 
-**Profile → Transfer library** saves a local JSON copy of your captain name, portrait, style, collection and decks. A merge previews changes, retains existing decks, checks the incoming lists with the current server and keeps the higher count per card. Use it with a trusted host. It excludes friend keys, seats, rewards, ranks and history.
+While a captain is kept only in this browser, **Profile → Transfer library** saves a local JSON copy of your captain name, portrait, style, collection and decks. A merge previews changes, retains existing decks, checks the incoming lists with the current server and keeps the higher count per card. Use it with a trusted host. It excludes friend keys, seats, rewards, ranks and history. Once a captain is kept on the Mac the button is replaced by **Captain sync → Manage devices & data → Export synced data**.
 
-**Play a friend → Private code** retains the manual challenge. Choose **Get friend code** or enter an invitation on the same server. The host can choose who starts. No private table appears in discovery. Active games expire after two idle hours or when the server stops.
+**Play a friend → Private code** retains the manual challenge. Choose **Get friend code** or enter an invitation on the same server. The host can choose who starts. No private table appears in discovery. Active games expire after two idle hours. The Mac app saves open games and brings them back after a restart. A browser-only server loses them when it stops.
 
 For two devices on a trusted private network, the host can optionally start the app with its own private IPv4 address. For example, if the host address is 192.168.1.25, run
 
@@ -73,31 +192,37 @@ python3 browser/gui.py --lan-address 192.168.1.25 --port 8787
 
 Both players open the exact printed address. The default launch stays on loopback. The optional LAN server uses plain HTTP and exposes the shared solo table as well. Keep it off the public internet. Browser data at a LAN address is separate from data at 127.0.0.1. There is no public matchmaking or cloud profile.
 
-## At the table
+</details>
 
-Keep or redraw the opening hand. Select any visible card to enlarge it. The action list includes every legal move. On phones, rotate sideways for a move panel beside the board or use the controls under the hand in portrait.
+<details>
+<summary><strong>Deck builder</strong> · fifty cards and a strict checker</summary>
 
-| Gesture | Result |
-| --- | --- |
-| Drag a playable hand card onto your field | Play it and pay its cost. |
-| Drag the gold DON!! stack to your Leader or Character | Attach one DON!!. You can also tap the stack and then the recipient. |
-| Drag an attacker onto a highlighted enemy | Attack. Alternatively select the attacker, choose **Choose attack target**, then pick the enemy. |
-| Drag a blocker to the attacker or a counter to a defender | Respond to an attack. The attacker wins ties. |
-| Release outside the highlighted area or press Escape | Cancel a drag. |
-
-Use the sliders icon to change card animation speed or pause the water. The device's reduced motion setting takes priority. The chart remains visible if WebGL is unavailable.
-
-**New match** controls both decks, turn order, AI strength and the optional seed. Each local server holds one shared solo game alongside its private multiplayer rooms. Reload to resume. Starting another match replaces the solo game. The browser-only server keeps no save after shutdown.
-
-## Deck builder
+### Deck builder
 
 Open **Decks** to edit a starter, load a saved list or choose an empty deck. Select a Leader and use the plus and minus buttons to build a 50-card list. Remove a copy first if the list is already full. Search by number, name, type or effect. Turn off the Leader colors filter to browse the entire catalog. Select a card image for its full details.
 
 The engine checks the list as you edit. **Save draft** keeps incomplete lists. **Save deck** makes a legal deck available to both seats in New match. **Duplicate** creates a separate working copy. **Play deck** opens match setup with the edited list. Save before reloading. In the Mac app decks are kept with your captain on the Mac. With a browser-only server they are stored in this browser for the exact local address, including the port. Preferences always stay in the browser.
 
+</details>
 
+<details>
+<summary><strong>Play and formats</strong> · Standard, Extra, drafts, ranks and bounties</summary>
 
-## Terminal client
+### Play and formats
+
+Play opens Set sail as a full-window screen. Select a format, pick either Leader to browse the corresponding deck shelf, or swap the crews. Back and Escape return to the previous page. The interface lists the owner's 36 starter decks, 108 preconstructed decks and the ST37 and ST38 sample decks alongside saved decks. Each is evaluated against the engine and a dated restriction snapshot. Sixteen of the starters are Extra-only: ST-01 to ST-11, ST-15, ST-16, ST-17, ST-19 and ST-20.
+
+- Bot Match is open practice using constructed decks. Standard uses the 2026–27 rotation and includes eligible reprints. Extra allows every block. Each uses the dated restrictions in `browser/web/formats.json`. The standalone format policy calls the engine for deck composition and Leader restrictions, replacing the older individual ban flags with the November 27 snapshot and enforcing banned pairs. The engine protocol is unchanged.
+- Standard Ranked and Extra Ranked support human and AI opponents with a local Deck Rank. Friendly Battle matches humans under Extra rules. Guided First Game marks one legal move at a time through a fixed beginner match, without paying rewards.
+- Events offers Romance Dawn and Kingdoms of Intrigue drafts. Six twelve-card packs pass around three bots and one player. The picks and draft results are saved locally. Choose a set Leader and 30 matching cards from your pool. The run ends at three wins or two losses. Only the bots can receive on-color filler if their pool falls short. Draft Rank and Deck Rank are separate.
+- Voyage shows recent opponents, one-time achievements, rotating daily bounties, a weekly win chest and a monthly goal. One daily swap is allowed. Local calendar periods reset at midnight, with Monday beginning each week. Claim earned packs before reset. In the Mac app completed games and rank changes are kept with the captain on the Mac; with a browser-only server they are stored per browser origin. There is no online ladder or commercial economy.
+
+</details>
+
+<details>
+<summary><strong>Terminal client</strong> · a whole match in text</summary>
+
+### Terminal client
 
 ```sh
 python3 browser/play.py
@@ -111,7 +236,12 @@ python3 browser/play.py 7 --deck ST-02 --first roll --level fast
 
 Use `--first you` or `--first ai` to set the starter directly. The default `full` AI uses a time budget. Choose `fast` for repeatable games with the same seed and moves.
 
-## Terminal controls
+</details>
+
+<details>
+<summary><strong>Terminal controls</strong> · what to type when it is your turn</summary>
+
+### Terminal controls
 
 Choose whether to keep or redraw your opening hand. On your main turn, select from the numbered moves to play cards, give DON!!, use effects, attack, or end your turn. The attacker wins a tie. When defending, check the current power totals and the recipient of each counter. An unblocked winning attack on a Leader with no Life left ends the game.
 
@@ -125,7 +255,21 @@ Choose whether to keep or redraw your opening hand. On your main turn, select fr
 | `p` | End your main phase, decline blocking, or finish countering. Acts immediately. |
 | `q` | Quit without saving. |
 
-## Verification
+</details>
+
+## Below deck
+
+For whoever keeps her afloat.
+
+Run the commands below from the directory containing this README, `PRODUCT.md` and `check`.
+In the shared workspace that directory is `~/grandline-game/release`. Its `engine/` is the source of
+truth. The sibling `../engine/` is an older prototype. The browser and terminal clients use the release
+engine with the selected compatible roster. The Mac app opens the bundled browser client.
+
+<details>
+<summary><strong>Verification</strong> · what to run before you trust a change</summary>
+
+### Verification
 
 Use `./tools/check_snapshot.sh HEAD` to check a committed release in a temporary directory.
 It runs `./check fast` and `./check full` and compares both regenerated roster files with the commit.
@@ -153,8 +297,7 @@ Self-play checks each offered action on a copy and compares seat visibility with
 
 See the [engine protocol](engine/PROTOCOL.md) for custom decks and the JSON-lines interface.
 
-
-### Browser checks
+#### Browser checks
 
 If Node, Playwright and Chromium are already available, run `node browser/test_gui.cjs`. For a global Playwright installation, use `NODE_PATH=$(npm root -g) node browser/test_gui.cjs`. These tools are optional and only used for automated testing. The test opens a separate temporary local table and plays seven matches, including two landscape phone sizes and a recorded winning line. The animation checks require WebGL in Chromium.
 
@@ -162,19 +305,14 @@ Run `node browser/test_interactions.cjs` with the same module path to exercise m
 
 Run `node browser/test_menus.cjs` with the same module path for menu navigation, saved settings, favorites, deck drafts, resume, history and replay.
 
-
 Run `node browser/test_crew.cjs` for profile persistence, preferences, pack acquisition, audio output and mobile layouts. Run `node browser/test_multiplayer.cjs` for discovery, cancellation, reload and a complete automatic match. Append `--friends` to test the separate invitation path. Run `node browser/test_discovery.cjs` for live format markers and automatic ranked pairing. Use the same Node module path as above.
 
-## Play and formats
+</details>
 
-Play opens Set sail as a full-window screen. Select a format, pick either Leader to browse the corresponding deck shelf, or swap the crews. Back and Escape return to the previous page. The interface lists the owner's 36 starter and 108 preconstructed recipes alongside saved decks. Each is evaluated against the engine and a dated restriction snapshot. The first two starters are Extra-only.
+<details>
+<summary><strong>Maintenance and MCP</strong> · new cards, restrictions and rosters</summary>
 
-- Bot Match is open practice using constructed decks. Standard uses the 2026–27 rotation and includes eligible reprints. Extra allows every block. Each uses the dated restrictions in `browser/web/formats.json`. The standalone format policy calls the engine for deck composition and Leader restrictions, replacing the older individual ban flags with the November 27 snapshot and enforcing banned pairs. The engine protocol is unchanged.
-- Standard Ranked and Extra Ranked support human and AI opponents with a local Deck Rank. Friendly Battle matches humans under Extra rules. Guided First Game marks one legal move at a time through a fixed beginner match, without paying rewards.
-- Events offers Romance Dawn and Kingdoms of Intrigue drafts. Six twelve-card packs pass around three bots and one player. The picks and draft results are saved locally. Choose a set Leader and 30 matching cards from your pool. The run ends at three wins or two losses. Only the bots can receive on-color filler if their pool falls short. Draft Rank and Deck Rank are separate.
-- Voyage shows recent opponents, one-time achievements, rotating daily bounties, a weekly win chest and a monthly goal. One daily swap is allowed. Local calendar periods reset at midnight, with Monday beginning each week. Claim earned packs before reset. In the Mac app completed games and rank changes are kept with the captain on the Mac; with a browser-only server they are stored per browser origin. There is no online ladder or commercial economy.
-
-## Maintenance and MCP
+### Maintenance and MCP
 
 Settings → Maintenance shows the running engine, rooms and local roster. **Check all cards & restrictions** reads the [official English index](https://en.onepiece-cardgame.com/cardlist/), every listed series and the [active restrictions](https://en.onepiece-cardgame.com/news/restriction.html). An optional 12-hour check runs only while the desktop app is open. The check runs in the background, never installs data and never restarts an active game. The latest full report in `~/grandline-game/maintenance/full.json` takes precedence over a quick index comparison. Failed checks, missing reports, a different corpus or an age over 24 hours cannot certify freshness.
 
@@ -188,7 +326,7 @@ python3 -B browser/operations.py mcp
 
 For agents, the last command is a read-only stdio server. Configure a client with an absolute script path and optional fixed candidate and port arguments. The three tools are roster_status, server_status and roster_compare. Configure the candidate at process launch. No tool accepts arbitrary paths, mutates cards or manages processes. The adapter follows the [MCP lifecycle](https://modelcontextprotocol.io/specification/2025-06-18/basic/lifecycle) and [tool interface](https://modelcontextprotocol.io/specification/2025-06-18/server/tools).
 
-### Preparing a roster on the development Mac
+#### Preparing a roster on the development Mac
 
 Use a new output directory outside the checkout. The full scan stores its HTML there for offline reproduction. The verifier needs the existing development environment. The shipped game and ordinary checks use Python's standard library.
 
@@ -200,7 +338,7 @@ run="$HOME/grandline-game/maintenance/runs/$(date +%Y%m%d-%H%M%S)"
 
 Inspect `scan.json`, `conflicts.json`, `held.json` and `result.json`. The comparison retains existing image provenance. Existing edits, removals and changed restrictions stop preview creation for manual review. New numbers are compiled against the current engine. Property checks and the scenario suite run on the full trial, then again after excluding unsupported additions. Review tournament dates, printing conflicts, art rights, block exceptions, deck construction and gameplay before selecting a build. The checker cannot establish release dates or automatically author missing effects. Cached replays never publish freshness.
 
-### Schedule an approved local release
+#### Schedule an approved local release
 
 An approved, additive preview can be staged for a future local date. Use the version obtained through your trusted review process and name the earliest eligible day. This schedules data only and never downloads code or starts a system service.
 
@@ -211,7 +349,7 @@ python3 -B browser/roster_store.py status
 
 The next desktop launch on or after that date rechecks the baseline, rules, receipt and all seven files before atomically switching the selection. Running processes stay pinned. An unattended verification run can use `browser/roster.py` with `--verify --schedule-id "$reviewed_version" --on "$release_day"`. The exact reviewed checksum must match. Use `roster_store.py apply-due` before a standalone host restart, `cancel` to withdraw the pending release, or `rollback` after activation. A blocked schedule leaves the previous selection intact. The 12-hour source comparison remains read-only.
 
-### Selecting a reviewed preview
+#### Selecting a reviewed preview
 
 Transfer the verified `preview` directory and its `result.json` review file to a Mac with the matching engine. The version is a content checksum, not a signature. Only use locally trusted builds. From the matching checkout, run the following commands individually as needed.
 
@@ -228,8 +366,24 @@ Selection under `~/grandline-game/maintenance/rosters` takes effect on the next 
 
 Run `node browser/test_formats.cjs` with the same module path as above for full-screen Play, Standard, ranked results, a complete lesson, Friendly Battle navigation and a draft including reload and deck construction.
 
-## Private release checks
+</details>
+
+<details>
+<summary><strong>Private release checks</strong> · before a build goes on another Mac</summary>
+
+### Private release checks
 
 Run `python3 -B browser/check_bundle.py /path/to/Grandline.app` against each assembled copy. It checks the Mac architectures (both for a universal build; with `--portable`, the one `--arch` names, by default this Mac's own), code signature, app version and runtime files against the checkout. It does not certify notarization, data rights or visual quality. The [release checklist](docs/RELEASE.md) covers those separately.
 
-Run `python3 -B -m unittest discover -s browser` and `node browser/test_voyage.cjs` in addition to the preceding browser checks. The desktop save lives at `~/Library/Application Support/dev.grandline.client/solo.json`. A second desktop process on a fallback port uses session-only play to protect the primary save.
+Run `python3 -B -m unittest discover -s browser` and `node browser/test_voyage.cjs` in addition to the preceding browser checks. In the Mac app an open solo game is kept with its captain in `host/grandline.sqlite3`. A window with no captain yet keeps it in `~/Library/Application Support/dev.grandline.client/solo.json`. A second Grandline window open at the same time uses session-only play to protect the primary save.
+
+</details>
+
+| Read this | For |
+| --- | --- |
+| [PRODUCT.md](PRODUCT.md) | What Grandline is for, and who plays it |
+| [DESIGN.md](DESIGN.md) | Colors, type, panels and motion |
+| [Engine protocol](engine/PROTOCOL.md) | Custom decks and the JSON-lines interface |
+| [Release checklist](docs/RELEASE.md) | Building a private Mac app, and what a public one would still need |
+| [WebKit recovery](docs/WEBKIT_RECOVERY.md) | Bringing back a captain from an older app |
+| [AGENTS.md](AGENTS.md) | The rules for anyone, or anything, editing the code |

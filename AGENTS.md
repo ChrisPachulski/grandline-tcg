@@ -10,7 +10,7 @@ Repo-specific contracts that automated tools cannot infer. Run `./check fast` af
   - **Runtime invariants & transcripts**: Every `game.apply()` in `serve.py` runs `core.check_invariants_fast()`. Set `GRANDLINE_REPLAY_DIR=<dir>` to record deterministic replay JSONs (`engine/replay.py <file>` replays them).
 - **Wire contract (`engine/PROTOCOL.md`, `engine/serve.py`, `browser/web/types.d.ts`)**:
   - The client **never** decides game rules or legality; all choices come from the engine.
-  - Any op, error code, decision kind or event kind change must update both `serve.py` and `browser/web/types.d.ts`, and a new decision kind needs a heading in `prompts` in `browser/web/table.js`. Enforced by `engine/check_contract.py`.
+  - Any op, error code, decision kind or event kind change must update both `serve.py` and `browser/web/types.d.ts`, and a new decision kind needs a heading in `prompts` in `browser/web/table.js`. Enforced by `engine/check_contract.py`, except a new op or event kind that only `serve.py` knows: the check can miss those.
 - **Client (`browser/`)**: one client, the browser pages in `browser/web/` served by `browser/gui.py` (multiplayer in `browser/rooms.py`).
   - The Mac app (`app/`) is a Tauri 2 shell (`app/src-tauri/src/main.rs`): a static splash (`app/shell/index.html`), then it starts `browser/desktop.py` and opens the page it serves.
   - Product & visual contracts live in `PRODUCT.md` and `DESIGN.md`.
@@ -20,7 +20,7 @@ Repo-specific contracts that automated tools cannot infer. Run `./check fast` af
 | Command | Time | What it checks |
 | :--- | :--- | :--- |
 | `./check fast` | ~60s | `ruff` and `pyright` on `engine/` (0 errors, 0 warnings), `cargo test`, `cargo clippy -D warnings`, `engine/check_contract.py`, `engine/replay.py`, `selfplay.py 0 fast fuzz`, silent `GRANDLINE_SKIP_CHECKS=1` import speed; then the browser client: `ruff` and `pyright` on `browser/*.py`, `tsc-rs` and `tsc` on `browser/web/*.js` as plain global scripts with `browser/web/types.d.ts` (`app/tsconfig.web.json`: allowJs, checkJs, non-strict), and `biome lint` with correctness and suspicious rules (`app/biome.json`) |
-| `./check properties` | ~12s | Full Draft 2020-12 JSON Schema validation of all 2,693 effect specs + Hypothesis property checks (`engine/cards/effects/verify_properties.py`) |
+| `./check properties` | ~12s | Full Draft 2020-12 JSON Schema validation of all 2,724 effect specs + Hypothesis property checks (`engine/cards/effects/verify_properties.py`) |
 | `./check mutations` | ~25s | Isolated mutation testing of core rules, legality, hidden-info masking and the stale-decision guard (`engine/check_mutations.py`): each check command must first pass on unmutated code, then 7/7 mutants killed by a failing check (an import or syntax error does not count). engine2 modules are imported (`-c "import engine2.core"`), never run as files: a file run lets `engine2/types.py` hide the standard library's `types` |
 | `./check eval` | ~65s | Deterministic AI win-rate vs random baseline and full-vs-fast latency regression gate (`engine/eval_ai.py`) |
 | `./check client` | ~5m | Python client tests (`browser/test_*.py`) and every browser scenario (`browser/test_*.cjs`); `./check client-python` runs the Python part alone. CI runs it on both Macs |
@@ -29,4 +29,4 @@ Repo-specific contracts that automated tools cannot infer. Run `./check fast` af
 ## Do Not
 
 - Do not copy code, message shapes, or layouts from any other card game client (`PRODUCT.md`).
-- Do not stage planning/private files (`implementation-notes.md`, `trial/SPEC.md`, `assets/cards/*`, `tools/faces_source.txt`).
+- Do not stage planning/private files (`implementation-notes.md`, `trial/SPEC.md`, `assets/cards/*`, `tools/faces_source.txt`). The 35 starter pictures already in git stay while the repository is private.
