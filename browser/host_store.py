@@ -184,6 +184,9 @@ class Store:
             self.last_write=0
             self.setup()
             self.profiles=host_profiles.Profiles(self)
+            # A set this host has not seen before starts its collecting year today, once.
+            with self.db:
+                self.profiles.mark_releases()
             self.restore()
             with self.db:
                 prior=read_snapshot(self.db)
@@ -196,8 +199,13 @@ class Store:
             if backups:
                 self.last_backup=max(b.stat().st_mtime for b in backups)
             self.table.host=self
+            # Set only once the store is open: a store that failed to open must not answer for any deck.
+            for table in (self.table,*self.solos.values()):
+                table.ownership=self.profiles.unowned
+            collect=self.profiles.collecting()
+            self.table.catalog=encode(dict(json.loads(self.table.catalog),collect=collect)).encode()
             catalog=json.loads(self.table.guest_catalog)
-            self.table.guest_catalog=encode(dict(catalog,privateHost=True)).encode()
+            self.table.guest_catalog=encode(dict(catalog,privateHost=True,collect=collect)).encode()
         except Exception:
             if hasattr(self,'db'):
                 self.db.close()
@@ -404,6 +412,8 @@ class Store:
 
     def solo(self: 'Store', data: dict[str, Any]) -> dict[str, Any]:
         owner=data.get('_captain')
+        if data.get('op')=='check':
+            return self.table.owned_verdict(self.table.deck_spec(data.get('deck')),data.get('mode','extra'),owner)
         if not owner:
             raise ValueError('A linked captain is required.')
         op=data.get('op')

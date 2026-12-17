@@ -51,7 +51,11 @@ class Table:
         for n, card in self.library.items():
             card.update(standard=n not in formats.ROTATED, banned=n in formats.BANNED)
         self.held = {n:c for n,c in operations.collection_only().items() if n not in self.library}
-        payload=dict(cards=self.library,held=self.held,starters=self.starters,formats=formats.library(self))
+        # A private host sets this: (captain or None, deck) -> an 'unowned' problem or None. Without one every card is open.
+        self.ownership: Callable[[str | None, Any], dict[str, Any] | None] | None = None
+        self.shop = formats.shop(self.library, formats.RULES)
+        payload=dict(cards=self.library,held=self.held,starters=self.starters,formats=formats.library(self),
+                     shop=self.shop,store=formats.STORE)
         self.catalog=json.dumps(payload).encode()
         self.guest_catalog=json.dumps(dict(payload,guest=True)).encode()
 
@@ -144,7 +148,16 @@ class Table:
                 return dict(leader=lead, cards=rows)
         raise ValueError('Choose a starter or a deck of up to 50 known cards.')
 
-    def start(self: 'Table', data: dict[str, Any]) -> None:
+    def owned_verdict(self: 'Table', spec: Any, mode: str, owner: str | None) -> dict[str, Any]:
+        """The format verdict, plus the cards a captain must still collect on a private host. Draft and lessons are exempt."""
+        result = formats.verdict(self, spec, mode)
+        problem = self.ownership(owner, spec) if self.ownership and mode not in ('draft', 'guided') else None
+        if problem:
+            result = dict(result, legal=False, problems=[*result['problems'], problem])
+        return result
+
+    def start(self: 'Table', data: dict[str, Any], replay: bool = False) -> None:
+        """A new solo match. A replayed save was checked when it began, so only a new match is checked for ownership."""
         mode = data.get('mode','bot')
         if mode not in formats.MODES:
             raise ValueError('Unknown format.')
@@ -163,8 +176,10 @@ class Table:
         if mode=='draft':
             deck,opponent=formats.draft(self,data.get('draft'),launch=True)
         else:
-            for candidate in (deck,opponent):
-                check=formats.verdict(self,candidate,mode)
+            # The computer's deck is never held to what the captain owns.
+            for seat,candidate in enumerate((deck,opponent)):
+                check=(self.owned_verdict(candidate,mode,data.get('_captain')) if seat==0 and not replay
+                       else formats.verdict(self,candidate,mode))
                 if not check['legal']:
                     raise ValueError(' '.join(p['message'] for p in check['problems']))
         numbers = set()
@@ -203,7 +218,7 @@ class Table:
         recorded=saved.get('ai_turns',{})
         if not isinstance(recorded,dict) or not all(isinstance(turn,list) for turn in recorded.values()):
             raise ValueError('Invalid AI history')
-        self.start(saved['settings'])
+        self.start(saved['settings'],replay=True)
         self.token=saved['token']
         state=self.step(dict(op='state'))
         # Replay each recorded computer decision in the step it was taken, then the player's next move.
@@ -261,7 +276,7 @@ class Table:
         """One table command. `advance` makes one computer decision, or replays `recorded` from a save."""
         op = data.get('op')
         if op == 'check':
-            return formats.verdict(self,self.deck_spec(data.get('deck')),data.get('mode','extra'))
+            return self.owned_verdict(self.deck_spec(data.get('deck')),data.get('mode','extra'),data.get('_captain'))
         if op=='draft':
             return formats.draft(self,data.get('draft'))
         if op not in ('state', 'new', 'move', 'advance'):
@@ -428,7 +443,10 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(size))
             if not isinstance(data, dict):
                 raise ValueError('Expected a table command.')
-            personal=host and self.path=='/table' and data.get('profileDevice') and data.get('op')!='check'
+            # Underscored fields are the server's own (the captain a host identified); a client never supplies them.
+            data = {k: v for k, v in data.items() if not k.startswith('_')}
+            # A linked captain's deck check goes to the host too, which knows what that captain owns.
+            personal=host and self.path=='/table' and data.get('profileDevice')
             if self.guest and self.path=='/table' and data.get('op')!='check' and not personal:
                 return self.send(b'{"error":"Solo play is available in the host app."}',status=403)
             if personal or self.path in ('/room','/profile'):

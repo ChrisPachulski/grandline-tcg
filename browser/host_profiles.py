@@ -4,7 +4,9 @@ import json
 import re
 import secrets
 import time
+from collections import Counter
 from collections.abc import Callable
+from datetime import date, timedelta
 from typing import Any, Literal, cast, overload
 
 if __package__:
@@ -14,6 +16,7 @@ else:
 
 PACKS=(('Sunrise','Red','Yellow'),('Deep sea','Blue','Purple'),('Wild tide','Green','Black'))
 DAY=re.compile('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+STORE=formats.STORE
 
 
 def device_hash(value):
@@ -40,6 +43,27 @@ def text(value: Any, limit: int) -> bool:
     return isinstance(value,str) and 0<len(value)<=limit
 
 
+def opens(day: str) -> date:
+    """The day a collectible set opens to everyone: one collecting period after this host first had it."""
+    return date.fromisoformat(day)+timedelta(days=STORE['collectDays'])
+
+
+def bounty(key: str) -> int:
+    """Berries for a claimed bounty, by its kind: daily, weekly, monthly or once."""
+    kind=key.split('-',1)[0]
+    return STORE['bounty'][kind if kind in ('day','week','month') else 'once']
+
+
+def roll(rng: secrets.SystemRandom, odds: dict[str, float]) -> str:
+    """One rarity drawn by the slot's odds."""
+    point=rng.random()*sum(odds.values())
+    for rarity,weight in odds.items():
+        point-=weight
+        if point<0:
+            return rarity
+    return rarity
+
+
 def moved(label: str, check: Callable[..., Any], value: Any) -> Any:
     """Check one part of an imported library, naming that part when it fails so the player knows what stays local."""
     try:
@@ -62,7 +86,44 @@ class Profiles:
               REFERENCES captains(id) ON DELETE CASCADE);
           CREATE TABLE IF NOT EXISTS receipts (captain TEXT REFERENCES captains(id) ON DELETE CASCADE,
               nonce TEXT, outcome TEXT NOT NULL, PRIMARY KEY(captain,nonce));
+          CREATE TABLE IF NOT EXISTS releases (name TEXT PRIMARY KEY, day TEXT NOT NULL);
         """)
+
+    def mark_releases(self: 'Profiles') -> None:
+        """Record the first day this host has each set outside the open list. Never moved by a rollback or restart."""
+        today=date.today().isoformat()
+        for name in sorted({c['set'] for c in self.host.table.library.values()}-formats.OPEN):
+            self.db.execute('INSERT OR IGNORE INTO releases VALUES(?,?)',(name,today))
+
+    def collecting(self: 'Profiles') -> dict[str, str]:
+        """Sets still collectible today, with the day each opens to everyone."""
+        present={c['set'] for c in self.host.table.library.values()}
+        today=date.today()
+        return {name:opens(day).isoformat() for name,day in self.db.execute('SELECT name,day FROM releases')
+                if name in present and name not in formats.OPEN and today<opens(day)}
+
+    def missing(self: 'Profiles', owned: dict[str, int], spec: Any) -> dict[str, Any] | None:
+        """An 'unowned' problem for the collectible cards a deck needs beyond what the captain owns."""
+        collect=self.collecting()
+        if not collect:
+            return None
+        table=self.host.table
+        if isinstance(spec,str):
+            spec=next(d for d in table.starters if d['id']==spec)
+        need=Counter({spec['leader']:1} if spec.get('leader') else {})
+        for n,q in spec['cards']:
+            need[n]+=q
+        short={n:q-owned.get(n,0) for n,q in sorted(need.items())
+               if table.library[n]['set'] in collect and owned.get(n,0)<q}
+        if not short:
+            return None
+        listed=', '.join(f'{n} ({k} more)' for n,k in short.items())
+        return dict(code='unowned',message='Collect these cards in the Store first: '+listed+'.',
+                    cards=sorted(short),missing=short)
+
+    def unowned(self: 'Profiles', owner: str | None, spec: Any) -> dict[str, Any] | None:
+        """The same problem for a linked captain, or for a deck brought without one, which owns no collectible card."""
+        return self.missing(self.read(owner)['captain']['owned'] if owner else {},spec)
 
     def lookup(self,proof):
         row=self.db.execute('SELECT captain FROM devices WHERE proof=?',(proof,)).fetchone()
@@ -112,7 +173,8 @@ class Profiles:
                 data['_tag']=owner
         return data,None
 
-    def deck(self,entry):
+    def deck(self: 'Profiles', entry: Any, owned: dict[str, int] | None = None) -> dict[str, Any]:
+        """A saved deck checked by the engine. One with cards still to collect is kept as a draft."""
         if not isinstance(entry,dict) or not isinstance(entry.get('name'),str):
             raise ValueError('Expected a named deck.')
         key=entry.get('id')
@@ -122,9 +184,11 @@ class Profiles:
         if not isinstance(spec,dict):
             raise ValueError('Save a copy of the starter first.')
         verdict=formats.verdict(self.host.table,spec)
-        return dict(id=key,name=entry['name'][:100],deck=spec,legal=verdict['legal'],dirty=False)
+        legal=verdict['legal'] and not self.missing(owned or {},spec)
+        return dict(id=key,name=entry['name'][:100],deck=spec,legal=legal,dirty=False)
 
-    def appearance(self,values):
+    def appearance(self: 'Profiles', values: Any, styles: list[str] | None = None) -> dict[str, Any]:
+        """Name, portrait and style. Sleeves and playmats past the free ones must have been bought."""
         if not isinstance(values,dict):
             raise ValueError('Missing captain.')
         name=values.get('name')
@@ -133,7 +197,15 @@ class Profiles:
                 or not isinstance(face,str) or face not in self.host.table.library):
             raise ValueError('Invalid captain name or portrait.')
         options={k:values.get(k,0) for k in ('sky','mat','sleeve')}
-        if any(type(v) is not int or v not in range(3) for v in options.values()):
+        free=STORE['styles']['free']
+        def allowed(kind: str, index: Any) -> bool:
+            """Free, or bought by this captain."""
+            if type(index) is not int:
+                return False
+            if kind=='sky' or index<free:
+                return index in range(3)
+            return index<len(STORE['styles'][kind]) and f'{kind}:{index}' in (styles or [])
+        if not all(allowed(k,v) for k,v in options.items()):
             raise ValueError('Invalid captain style.')
         return dict(name=name.strip(),face=face,**options)
 
@@ -147,7 +219,7 @@ class Profiles:
         lists=body.get('decks',[])
         if not isinstance(lists,list) or len(lists)>200:
             raise ValueError('Too many decks.')
-        decks={d['id']:dict(d,version=1) for d in map(self.deck,lists)}
+        decks={d['id']:dict(d,version=1) for d in (self.deck(e,owned) for e in lists)}
         if len(decks)!=len(lists):
             raise ValueError('Duplicate deck IDs.')
         # Preserve the chosen local starting balance for private play only.
@@ -163,8 +235,10 @@ class Profiles:
         if not isinstance(lib,dict):
             raise ValueError('Missing library.')
         voyage=moved('Voyage',self.voyage,lib.get('voyage') or {})
-        record=dict(revision=1,appearance=1,captain=moved('Captain',self.captain,lib.get('captain')),
-                    decks=moved('Decks',self.decks,lib.get('decks') or []),rank=voyage['deck'],draftRank=voyage['draft'],
+        captain=moved('Captain',self.captain,lib.get('captain'))
+        record=dict(revision=1,appearance=1,captain=captain,
+                    decks=moved('Decks',lambda lists:self.decks(lists,captain['owned']),lib.get('decks') or []),
+                    rank=voyage['deck'],draftRank=voyage['draft'],
                     results=moved('History',lambda m:self.history(m,voyage['receipts']),lib.get('matches') or []),
                     drafts=moved('Drafts',self.drafts,lib.get('drafts') or {}),used=time.time())
         if voyage['swap']:
@@ -203,11 +277,11 @@ class Profiles:
             captain['last']=dict(name=last['name'],picks=last['picks'])
         return captain
 
-    def decks(self: 'Profiles', lists: Any) -> dict:
-        """Saved decks by id, each checked by the engine."""
+    def decks(self: 'Profiles', lists: Any, owned: dict[str, int]) -> dict:
+        """Saved decks by id, each checked by the engine and against the cards the captain brings."""
         if not isinstance(lists,list) or len(lists)>200:
             raise ValueError('too many decks')
-        decks={d['id']:dict(d,version=1) for d in map(self.deck,lists)}
+        decks={d['id']:dict(d,version=1) for d in (self.deck(e,owned) for e in lists)}
         if len(decks)!=len(lists):
             raise ValueError('duplicate deck identifiers')
         return decks
@@ -305,6 +379,7 @@ class Profiles:
         book=self.host.table.rooms.friends
         return (not self.db.execute('SELECT 1 FROM devices WHERE captain=?',(owner,)).fetchone()
                 and c['xp']==0 and c['packs']==1 and not c.get('awards') and not c.get('claimed') and not c.get('last')
+                and not c.get('berries') and not c.get('bought') and not c.get('styles')
                 and c['owned']==starter_collection(self.host.table) and not record['results'] and not record['decks']
                 and not record.get('drafts') and not record.get('rank') and not record.get('draftRank')
                 and not (solo and solo.game) and not any(owner in k.split(':') for k in [*book.links,*book.pending]))
@@ -356,7 +431,10 @@ class Profiles:
             token=state['token']
             c=entry['captain']
             c['xp']+=amount
-            c['packs']+=1
+            # A completed match pays Berries where it used to pay a pack.
+            paid=STORE['match']['completed']+(STORE['match']['win'] if win else 0)
+            c['berries']=c.get('berries',0)+paid
+            c.setdefault('paid',{})[token]=paid
             c['awards'][token]=amount
             track='draftRank' if mode=='draft' else 'rank'
             before=entry.get(track,0)
@@ -415,21 +493,104 @@ class Profiles:
                 self.save(owner,entry)
         return dict(pool,run=updated)
 
-    def open_pack(self,c,index):
-        if type(index) is not int or not 0<=index<len(PACKS) or c['packs']<1:
-            raise ValueError('No available pack of this type.')
-        name,*colors=PACKS[index]
-        pool=[n for n,card in self.host.table.library.items() if not card['banned']
-              and any(color in colors for color in card['colors'])]
-        picks=[]
-        for _ in range(5):
-            n=secrets.choice([k for k in pool if not c['owned'].get(k)] or pool)
-            picks.append(n)
-            pool.remove(n)
-            c['owned'][n]=c['owned'].get(n,0)+1
-        c['packs']-=1
-        c['last']=dict(name=name,picks=picks)
-        return c['last']
+    def booster(self: 'Profiles', owned: dict[str, int], name: str) -> list[str]:
+        """Twelve different cards from one set, slot by slot. A rarity the set lacks falls to the nearest lower one."""
+        rule=STORE['pack']
+        by: dict[str, list[str]] = {}
+        for n,card in self.host.table.library.items():
+            if card['set']==name:
+                by.setdefault(card['rarity'],[]).append(n)
+        rng=secrets.SystemRandom()
+        picks: list[str] = []
+        for slot in rule['slots']:
+            for _ in range(slot['count']):
+                rarity=roll(rng,slot['odds'])
+                left=[n for n in by.get(rarity,[]) if n not in picks]
+                while not left and rarity in rule['lower']:
+                    rarity=rule['lower'][rarity]
+                    left=[n for n in by.get(rarity,[]) if n not in picks]
+                if rarity in rule['missingFirst']:
+                    left=[n for n in left if not owned.get(n)] or left
+                if not left:
+                    raise ValueError('This set cannot fill a pack.')
+                picks.append(rng.choice(left))
+        return picks
+
+    def promo(self: 'Profiles', owned: dict[str, int]) -> list[str]:
+        """Twelve different cards from the pool no pack or starter deck sells, those the captain lacks first."""
+        rng=secrets.SystemRandom()
+        pool=self.host.table.shop['promo']
+        lacking=[n for n in pool if not owned.get(n)]
+        rest=[n for n in pool if owned.get(n)]
+        size=STORE['promo']['size']
+        picks=rng.sample(lacking,min(size,len(lacking)))
+        return picks+rng.sample(rest,min(size-len(picks),len(rest)))
+
+    def grant(self: 'Profiles', c: dict[str, Any], numbers: list[str]) -> tuple[list[bool], list[int]]:
+        """Add copies. One past what a deck can hold turns into Berries; copies already owned are never touched."""
+        library=self.host.table.library
+        fresh: list[bool] = []
+        paid: list[int] = []
+        for n in numbers:
+            card=library[n]
+            limit=1 if card['category']=='leader' else 50 if card.get('copy_limit') is None else card['copy_limit']
+            have=c['owned'].get(n,0)
+            fresh.append(not have)
+            if have>=limit:
+                paid.append(STORE['convert'].get(card['rarity'],STORE['convert']['C']))
+            else:
+                c['owned'][n]=have+1
+                paid.append(0)
+        c['berries']=c.get('berries',0)+sum(paid)
+        return fresh,paid
+
+    def buy(self: 'Profiles', c: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
+        """Spend Berries, or an old free pack, on a pack, a starter deck or a sleeve or playmat. Never below 0."""
+        shop=self.host.table.shop
+        item=body.get('item')
+        kind,_,key=item.partition(':') if isinstance(item,str) else ('','','')
+        free=body.get('free') is True
+        c.setdefault('berries',0)
+        if kind=='pack':
+            if key!='promo' and key not in shop['packs']:
+                raise ValueError('That pack is not sold here.')
+            if free and c['packs']<1:
+                raise ValueError('No free packs left.')
+            price=0 if free else STORE['promo' if key=='promo' else 'pack']['price']
+        elif kind=='starter':
+            deck=next((d for d in formats.RULES['decks'] if d['id']==key and key in shop['starters']),None)
+            if not deck:
+                raise ValueError('That starter deck is not sold here.')
+            need=Counter({deck['leader']:1})
+            for n,q in deck['cards']:
+                need[n]+=q
+            if key in c.get('bought',{}) or all(c['owned'].get(n,0)>=q for n,q in need.items()):
+                raise ValueError('You already own this starter deck.')
+            price=STORE['starter']['price']
+        elif kind in ('sleeve','mat') and key.isdigit() and STORE['styles']['free']<=int(key)<len(STORE['styles'][kind]):
+            if item in c.get('styles',[]):
+                raise ValueError('You already own this.')
+            price=STORE['styles']['price']
+        else:
+            raise ValueError('Choose something the store sells.')
+        if c['berries']<price:
+            raise ValueError('Not enough Berries.')
+        c['berries']-=price
+        if kind=='pack':
+            if free:
+                c['packs']-=1
+            numbers=self.promo(c['owned']) if key=='promo' else self.booster(c['owned'],key)
+            fresh,paid=self.grant(c,numbers)
+            c['last']=dict(id=body['nonce'],kind='pack',set=key,name='Promo pack' if key=='promo' else key,
+                           picks=numbers,fresh=fresh,berries=paid)
+            return dict(opened=c['last'])
+        if kind=='starter':
+            numbers=[n for n,q in need.items() for _ in range(q)]
+            fresh,paid=self.grant(c,numbers)
+            c.setdefault('bought',{})[key]=True
+            return dict(opened=dict(kind='starter',set=key,picks=numbers,fresh=fresh,berries=paid))
+        c.setdefault('styles',[]).append(item)
+        return {}
 
     def request(self,body):
         proof=device_hash(body.get('device'))
@@ -497,7 +658,7 @@ class Profiles:
                     return dict(deleted=True)
                 self.db.execute('DELETE FROM devices WHERE captain=? AND proof!=?',(owner,proof))
                 self.db.execute('DELETE FROM recovery WHERE captain=?',(owner,))
-            elif op in ('deck','remove-deck','style','pack','claim','swap'):
+            elif op in ('deck','remove-deck','style','buy','claim','swap'):
                 nonce=body.get('nonce')
                 if not isinstance(nonce,str) or not re.fullmatch('[0-9a-f]{32}',nonce):
                     raise ValueError('Missing change identifier.')
@@ -518,9 +679,10 @@ class Profiles:
             count=self.db.execute('SELECT count(*) FROM devices WHERE captain=?',(owner,)).fetchone()[0]
             return dict(profile=data,owner=owner,devices=count,seat=self.live(owner),solo=self.host.solo_summary(owner),**result)
 
-    def mutate(self,op,data,body):
+    def mutate(self: 'Profiles', op: str, data: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
+        """One change to a captain's record, inside the nonce receipt: a retried request is answered, never repeated."""
         if op=='deck':
-            deck=self.deck(body.get('entry'))
+            deck=self.deck(body.get('entry'),data['captain']['owned'])
             old=data['decks'].get(deck['id'])
             conflict=bool(old and body.get('version')!=old['version'])
             if conflict:
@@ -543,11 +705,11 @@ class Profiles:
         if op=='style':
             if body.get('version')!=data['appearance']:
                 raise ValueError('Captain changed elsewhere. Refresh before editing.')
-            data['captain'].update(self.appearance(body.get('captain')))
+            data['captain'].update(self.appearance(body.get('captain'),data['captain'].get('styles',[])))
             data['appearance']=data['revision']+1
             return {}
-        if op=='pack':
-            return dict(pull=self.open_pack(data['captain'],body.get('index')))
+        if op=='buy':
+            return self.buy(data['captain'],body)
         if op=='swap':
             from datetime import date
             today=date.today().isoformat()
@@ -572,8 +734,18 @@ class Profiles:
         goals['week-'+week.isoformat()]=sum(d>=week and g['result']['winner']==g['seat']
                 and g['mode'] in ('standard','extra','draft','standard_ranked','extra_ranked') for d,g in eligible)>=3
         goals['month-'+today.isoformat()[:7]]=sum(d.replace(day=1)==today.replace(day=1) for d,_ in eligible)>=10
-        if not isinstance(key,str) or not goals.get(key) or key in data['captain']['claimed']:
+        c=data['captain']
+        if isinstance(key,str) and key.startswith('set:'):
+            # A finished set pays once. Cards the set gains later never take the claim back.
+            cards=[n for n,card in self.host.table.library.items() if card['set']==key[4:]]
+            if not cards or key in c['claimed'] or any(not c['owned'].get(n) for n in cards):
+                raise ValueError('Collect one copy of every card in the set first.')
+            c['claimed'][key]=True
+            paid=STORE['complete']*len(cards)
+        elif not isinstance(key,str) or not goals.get(key) or key in c['claimed']:
             raise ValueError('Bounty is unavailable or already claimed.')
-        data['captain']['claimed'][key]=True
-        data['captain']['packs']+=1
-        return {}
+        else:
+            c['claimed'][key]=True
+            paid=bounty(key)
+        c['berries']=c.get('berries',0)+paid
+        return dict(paid=paid)

@@ -4,9 +4,9 @@ import time
 from typing import Any
 
 if __package__:
-    from . import play, formats, friends
+    from . import play, friends
 else:
-    import play, formats, friends
+    import play, friends
 
 
 QUEUES = ('standard', 'extra', 'standard_ranked', 'extra_ranked')
@@ -20,8 +20,12 @@ class Rooms:
         self.rooms: dict[str, dict[str, Any]] = {}
 
     def player(self: 'Rooms', data: dict[str, Any], mode: str = 'extra') -> dict[str, Any]:
+        """A seat for every door into a two-player table: queue, private room, friend challenge and its answer."""
         deck = self.table.deck_spec(data.get('deck'))
-        check = formats.verdict(self.table,deck,mode)
+        check = self.table.owned_verdict(deck,mode,data.get('_captain'))
+        unowned = next((p for p in check['problems'] if p['code']=='unowned'),None)
+        if unowned:
+            raise ValueError(unowned['message'])
         if not check['legal']:
             raise ValueError('Choose a legal deck.')
         face = data.get('face')

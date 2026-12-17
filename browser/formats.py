@@ -2,6 +2,7 @@
 import json
 import random
 from collections import Counter
+from pathlib import Path
 from typing import Any, Literal, overload
 if __package__:
     from . import roster_store
@@ -16,6 +17,9 @@ ROTATED = set(SEASON['rotated'])
 BANNED = set(RULES['banned'])
 MODES = ('bot','guided','standard','extra','standard_ranked','extra_ranked','draft')
 EVENTS = ('OP-01','OP-04')
+# Prices, pack slots and the sets open to everyone. Not roster data: a new roster never changes it.
+STORE = json.loads((Path(__file__).resolve().parent/'web'/'store.json').read_text())
+OPEN = frozenset(STORE['open'])
 
 
 def verdict(table: Any, spec: Any, mode: str = 'extra') -> dict[str, Any]:
@@ -47,6 +51,22 @@ def library(table: Any) -> dict[str, Any]:
         numbers={d['leader'], *(n for n,_ in d['cards'])}
         decks.append(dict(d,standard=not bool(numbers & ROTATED),problems=result['problems']))
     return dict(decks=decks,season=SEASON['id'],asOf=RULES['asOf'],pairs=RULES['pairs'])
+
+
+def shop(cards: dict[str, dict[str, Any]], rules: dict[str, Any]) -> dict[str, list[str]]:
+    """What the store sells, from the catalog alone: pack sets newest first, starter decks, and the promo pool."""
+    rarities: dict[str, Counter] = {}
+    for c in cards.values():
+        rarities.setdefault(c['set'],Counter())[c['rarity']]+=1
+    need=STORE['pack']['sells']
+    selling={s for s,have in rarities.items() if all(have[r]>=k for r,k in need.items())}
+    order={s:i for i,s in enumerate(STORE['open'])}
+    # A set this build has never listed is newer than every listed one.
+    packs=sorted(selling-order.keys(),reverse=True)+sorted(selling&order.keys(),key=order.__getitem__)
+    starters=[d for d in rules['decks'] if d['id'].startswith('ST-')]
+    boxed={n for d in starters for n in (d['leader'],*(row[0] for row in d['cards']))}
+    promo=sorted(n for n,c in cards.items() if c['set'] not in selling and n not in boxed)
+    return dict(packs=packs,starters=[d['id'] for d in starters],promo=promo)
 
 
 @overload
