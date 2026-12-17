@@ -556,6 +556,6 @@ details.odds[open] summary{border-bottom:1px solid var(--line)}
 .oddsBody td{padding:4px 12px 4px 0;border-top:1px solid var(--line);color:#d3e7f0}
 .oddsBody td:first-child{width:45%}
 .oddsBody p{grid-column:1/-1;margin:0;color:#c7d9e0;font-size:14px;line-height:1.5}
-.packTile .setName{font:600 14px var(--head);color:var(--frost);line-height:1.25;min-height:2.5em;display:flex;align-items:flex-start;justify-content:center}
-#binder.setShelf .setName{margin:0 12px;color:#d3e7f0;font-size:13px;line-height:1.3;min-height:2.6em}
+.packTile .setName{font:600 14px var(--head);color:var(--frost);line-height:1.25;min-height:2.5em;max-height:2.5em;overflow:hidden;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;text-align:center;width:100%}
+#binder.setShelf .setName{margin:0 12px;color:#d3e7f0;font-size:13px;line-height:1.3;min-height:2.6em;max-height:2.6em;overflow:hidden;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 #pageBody .setHead h2 span{font:500 19px var(--head);color:var(--frost)}
