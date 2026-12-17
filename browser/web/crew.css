@@ -7,7 +7,7 @@
 .headshot{display:block;width:46px;aspect-ratio:1;border-radius:50%;overflow:hidden;background:#0c2838;border:2px solid #e6c078;box-shadow:0 0 0 3px #051c2d,0 3px 13px #0007;flex:none}
 .headshot img{display:block;width:170%;margin:-7% 0 0 -35%}
 .packLink{font-size:14px;gap:6px;color:var(--gold)!important;text-shadow:0 2px 4px #001526}
-.packLink b{background:#f2cb83;color:#342411;border-radius:4px;min-width:21px;text-align:center}
+.packLink b{background:#f2cb83;color:#342411;border-radius:4px;min-width:21px;text-align:center;padding:1px 6px;line-height:16px;text-shadow:none}
 .earned,.packNote a{color:var(--gold)}
 .mast{gap:14px;padding:0 2vw}
 .sections{gap:1.4vw}
@@ -414,10 +414,10 @@ body[data-sleeve="2"] .hand .card img{box-shadow:0 0 0 2px #aa8fff}
 .storeTabs button{background:none;border:0;font-size:14px;padding:9px 16px;border-radius:6px}
 .storeTabs button[aria-pressed=true]{background:#254659;color:var(--gold);box-shadow:inset 0 0 0 1px #ebc781}
 .purse+.packLink,.sections .purse,.destinations .purse{font:700 12px var(--body)}
-.sections .purse,.destinations .purse{background:#f2cb83;color:#342411;border-radius:4px;padding:0 5px;margin-left:6px}
+.sections .purse,.destinations .purse{background:#f2cb83;color:#342411;border-radius:4px;padding:1px 6px;line-height:16px;margin-left:6px;text-shadow:none;font-variant-numeric:tabular-nums}
 .sections a{position:relative}
 @media(max-width:1210px){.sections .purse{position:absolute;top:-3px;left:calc(50% + 7px);margin:0;font-size:9px;line-height:13px;padding:0 3px}}
-@media(max-width:720px){.sections .purse{top:auto;bottom:-15px;left:50%;transform:translateX(-50%)}}
+@media(max-width:720px){.sections .purse{top:calc(50% - 17px);left:calc(50% + 3px);padding:0 3px;line-height:12px;font-size:8px}}
 .odds{background:var(--panel);border:1px solid var(--panel-edge);border-radius:var(--panel-radius);padding:16px 20px;margin-bottom:22px}
 #pageBody .odds h2{font-size:19px;margin:0 0 6px;color:var(--gold)}
 .odds p{margin:4px 0;color:#c7d9e0;font-size:14px;line-height:1.5}
@@ -461,7 +461,8 @@ body[data-sleeve="2"] .hand .card img{box-shadow:0 0 0 2px #aa8fff}
 .openHead p{margin:0;flex:1;color:var(--mint);font-weight:600}
 .openTools button{white-space:nowrap}
 .openTools{display:flex;gap:10px;align-items:center}
-.openTools .setSail{font-size:16px;padding:10px 22px}
+.openTools button,.openTools a{display:inline-flex;align-items:center;justify-content:center;min-width:128px;height:44px;padding:0 18px;font:600 15px var(--body);border-radius:var(--radius);border:1px solid var(--control-edge);background:var(--control);color:var(--frost);text-decoration:none}
+.openTools .gold{color:var(--gold-ink);background:var(--gold-face);border-color:var(--gold-edge);box-shadow:var(--gold-shadow)}
 .pullGrid{flex:1;min-height:0;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr));gap:14px;place-items:center}
 .pullGrid.many{grid-template-columns:repeat(9,minmax(0,1fr))}
 .pullCell{height:100%;width:100%;min-height:0;display:grid;grid-template-rows:minmax(0,1fr) 22px;justify-items:center;gap:5px}
@@ -482,8 +483,8 @@ body[data-sleeve="2"] .hand .card img{box-shadow:0 0 0 2px #aa8fff}
 .still .pull>span{transition:none}
 @media(max-width:920px){.styleShop{grid-template-columns:1fr}}
 @media(orientation:landscape) and (max-height:630px){
- .unpack{padding:8px 2vw 10px;gap:8px}.openHead h1{font-size:21px!important}.openTools .setSail{font-size:14px;padding:7px 14px}
- .openTools button{padding:7px 12px}.pullGrid{gap:6px}.pullCell{grid-template-rows:minmax(0,1fr) 16px;gap:3px}.pullCell>b{font-size:10px;line-height:15px;padding:0 5px}
+ .unpack{padding:8px 2vw 10px;gap:8px}.openHead h1{font-size:21px!important}
+ .openTools button,.openTools a{height:36px;min-width:104px;padding:0 12px;font-size:14px}.pullGrid{gap:6px}.pullCell{grid-template-rows:minmax(0,1fr) 16px;gap:3px}.pullCell>b{font-size:10px;line-height:15px;padding:0 5px}
 }
 @media(orientation:portrait) and (max-width:730px){
  .pullGrid{grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(4,minmax(0,1fr));gap:10px}
@@ -545,3 +546,16 @@ body[data-sleeve="2"] .hand .card img{box-shadow:0 0 0 2px #aa8fff}
  .starterRow{flex-wrap:wrap}.starterRow .buyRow{width:100%;justify-content:flex-end}
  .orderList li{flex-wrap:wrap}.orderList li>div{flex-basis:100%}
 }
+/* Pack odds folded behind one line; set names under the code */
+details.odds{padding:0;margin-bottom:22px}
+details.odds summary{cursor:pointer;padding:12px 20px;color:var(--gold);font-weight:600;list-style-position:inside}
+details.odds[open] summary{border-bottom:1px solid var(--line)}
+.oddsBody{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px 28px;padding:14px 20px 16px}
+.oddsBody table{border-collapse:collapse;font-size:14px;width:100%}
+.oddsBody th{text-align:left;color:var(--muted);font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;padding:0 12px 6px 0}
+.oddsBody td{padding:4px 12px 4px 0;border-top:1px solid var(--line);color:#d3e7f0}
+.oddsBody td:first-child{width:45%}
+.oddsBody p{grid-column:1/-1;margin:0;color:#c7d9e0;font-size:14px;line-height:1.5}
+.packTile .setName{font:600 14px var(--head);color:var(--frost);line-height:1.25;min-height:2.5em;display:flex;align-items:flex-start;justify-content:center}
+#binder.setShelf .setName{margin:0 12px;color:#d3e7f0;font-size:13px;line-height:1.3;min-height:2.6em}
+#pageBody .setHead h2 span{font:500 19px var(--head);color:var(--frost)}

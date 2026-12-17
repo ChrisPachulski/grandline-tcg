@@ -1,6 +1,8 @@
 """Standalone format policy, using the owner's dated Grandline card and deck records."""
+import html
 import json
 import random
+import re
 from collections import Counter
 from pathlib import Path
 from typing import Any, Literal, overload
@@ -53,8 +55,34 @@ def library(table: Any) -> dict[str, Any]:
     return dict(decks=decks,season=SEASON['id'],asOf=RULES['asOf'],pairs=RULES['pairs'])
 
 
-def shop(cards: dict[str, dict[str, Any]], rules: dict[str, Any]) -> dict[str, list[str]]:
-    """What the store sells, from the catalog alone: pack sets newest first, starter decks, and the promo pool."""
+def set_name(printed: str) -> str:
+    """A set's name as the card list prints it, without its code, frame words or shouting: '-ROMANCE DAWN- [OP01]' is 'Romance Dawn'."""
+    name=re.sub(r'\s*\[[^\]]*\]\s*$','',html.unescape(printed))
+    name=re.sub(r'^(BOOSTER PACK|STARTER DECK|EXTRA BOOSTER)\s*','',name).strip(' -')
+    if name!=name.upper():
+        return name
+    small={'of','the','in','and','a','to','on','for'}
+    words=name.split()
+    def word(i: int, w: str) -> str:
+        """One word in title case; a word with digits, such as 3D2Y, as printed."""
+        if any(ch.isdigit() for ch in w) and not w.isdigit():
+            return w
+        return w.capitalize() if i==0 or w.lower() not in small else w.lower()
+    return ' '.join(word(i,w) for i,w in enumerate(words))
+
+
+def set_names(corpus: Path) -> dict[str, str]:
+    """Each set's name from the base printings in the card data. A set with none printed is left out, never guessed."""
+    seen: dict[str, Counter] = {}
+    for card in json.loads(corpus.read_text()):
+        for p in card.get('printings') or []:
+            if p.get('kind')=='base' and p.get('series')==[card['set']] and p.get('card_sets'):
+                seen.setdefault(card['set'],Counter())[p['card_sets']]+=1
+    return {code:set_name(counts.most_common(1)[0][0]) for code,counts in seen.items()}
+
+
+def shop(cards: dict[str, dict[str, Any]], rules: dict[str, Any]) -> dict[str, Any]:
+    """What the store sells, from the catalog alone: pack sets newest first, starter decks, the promo pool, and set names."""
     rarities: dict[str, Counter] = {}
     for c in cards.values():
         rarities.setdefault(c['set'],Counter())[c['rarity']]+=1
@@ -66,7 +94,8 @@ def shop(cards: dict[str, dict[str, Any]], rules: dict[str, Any]) -> dict[str, l
     starters=[d for d in rules['decks'] if d['id'].startswith('ST-')]
     boxed={n for d in starters for n in (d['leader'],*(row[0] for row in d['cards']))}
     promo=sorted(n for n,c in cards.items() if c['set'] not in selling and n not in boxed)
-    return dict(packs=packs,starters=[d['id'] for d in starters],promo=promo)
+    names=set_names(roster_store.ACTIVE/roster_store.CORPUS)
+    return dict(packs=packs,starters=[d['id'] for d in starters],promo=promo,names={s:n for s,n in names.items() if s in rarities})
 
 
 @overload

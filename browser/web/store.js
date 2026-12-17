@@ -40,21 +40,27 @@ const shop=(()=>{
     if(captain()?.bought?.[d.id]) return true;
     return owned(d.leader)>=1 && d.cards.every(([n,q])=>owned(n)>=q);
   }
+  // Folded behind one line, so the packs and their buttons are the first thing on the page. Rarities are written out.
   function odds(){
-    const p=rules().pack, part=o=>Object.entries(o).map(([r,x])=>(Object.keys(o).length>1?Math.round(x*100)+'% ':'')+rarityName[r]).join(' or ');
-    return '<section class="odds" aria-label="Pack odds"><h2>In every pack</h2><p>'+p.size+' different cards from one set: '+
-      p.slots.map(s=>s.count+' × '+part(s.odds)).join(' · ')+'.</p><p>'+p.missingFirst.map(r=>rarityName[r]).join(', ')+
-      ' cards favour ones you lack. A set without a rarity uses the next lower one. A copy beyond what a deck can hold turns into Berries: '+
-      Object.entries(rules().convert).map(([r,b])=>r+' '+b).join(' · ')+'.</p><p>The promo pack holds '+rules().promo.size+
-      ' cards no set pack or starter deck sells.</p></section>';
+    const p=rules().pack, part=o=>Object.entries(o).map(([r,x])=>rarityName[r]+(Object.keys(o).length>1?' '+Math.round(x*100)+'%':'')).join(', ');
+    const rows=(head,list)=>'<table><thead><tr><th>'+head[0]+'</th><th>'+head[1]+'</th></tr></thead><tbody>'+
+      list.map(([a,b])=>'<tr><td>'+a+'</td><td>'+b+'</td></tr>').join('')+'</tbody></table>';
+    const names=list=>list.map(r=>rarityName[r]).join(', ').replace(/, ([^,]*)$/,' and $1');
+    return '<details class="odds"><summary>What’s in a pack</summary><div class="oddsBody">'+
+      rows(['Cards',p.size+' different cards from one set'],p.slots.map(s=>[s.count,part(s.odds)]))+
+      rows(['An extra copy of a','turns into'],Object.entries(rules().convert).map(([r,b])=>[rarityName[r],amount(b)]))+
+      '<p>'+names(p.missingFirst)+' cards favor ones you don’t have yet. A set without a rarity uses the next lower one. '+
+      'A deck holds 4 copies of a card and 1 of a Leader; a copy past that turns into Berries. The promo pack holds '+rules().promo.size+
+      ' cards that no set pack or starter deck sells.</p></div></details>';
   }
+  const setName=code=>catalog.shop.names?.[code]||'';
   function tile(code){
     const promo=code==='promo', [have,total]=progress(code), until=catalog.collect?.[code];
     const price=promo?rules().promo.price:rules().pack.price, free=captain()?.packs||0;
     return '<article class="packTile"><span class="foil">'+(face(code)?thumb(face(code)):'')+'<b>'+(promo?'Promo':esc(code))+'</b></span>'+
-      '<div><small>'+(until?'Collect until '+day(until):'&nbsp;')+'</small>'+
-      '<label class="setMeter">'+have+' / '+total+' collected<progress value="'+have+'" max="'+total+'"></progress></label>'+
-      '<div class="buyRow"><button data-buy="pack:'+code+'" '+(balance()<price?'disabled':'')+'>Buy · '+price+'</button>'+
+      '<div><strong class="setName">'+(promo?'Promos and extras':esc(setName(code))||'&nbsp;')+'</strong>'+(Object.keys(catalog.collect||{}).length?'<small>'+(until?'Collect until '+day(until):'&nbsp;')+'</small>':'')+
+      '<label class="setMeter">'+have.toLocaleString()+' / '+total.toLocaleString()+' collected<progress value="'+have+'" max="'+total+'"></progress></label>'+
+      '<div class="buyRow"><button data-buy="pack:'+code+'" '+(balance()<price?'disabled':'')+'>Buy · '+price.toLocaleString()+'</button>'+
       (free?'<button data-buy="pack:'+code+'" data-free>Free pack</button>':'')+'</div></div></article>';
   }
   function starters(){
@@ -63,7 +69,7 @@ const shop=(()=>{
       return '<article class="box starterRow">'+thumb(d.leader)+'<div><small>'+esc(d.id)+(until?' · Collect until '+day(until):'')+
         '</small><h3>'+esc(d.name)+'</h3><span>'+(1+d.cards.reduce((n,r)=>n+r[1],0))+' cards</span></div>'+
         (mine?'<b class="owned">'+icon('check')+'Owned</b>':'<span class="buyRow"><button data-buy="starter:'+esc(d.id)+'" '+
-          (balance()<rules().starter.price?'disabled':'')+'>Buy · '+rules().starter.price+'</button>'+cash('starter:'+d.id)+'</span>')+'</article>';
+          (balance()<rules().starter.price?'disabled':'')+'>Buy · '+rules().starter.price.toLocaleString()+'</button>'+cash('starter:'+d.id)+'</span>')+'</article>';
     }).join('')+'</div>';
   }
   function table(){
@@ -73,7 +79,7 @@ const shop=(()=>{
         const item=kind+':'+i, free=i<s.free, have=free||mine.includes(item);
         return '<div class="styleRow"><i class="sample '+kind+i+'">'+(kind==='sleeve'?icon(['helm','sail','star','wave','lamp','rose'][i]):'')+'</i>'+
           '<span>'+esc(name)+'<small>'+(free?'Included':have?'Yours':'')+'</small></span>'+
-          (have?'<a href="#style">Wear</a>':'<span class="buyRow"><button data-buy="'+item+'" '+(balance()<s.price?'disabled':'')+'>Buy · '+s.price+
+          (have?'<a href="#style">Wear</a>':'<span class="buyRow"><button data-buy="'+item+'" '+(balance()<s.price?'disabled':'')+'>Buy · '+s.price.toLocaleString()+
             '</button>'+cash(item)+'</span>')+'</div>';
       }).join('')+'</section>').join('')+'</div>';
   }
@@ -196,15 +202,16 @@ const shop=(()=>{
     const still=matchMedia('(prefers-reduced-motion: reduce)').matches||document.body.dataset.motion==='off';
     const sleeve=['sleeve0','sleeve1','sleeve2','sleeve3','sleeve4','sleeve5'][captain()?.sleeve||0];
     // A pack opened before the store has a name and no set.
-    const title=pack.kind==='starter'?pack.set+' starter deck':pack.set==='promo'?'Promo pack':(pack.set||pack.name||'Last')+' pack';
+    const named=pack.set&&setName(pack.set)?' · '+setName(pack.set):'';
+    const title=pack.kind==='starter'?pack.set+' starter deck'+named:pack.set==='promo'?'Promo pack':(pack.set||pack.name||'Last')+' pack'+named;
     const shown=pack.kind==='starter'?[...new Set(pack.picks)]:pack.picks;
     root.innerHTML='<div class="unpack'+(still?' still':'')+'"><div class="openHead"><h1>'+esc(title)+'</h1>'+
       '<p id="openTotal" role="status">'+pack.picks.length+' cards</p>'+
-      '<div class="openTools"><button id="showAll">Show all</button><a class="setSail" href="#store">Done</a></div></div>'+
+      '<div class="openTools"><button id="showAll" class="gold">Show all</button><a id="doneOpening" class="button" href="#store">Done</a></div></div>'+
       '<div class="pullGrid'+(shown.length>12?' many':'')+'">'+shown.map((n,i)=>{
         const at=pack.picks.indexOf(n), card=catalog.cards[n];
         // The note sits under the card, never on its printed name or numbers.
-        const note=pack.fresh?.[at]?'<b class="new">New</b>':pack.berries?.[at]?'<b class="paid">+'+pack.berries[at]+' Berries</b>':'<b></b>';
+        const note=pack.fresh?.[at]?'<b class="new">New</b>':pack.berries?.[at]?'<b class="paid">+'+amount(pack.berries[at])+'</b>':'<b></b>';
         return '<div class="pullCell"><button class="pull" data-pull="'+i+'" aria-label="Turn card '+(i+1)+' of '+shown.length+'">'+
           '<span class="back '+sleeve+'">'+icon('helm')+'</span><span class="front">'+thumb(n)+'</span>'+
           '<span class="sr" hidden>'+esc(card?.name||n)+'</span></button>'+note+'</div>';
@@ -225,7 +232,10 @@ const shop=(()=>{
     function done(){
       const made=(pack.berries||[]).reduce((a,b)=>a+b,0), fresh=(pack.fresh||[]).filter(Boolean).length;
       $('#openTotal').textContent=fresh+' new card'+(fresh===1?'':'s')+(made?' · +'+amount(made)+' from extra copies':'');
+      // Gold moves to the next useful step: every card is face up, so Done.
       $('#showAll').hidden=true;
+      $('#showAll').classList.remove('gold');
+      $('#doneOpening').classList.add('gold');
     }
     const grid=$('.pullGrid');
     grid.onclick=e=>{

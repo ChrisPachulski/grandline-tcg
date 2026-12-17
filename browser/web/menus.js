@@ -276,6 +276,8 @@ const hub = (() => {
   const until=code=>catalog.collect?.[code]?'Collect until '+new Date(catalog.collect[code]+'T12:00:00').toLocaleDateString(undefined,{year:'numeric',month:'short',day:'numeric'}):'';
   const reward=code=>catalog.store.complete*tally(code)[1];
   const claimed=code=>!!harbor.profile?.captain.claimed['set:'+code];
+  const named=code=>catalog.shop?.names?.[code]||'';
+  const berries=n=>n.toLocaleString()+' Berries';
   // The first page of the binder: progress in every set. Any search or filter shows cards instead.
   function overview(){
     $('.pager').innerHTML='<span>'+sets().length+' sets</span>';
@@ -285,18 +287,19 @@ const hub = (() => {
     $('#binder').innerHTML=sets().map(code=>{
       const [have,total]=tally(code), face=archive().find(c=>c.set===code&&c.rarity==='L')||archive().find(c=>c.set===code);
       const done=have===total;
-      return '<article><button data-set="'+esc(code)+'">'+thumb(face.number)+'<b>'+esc(code)+'</b>'+(collecting?'<small>'+(until(code)||'')+'</small>':'')+
-        '<label class="setMeter">'+have+' / '+total+'<progress value="'+have+'" max="'+total+'"></progress></label>'+
-        '<span class="setPrize">'+(!harbor.profile?'&nbsp;':claimed(code)?'Reward claimed':done?'Ready · '+reward(code)+' Berries':reward(code)+' Berries to finish')+'</span></button></article>';
+      return '<article><button data-set="'+esc(code)+'">'+thumb(face.number)+'<b>'+esc(code)+'</b><span class="setName">'+(esc(named(code))||'&nbsp;')+'</span>'+
+        (collecting?'<small>'+(until(code)||'')+'</small>':'')+
+        '<label class="setMeter">'+have.toLocaleString()+' / '+total.toLocaleString()+'<progress value="'+have+'" max="'+total+'"></progress></label>'+
+        '<span class="setPrize">'+(!harbor.profile?'&nbsp;':claimed(code)?'Reward claimed':done?'Reward ready: '+berries(reward(code)):'Reward: '+berries(reward(code)))+'</span></button></article>';
     }).join('');
   }
   function setHead(code){
     const [have,total]=tally(code), done=have===total, sells=catalog.shop.packs.includes(code);
     const prize=!harbor.profile?'':claimed(code)?'<small>Reward claimed</small>':
-      done?'<button class="gold" data-finish="'+esc(code)+'">Claim '+reward(code)+' Berries</button>':
-      '<small>Collect one of each card for '+reward(code)+' Berries</small>';
-    return '<div class="setHead"><button data-set="">'+icon('tiles')+'All sets</button><h2>'+esc(code)+'</h2>'+
-      (until(code)?'<small>'+until(code)+'</small>':'')+'<label class="setMeter">'+have+' / '+total+' collected<progress value="'+have+'" max="'+total+'"></progress></label>'+
+      done?'<button class="gold" data-finish="'+esc(code)+'">Claim '+berries(reward(code))+'</button>':
+      '<small>Reward for one of each card: '+berries(reward(code))+'</small>';
+    return '<div class="setHead"><button data-set="">'+icon('tiles')+'All sets</button><h2>'+esc(code)+(named(code)?' <span>'+esc(named(code))+'</span>':'')+'</h2>'+
+      (until(code)?'<small>'+until(code)+'</small>':'')+'<label class="setMeter">'+have.toLocaleString()+' / '+total.toLocaleString()+' collected<progress value="'+have+'" max="'+total+'"></progress></label>'+
       prize+(harbor.profile&&sells?'<a href="#store">Buy '+esc(code)+' packs →</a>':'')+'<p id="setStatus" role="status"></p></div>';
   }
   function results(){

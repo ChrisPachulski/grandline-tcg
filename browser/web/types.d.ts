@@ -423,7 +423,7 @@ declare namespace Wire {
     store: StoreRules;                // browser/web/store.json
     collect?: Record<string, string>; // a private host's collectible sets: set -> the day it opens to everyone
   }
-  interface Shop { packs: string[]; starters: string[]; promo: CardNumber[] }
+  interface Shop { packs: string[]; starters: string[]; promo: CardNumber[]; names: Record<string, string> }
   interface StoreRules {
     currency: string; match: { completed: number; win: number }; bounty: Record<"once" | "day" | "week" | "month", number>;
     pack: { price: number; size: number; slots: { count: number; odds: Record<string, number> }[]; lower: Record<string, string>;

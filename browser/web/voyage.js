@@ -67,7 +67,7 @@ const voyage=(()=>{
     if(!harbor.profile)return '1 pack';
     const rules=catalogRules();
     const kind=id.split('-')[0];
-    return (rules?rules.bounty[['day','week','month'].includes(kind)?kind:'once']:0)+' Berries';
+    return (rules?rules.bounty[['day','week','month'].includes(kind)?kind:'once']:0).toLocaleString()+' Berries';
   };
   const catalogRules=()=>shop.rules();
   function board(games){

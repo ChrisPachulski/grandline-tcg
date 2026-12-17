@@ -63,7 +63,19 @@ async function hosted(browser,errors){
     assert.match(await page.textContent('.storeNote'),/^Berries are earned by playing/);
     // With payments off the store shows Berries prices only.
     assert.doesNotMatch(await page.textContent('#pageBody'),/money|cash|card payment|\$|USD|€/i);
-    assert.match(await page.textContent('.odds'),/6 × Common · 3 × Uncommon · 1 × 50% Leader or 50% Common · 1 × Rare · 1 × 70% Rare or 25% Super Rare or 5% Secret Rare/);
+    // The odds fold behind one line, written out for someone who has never played.
+    assert.equal(await page.textContent('.odds summary'),'What’s in a pack');
+    assert(!await page.isVisible('.oddsBody'));
+    await page.click('.odds summary');
+    const odds=await page.$$eval('.oddsBody tr',r=>r.map(e=>[...e.cells].map(c=>c.textContent).join(' ')));
+    assert.deepEqual(odds.slice(0,6),['Cards 12 different cards from one set','6 Common','3 Uncommon','1 Leader 50%, Common 50%','1 Rare','1 Rare 70%, Super Rare 25%, Secret Rare 5%']);
+    assert(odds.includes('Secret Rare 80 Berries'));
+    assert.match(await page.textContent('.oddsBody p'),/favor ones you don’t have yet/);
+    await page.click('.odds summary');
+    // At 1280x800 a whole row of packs, buttons included, shows without scrolling.
+    const row=await page.$$eval('.packTile',t=>t.map(e=>e.querySelector('.buyRow').getBoundingClientRect()).filter((r,i,all)=>r.top===all[0].top).map(r=>r.bottom));
+    assert(row.length>=5&&Math.max(...row)<=800,'first row of packs below the fold: '+row);
+    assert.equal(await page.textContent('.packTile .setName'),catalog.shop.names[catalog.shop.packs[0]]);
     assert.equal(await page.locator('.packTile').count(),catalog.shop.packs.length+1);
     assert.equal(await page.textContent('.packTile .foil b'),catalog.shop.packs[0]);
     // Buying asks first; Cancel spends nothing.
@@ -89,8 +101,10 @@ async function hosted(browser,errors){
     // A reload keeps what was bought.
     await page.reload();
     await page.waitForSelector('.pullGrid');
+    assert.deepEqual(await page.$$eval('.openTools .gold',g=>g.map(e=>e.id)),['showAll'],'gold is the next useful step');
     await page.click('#showAll');
     assert.equal(await page.locator('.pull.turned').count(),12);
+    assert.deepEqual(await page.$$eval('.openTools .gold',g=>g.map(e=>e.id)),['doneOpening']);
     assert.deepEqual(await page.$$eval('.pull',b=>b.map(e=>e.dataset.inspect)),picks);
     assert.match(await page.textContent('#openTotal'),/^12 new cards$/);
     assert.equal(await page.locator('.pullCell .new').count(),12);
@@ -160,7 +174,7 @@ async function collected(browser,errors){
     assert.deepEqual(shelf.slice(0,2).sort(),['OP-99','ST-99']);
     assert.equal(shelf.length,new Set(Object.values(catalog.cards).map(c=>c.set)).size);
     assert.match(await page.textContent('.setShelf [data-set="OP-99"]'),/Collect until .*2027|Collect until/);
-    assert.match(await page.textContent('.setShelf [data-set="OP-01"]'),/^OP-01\s*0 \/ \d+/);
+    assert.match(await page.textContent('.setShelf [data-set="OP-01"]'),/^OP-01\s*Romance Dawn\s*0 \/ 121[\s\S]*Reward: 1,210 Berries$/);
     // A finished set pays once, from its own page.
     await page.click('.setShelf [data-set="ST-01"]');
     await page.waitForSelector('.setHead [data-finish="ST-01"]');
