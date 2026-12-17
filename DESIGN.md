@@ -181,7 +181,7 @@ Header 74px (58px at 800px and narrower); menu bar (`.mast`) 76px; page body min
 11px 17px; panels 12 to 46px inside, 20 to 22px apart. Setup screens are three rows (bar, stage, footer) that fit the
 window without scrolling: format list, matchup and deck list side by side above 900px, the deck list as an overlay
 below that. Breakpoints stay where the files put them: width steps from 1210 down to 410, short-landscape steps
-from 775 down to 340 high.
+from 775 down to 340 high. Below 1280px the menu bar's brand shows only its helm, so every menu label keeps one line.
 
 ## Buttons
 

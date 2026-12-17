@@ -87,6 +87,51 @@ async function fanGap(page,label){
   return gap;
 }
 
+// The menu bar from 1211px up: every label on one line whatever the balance, nothing overlapping, nothing smaller than at 1210px.
+async function menu(browser,errors,widths=[1211,1220,1230,1240,1250,1260,1280,1440,1441],check=true){
+  const home=mkdtempSync(path.join(os.tmpdir(),'grandline-store-menu-'));
+  const {server,url}=await serve([path.join(__dirname,'host.py'),'run','--port','0','--state',path.join(home,'state')],home);
+  const found=[];
+  try{
+    for(const berries of [0,340,2740,12740]){
+      const page=await browser.newPage({viewport:{width:1280,height:800}});
+      watch(page,errors);
+      await page.goto(url+'/#profile');
+      await page.click('#hostSync');await page.click('#enableHost');
+      await page.waitForSelector('#hostSync:text("Synced")');
+      if(berries>340) give(home,berries-340);
+      if(berries) await page.evaluate(async()=>{for(const s of ['ST-01','ST-02'])await harbor.change('claim',{claim:'set:'+s});});
+      assert.equal(await page.evaluate(()=>harbor.profile.captain.berries||0),berries);
+      for(const route of ['#store','#collection']){
+        await page.goto(url+'/'+route);
+        await page.waitForSelector(route==='#store'?'#shopWindow':'.setShelf');
+        for(const w of [1210,...widths]){
+          await page.setViewportSize({width:w,height:800});
+          const m=await page.evaluate(()=>{
+            const box=e=>e?e.getBoundingClientRect():null;
+            const labels=[...document.querySelectorAll('.mast .sections a span')].filter(s=>getComputedStyle(s).display!=='none');
+            const parts=[['brand',box(document.querySelector('.mast .brand'))],...[...document.querySelectorAll('.mast .sections a')].map(a=>[a.getAttribute('href'),box(a)]),
+              ['portrait',box(document.querySelector('.mast .identityLink'))],['play',box([...document.querySelectorAll('.mast button,.mast a.gold')].pop())]];
+            const overlaps=[];
+            for(let i=0;i<parts.length;i++)for(let j=i+1;j<parts.length;j++){const [a,r]=parts[i],[b,q]=parts[j];
+              if(r&&q&&r.width&&q.width&&r.left<q.right-.5&&q.left<r.right-.5&&r.top<q.bottom-.5&&q.top<r.bottom-.5)overlaps.push(a+'/'+b);}
+            const lines=s=>{const r=document.createRange();r.selectNodeContents(s);return new Set([...r.getClientRects()].map(q=>Math.round(q.top))).size;};
+            return {lines:Math.max(...labels.map(lines)),font:Math.min(...labels.map(s=>parseFloat(getComputedStyle(s).fontSize))),
+              overlaps,wide:document.documentElement.scrollWidth-innerWidth,active:!!document.querySelector('.sections a[aria-current][href="#store"]')};
+          });
+          found.push({w,berries,route,...m});
+        }
+      }
+      await page.close();
+    }
+  }finally{server.kill('SIGINT');rmSync(home,{recursive:true,force:true});}
+  if(!check) return found;
+  const small=Math.min(...found.filter(m=>m.w===1210).map(m=>m.font));
+  const bad=found.filter(m=>m.w>1210&&(m.lines>1||m.overlaps.length||m.wide>0||m.font<small));
+  assert.deepEqual(bad,[],'menu bar faults from 1211px: '+JSON.stringify(bad.slice(0,6)));
+  return found;
+}
+
 async function hosted(browser,errors){
   const home=mkdtempSync(path.join(os.tmpdir(),'grandline-store-'));
   const {server,url}=await serve([path.join(__dirname,'host.py'),'run','--port','0','--state',path.join(home,'state')],home);
@@ -469,6 +514,7 @@ async function run(){
   const browser=await chromium.launch();
   const errors=[];
   try{
+    await menu(browser,errors);
     await hosted(browser,errors);
     await collected(browser,errors);
     await paying(browser,errors);
