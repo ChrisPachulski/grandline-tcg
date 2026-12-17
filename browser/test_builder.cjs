@@ -53,6 +53,19 @@ function noNativeDialogs(){
   assert.deepEqual(found,[],'native dialogs in browser/web');
 }
 
+// The pager's arrows and page number share one row at every size.
+async function pagerOnOneRow(page){
+  for(const [width,height] of [[1280,800],[844,390],[750,292],[390,844]]){
+    await page.setViewportSize({width,height});
+    const boxes=await page.$$eval('#prev,#page,#next',els=>els.map(e=>{const r=e.getBoundingClientRect();return {top:r.top+r.height/2,right:r.right};}));
+    const middles=boxes.map(b=>b.top);
+    assert(Math.max(...middles)-Math.min(...middles)<=.5,'pager on one row at '+width+'x'+height+': '+middles.join(', '));
+    const edge=await page.$eval('.browse',e=>e.getBoundingClientRect().right);
+    assert(boxes.every(b=>b.right<=edge+.5),'pager inside the collection at '+width+'x'+height);
+  }
+  await page.setViewportSize({width:1280,height:800});
+}
+
 // What the breakdown must show, counted here from the catalog on its own.
 function expected(catalog,cards){
   const curve=Array(9).fill(0),kinds={},counters={};
@@ -99,6 +112,7 @@ async function local(browser,errors){
     await page.goto(url+'/#decks');
     await page.click('[data-build="ST-01"]');
     await page.waitForSelector('#playDeck:enabled');
+    await pagerOnOneRow(page);
     const rows=await page.$$eval('#lineup [data-row]',r=>r.map(e=>e.dataset.row));
     const sorted=starter.cards.map(r=>r[0]).sort((a,b)=>catalog.cards[a].cost-catalog.cards[b].cost||a.localeCompare(b));
     assert.deepEqual(rows,sorted);
@@ -381,7 +395,7 @@ async function run(){
     await local(browser,errors);
     await hosted(browser,errors);
     assert.deepEqual(errors,[]);
-    console.log('No native dialogs; the page asks instead, with confirm() answering false as in the Mac app. '+
+    console.log('No native dialogs; the page asks instead, with confirm() answering false as in the Mac app. Pager on one row at 4 sizes. '+
       'Breakdown, list order, test hand, list text, deletion, solo replacement and concession passed in browser storage and on the host.');
   }finally{await browser.close();}
 }

@@ -415,7 +415,7 @@ const decks = (() => {
       '<select id="cost" aria-label="Cost">'+options('Cost',[0,1,2,3,4,5,6,7,'8+'])+'</select>'+
       '<select id="sort" aria-label="Sort">'+option('number','Number')+option('cost','Cost ↑')+option('power','Power ↓')+'</select></div>'+
       '<div class="pagination"><label><input type="checkbox" id="fit" checked> Leader colors</label><label><input type="checkbox" id="ownedOnly"> Owned</label><label><input type="checkbox" id="standardOnly"> Standard</label><span id="results"></span>'+
-      '<button id="prev" aria-label="Previous page">‹</button><span id="page"></span><button id="next" aria-label="Next page">›</button></div>'+
+      '<span class="pageSteps"><button id="prev" aria-label="Previous page">‹</button><span id="page"></span><button id="next" aria-label="Next page">›</button></span></div>'+
       '<div id="collection"></div></section><section class="build"><input id="deckName" aria-label="Deck name" maxlength="48">'+
       '<div id="captain"></div><div class="meter"><div class="views" role="group" aria-label="Show">'+
       '<button data-view="list">List</button><button data-view="breakdown">Breakdown</button><button data-view="hand">Test hand</button></div>'+
