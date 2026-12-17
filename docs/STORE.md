@@ -35,16 +35,22 @@ flowchart TD
 Each provider does four things:
 
 1. `begin(order)`: make a checkout and return its address and reference.
-2. `look(reference)`: return `open`, `paid` or `expired`, with the amount and currency.
-3. `changes(since)`: return refunds and disputes after a point in time.
+2. `look(reference)`: return `open`, `paid`, `refunded`, `disputed` or `expired`, with the amount and currency. A refund or a
+   dispute is reported here as well as in the events, because its event can be read before the host ever saw the order paid.
+3. `changes(since)`: return refunds and disputes from a little before a point in time, each with its own id. The host reads the
+   last five minutes again, so events of the same second are never skipped, and handles each event id once.
 4. `cancel(reference)`: close a checkout that is no longer wanted.
 
 `practice` is a local page with Pay, Decline and Expire buttons, and Refund, Dispute, Win and Lose once paid. It exists for tests and
 for trying the store, and answers only while the host is set to `test` with `practice`; in `off` or `live` its pages are not
-found and its open orders expire. `stripe` uses hosted Checkout over HTTPS with Python's standard library: mode `payment`, cards only,
+found and its open orders expire. Anyone on a host set to `test` with `practice` can press Pay and get the goods for nothing, so
+that setting is for trying the store, not for a host whose captains should earn everything. `stripe` uses hosted Checkout over HTTPS with Python's standard library: mode `payment`, cards only,
 the price set by the host, the order id as `client_reference_id`, in the metadata and as `Idempotency-Key`, `Stripe-Version`
-pinned to `2026-11-18.endive`, and a 10-second timeout. Refunds and disputes come from the events list
-(`charge.refunded`, `charge.dispute.created`, `charge.dispute.closed`). Tests point it at a stand-in with
+pinned to `2026-11-18.endive`, and a 10-second timeout. A lookup expands the session's payment intent and its latest charge
+(`expand[]=payment_intent.latest_charge`) and reads the charge's `refunded` and `disputed`; a disputed charge's disputes are
+listed by payment intent to tell open from won or lost. Refunds and disputes after delivery come from the events list
+(`charge.refunded`, `charge.dispute.created`, `charge.dispute.closed`). Stripe lists events for 30 days only, so a host that
+stays off for longer can miss a refund or a dispute of an order it already delivered. Tests point it at a stand-in with
 `GRANDLINE_STRIPE_API`, which is honoured only for a loopback address.
 
 ## An order's life
@@ -54,7 +60,9 @@ flowchart TD
   created --> waiting["waiting for payment"]
   waiting --> paid
   waiting --> expired["expired or cancelled"]
-  waiting --> review["review: paid the wrong amount or currency"]
+  waiting --> review["review: wrong amount or currency, or already owned"]
+  waiting --> refunded
+  review --> refunded
   paid --> delivered
   delivered --> refunded["refunded: the goods go back"]
   delivered --> disputed
@@ -64,13 +72,18 @@ flowchart TD
 
 - The host sets the price from the catalog. A price sent by a browser is ignored.
 - An order is delivered only when the provider reports it paid, in the expected amount and currency. Paid and delivered are
-  one step in the database; a payment in the wrong amount or currency is held as `review` and nothing is given.
+  one step in the database; a payment in the wrong amount or currency is held as `review` and nothing is given. So is a payment
+  for something the captain already owns: buying the same item with Berries closes the open checkout with the desk's `cancel`,
+  and a payment that lands anyway is held for a refund. A refund of a held order, or of one paid after its captain was deleted
+  (`unclaimed`), ends it as `refunded`.
 - The order is saved before the provider is called. Its id is the provider's idempotency key, so a retry cannot make a second
   checkout. Stripe keeps these keys for at least 24 hours; an order still unsent after 23 hours is expired, never sent again.
-- A second click, a repeated request or a second device buying the same item gets the order already open.
+- A second click, a repeated request or a second device buying the same item gets the order already open, if it is on the desk
+  and mode set now. After the setting changes, buying again starts a new order. A test order whose desk is no longer set expires;
+  a live one waits until live is set again, because it may have been paid.
 - A refund takes back only what that order gave: its copies, its sleeve or playmat (the first one goes back on if it was worn),
   and its Berries as far as the balance holds, never below 0. Cards earned or pulled elsewhere stay. A dispute leaves the goods in
-  place until it ends.
+  place until it ends. Only a full refund takes goods back; a partial refund changes nothing in the game.
 
 ## Why the host asks Stripe, and not the other way round
 
@@ -102,8 +115,9 @@ catalog can also hold Berries bundles; none is configured, since they would buy 
 
 ## Packaging
 
-The Mac app lists its Python files one by one in `app/src-tauri/tauri.conf.json`. Until `browser/payments.py` is added there, the
-packaged app still opens and sells for Berries only: the setting reads as `off`.
+The Mac app lists its Python files one by one in `app/src-tauri/tauri.conf.json`; `browser/payments.py` is among them. A build
+without it still opens and sells for Berries only: the setting reads as `off`. In the Mac window a payment page opens in the
+Mac's own browser, so that page says to go back to the Grandline app rather than linking to a second copy of it.
 
 ## Before live payments
 
