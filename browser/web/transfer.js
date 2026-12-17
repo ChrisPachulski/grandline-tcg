@@ -31,7 +31,7 @@ const transfer=(()=>{
         check(source?.format==='grandline-library'&&source.version===1&&Array.isArray(source.lists)&&source.lists.length<=200);
         const exists=n=>typeof n==='string'&&Object.hasOwn(catalog.cards,n);
         const title=(s,max)=>typeof s==='string'&&s.trim()&&s.length<=max;
-        check(title(source.name,18)&&exists(source.face)&&[source.sky,source.mat,source.sleeve].every(i=>Number.isInteger(i)&&i>=0&&i<=2));
+        check(title(source.name,18)&&exists(source.face)&&[source.sky,source.mat,source.sleeve].every(i=>Number.isInteger(i)&&i>=0&&i<=5));
         check(source.owned&&typeof source.owned==='object'&&!Array.isArray(source.owned));
         const incoming=Object.entries(source.owned);
         for(const [n,q] of incoming)check(exists(n)&&Number.isSafeInteger(q)&&q>=0&&q<=100000);
@@ -63,7 +63,8 @@ const transfer=(()=>{
           if(previous[0]!==localStorage.getItem(captain)||previous[1]!==localStorage.getItem(library)){
             message.textContent='Library changed in another tab. Choose the file again.';merge.hidden=true;return;
           }
-          const {name,face,sky,mat,sleeve}=source;
+          // A sleeve or playmat bought in a Mac's store stays there; this browser uses the first one instead.
+          const {name,face}=source, sky=source.sky>2?0:source.sky, mat=source.mat>2?0:source.mat, sleeve=source.sleeve>2?0:source.sleeve;
           const owned={...state.owned};
           for(const [n,q] of incoming)owned[n]=Math.max(owned[n]||0,q);
           try{

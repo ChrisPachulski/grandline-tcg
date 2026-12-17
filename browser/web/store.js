@@ -62,7 +62,7 @@ const shop=(()=>{
     return '<div class="styleShop">'+['sleeve','mat'].map(kind=>'<section class="box"><h2>'+(kind==='sleeve'?'Card sleeves':'Playmats')+
       '</h2>'+s[kind].map((name,i)=>{
         const item=kind+':'+i, free=i<s.free, have=free||mine.includes(item);
-        return '<div class="styleRow"><i class="sample '+kind+i+'">'+(kind==='sleeve'?icon(['helm','sail','star','helm','sail','star'][i]):'')+'</i>'+
+        return '<div class="styleRow"><i class="sample '+kind+i+'">'+(kind==='sleeve'?icon(['helm','sail','star','wave','lamp','rose'][i]):'')+'</i>'+
           '<span>'+esc(name)+'<small>'+(free?'Included':have?'Yours':'')+'</small></span>'+
           (have?'<a href="#style">Wear</a>':'<button data-buy="'+item+'" '+(balance()<s.price?'disabled':'')+'>Buy · '+s.price+'</button>')+'</div>';
       }).join('')+'</section>').join('')+'</div>';

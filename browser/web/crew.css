@@ -51,12 +51,21 @@
 .sky2{background:radial-gradient(circle at 74% 29%,#fffed7 6%,#526093 7%,#16285b 25%,#080d26)}
 .mat0{background:#0f354b url(/chart.svg) center/cover}
 body[data-mat="1"] .mat,.mat1{background:radial-gradient(ellipse,#165748bb,#051f22f2),repeating-linear-gradient(45deg,#193635 0 1px,#356556 1px 3px)}
+body[data-mat="3"] .mat,.mat3{background:radial-gradient(ellipse at 28% 22%,#2a8f8a5c,transparent 58%),radial-gradient(ellipse at 76% 78%,#1f607c6e,transparent 55%),radial-gradient(circle,#9fe6dc22 1px,transparent 2px) 0 0/22px 22px,linear-gradient(#0b3440,#05202b)}
+body[data-mat="4"] .mat,.mat4{background:repeating-radial-gradient(circle at 50% 50%,#c99c5a2e 0 1px,transparent 1px 44px),conic-gradient(from 45deg at 50% 50%,#c99c5a09 0 12.5%,transparent 0 25%,#c99c5a09 0 37.5%,transparent 0 50%,#c99c5a09 0 62.5%,transparent 0 75%,#c99c5a09 0 87.5%,transparent 0),linear-gradient(#112330,#09141c)}
+body[data-mat="5"] .mat,.mat5{background:radial-gradient(circle,#ffffff66 1px,transparent 1.6px) 0 0/36px 36px,radial-gradient(circle,#ffffff3a 1px,transparent 1.6px) 18px 18px/36px 36px,radial-gradient(ellipse at 50% 0,#28407a88,transparent 70%),linear-gradient(#0b1838,#050b1f)}
 body[data-mat="2"] .mat,.mat2{background:linear-gradient(#1b11188c,#130e1999),repeating-linear-gradient(94deg,#704536,#844f37 4px,#663a2d 14px,#844f37 34px,#1e151d 36px)}
 #variants .sample:has(svg){width:42px;height:58px;margin-inline:8%;border:2px solid var(--gold);color:var(--gold)}
 .sleeve0{background:#12344c}
 .sleeve1,body[data-sleeve="1"] .cardBack{background:repeating-linear-gradient(45deg,#71293a,#71293a 5px,#8c3447 5px,#8c3447 8px)}
 .sleeve2,body[data-sleeve="2"] .cardBack{background:radial-gradient(circle,#b7a0ff 1px,transparent 1px) 0 0/13px 13px,linear-gradient(135deg,#412974,#160d33)}
 body[data-sleeve="1"] .hand .card img{box-shadow:0 0 0 2px #dc6376}
+.sleeve3,body[data-sleeve="3"] .cardBack{background:radial-gradient(circle at 50% 100%,transparent 5px,#2b8a80 6px 7px,transparent 8px) 0 0/16px 9px,linear-gradient(160deg,#0f4b50,#05202a)}
+.sleeve4,body[data-sleeve="4"] .cardBack{background:radial-gradient(circle at 50% 44%,#f4b45e,#b6561f 24%,#4b1d16 58%,#1b0b0d)}
+.sleeve5,body[data-sleeve="5"] .cardBack{background:linear-gradient(#d4b47a2e 1px,transparent 1px) 0 0/12px 12px,linear-gradient(90deg,#d4b47a2e 1px,transparent 1px) 0 0/12px 12px,linear-gradient(150deg,#2b3d47,#121c23)}
+body[data-sleeve="3"] .hand .card img{box-shadow:0 0 0 2px #46b3a6}
+body[data-sleeve="4"] .hand .card img{box-shadow:0 0 0 2px #f0a456}
+body[data-sleeve="5"] .hand .card img{box-shadow:0 0 0 2px #c9a86a}
 body[data-sleeve="2"] .hand .card img{box-shadow:0 0 0 2px #aa8fff}
 #packs{max-width:1040px;margin:26px auto}
 .packIntro{justify-content:center;flex-wrap:wrap;color:#c1d9e3}

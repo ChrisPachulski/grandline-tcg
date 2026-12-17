@@ -144,7 +144,7 @@ const crew=(()=>{
       names(kind).map((label,i)=>{
         const have=kind==='sky'||i<sold.free||mine.includes(kind+':'+i);
         return '<button data-variant="'+kind+'" data-index="'+i+'" aria-pressed="'+(state[kind]===i)+'" '+(have?'':'disabled')+'><i class="sample '+kind+i+'">'+
-          (kind==='sleeve'?icon(['helm','sail','star','helm','sail','star'][i]):'')+'</i><span>'+label+(have?'':'<small>In the store</small>')+'</span>'+
+          (kind==='sleeve'?icon(['helm','sail','star','wave','lamp','rose'][i]):'')+'</i><span>'+label+(have?'':'<small>In the store</small>')+'</span>'+
           (state[kind]===i?icon('check'):'')+'</button>';
       }).join('')+'</section>').join('')+(harbor.profile?'<a class="storeLink" href="#store">More sleeves and playmats in the store →</a>':'')+'</div>';
   }
@@ -183,6 +183,6 @@ const crew=(()=>{
   }
   window.addEventListener('storage',e=>{if(e.key===key&&!harbor.profile){state=read();apply();}});
   return {init,badge,packLink,claim,claimed:key=>!!state.claimed?.[key],finish,page,count,packs:()=>state.packs,
-    identity:()=>({name:state.name,face:state.face}),back:()=>['helm','sail','star','helm','sail','star'][state.sleeve]};
+    identity:()=>({name:state.name,face:state.face}),back:()=>['helm','sail','star','wave','lamp','rose'][state.sleeve]};
 })();
 window.crew=crew;
