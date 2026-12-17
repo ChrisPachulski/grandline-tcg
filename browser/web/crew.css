@@ -515,8 +515,9 @@ body[data-sleeve="2"] .hand .card img{box-shadow:0 0 0 2px #aa8fff}
 .testPay svg{width:16px;height:16px;flex:none}
 /* Pearls: the bought currency, shown only while the host sells it or the captain holds or owes some */
 .unseen{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.purse.two{gap:20px;flex-wrap:wrap}
-.berryPurse,.pearlPurse{display:flex;align-items:baseline;gap:7px}
+.purse.two{gap:7px;flex-wrap:wrap}
+.purse.two>span:not(.pearlPurse){margin-right:13px}
+.pearlPurse{display:flex;align-items:baseline;gap:7px}
 .purse svg{width:18px;height:18px;color:var(--gold);align-self:center;flex:none}
 .windowBuy button svg,.buyRow button svg{width:15px;height:15px;margin-right:3px;vertical-align:-2px;color:var(--gold)}
 .windowBuy button:disabled svg,.buyRow button:disabled svg{color:inherit}

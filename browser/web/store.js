@@ -218,9 +218,9 @@ const shop=(()=>{
     const free=captain()?.packs||0;
     // Both balances, each with its icon; Pearls only while they show at all.
     const pearl=pearling()?'<span class="pearlPurse">'+icon('pearl')+'<strong>'+pearls().toLocaleString()+'</strong><span>'+esc(pearlName())+'</span></span>':'';
-    return '<div class="pageTitle storeHead"><h1>Store</h1><div class="purse'+(pearl?' two':'')+'" aria-live="polite"><span class="berryPurse">'+
+    return '<div class="pageTitle storeHead"><h1>Store</h1><div class="purse'+(pearl?' two':'')+'" aria-live="polite">'+
       (pearl?icon('coin'):'')+'<strong>'+balance().toLocaleString()+
-      '</strong><span>Berries'+(free?' · '+free+' free pack'+(free===1?'':'s'):'')+'</span></span>'+pearl+'</div></div>'+
+      '</strong><span>Berries'+(free?' · '+free+' free pack'+(free===1?'':'s'):'')+'</span>'+pearl+'</div></div>'+
       '<p class="storeNote">Berries are earned by playing: '+rules().match.completed+' for a finished match, '+rules().match.win+
       ' more for a win, and bounties.'+(captain()?.last?.picks?.length||captain()?.last?.packs?.length?' <a href="#opening">Your last '+(captain()?.last?.packs?.length?'packs':'pack')+' →</a>':'')+'</p>'+
       (pearls()<0?owed():'')+
