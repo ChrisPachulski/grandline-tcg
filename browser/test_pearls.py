@@ -9,7 +9,6 @@ import random
 import re
 import secrets
 import sqlite3
-import subprocess
 import sys
 import tempfile
 import time
@@ -18,8 +17,8 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
-from test_payments import (LIVE_KEY, SHIPPED, call, captain, captain_record, database, event, order_state, page, pay,
-                           practice_reference, profile, refused, session_of, setting, stand_in, start, stop, wait)
+from test_payments import (LIVE_KEY, SHIPPED, call, captain, captain_record, database, page, pay, practice_reference, profile,
+                           refused, session_of, setting, stand_in, start, stop, wait)
 from test_store import OLD_MAIN, old_build, start_host, stop_host
 
 BROWSER=Path(__file__).resolve().parent
@@ -119,7 +118,7 @@ def test_a_shipped_database_keeps_every_balance_as_berries() -> None:
         finally:
             stop_host(proc)
         assert rows(home,'id','captain','source','amount','at')==kept, 'every row keeps its balance, source and time'
-        assert {r for r in rows(home,'currency','test')}=={('berries',0)}
+        assert set(rows(home,'currency','test'))=={('berries',0)}
         first=tables(home)
         proc,url=start_host(home)
         stop_host(proc)
