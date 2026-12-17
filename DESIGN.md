@@ -219,17 +219,20 @@ button.
 The Store is an ordinary page: the title with the purse at its right (the balance in Georgia gold on a panel), one line
 saying how Berries are earned, then the tabs Packs, Starter decks and Table drawn like the captain tabs. Packs
 are foil wrappers in a grid, newest first, each over a gold label (Collect until a date, for a set still being
-collected), a mint progress bar and plain buttons. The Store has no gold button: buying is never the one primary
-action. The pack odds sit in one panel above the packs. The Store link in the menu bar and the main menu carries the
-balance on a small gold tag.
+collected), the set's name from the card data (two lines at most), a mint progress bar and plain buttons. The Store has
+no gold button: buying is never the one primary action. The pack odds fold behind one gold line, "What's in a pack",
+above the packs, so a full row of packs and their buttons shows at 1280x800; opened, it is two small tables with the
+rarities written out. The Store link in the menu bar and the main menu carries the balance on a small gold tag with
+dark digits and no shadow; on narrow phones it sits on the chest icon's corner. Berries always show with thousands
+separators.
 
-Pack opening fills the window under the menu bar and never scrolls: one row with the pack name, the count, Show all
-and the gold Done, then the cards, six by two in landscape and three by four in portrait, sized to the height left.
+Pack opening fills the window under the menu bar and never scrolls: one row with the pack name and set name, the count,
+Show all and Done at one size (gold on Show all while a card is face down, then on Done), then the cards, six by two in landscape and three by four in portrait, sized to the height left.
 Cards lie face down in the captain's sleeve and turn in 360ms; with reduced motion or motion off they are all face up.
 New (mint) and +N Berries (gold) sit on dark tags under each card, never on its face.
 
-The binder opens on a grid of set tiles: a cropped picture from the set, the code in Georgia, the gold Collect until
-line where it applies, a mint bar and the set reward. A set page has All sets, the code, the progress, the reward (its
+The binder opens on a grid of set tiles: a cropped picture from the set, the code in Georgia over the set's name, the
+gold Collect until line where it applies, a mint bar and the set reward ("Reward: 1,190 Berries"). A set page has All sets, the code, the progress, the reward (its
 claim is the page's one gold button) and a link to the set's packs. Cards not owned are greyed and darkened; the
 favorite star and the copy count sit in the label under the face. In the deck builder a collected card shows how many
 are owned under its number, amber when the list needs more, and the check line opens with a gold link to the Store.
