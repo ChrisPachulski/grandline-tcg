@@ -730,6 +730,17 @@ class Profiles:
                 paid.append(0)
         return fresh,paid
 
+    def count(self: 'Profiles', body: dict[str, Any], kind: str, free: bool) -> int:
+        """How many packs one purchase opens: 1 unless a count of 1, 5 or 10 is sent for packs bought with Berries."""
+        if 'count' not in body:
+            return 1
+        value=body['count']
+        if kind!='pack' or free:
+            raise ValueError('Only packs bought with Berries come in a count.')
+        if type(value) is not int or value not in STORE['pack']['counts']:
+            raise ValueError('Buy '+', '.join(map(str,STORE['pack']['counts'][:-1]))+f" or {STORE['pack']['counts'][-1]} packs at a time.")
+        return value
+
     def buy(self: 'Profiles', owner: str, c: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
         """Spend Berries, or an old free pack, on a pack, a starter deck or a sleeve or playmat. Never below 0."""
         shop=self.host.table.shop
@@ -737,12 +748,13 @@ class Profiles:
         kind,_,key=item.partition(':') if isinstance(item,str) else ('','','')
         free=body.get('free') is True
         nonce=body['nonce']
+        count=self.count(body,kind,free)
         if kind=='pack':
             if key!='promo' and key not in shop['packs']:
                 raise ValueError('That pack is not sold here.')
             if free and c['packs']<1:
                 raise ValueError('No free packs left.')
-            price=0 if free else STORE['promo' if key=='promo' else 'pack']['price']
+            price=0 if free else STORE['promo' if key=='promo' else 'pack']['price']*count
         elif kind=='starter':
             need=self.needs(key)
             if need is None:
@@ -767,11 +779,16 @@ class Profiles:
         if kind=='pack':
             if free:
                 c['packs']-=1
-            numbers=self.promo(c['owned']) if key=='promo' else self.booster(c['owned'],key)
-            fresh,paid=self.grant(c,numbers)
-            self.credit(owner,f'convert:{owner}:{nonce}',sum(paid))
+            opened=[]
+            for _ in range(count):
+                # Each pack is granted before the next is drawn, so missing-first sees the cards of earlier packs.
+                numbers=self.promo(c['owned']) if key=='promo' else self.booster(c['owned'],key)
+                fresh,paid=self.grant(c,numbers)
+                opened.append(dict(picks=numbers,fresh=fresh,berries=paid))
+            self.credit(owner,f'convert:{owner}:{nonce}',sum(sum(p['berries']) for p in opened))
+            # One pack keeps the shape saved captains already have; several are listed in order.
             c['last']=dict(id=nonce,kind='pack',set=key,name='Promo pack' if key=='promo' else key,
-                           picks=numbers,fresh=fresh,berries=paid)
+                           **(opened[0] if count==1 else dict(packs=opened)))
             return dict(opened=c['last'])
         if kind=='starter':
             numbers=[n for n,q in need.items() for _ in range(q)]

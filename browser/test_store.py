@@ -170,6 +170,14 @@ print(roster_store.select(roster_store.STORE, preview, roster_store.identity(pre
 ''')
 
 
+def give_berries(home: Path, amount: int) -> None:
+    """Berries for every captain of a host, as a test needs them; written beside the running host."""
+    with sqlite3.connect(home/'state'/'grandline.sqlite3') as conn:
+        for (owner,) in conn.execute('SELECT id FROM captains').fetchall():
+            conn.execute('INSERT OR IGNORE INTO ledger(captain,source,amount,at) VALUES(?,?,?,0)',(owner,f'test-gift:{owner}:{amount}',amount))
+    conn.close()
+
+
 def set_release(home: Path, name: str, day: date) -> None:
     """Move a set's recorded first day, as time passing would. The host is stopped."""
     with sqlite3.connect(home/'state'/'grandline.sqlite3') as db:
@@ -243,6 +251,73 @@ class Economy(unittest.TestCase):
         self.assertEqual(promo['profile']['captain']['berries'],left-STORE['promo']['price']+sum(promo['opened']['berries']))
         self.assertIn('not sold',refused(url,'/profile',dict(device=device,op='buy',item='pack:ST-01',nonce=secrets.token_hex(16))))
         self.assertIn('store sells',refused(url,'/profile',dict(device=device,op='buy',item='sleeve:1',nonce=secrets.token_hex(16))))
+
+    def test_several_packs_at_once(self: 'Economy') -> None:
+        url,catalog=self.url,self.catalog
+        db=self.home/'state'/'grandline.sqlite3'
+        def rows(owner: str) -> list[tuple[str, int]]:
+            """One captain's ledger, read beside the running host."""
+            with sqlite3.connect(db.resolve().as_uri()+'?mode=ro',uri=True) as conn:
+                found=conn.execute('SELECT source,amount FROM ledger WHERE captain=? ORDER BY id',(owner,)).fetchall()
+            conn.close()
+            return found
+        device=new_captain(url,catalog,'Reef')
+        owner=profile(url,device,'read')['owner']
+        with sqlite3.connect(db) as conn:
+            conn.execute("INSERT INTO ledger(captain,source,amount,at) VALUES(?,'test-gift',2000,0)",(owner,))
+        conn.close()
+        before=profile(url,device,'read')['profile']['captain']
+        # Only 1, 5 or 10 packs bought with Berries; nothing else is charged or changed.
+        price=STORE['pack']['price']
+        for body in (dict(item='pack:OP-01',count=c) for c in (0,2,11,-5,True,'5',5.0,None,[5])):
+            self.assertIn('packs at a time',refused(url,'/profile',dict(device=device,op='buy',nonce=secrets.token_hex(16),**body)))
+        for body in (dict(item='pack:OP-01',count=1,free=True),dict(item='starter:ST-03',count=1),dict(item='sleeve:3',count=1)):
+            self.assertIn('come in a count',refused(url,'/profile',dict(device=device,op='buy',nonce=secrets.token_hex(16),**body)))
+        after=profile(url,device,'read')['profile']['captain']
+        self.assertEqual((after['berries'],after['owned'],after['packs']),(before['berries'],before['owned'],before['packs']))
+        self.assertEqual(len(rows(owner)),1)
+        # Ten packs in one change: one charge, one row of extra-copy Berries, every pack granted before the next is drawn.
+        nonce=secrets.token_hex(16)
+        bought=profile(url,device,'buy',item='pack:OP-01',count=10,nonce=nonce)
+        last=bought['opened']
+        self.assertEqual((last['kind'],last['set'],len(last['packs'])),('pack','OP-01',10))
+        self.assertNotIn('picks',last)
+        self.assertEqual(bought['profile']['captain']['last'],last)
+        for pack in last['packs']:
+            self.assertEqual(len(set(pack['picks'])),12)
+            self.assertEqual(len(pack['fresh']),12)
+        picks=[n for p in last['packs'] for n in p['picks']]
+        ledger=rows(owner)
+        self.assertEqual([a for s,a in ledger if s.startswith('buy:')],[-10*price])
+        extra=sum(sum(p['berries']) for p in last['packs'])
+        self.assertEqual([a for s,a in ledger if s.startswith('convert:')],[extra] if extra else [])
+        mine=bought['profile']['captain']
+        self.assertEqual(mine['berries'],before['berries']-10*price+extra)
+        for n in set(picks):
+            card=catalog['cards'][n]
+            limit=1 if card['category']=='leader' else 50 if card.get('copy_limit') is None else card['copy_limit']
+            self.assertEqual(mine['owned'].get(n,0),min(before['owned'].get(n,0)+picks.count(n),limit))
+        # A card is new only the first time it shows in the purchase.
+        fresh=[f for p in last['packs'] for f in p['fresh']]
+        self.assertEqual([n for n,f in zip(picks,fresh) if f],list(dict.fromkeys(n for n in picks if not before['owned'].get(n))))
+        # Missing-first sees earlier packs of the same purchase: no Rare or Super Rare twice while the set has one not yet owned.
+        for rarity in ('R','SR'):
+            drawn=[n for n in picks if catalog['cards'][n]['rarity']==rarity]
+            self.assertEqual(len(drawn),len(set(drawn)),rarity+' drawn twice')
+        # The same change identifier answers again and charges nothing.
+        again=profile(url,device,'buy',item='pack:OP-01',count=10,nonce=nonce)
+        self.assertEqual((again['opened'],again['profile']['captain']['berries']),(last,mine['berries']))
+        self.assertEqual(rows(owner),ledger)
+        self.assertIn('different request',refused(url,'/profile',dict(device=device,op='buy',item='pack:OP-01',count=5,nonce=nonce)))
+        # One pack keeps the shape captains saved before several could be bought.
+        one=profile(url,device,'buy',item='pack:OP-01',count=1)['opened']
+        self.assertEqual(sorted(one),['berries','fresh','id','kind','name','picks','set'])
+        self.assertEqual(sorted(profile(url,device,'buy',item='pack:OP-01')['opened']),sorted(one))
+        # Short of the full price, nothing is bought.
+        left=profile(url,device,'read')['profile']['captain']
+        if left['berries']<10*price:
+            self.assertIn('Not enough Berries',refused(url,'/profile',dict(device=device,op='buy',item='pack:OP-01',count=10,nonce=secrets.token_hex(16))))
+            self.assertEqual(profile(url,device,'read')['profile']['captain']['owned'],left['owned'])
 
     def test_matches_and_bounties_pay_berries(self: 'Economy') -> None:
         url,catalog=self.url,self.catalog
