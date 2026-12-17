@@ -621,7 +621,7 @@ dialog:has(.starterSheet){width:min(1000px,95vw)}
 .sleeveShop .sample,.lookBig.sleeve .sample{margin:0 auto;width:112px;aspect-ratio:63/88;border:3px solid var(--gold);border-radius:8px;color:var(--gold)}
 .sleeveShop .sample svg{width:42%;height:auto}
 .matShop .sample{width:100%;aspect-ratio:16/9;border-radius:10px}
-.styleItem .wear{color:var(--gold);font-size:14px;min-height:44px;display:inline-flex;align-items:center}
+#app .styleItem .wear,.styleItem .wear{color:var(--gold);font-size:14px;min-height:44px;display:inline-flex;align-items:center}
 .styleItem .buyRow button{min-height:44px}
 dialog:has(.lookSheet){width:min(760px,95vw)}
 .lookBig{display:block;margin:14px 0 18px}
@@ -630,7 +630,7 @@ dialog:has(.lookSheet){width:min(760px,95vw)}
 .lookBig.sleeve .sample svg{width:42%;height:auto}
 .lookBig.mat .sample{width:min(100%,calc((86dvh - 300px)*16/9));aspect-ratio:16/9;border-radius:12px}
 .lookSheet .buyRow,.lookSheet .wear{justify-content:center;display:flex}
-.lookSheet .wear{color:var(--gold)}
+#app .lookSheet .wear{color:var(--gold)}
 .summaryGrid{flex:1;min-height:0;overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:12px 10px;align-content:start;padding:4px}
 .sumCell{display:grid;justify-items:center;gap:4px}
 .sumCell button{padding:0;border:0;background:none;width:100%;border-radius:5%}
@@ -657,8 +657,8 @@ dialog:has(.lookSheet){width:min(760px,95vw)}
 }
 @media(orientation:landscape) and (max-height:630px){
  .shopWindow{padding:12px 16px;gap:10px 18px}
- .windowPack .wrapper{width:96px}
- .windowCards button{width:84px}
+ .windowPack .wrapper{width:104px}
+ .windowCards button{width:104px}
  #pageBody .windowInfo h2{font-size:21px}
  .windowBuy button{min-height:44px;padding:0 12px;font-size:14px}
 }
