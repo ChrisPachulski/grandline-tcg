@@ -242,10 +242,11 @@ class Store:
               token TEXT PRIMARY KEY, completed INTEGER NOT NULL, mode TEXT NOT NULL, result TEXT NOT NULL);
         """)
 
-    def close(self):
-        if hasattr(self,'closing'):
+    def close(self: 'Store') -> None:
+        """Stop the reconciler and close the database, under the table lock: a pass never meets a database closing under it."""
+        with self.table.lock:
+            self.failed=True
             self.closing.set()
-        if hasattr(self,'db'):
             self.db.close()
         self.guard.close()
 

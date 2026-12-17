@@ -115,9 +115,7 @@ def serve(args,guard):
             except KeyboardInterrupt:
                 pass
             finally:
-                with server.table.lock:
-                    store.failed=True
-                    store.close()
+                store.close()
 
 
 def set_payments(db: Path, mode: str, provider: str) -> dict[str, str]:

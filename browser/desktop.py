@@ -347,9 +347,7 @@ def serve_window():
                     server.guest.shutdown()
                     server.guest.server_close()
                 if store:
-                    with table.lock:
-                        store.failed=True
-                        store.close()
+                    store.close()
                 elif guard:
                     guard.close()
 
