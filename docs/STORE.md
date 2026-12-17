@@ -1,17 +1,19 @@
 # Store and payments architecture
 
-Status: built on `feat/store`. Payments ship switched off. Nothing here charges a real card until the
-owner turns live payments on.
+Status: built on `feat/pearls`. Payments ship switched off. Nothing here charges a real card until the
+owner turns live payments on, and with payments off and no Pearls held a player never sees the second currency.
 
 ## The shape
 
 ```mermaid
 flowchart TD
-  player["Store screen<br/>Mac window or phone"] -->|"buy, with a one-time id"| host["Host on the Mac<br/>the only place that decides"]
-  host --> catalog["Catalog<br/>what is sold, and for what"]
-  host --> orders[("Orders<br/>every cash purchase and its state")]
-  host --> ledger[("Berries ledger<br/>every amount in and out")]
-  host --> goods[("Captain<br/>cards, decks, sleeves, playmats")]
+  player["Store screen<br/>Mac window or phone"] -->|"buy: item, count, currency, one-time id"| host["Host on the Mac<br/>the only place that decides"]
+  host --> catalog["Catalog<br/>what is sold, for Berries, for Pearls, for money"]
+  host --> ledger[("Ledger<br/>every amount in and out, each row Berries or Pearls")]
+  host --> goods[("Captain<br/>cards, decks, sleeves, playmats, Wanted posters")]
+  host --> orders[("Orders<br/>every money purchase and its state")]
+  play["Matches, bounties, sets"] -->|"Berries only"| ledger
+  orders -->|"a paid bundle: Pearls only"| ledger
   orders --> desk["Payment desk<br/>one small interface"]
   desk --> practice["Practice provider<br/>no money, for tests"]
   desk --> stripe["Stripe Checkout<br/>card details are typed here, never in Grandline"]
@@ -22,8 +24,9 @@ flowchart TD
 
 | Part | Where | Job |
 | --- | --- | --- |
-| Catalog | `browser/web/store.json` plus the card catalog | Names every product, its Berries price and, if it may be sold for money, its cash price. New sets add their own packs and starter decks. |
-| Ledger | `ledger` table in the host database (`browser/host_profiles.py`) | One row per amount of Berries, never edited. The balance is the sum. Each row has a unique source (`match:`, `claim:`, `buy:`, `convert:`, `order:`, `reverse:`), so nothing is paid or charged twice, and a spend checks the balance in the same transaction. Packs are bought 1, 5 or 10 at a time: one `buy:` row for the whole price and one `convert:` row for extra copies, in one change, each pack granted before the next is drawn so the rarer slots favor cards the earlier packs did not bring. Deleting a captain deletes its rows: the same device could make a captain with the same id again, and it must start at 0. |
+| Catalog | `browser/web/store.json` plus the card catalog | Names every product, its Berries price, its Pearls price (`pearls`, null for none), the Pearl bundles sold for money and any direct money price (`cash`, null for none), and the poster odds and counter (`posters`). The name "Pearls" lives there too. New sets add their own packs and starter decks. |
+| Ledger | `ledger` table in the host database (`browser/host_profiles.py`) | One row per amount, never edited, each with its `currency` (`berries` or `pearls`) and a `test` mark. A balance is the sum of one currency's rows; no query adds the two and no path turns one into the other. Each row has a unique source (`match:`, `claim:`, `buy:`, `convert:`, `order:`, `reverse:`, `hold:`, `release:`), so nothing is paid or charged twice, and a spend checks its own balance in the same transaction. Packs are bought 1, 5 or 10 at a time: one `buy:` row for the whole price and one `convert:` row for extra copies, in one change, each pack granted before the next is drawn so the rarer slots favor cards the earlier packs did not bring. Deleting a captain deletes its rows: the same device could make a captain with the same id again, and it must start at 0. A database from before Pearls gains the two columns on its first start, every existing row becoming Berries with its source and time unchanged; a second start changes nothing. |
+| Posters | the captain record | `posters` (held, by rarity) and `packsOpened` (set packs opened), changed only inside a request's one-time id, like every captain change. A captain saved before has neither and counts as 0. |
 | Orders | `orders` table in the host database | One row per cash purchase: captain, product, amount, currency, mode, provider, provider reference, payment, state, a note for the player, what was given, and times. A deleted captain's orders stay, with no captain. |
 | Delivery | host | Gives the goods once, in the same database transaction that marks the order delivered, and records exactly what was given. |
 | Payment desk | `browser/payments.py` | The interface below. The rest of the store never names a provider. |
@@ -82,8 +85,9 @@ flowchart TD
   and mode set now. After the setting changes, buying again starts a new order. A test order whose desk is no longer set expires;
   a live one waits until live is set again, because it may have been paid.
 - A refund takes back only what that order gave: its copies, its sleeve or playmat (the first one goes back on if it was worn),
-  and its Berries as far as the balance holds, never below 0. Cards earned or pulled elsewhere stay. A dispute leaves the goods in
-  place until it ends. Only a full refund takes goods back; a partial refund changes nothing in the game.
+  its Berries as far as the balance holds, never below 0, and every Pearl it gave, below 0 if they were spent (see below).
+  Cards earned or pulled elsewhere stay. A dispute leaves the goods in place until it ends, except Pearls, which it holds at
+  once. Only a full refund takes goods back; a partial refund changes nothing in the game.
 
 ## Why the host asks Stripe, and not the other way round
 
@@ -107,16 +111,71 @@ one that talks to a small hosted service holding the key. Nothing else in the st
 - The key is read with `security find-generic-password -s dev.grandline.payments -w` on each call and never kept; any error text
   shaped like a key is removed before it is shown or logged.
 
+## Two currencies
+
+| | Berries | Pearls |
+| --- | --- | --- |
+| Come from | play only: matches, bounties, finished sets, extra copies of packs bought with Berries | money only: a bundle bought through the payment desk; extra copies of packs bought with Pearls |
+| Sold for money | never | in bundles: 500 for 4.99, 1,000 for 9.99, 2,000 for 19.99, 5,000 for 49.99 (placeholders, USD) |
+| Buy | set packs 100 (1, 5 or 10), the promo pack 100, starter decks 300, sleeves and playmats 300 | set packs 100, the promo pack 100, starter decks 500, sleeves and playmats 200 |
+| Shown | always, to a captain kept on the Mac | only while payments are on, or while the captain holds or owes some |
+
+The rate is flat, 100 Pearls for each 1.00, with no volume bonus, so "100 Pearls cost about $1.00" is honest for every
+bundle; every bundle is a whole number of packs, so nobody is left with Pearls they cannot use. Every Pearl price is shown
+with its money value, in the confirm question too. Wanted posters are sold for neither.
+
+A purchase names its currency: the page sends item, count, currency and a one-time id, and the host sets the price. No
+currency means Berries, so pages from before keep working. An unknown currency, Pearls for something with no Pearl price,
+or a one-time id used again with another currency is refused, with nothing changed. Extra copies pay in the currency the
+pack was bought with (the Berries value scaled by the two pack prices), so no Pearl ever becomes a Berry.
+
+**Refunds and disputes.** A refunded Pearl bundle, or one whose dispute is lost, takes back every Pearl it gave. If some
+were spent, the Pearl balance goes below 0: the captain cannot spend Pearls until it is made good (a later bundle does),
+and Berries, cards, goods and play are untouched. No Berries are ever taken for a Pearl debt. Otherwise a player could buy,
+spend, refund and keep the goods. A dispute holds the bundle's Pearls at once (`hold:`); a dispute won gives them back
+(`release:`), a dispute lost keeps them taken, and a refund after a hold takes nothing more.
+
+**Test against live.** Rows from a test order, and spends made while the host is set to test, are marked `test`. In test
+mode a captain's Pearls are its test Pearls; in off and live they are its live Pearls. Test Pearls never count once the host
+is live, and live ones never count in test. Goods bought with test Pearls stay with the captain: going live does not take
+them back, so a host used for trying the store should not be the one later set live, or its captains should be told.
+
+**Payments turned off.** Buying more Pearls stops; the live balance and every Pearl price stay usable, so a player keeps
+what they paid for. With no Pearls held, Pearls disappear again.
+
+**Deleting and moving a captain.** The delete question names the Pearls that will be lost; they are not refunded. Pairing
+another device, a recovery key and switching captains move devices, never balances: a balance lives only in the ledger,
+under one captain id. Exporting synced data, the browser's library transfer and bringing a library to the host carry
+cards and decks, never Berries or Pearls, and a record brought with a balance in it starts at 0. A backup is a whole copy
+of the host for restoring it, not a second host: never run two hosts from copies of one database, or both would deliver.
+
+## Wanted posters
+
+Single cards are not sold, for either currency. A poster has a rarity (Common, Uncommon, Rare, Super Rare, Secret Rare)
+and turns into one copy of any card of that rarity the captain chooses; Leaders and promo cards take a Rare poster. A card
+already at its copy limit is refused.
+
+- Each set pack, free ones included, draws once for a poster beside its 12 cards: Common 1 in 3, Uncommon 1 in 5, Rare
+  1 in 15, Super Rare 1 in 30, Secret Rare 1 in 60, or none.
+- Every 6 set packs opened give one Uncommon and one Rare poster; every fifth time the Rare is a Super Rare. Buying 5 or 10
+  packs counts each pack. Promo packs and starter decks count for nothing and hold no poster.
+- The host decides and records it: `op: poster` with a card number and a one-time id, in one transaction, replay-safe and
+  never below 0. A card gained this way counts for collecting a set exactly like a pulled one.
+- A pack's saved shape gains `found` (the poster drawn) and `earned` (the counter's) beside its cards; a captain saved
+  before reads as having none.
+
 ## What money can buy
 
-Starter decks, sleeves and playmats: the player sees exactly what they get, and a refund can take it back. Packs are bought with
-earned Berries only, because paying money for a random result is regulated as gambling or restricted in some countries. The
-catalog can also hold Berries bundles; none is configured, since they would buy packs indirectly.
+Pearls, and through Pearls everything Berries buy, packs included. That is paying money for a random result, which is
+regulated as gambling or restricted in some countries; see "Before live payments". The pack odds are shown before buying,
+and every Pearl price shows its money value. `pearls.packs` in `store.json` is one switch that takes every pack off sale
+for Pearls and changes nothing else. A starter deck, sleeve or playmat can also have a direct money price in `cash`; the
+shipped catalog sets them to null, and the order path still works the day one is set (its tests run from a test catalog).
 
 ## Packaging
 
 The Mac app lists its Python files one by one in `app/src-tauri/tauri.conf.json`; `browser/payments.py` is among them. A build
-without it still opens and sells for Berries only: the setting reads as `off`. In the Mac window a payment page opens in the
+without it still opens and sells for Berries only: the setting reads as `off`, and live Pearls already held stay usable. In the Mac window a payment page opens in the
 Mac's own browser, so that page says to go back to the Grandline app rather than linking to a second copy of it.
 
 ## Before live payments
@@ -129,3 +188,9 @@ Mac's own browser, so that page says to go back to the Grandline app rather than
    return addresses in live mode for account onboarding, so confirm the same rule for Checkout.
 4. Refund terms, a contact address and a price in each currency sold.
 5. A full rehearsal in Stripe's test mode: paid, declined, abandoned, connection lost after paying, refunded and disputed.
+6. Odds shown before buying (they are, under "What's in a pack"), and the money value beside every Pearl price (it is).
+7. In January 2025 the US FTC announced a settlement with the maker of Genshin Impact: odds and exchange rates must be
+   disclosed, loot boxes must also be sold directly for dollars, and none sold to under-16s without a parent's consent. It
+   binds that company only, but it is the clearest guide; a lawyer should confirm what applies. Some countries restrict paid
+   random packs altogether, so `pearls.packs` takes packs off sale for Pearls without touching anything else.
+8. Purchased balances: refund terms for Pearls, and what happens to unspent Pearls if the host is retired.

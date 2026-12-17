@@ -217,7 +217,9 @@ button.
 ## Store, pack opening and binder
 
 The Store is an ordinary page: the title with the purse at its right (the balance in Georgia gold on a panel), one line
-saying how Berries are earned, then the tabs Packs, Starter decks and Table drawn like the captain tabs.
+saying how Berries are earned, then the tabs Packs, Starter decks and Table drawn like the captain tabs. While Pearls show
+(payments on, or Pearls held or owed) the purse holds both balances, each after its icon (a ringed coin for Berries, a
+pearl with a highlight for Pearls), and a Pearls tab follows Table only while they can be bought.
 
 Packs open on a shop window, one panel holding one set large: its wrapper, its three rarest cards whole (a hover or tap
 reads them up close), the code with the gold Collect until line where it applies, the set's name in Georgia, a mint
@@ -226,8 +228,11 @@ captain has one, then Buy 1, Buy 5 and Buy 10 together on one line at the same p
 Up to 1100px wide the three cards go under the name and controls; on a phone the controls span the whole window. The window's one main action is the page's one gold
 button: the free pack if there is one, else Buy 1 while it is affordable; nothing else in the Store is gold. A button
 the balance cannot pay is disabled, and one line under the controls says how many Berries short of one pack the captain
-is and what a finished match pays. "What's in a pack" folds along the window's foot; opened, it is two small tables
-with the rarities written out. At 1280x800 the whole window and the top of the shelf show; on a phone the controls
+is and what a finished match pays. While Pearls show, each currency has its own line of Buy 1, 5 and 10 led by its icon,
+Berries first; every price button carries its currency's name for screen readers, and a Pearls line says only how many
+are missing. Under the controls one small line with the poster icon gives the Wanted posters held and "3 of 6 packs to
+the next posters". "What's in a pack" folds along the window's foot; opened, it is three small tables (slots, extra
+copies, poster chances) with the rarities written out, and the poster counter in words. At 1280x800 the whole window and the top of the shelf show; on a phone the controls
 show on the first screen. The window opens on the newest set, a set still being collected first.
 
 Under it the shelf lists every set as one button: the wrapper, the name (two lines at most) and the count collected.
@@ -253,16 +258,27 @@ last) with All packs beside it, and gold moves from Show all to Next pack. The s
 with its tag in a grid that scrolls inside the window, under one line of new cards and Berries from extra copies, and
 the gold Done. A reload comes back to the same pack.
 Cards lie face down in the captain's sleeve and turn in 360ms; with reduced motion or motion off they are all face up.
-New (mint) and +N Berries (gold) sit on dark tags under each card, never on its face.
+New (mint) and +N Berries (gold) sit on dark tags under each card, never on its face; a pack bought with Pearls shows
++N Pearls. A poster found or earned is named on one gold line with the poster icon below the cards, never as a card;
+it appears once every card is face up.
 
 The binder opens on a grid of set tiles: a cropped picture from the set, the code in Georgia over the set's name, the
 gold Collect until line where it applies, a mint bar and the set reward ("Reward: 1,190 Berries"). A set page has All sets, the code, the progress, the reward (its
 claim is the page's one gold button) and a link to the set's packs. Cards not owned are greyed and darkened; the
 favorite star and the copy count sit in the label under the face. In the deck builder a collected card shows how many
 are owned under its number, amber when the list needs more, and the check line opens with a gold link to the Store.
+A card's close-up in the collection shows one line and one plain button, "Use a Rare poster", only while the captain
+holds a poster of its rarity and fewer copies than a deck holds.
 
-With payments on, a price in money is a second plain button with the chest icon beside the Berries one, never gold;
-it sits beside Buy on a starter deck, in its sheet and under a sleeve or playmat. Test mode adds one dashed gold line, "Test payments", under the
+A Pearls price is a second plain button with the pearl icon beside the Berries one, never gold; it sits beside Buy on a
+starter deck, in its sheet and under a sleeve or playmat. A question about Pearls gives their money value ("for 100
+Pearls, about $1.00"). A Pearl balance below 0 after a refund shows as one amber line under the Berries line, saying
+what is owed and that Pearls cannot be spent until it is made good. The Pearls tab is one line, "100 Pearls cost about
+$1.00", and a grid of bundles, each a panel with its amount in Georgia and its money price as the button: no badge,
+bonus, countdown or crossed-out price.
+
+With payments on, a price in money is a plain button with the chest icon, never gold: on each Pearl bundle, and beside
+Buy on a starter deck or a style only if the catalog gives it a direct price. Test mode adds one dashed gold line, "Test payments", under the
 Berries line, and an Orders tab lists each purchase as a panel with its date, name, price, a note and its state: mint
 when delivered, gold while waiting, amber when held. The practice payment page and the page a provider returns to are
 plain host pages in the same ink, Georgia and gold.
