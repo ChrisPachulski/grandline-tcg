@@ -453,14 +453,23 @@ class FutureSets(unittest.TestCase):
 # A host database made by main
 ###############
 
+def old_build(case: unittest.TestCase, home: Path, commit: str) -> Path:
+    """The browser code of an old commit over today's engine and formats, so only the store differs. Skipped without history."""
+    found=subprocess.run(['git','-C',str(ROOT),'archive',commit,'browser'],capture_output=True)
+    if found.returncode:
+        # A shallow clone, as CI's checkout makes by default, has no old commits to build from.
+        case.skipTest(f'commit {commit} is not in this checkout (a shallow clone has no history); run in a full clone')
+    old=home/f'build-{commit}'
+    shutil.copytree(ROOT/'engine',old/'engine',ignore=shutil.ignore_patterns('__pycache__','.hypothesis'))
+    subprocess.run(['tar','-x','-C',str(old)],input=found.stdout,check=True)
+    shutil.copyfile(BROWSER/'web'/'formats.json',old/'browser'/'web'/'formats.json')
+    return old
+
+
 class Migration(unittest.TestCase):
     def test_berries_kept_as_a_counter_move_into_the_ledger_once(self: 'Migration') -> None:
         home=Path(self.enterContext(tempfile.TemporaryDirectory()))
-        old=home/'first'
-        shutil.copytree(ROOT/'engine',old/'engine',ignore=shutil.ignore_patterns('__pycache__','.hypothesis'))
-        archive=subprocess.run(['git','-C',str(ROOT),'archive',FIRST_STORE,'browser'],capture_output=True,check=True).stdout
-        subprocess.run(['tar','-x','-C',str(old)],input=archive,check=True)
-        shutil.copyfile(BROWSER/'web'/'formats.json',old/'browser'/'web'/'formats.json')
+        old=old_build(self,home,FIRST_STORE)
         proc,url=start_host(home,old)
         try:
             catalog=call(url,'/catalog')
@@ -506,12 +515,7 @@ class Migration(unittest.TestCase):
 
     def test_a_host_from_main_keeps_every_field(self: 'Migration') -> None:
         home=Path(self.enterContext(tempfile.TemporaryDirectory()))
-        old=home/'main'
-        # The browser code of main before the store, over this engine and roster, so only the store differs.
-        shutil.copytree(ROOT/'engine',old/'engine',ignore=shutil.ignore_patterns('__pycache__','.hypothesis'))
-        archive=subprocess.run(['git','-C',str(ROOT),'archive',OLD_MAIN,'browser'],capture_output=True,check=True).stdout
-        subprocess.run(['tar','-x','-C',str(old)],input=archive,check=True)
-        shutil.copyfile(BROWSER/'web'/'formats.json',old/'browser'/'web'/'formats.json')
+        old=old_build(self,home,OLD_MAIN)
         proc,url=start_host(home,old)
         try:
             catalog=call(url,'/catalog')
