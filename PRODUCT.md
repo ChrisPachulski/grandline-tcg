@@ -37,8 +37,10 @@ captain XP. Collection counts track the copies a player owns. In Draft, players 
 
 A captain kept on the Mac earns Berries, a currency that comes only from playing: completed matches, wins, bounties,
 finished sets and copies beyond what a deck can hold. Berries buy set packs, starter decks, sleeves and playmats in
-the Store. No real money is involved anywhere, and there is no battle pass or crafting. (The owner withdrew the
-earlier "no store, no currency" rule on 2026-12-17.) Every number lives in `browser/web/store.json`.
+the Store. When the owner turns payments on at the host (they are off by default), starter decks, sleeves and
+playmats can also be bought with money through Stripe Checkout; packs are always Berries only, and there is no battle
+pass or crafting. (The owner withdrew the earlier "no store, no currency" rule on 2026-12-17.) Every number lives in
+`browser/web/store.json`; how payments work is in `docs/STORE.md`.
 
 Every card in the 64 sets listed in `browser/web/store.json` stays playable by everyone in constructed play, always,
 whatever their collection, XP or rank. A set that is not on that list is collected: a constructed deck may use only

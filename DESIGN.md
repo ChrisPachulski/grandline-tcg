@@ -217,7 +217,7 @@ button.
 ## Store, pack opening and binder
 
 The Store is an ordinary page: the title with the purse at its right (the balance in Georgia gold on a panel), one line
-saying Berries come only from playing, then the tabs Packs, Starter decks and Table drawn like the captain tabs. Packs
+saying how Berries are earned, then the tabs Packs, Starter decks and Table drawn like the captain tabs. Packs
 are foil wrappers in a grid, newest first, each over a gold label (Collect until a date, for a set still being
 collected), a mint progress bar and plain buttons. The Store has no gold button: buying is never the one primary
 action. The pack odds sit in one panel above the packs. The Store link in the menu bar and the main menu carries the
@@ -233,6 +233,12 @@ line where it applies, a mint bar and the set reward. A set page has All sets, t
 claim is the page's one gold button) and a link to the set's packs. Cards not owned are greyed and darkened; the
 favorite star and the copy count sit in the label under the face. In the deck builder a collected card shows how many
 are owned under its number, amber when the list needs more, and the check line opens with a gold link to the Store.
+
+With payments on, a price in money is a second plain button with the chest icon beside the Berries one, never gold;
+starter rows go to two columns so names stay whole. Test mode adds one dashed gold line, "Test payments", under the
+Berries line, and an Orders tab lists each purchase as a panel with its date, name, price, a note and its state: mint
+when delivered, gold while waiting, amber when held. The practice payment page and the page a provider returns to are
+plain host pages in the same ink, Georgia and gold.
 
 Sleeves and playmats are CSS gradients only, like the first three: Kraken (teal scales), Lantern (an amber glow) and
 Mapmaker (a fine chart grid); Tide pool (two soft teal pools), Brass (faint brass rings and compass sectors) and
