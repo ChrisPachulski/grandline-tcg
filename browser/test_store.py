@@ -48,11 +48,14 @@ def stop_host(proc: subprocess.Popen) -> None:
     try:
         proc.wait(timeout=15)
     except subprocess.TimeoutExpired:
+        # Never leave a host behind: kill it, then fail, since one SIGTERM must always stop it.
         proc.kill()
         proc.wait()
-    for stream in (proc.stdout,proc.stderr):
-        if stream:
-            stream.close()
+        raise AssertionError(f'host {proc.pid} ignored its stop: still running 15 s after SIGTERM, killed') from None
+    finally:
+        for stream in (proc.stdout,proc.stderr):
+            if stream:
+                stream.close()
 
 
 def call(url: str, path: str, body: dict[str, Any] | None = None) -> Any:

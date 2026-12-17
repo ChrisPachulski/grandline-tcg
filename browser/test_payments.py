@@ -92,9 +92,16 @@ def stop(proc: subprocess.Popen, kill: bool = False) -> None:
         proc.send_signal(signal.SIGKILL)
     else:
         proc.terminate()
-    proc.wait(timeout=15)
-    if proc.stdout:
-        proc.stdout.close()
+    try:
+        proc.wait(timeout=15)
+    except subprocess.TimeoutExpired:
+        # Never leave a host behind: kill it, then fail, since one SIGTERM must always stop it.
+        proc.kill()
+        proc.wait()
+        raise AssertionError(f'host {proc.pid} ignored its stop: still running 15 s after SIGTERM, killed') from None
+    finally:
+        if proc.stdout:
+            proc.stdout.close()
 
 
 def setting(home: Path, mode: str, provider: str = 'practice') -> dict[str, str]:
