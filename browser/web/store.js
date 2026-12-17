@@ -43,12 +43,13 @@ const shop=(()=>{
   // Folded behind one line, so the packs and their buttons are the first thing on the page. Rarities are written out.
   function odds(){
     const p=rules().pack, part=o=>Object.entries(o).map(([r,x])=>rarityName[r]+(Object.keys(o).length>1?' '+Math.round(x*100)+'%':'')).join(', ');
-    const rows=(head,list)=>'<table><thead><tr><th>'+head[0]+'</th><th>'+head[1]+'</th></tr></thead><tbody>'+
+    const rows=(head,list,cls,caption)=>'<table class="'+cls+'">'+(caption?'<caption>'+caption+'</caption>':'')+
+      '<thead><tr><th>'+head[0]+'</th><th>'+head[1]+'</th></tr></thead><tbody>'+
       list.map(([a,b])=>'<tr><td>'+a+'</td><td>'+b+'</td></tr>').join('')+'</tbody></table>';
     const names=list=>list.map(r=>rarityName[r]).join(', ').replace(/, ([^,]*)$/,' and $1');
     return '<details class="odds"><summary>What’s in a pack</summary><div class="oddsBody">'+
-      rows(['Cards',p.size+' different cards from one set'],p.slots.map(s=>[s.count,part(s.odds)]))+
-      rows(['An extra copy of a','turns into'],Object.entries(rules().convert).map(([r,b])=>[rarityName[r],amount(b)]))+
+      rows(['Cards','Rarity'],p.slots.map(s=>[s.count,part(s.odds)]),'slots',p.size+' different cards from one set')+
+      rows(['An extra copy of a','turns into'],Object.entries(rules().convert).map(([r,b])=>[rarityName[r],amount(b)]),'extras','Copies past what a deck holds')+
       '<p>'+names(p.missingFirst)+' cards favor ones you don’t have yet. A set without a rarity uses the next lower one. '+
       'A deck holds 4 copies of most cards and 1 of a Leader; a copy past that turns into Berries. The promo pack holds '+rules().promo.size+
       ' cards that no set pack or starter deck sells.</p></div></details>';

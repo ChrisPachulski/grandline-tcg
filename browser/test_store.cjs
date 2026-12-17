@@ -68,9 +68,10 @@ async function hosted(browser,errors){
     assert(!await page.isVisible('.oddsBody'));
     await page.click('.odds summary');
     const odds=await page.$$eval('.oddsBody tr',r=>r.map(e=>[...e.cells].map(c=>c.textContent).join(' ')));
-    assert.deepEqual(odds.slice(0,6),['Cards 12 different cards from one set','6 Common','3 Uncommon','1 Leader 50%, Common 50%','1 Rare','1 Rare 70%, Super Rare 25%, Secret Rare 5%']);
+    assert.deepEqual(odds.slice(0,6),['Cards Rarity','6 Common','3 Uncommon','1 Leader 50%, Common 50%','1 Rare','1 Rare 70%, Super Rare 25%, Secret Rare 5%']);
     assert(odds.includes('Secret Rare 80 Berries'));
     assert.match(await page.textContent('.oddsBody p'),/favor ones you don’t have yet/);
+    assert.equal(await page.textContent('.oddsBody .slots caption'),'12 different cards from one set');
     await page.click('.odds summary');
     // At 1280x800 a whole row of packs, buttons included, shows without scrolling.
     const row=await page.$$eval('.packTile',t=>t.map(e=>e.querySelector('.buyRow').getBoundingClientRect()).filter((r,i,all)=>r.top===all[0].top).map(r=>r.bottom));
@@ -105,6 +106,7 @@ async function hosted(browser,errors){
     await page.click('#showAll');
     assert.equal(await page.locator('.pull.turned').count(),12);
     assert.deepEqual(await page.$$eval('.openTools .gold',g=>g.map(e=>e.id)),['doneOpening']);
+    assert.equal(await page.$eval('#doneOpening',e=>getComputedStyle(e).color),'rgb(40, 25, 8)','dark ink on the gold Done');
     assert.deepEqual(await page.$$eval('.pull',b=>b.map(e=>e.dataset.inspect)),picks);
     assert.match(await page.textContent('#openTotal'),/^12 new cards$/);
     assert.equal(await page.locator('.pullCell .new').count(),12);
