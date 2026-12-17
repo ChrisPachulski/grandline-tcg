@@ -124,8 +124,8 @@ def practice_page(db: sqlite3.Connection, reference: str, window: bool = False) 
     name,amount,currency,state,declined,order=row
     look='font:600 15px system-ui;padding:11px 17px;margin:0 8px 8px 0;border-radius:7px;border:1px solid #7595aa70;background:#102c40;color:#eff4ed'
     gold='font:600 15px system-ui;padding:11px 17px;margin:0 8px 8px 0;border-radius:7px;border:1px solid #ffe2ad;background:#f3cc86;color:#281908'
-    buttons=''.join(f'<button name="action" value="{a}" style="{gold if i==0 else look}">{a.capitalize()}</button>'
-                    for i,a in enumerate(ACTIONS[state]))
+    buttons=''.join(f'<button name="action" value="{a}" style="{gold if a=="pay" else look}">{a.capitalize()}</button>'
+                    for a in ACTIONS[state])
     note={'open':'Declined '+str(declined)+' time'+('' if declined==1 else 's')+'.' if declined else 'Waiting for payment.',
           'paid':'Paid. Grandline delivers it within a few seconds.','disputed':'The payment is disputed.',
           'expired':'This checkout has expired. Nothing was charged.','refunded':'Refunded. Grandline takes back what this order gave.'}[state]
