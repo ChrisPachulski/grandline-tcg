@@ -525,6 +525,49 @@ class FutureSets(unittest.TestCase):
 
 
 ###############
+# Set names
+###############
+
+class SetNames(unittest.TestCase):
+    def test_joint_boosters_and_a_written_name(self: 'SetNames') -> None:
+        home=Path(self.enterContext(tempfile.TemporaryDirectory()))
+        found=json.loads(in_home(home,'''
+import json
+from collections import Counter
+import formats, roster_store
+corpus = roster_store.ACTIVE/roster_store.CORPUS
+cards = json.loads(corpus.read_text())
+old = {}
+for card in cards:
+    for p in card.get('printings') or []:
+        if p.get('kind')=='base' and p.get('series')==[card['set']] and p.get('card_sets'):
+            old.setdefault(card['set'],Counter())[p['card_sets']]+=1
+old = {code: formats.set_name(c.most_common(1)[0][0]) for code,c in old.items()}
+library = {c['number']: c for c in cards}
+shop = formats.shop(library, formats.RULES)['names']
+formats.STORE['names'] = dict(formats.STORE.get('names', {}), **{'OP-01': 'Written over'})
+over = formats.shop(library, formats.RULES)['names']
+formats.STORE['names'] = {}
+bare = formats.shop(library, formats.RULES)['names']
+print(json.dumps(dict(old=old, new=formats.set_names(corpus), shop=shop, over=over, bare=bare, sets=sorted({c['set'] for c in cards}))))
+'''))
+        old,new,shop=found['old'],found['new'],found['shop']
+        # A joint booster names the set whose code comes first in its series; the other set takes neither title.
+        self.assertEqual(new['OP-14'],'The Azure Sea’s Seven')
+        self.assertEqual(new['OP-15'],"Adventure on Kami's Island")
+        self.assertNotIn('EB-04',new)
+        self.assertEqual({k:v for k,v in new.items() if k in old},old,'a name the card data already gave changed')
+        self.assertEqual(sorted(new.keys()-old.keys()),['OP-14','OP-15'])
+        # A written name fills a gap only: the card data wins, and a set named nowhere stays unnamed.
+        self.assertEqual(shop['EB-04'],'Egghead Crisis')
+        self.assertEqual(found['over']['OP-01'],'Romance Dawn')
+        self.assertNotIn('EB-04',found['bare'])
+        self.assertIn('P',found['sets'])
+        self.assertNotIn('P',shop)
+        self.assertEqual({k:v for k,v in shop.items() if k!='EB-04'},{k:v for k,v in new.items() if k in found['sets']})
+
+
+###############
 # A host database made by main
 ###############
 

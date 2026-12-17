@@ -71,12 +71,19 @@ def set_name(printed: str) -> str:
     return ' '.join(word(i,w) for i,w in enumerate(words))
 
 
+def named_by(card_set: str, series: Any) -> bool:
+    """A printing's series names this set: the set itself, or a joint booster whose first code is this set's ('OP14-EB04')."""
+    if not isinstance(series,list) or len(series)!=1 or not isinstance(series[0],str):
+        return False
+    return series[0]==card_set or (series[0].count('-')==1 and series[0].split('-')[0]==card_set.replace('-',''))
+
+
 def set_names(corpus: Path) -> dict[str, str]:
     """Each set's name from the base printings in the card data. A set with none printed is left out, never guessed."""
     seen: dict[str, Counter] = {}
     for card in json.loads(corpus.read_text()):
         for p in card.get('printings') or []:
-            if p.get('kind')=='base' and p.get('series')==[card['set']] and p.get('card_sets'):
+            if p.get('kind')=='base' and named_by(card['set'],p.get('series')) and p.get('card_sets'):
                 seen.setdefault(card['set'],Counter())[p['card_sets']]+=1
     return {code:set_name(counts.most_common(1)[0][0]) for code,counts in seen.items()}
 
@@ -94,7 +101,8 @@ def shop(cards: dict[str, dict[str, Any]], rules: dict[str, Any]) -> dict[str, A
     starters=[d for d in rules['decks'] if d['id'].startswith('ST-')]
     boxed={n for d in starters for n in (d['leader'],*(row[0] for row in d['cards']))}
     promo=sorted(n for n,c in cards.items() if c['set'] not in selling and n not in boxed)
-    names=set_names(roster_store.ACTIVE/roster_store.CORPUS)
+    # A name written in store.json fills a set the card data leaves unnamed; a later roster's own name wins.
+    names={**STORE.get('names',{}),**set_names(roster_store.ACTIVE/roster_store.CORPUS)}
     return dict(packs=packs,starters=[d['id'] for d in starters],promo=promo,names={s:n for s,n in names.items() if s in rarities})
 
 

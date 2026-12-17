@@ -1,6 +1,9 @@
 {
  "about": "Grandline's store: every number the economy uses. Berries are earned by playing.",
  "currency": "Berries",
+ "names": {
+  "EB-04": "Egghead Crisis"
+ },
  "match": {
   "completed": 100,
   "win": 50

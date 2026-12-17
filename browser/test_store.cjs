@@ -64,6 +64,19 @@ async function controls(page,label){
   return m;
 }
 
+// Names from joint boosters and a name written in store.json, whole on the shelf and in the window.
+const JOINT={"OP-14":"The Azure Sea’s Seven","OP-15":"Adventure on Kami's Island","EB-04":"Egghead Crisis"};
+async function storeNames(page,label){
+  for(const [code,name] of Object.entries(JOINT)){
+    const tile=await page.$eval('.packTile[data-window="'+code+'"] .setName',n=>[n.textContent,n.scrollHeight<=n.clientHeight+1&&n.scrollWidth<=n.clientWidth+1]);
+    assert.deepEqual(tile,[name,true],label+': shelf name of '+code);
+    await page.click('.packTile[data-window="'+code+'"]');
+    const shown=await page.evaluate(()=>{const n=document.querySelector('#windowName'),r=n.getBoundingClientRect(),w=document.querySelector('#shopWindow').getBoundingClientRect();
+      return [n.textContent,n.scrollWidth<=n.clientWidth+1&&r.left>=w.left&&r.right<=w.right];});
+    assert.deepEqual(shown,[name,true],label+': window name of '+code);
+  }
+}
+
 // The fanned cards of a starter deck keep at least 10px from its text.
 async function fanGap(page,label){
   const gap=await page.evaluate(()=>Math.min(...[...document.querySelectorAll('.starterBox')].map(b=>{
@@ -280,6 +293,7 @@ async function hosted(browser,errors){
       await page.click('[data-section=packs]');
       await page.evaluate(()=>scrollTo(0,0));
       await controls(page,w+'x'+h);
+      if(w===1280||w===390){await storeNames(page,w+'x'+h);await page.click('.packTile[data-window="'+catalog.shop.packs[0]+'"]');await page.evaluate(()=>scrollTo(0,0));}
       if(w===390) assert((await page.$eval('.windowBuy',e=>e.getBoundingClientRect().bottom))<=h,'buying controls below the fold at 390x844');
     }
     await page.setViewportSize({width:1280,height:800});
@@ -338,6 +352,14 @@ async function collected(browser,errors){
     await page.goto(url+'/#collection');
     await page.waitForSelector('.setShelf');
     const shelf=await page.$$eval('.setShelf [data-set]',b=>b.map(e=>e.dataset.set));
+    for(const [w,h] of [[1280,800],[390,844]]){
+      await page.setViewportSize({width:w,height:h});
+      for(const [code,name] of Object.entries(JOINT)){
+        const binder=await page.$eval('.setShelf [data-set="'+code+'"] .setName',n=>[n.textContent,n.scrollHeight<=n.clientHeight+1&&n.scrollWidth<=n.clientWidth+1]);
+        assert.deepEqual(binder,[name,true],w+'x'+h+': binder name of '+code);
+      }
+    }
+    await page.setViewportSize({width:1280,height:800});
     assert.deepEqual(shelf.slice(0,2).sort(),['OP-99','ST-99']);
     assert.equal(shelf.length,new Set(Object.values(catalog.cards).map(c=>c.set)).size);
     assert.match(await page.textContent('.setShelf [data-set="OP-99"]'),/Collect until .*2027|Collect until/);
