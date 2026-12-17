@@ -244,7 +244,7 @@ const hub = (() => {
       '</small><h2 id="title">'+name(n)+'</h2><strong>'+esc(c.category)+' · '+esc(c.types.join(' / '))+
       '</strong><div class="printed"><div><small>Owned</small><b>'+crew.count(n)+'</b></div>'+stats+'</div><p>'+esc(c.effect||'')+'</p><p>'+esc(c.trigger||'')+
       '</p><p>'+(c.held?'Collection only · Effect verification pending':c.banned?'Banned':c.category==='leader'?'Leader':c.copy_limit?'Up to '+c.copy_limit+' copies':'Unlimited copies')+
-      '</p><div class="pair">'+star(n)+(!c.banned&&!c.held?'<button class="gold" data-found="'+n+'">Start a deck</button>':'')+'</div></div></section>');
+      '</p>'+(route==='collection'?shop.posterOffer(n):'')+'<div class="pair">'+star(n)+(!c.banned&&!c.held?'<button class="gold" data-found="'+n+'">Start a deck</button>':'')+'</div></div></section>');
   }
   function collection(){
     const choose=(key,title,field)=>'<select aria-label="'+title+'" data-filter="'+key+'">'+option('',title)+
@@ -430,6 +430,11 @@ const hub = (() => {
         .catch(error=>{const s=$('#setStatus');if(s)s.textContent=error.message;b.disabled=false;});
     }
     if(d.inspect) inspectCard(d.inspect);
+    if(d.poster){
+      b.disabled=true;
+      shop.usePoster(d.poster).then(used=>{if(used&&dialog.open)inspectCard(d.poster);else b.disabled=false;})
+        .catch(error=>{b.disabled=false;b.insertAdjacentText('afterend',' '+error.message);});
+    }
     if(d.star){
       if(favorites.has(d.star)) favorites.delete(d.star); else favorites.add(d.star);
       write('favorites',[...favorites]);

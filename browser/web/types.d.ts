@@ -430,13 +430,21 @@ declare namespace Wire {
       missingFirst: string[]; sells: Record<string, number> };
     promo: { price: number; size: number }; starter: { price: number }; convert: Record<string, number>; complete: number;
     collectDays: number; styles: { price: number; free: number; sleeve: string[]; mat: string[] }; open: string[];
+    // Pearls, bought with money: prices in Pearls (null: not sold for Pearls), what they are worth, and the switch for packs.
+    pearls: { name: string; worth: { pearls: number; amount: number }; packs: boolean; pack: number | null; promo: number | null;
+      starter: number | null; style: number | null };
+    // Wanted posters: the rarities, Leader and promo cards taking a Rare one, 1 in N per set pack, and the counter.
+    posters: { rarities: string[]; for: Record<string, string>; pack: Record<string, number>; every: number; give: string[];
+      upgrade: { every: number; from: string; to: string } };
+    cash: { currency: string; starter: number | null; style: number | null; bundles: { id: string; pearls: number; amount: number }[] };
     [field: string]: unknown;
   }
-  // The pack a captain opened last: picks in slot order, fresh when the captain had no copy, berries for a duplicate.
+  // The pack a captain opened last: picks in slot order, fresh when the captain had no copy, berries for a duplicate
+  // (pearls instead when it was bought with Pearls), and the posters it brought: found beside the cards, earned by the counter.
   // Several packs bought at once are listed in packs, in the order they were drawn; one pack keeps the fields at the top.
-  interface OpenedPack { picks: CardNumber[]; fresh?: boolean[]; berries?: number[] }
+  interface OpenedPack { picks: CardNumber[]; fresh?: boolean[]; berries?: number[]; pearls?: number[]; found?: string[]; earned?: string[] }
   interface Opened { id?: string; kind?: "pack" | "starter"; set?: string; name: string; picks?: CardNumber[]; fresh?: boolean[]; berries?: number[];
-    packs?: OpenedPack[] }
+    pearls?: number[]; found?: string[]; earned?: string[]; packs?: OpenedPack[] }
 
   // POST /profile on a private host or the Mac app (host_profiles.Profiles.request). Shapes as stored.
   interface ProfileResult {
@@ -451,7 +459,9 @@ declare namespace Wire {
     revision: number; appearance: number;
     captain: { name: string; face: CardNumber; sky: number; mat: number; sleeve: number; owned: Record<CardNumber, number>;
       xp: number; packs: number; started: true; awards: Record<string, number>; claimed: Record<string, true>;
-      last?: Opened; berries?: number; paid?: Record<string, number>; bought?: Record<string, true>; styles?: string[] };
+      last?: Opened; berries?: number; paid?: Record<string, number>; bought?: Record<string, true>; styles?: string[];
+      pearls?: number;                // below 0 while a refunded Pearl purchase is owed
+      posters?: Record<string, number>; packsOpened?: number };
     decks: Record<string, { id: string; name: string; deck: DeckSpec; legal: boolean; version: number }>;
     rank: number; draftRank?: number; swap?: string; results: ProfileResult[];
     drafts?: Record<string, { edition: string; seed: number; picks: number[]; chosen: CardNumber[]; leader: CardNumber | null;

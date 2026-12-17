@@ -3,7 +3,7 @@
 const {chromium}=require('playwright');
 const {spawn,spawnSync}=require('node:child_process');
 const {once}=require('node:events');
-const {mkdtempSync,rmSync}=require('node:fs');
+const {cpSync,mkdtempSync,readFileSync,rmSync,writeFileSync}=require('node:fs');
 const os=require('node:os');
 const path=require('node:path');
 const assert=require('node:assert/strict');
@@ -453,11 +453,23 @@ async function collected(browser,errors){
   }finally{server.kill('SIGINT');rmSync(home,{recursive:true,force:true});}
 }
 
+// Today's code in the test's own folder with a test catalog: the shipped one has no direct money price for a starter deck,
+// and the order path must keep working the day one is set again.
+function catalogBuild(home,change){
+  const root=path.dirname(__dirname), build=path.join(home,'build');
+  cpSync(path.join(root,'engine'),path.join(build,'engine'),{recursive:true,filter:f=>!/__pycache__|\.hypothesis/.test(f)});
+  cpSync(__dirname,path.join(build,'browser'),{recursive:true,filter:f=>!/__pycache__/.test(f)});
+  const file=path.join(build,'browser','web','store.json'), store=JSON.parse(readFileSync(file,'utf8'));
+  writeFileSync(file,JSON.stringify(change(store),null,1));
+  return path.join(build,'browser');
+}
+
 // Money appears only when the host is set to test or live, and a payment goes through the practice desk in the same tab.
 async function paying(browser,errors){
   const home=mkdtempSync(path.join(os.tmpdir(),'grandline-store-pay-'));
   const state=path.join(home,'state');
-  const {server,url}=await serve([path.join(__dirname,'host.py'),'run','--port','0','--state',state],home,{GRANDLINE_PAYMENTS_POLL:'0.5'});
+  const code=catalogBuild(home,s=>({...s,cash:{...s.cash,starter:499,style:199}}));
+  const {server,url}=await serve([path.join(code,'host.py'),'run','--port','0','--state',state],home,{GRANDLINE_PAYMENTS_POLL:'0.5'});
   try{
     const page=await browser.newPage({viewport:{width:1280,height:800}});
     watch(page,errors);

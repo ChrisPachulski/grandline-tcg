@@ -275,7 +275,10 @@ const harbor=(()=>{
       try{await request('revoke');open(state);}catch(error){notice(error.message);}
     };
     $('#deleteProfile').onclick=async()=>{
-      if(!await sure($('#deleteProfile'),'Delete this captain, synced decks, results and friendships from the host? Local copies and existing backups remain.','Delete'))return;
+      // Pearls were bought with money: the question names what is lost with them.
+      const held=current?.captain?.pearls||0, name=catalog?.store?.pearls?.name||'Pearls';
+      if(!await sure($('#deleteProfile'),'Delete this captain, synced decks, results and friendships from the host?'+
+        (held>0?' Its '+held.toLocaleString()+' '+name+' are lost too, and are not refunded.':'')+' Local copies and existing backups remain.','Delete'))return;
       try{
         await request('delete',{confirm:owner});
         localStorage.removeItem(linked);
