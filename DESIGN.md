@@ -208,6 +208,14 @@ Legal: mint ring and glow. Preview: 3px gold outline. Picked in the draft: 3px g
 outline (#ff897c); defending: sky outline (#85dcff). Rested: turned 7 degrees, desaturated. Power and counts sit on
 dark tags (#061522) with a thin grey edge.
 
+## Card close-up
+
+Pointing at any card drawn smaller than 300px (table, opening hand, trash, deck builder, collection, draft) opens
+`#closeup` after 140ms: the whole card up to 520px tall, and beside it the name, numbers and rules text at 17px. It sits
+on the side with the most room, stays inside the window and takes no clicks. A click, drag, scroll or key press puts it
+away. On touch a tap opens the inspection dialog instead. Cards in hand lift 4px on hover and never grow, because the
+strip they scroll in cuts off anything taller. Their copy tag (#157) sits on the art, off the printed name.
+
 ## Motion
 
 Buttons ease fill and edge in 150ms and sink 1px on press. Menu doors slide 5px on hover. Setup screens rise in

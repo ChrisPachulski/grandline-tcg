@@ -57,6 +57,8 @@ h1:after{transform:rotate(180deg)}
 .fan .card:nth-child(4){--angle:3deg}
 .fan .card:last-child{--offset:6%;--angle:6deg}
 .card:hover,.card:focus-visible,.fan .card:hover,.fan .card:focus-visible{z-index:2;transform:translateY(-5%) scale(1.05);box-shadow:0 0 0 2px var(--gold),0 12px 24px #0009}
+/* The hand strip scrolls sideways, so it cuts off anything taller than itself: lift these cards without growing them. */
+.hand .card:hover,.hand .card:focus-visible{transform:translateY(-4px)}
 .openingActions{gap:16px;margin-top:clamp(42px,7vh,96px)}
 .openingActions button{width:198px;min-height:54px;font-size:17px}
 .hint{margin-top:20px;color:var(--muted);font-size:13px}
@@ -120,6 +122,17 @@ input,select{color:var(--frost);width:100%}
 .inspect>img{width:100%;border-radius:5%}
 .inspect strong{text-transform:capitalize}
 .pile{flex-wrap:wrap}.pile .card{width:110px}
+#closeup{position:fixed;z-index:45;display:grid;grid-template-columns:auto 300px;gap:16px;align-items:start;padding:16px;pointer-events:none;text-align:left;background:var(--ink);border:1px solid var(--gold);border-radius:var(--panel-radius);box-shadow:0 18px 60px #000b}
+#closeup[hidden]{display:none}
+#closeup>img{display:block;height:var(--tall);aspect-ratio:737/1000;object-fit:cover;border-radius:5%}
+#closeup small{display:block;color:var(--muted)}
+#closeup h3{margin:4px 0 8px;font:600 24px/1.15 var(--head);color:var(--gold)}
+#closeup .facts{display:flex;flex-wrap:wrap;gap:4px 16px;padding-bottom:10px;border-bottom:1px solid var(--line);color:var(--muted);font-size:15px;text-transform:capitalize}
+#closeup .facts b{color:var(--frost);font-size:17px}
+#closeup p{margin:10px 0 0;font:17px/1.45 var(--body);color:var(--frost);white-space:pre-line}
+#closeup p b{color:var(--gold);font-weight:600}
+#closeup .none,#closeup footer{color:var(--muted)}
+#closeup footer{margin-top:12px;font-size:14px}
 @media(max-width:1000px){
  #status{display:none}.table{grid-template-columns:1fr 267px}aside{padding:15px}
  .side{grid-template-columns:15% 1fr 14%}.stats strong{font-size:14px}
@@ -165,7 +178,7 @@ input,select{color:var(--frost);width:100%}
  .avatar{width:60px}.hint{margin-top:13px}h1{font-size:min(7vh,52px)}
 }
 .card .identity{font-size:11px;top:2px;left:auto;right:2px;transform:none;padding:1px 4px;background:#061522e0;border-color:#a1b7cc80}
-.hand .identity{top:auto;bottom:1px}
+.hand .identity{top:14%;right:3px}
 .card.preview{outline:3px solid var(--gold);outline-offset:2px;box-shadow:0 0 19px #ffc661b5;z-index:1}
 @media(max-width:1000px){.card .identity{font-size:9px;padding:0 2px}}
 
@@ -254,7 +267,7 @@ body{background:radial-gradient(ellipse at center,#19536a,#081d2e) fixed}
  .hand{padding:0}
  .hand>div{height:100%;padding:4px 8px;gap:9px}
  .hand .card{height:96%;width:auto}
- .hand .identity{top:auto;bottom:1px}
+ .hand .identity{top:14%;right:2px}
  .hand small{display:none}
  aside{display:block;padding:9px;min-height:0;border-left:1px solid var(--line)}
  .actions{height:100%;gap:7px}

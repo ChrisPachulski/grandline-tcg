@@ -348,6 +348,7 @@ function handPaging(){
 window.addEventListener('resize',handPaging);
 
 function render() {
+  closeup.hide();
   const {view,ask} = match;
   const scroll=$('.hand>div')?.scrollLeft||0;
   const setup = ['first_player','mulligan'].includes(ask.kind);
@@ -386,6 +387,86 @@ function inspect(id) {
     (window.motion && moves.some(m=>m.do==='attack' && m.card===id)
       ? '<button class="gold target" data-aim="'+id+'">Choose attack target</button>':'')+moves.map(m=>move(m)).join('')+'</div></section>');
 }
+
+// Pointing at a small card opens a large copy beside it with its rules text in ordinary type. It takes no clicks,
+// so the card under it can still be selected or dragged. Touch has no hover: a tap opens the inspection dialog.
+const closeup=(()=>{
+  const small='.card[data-card],[data-inspect],[data-preview],[data-take],[data-include]';
+  const gap=12, column=300, frame=48, shape=.737;
+  const panel=document.createElement('div');
+  panel.id='closeup';
+  panel.hidden=true;
+  panel.setAttribute('aria-hidden','true');
+  let anchor=null, timer=0, x=-1, y=-1;
+  function hide(){
+    clearTimeout(timer);
+    anchor=null;
+    panel.hidden=true;
+  }
+  function find(target){
+    const node=target instanceof Element?/** @type {HTMLElement|null} */(target.closest(small)):null;
+    const picture=node?.querySelector('img');
+    return picture && !node.closest('.orbit') && picture.clientWidth<column ? node : null;
+  }
+  const rules=text=>esc(text).replace(/\[[^\]]+\]/g,'<b>$&</b>');
+  function fill(node){
+    const inPlay=node.dataset.card?lookup(Number(node.dataset.card)):null;
+    const number=inPlay?.number || node.querySelector('img').getAttribute('src').split('/').pop();
+    const record=match?.cards[number] || decks.record(number);
+    if(!record) return false;
+    const stats=['cost','power','counter','life'].filter(k=>(inPlay?.[k]??record[k])!=null)
+      .map(k=>'<span>'+k+' <b>'+(inPlay?.[k]??record[k])+'</b></span>').join('');
+    const text=[record.effect,record.trigger].filter(Boolean).map(t=>'<p>'+rules(t)+'</p>').join('');
+    panel.innerHTML='<img src="/art/'+number+'" alt=""><div><small>'+esc([...record.colors,record.category].join(' · '))+
+      (inPlay?' · #'+inPlay.id:'')+'</small><h3>'+esc(record.name)+'</h3><div class="facts">'+stats+'</div>'+
+      (text||'<p class="none">No effect text.</p>')+'<footer>'+esc(record.types.join(' / '))+'</footer></div>';
+    return true;
+  }
+  // The side with room for the largest picture wins, so it stays off the card it describes.
+  function place(node){
+    const r=node.getBoundingClientRect();
+    const most=Math.min(520,innerHeight*.6,innerHeight-2*gap-32);
+    const tall=room=>Math.min(most,room-2*gap-32), wide=room=>Math.min(most,(room-2*gap-column-frame)/shape);
+    const sides={above:tall(r.top),below:tall(innerHeight-r.bottom),right:wide(innerWidth-r.right),left:wide(r.left)};
+    const side=Object.keys(sides).reduce((a,b)=>sides[b]>sides[a]?b:a);
+    panel.style.setProperty('--tall',Math.max(220,sides[side])+'px');
+    const w=panel.offsetWidth, h=panel.offsetHeight;
+    const left=side==='right'?r.right+gap:side==='left'?r.left-gap-w:r.left+r.width/2-w/2;
+    const top=side==='above'?r.top-gap-h:side==='below'?r.bottom+gap:r.top+r.height/2-h/2;
+    panel.style.left=Math.max(gap,Math.min(innerWidth-w-gap,left))+'px';
+    panel.style.top=Math.max(gap,Math.min(innerHeight-h-gap,top))+'px';
+  }
+  function open(node){
+    const wait=panel.hidden?140:0;
+    clearTimeout(timer);
+    anchor=node;
+    timer=setTimeout(()=>{
+      if(!node.isConnected || !fill(node)) return hide();
+      (node.closest('dialog')||document.body).append(panel);
+      panel.hidden=false;
+      place(node);
+    },wait);
+  }
+  // Only a pointer that really moved opens it: cards sliding under a resting one do not.
+  document.addEventListener('pointermove',e=>{
+    if(e.pointerType==='touch') return;
+    const rested=e.clientX===x && e.clientY===y;
+    x=e.clientX;y=e.clientY;
+    const node=e.buttons?null:find(e.target);
+    if(node===anchor) return;
+    if(!node) hide();
+    else if(!rested) open(node);
+  });
+  document.addEventListener('focusin',e=>{
+    const node=find(e.target);
+    if(node?.matches(':focus-visible')) open(node);
+    else hide();
+  });
+  document.documentElement.addEventListener('pointerleave',hide);
+  for(const event of ['pointerdown','wheel','keydown']) document.addEventListener(event,hide,{passive:true});
+  for(const event of ['blur','resize','hashchange']) window.addEventListener(event,hide);
+  return {hide};
+})();
 
 $('#log').onclick=()=>show('<h2 id="title">Battle log</h2><section class="history">'+$('.history ol').outerHTML+'</section>');
 $('#closeDialog').onclick=()=>dialog.close();

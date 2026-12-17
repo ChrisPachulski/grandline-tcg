@@ -253,5 +253,5 @@ const decks = (() => {
   });
   $('#decks').hidden=false;
   $('#decks').onclick=open;
-  return {open,load,specs,option,saved,thumbnail:thumb,colors:chips,dirty:()=>working?.dirty};
+  return {open,load,record:n=>library?.cards[n]||library?.held?.[n],specs,option,saved,thumbnail:thumb,colors:chips,dirty:()=>working?.dirty};
 })();
