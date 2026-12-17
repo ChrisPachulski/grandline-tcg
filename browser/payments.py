@@ -27,6 +27,8 @@ KEYCHAIN='dev.grandline.payments'                        # macOS Keychain servic
 TIMEOUT=10                                               # seconds for one call to Stripe
 SECRET=re.compile(r'(?:sk|rk)_(?:test|live)_[0-9A-Za-z]+')
 CHANGES=('charge.refunded','charge.dispute.created','charge.dispute.closed')
+OVERLAP=300                                              # seconds of events read again before the cursor; each is handled once
+CLOSED_DISPUTES=('won','lost','warning_closed','prevented')
 PRACTICE="""
   CREATE TABLE IF NOT EXISTS practice (reference TEXT PRIMARY KEY, ord TEXT NOT NULL, amount INTEGER NOT NULL,
       currency TEXT NOT NULL, name TEXT NOT NULL, state TEXT NOT NULL, payment TEXT, declined INTEGER NOT NULL DEFAULT 0,
@@ -77,18 +79,17 @@ def practice_begin(db: sqlite3.Connection, order: dict[str, Any]) -> dict[str, s
 
 
 def practice_look(db: sqlite3.Connection, reference: str) -> dict[str, Any]:
-    """The practice checkout as a provider reports it: open, paid or expired, with its amount."""
+    """The practice checkout as a provider reports it: open, paid, refunded, disputed or expired, with its amount."""
     row=db.execute('SELECT state,amount,currency,payment FROM practice WHERE reference=?',(reference,)).fetchone()
     if not row:
         return dict(state='expired',amount=0,currency='',payment=None)
-    state='paid' if row[0] in ('paid','refunded','disputed') else row[0]
-    return dict(state=state,amount=row[1],currency=row[2],payment=row[3])
+    return dict(state=row[0],amount=row[1],currency=row[2],payment=row[3])
 
 
 def practice_changes(db: sqlite3.Connection, since: str) -> tuple[list[dict[str, str]], str]:
-    """Refunds and disputes after a cursor, oldest first, with the next cursor."""
+    """Refunds and disputes after a cursor, oldest first, each with its own id, and the next cursor."""
     rows=db.execute('SELECT id,payment,kind FROM practice_events WHERE id>? ORDER BY id',(int(since or 0),)).fetchall()
-    return [dict(kind=kind,payment=payment) for _,payment,kind in rows],str(rows[-1][0] if rows else since or 0)
+    return [dict(id=f'practice:{n}',kind=kind,payment=payment) for n,payment,kind in rows],str(rows[-1][0] if rows else since or 0)
 
 
 def practice_cancel(db: sqlite3.Connection, reference: str) -> None:
@@ -115,7 +116,7 @@ def practice_act(db: sqlite3.Connection, reference: str, action: str) -> None:
         db.execute('INSERT INTO practice_events(payment,kind,at) VALUES(?,?,?)',(payment,kind,time.time()))
 
 
-def practice_page(db: sqlite3.Connection, reference: str) -> str:
+def practice_page(db: sqlite3.Connection, reference: str, window: bool = False) -> str:
     """The practice checkout page: what is bought, for how much, and a button for each thing that can happen next."""
     row=db.execute('SELECT name,amount,currency,state,declined,ord FROM practice WHERE reference=?',(reference,)).fetchone()
     if not row:
@@ -134,7 +135,14 @@ def practice_page(db: sqlite3.Connection, reference: str) -> str:
             'TEST PAYMENTS · NO MONEY MOVES</p><h1 style="font:500 29px Georgia">'+html.escape(name)+'</h1>'
             f'<p>{amount/100:.2f} {html.escape(currency.upper())} · order {html.escape(order)}</p><p>{note}</p>'
             f'<form method="post" action="/practice/{html.escape(reference)}">{buttons}</form>'
-            '<p><a style="color:#f3cc86" href="/#orders">Back to Grandline</a></p></body>')
+            +back(window)+'</body>')
+
+
+def back(window: bool) -> str:
+    """The way back from a payment page. In the Mac's browser a link would open a second Grandline with no captain."""
+    if window:
+        return '<p>You can close this page and go back to the Grandline app.</p>'
+    return '<p><a style="color:#f3cc86" href="/#orders">Back to Grandline</a></p>'
 
 
 def practice(db: sqlite3.Connection) -> dict[str, Any]:
@@ -216,13 +224,23 @@ def stripe_begin(mode: str, order: dict[str, Any]) -> dict[str, str]:
 
 
 def stripe_look(mode: str, reference: str) -> dict[str, Any]:
-    """A Checkout Session as open, paid or expired, with the amount and currency Stripe took."""
-    session=stripe_call(mode,'GET','/v1/checkout/sessions/'+urllib.parse.quote(reference,safe=''))
+    """A Checkout Session as open, paid, refunded, disputed or expired, with the amount and currency Stripe took."""
+    query=urllib.parse.urlencode({'expand[]':'payment_intent.latest_charge'})
+    session=stripe_call(mode,'GET','/v1/checkout/sessions/'+urllib.parse.quote(reference,safe='')+'?'+query)
     paid=session.get('status')=='complete' and session.get('payment_status')=='paid'
     state='paid' if paid else 'expired' if session.get('status')=='expired' else 'open'
     intent=session.get('payment_intent')
-    return dict(state=state,amount=session.get('amount_total'),currency=session.get('currency'),
-                payment=intent.get('id') if isinstance(intent,dict) else intent)
+    payment=intent.get('id') if isinstance(intent,dict) else intent
+    charge=intent.get('latest_charge') if isinstance(intent,dict) else None
+    if paid and isinstance(charge,dict):
+        # A full refund, or a dispute lost or still open, is read here too: its event may have come before this lookup.
+        if charge.get('refunded'):
+            state='refunded'
+        elif charge.get('disputed'):
+            listed=stripe_call(mode,'GET','/v1/disputes?'+urllib.parse.urlencode({'payment_intent':payment,'limit':'100'}))
+            statuses=[d.get('status') for d in listed.get('data',[])]
+            state='refunded' if 'lost' in statuses else 'disputed' if any(s not in CLOSED_DISPUTES for s in statuses) else 'paid'
+    return dict(state=state,amount=session.get('amount_total'),currency=session.get('currency'),payment=payment)
 
 
 def stripe_change(event: dict[str, Any]) -> dict[str, str] | None:
@@ -230,17 +248,18 @@ def stripe_change(event: dict[str, Any]) -> dict[str, str] | None:
     thing=event['data']['object']
     payment=thing.get('payment_intent')
     if event['type']=='charge.refunded' and thing.get('refunded'):
-        return dict(kind='refund',payment=payment)
+        return dict(id=event['id'],kind='refund',payment=payment)
     if event['type']=='charge.dispute.created':
-        return dict(kind='dispute',payment=payment)
+        return dict(id=event['id'],kind='dispute',payment=payment)
     if event['type']=='charge.dispute.closed' and thing.get('status') in ('won','lost'):
-        return dict(kind=thing['status'],payment=payment)
+        return dict(id=event['id'],kind=thing['status'],payment=payment)
     return None
 
 
 def stripe_changes(mode: str, since: str) -> tuple[list[dict[str, str]], str]:
-    """Refunds and disputes created after a point in time, oldest first, with the next point."""
-    query=[('types[]',t) for t in CHANGES]+[('created[gt]',since or '0'),('limit','100')]
+    """Refunds and disputes from a little before a point in time, oldest first, with the next point."""
+    # Events of the same second as the cursor may arrive after it was read, so the last minutes are read again.
+    query=[('types[]',t) for t in CHANGES]+[('created[gt]',str(max(0,int(since or 0)-OVERLAP))),('limit','100')]
     events: list[dict[str, Any]] = []
     for _ in range(10):
         page=stripe_call(mode,'GET','/v1/events?'+urllib.parse.urlencode(query))
@@ -248,6 +267,7 @@ def stripe_changes(mode: str, since: str) -> tuple[list[dict[str, str]], str]:
         if not page.get('has_more') or not page.get('data'):
             break
         query=[q for q in query if q[0]!='starting_after']+[('starting_after',page['data'][-1]['id'])]
+    events.reverse()
     events.sort(key=lambda e:e['created'])
     found=[change for change in map(stripe_change,events) if change and change['payment']]
     return found,str(max([int(since or 0)]+[e['created'] for e in events]))
@@ -276,5 +296,5 @@ def desk(db: sqlite3.Connection, setting: dict[str, str], provider: str, mode: s
     if provider=='practice':
         return practice(db) if mode=='test' and setting['provider']=='practice' else None
     if provider=='stripe':
-        return stripe(mode)
+        return stripe(mode) if setting['provider']=='stripe' else None
     return None

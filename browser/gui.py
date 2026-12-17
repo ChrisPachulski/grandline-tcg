@@ -395,6 +395,10 @@ class Handler(BaseHTTPRequestHandler):
     def linked(self: 'Handler', data: dict, result: dict) -> None:
         """Called with the table lock held after a successful profile request. The Mac window adds to it."""
 
+    def in_window(self: 'Handler') -> bool:
+        """The request comes from the Mac app's own window. Only the Mac window's handler says so."""
+        return False
+
     def address(self: 'Handler') -> str:
         """The origin this page was loaded from, which a payment provider sends the player back to. trusted() checked it."""
         if getattr(self.server,'authorities',None) is None and getattr(self.server,'origin',None):
@@ -493,6 +497,8 @@ class Handler(BaseHTTPRequestHandler):
             data = {k: v for k, v in data.items() if not k.startswith('_')}
             if self.path=='/profile':
                 data['_origin']=self.address()
+                if self.in_window():
+                    data['_window']=True
             # A linked captain's deck check goes to the host too, which knows what that captain owns.
             personal=host and self.path=='/table' and data.get('profileDevice')
             if self.guest and self.path=='/table' and data.get('op')!='check' and not personal:

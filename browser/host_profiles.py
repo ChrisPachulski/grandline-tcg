@@ -99,9 +99,13 @@ class Profiles:
           CREATE TABLE IF NOT EXISTS orders (id TEXT PRIMARY KEY, captain TEXT, nonce TEXT NOT NULL, item TEXT NOT NULL,
               name TEXT NOT NULL, amount INTEGER NOT NULL, currency TEXT NOT NULL, mode TEXT NOT NULL, provider TEXT NOT NULL,
               origin TEXT NOT NULL, reference TEXT, payment TEXT, url TEXT, state TEXT NOT NULL, note TEXT NOT NULL DEFAULT '',
-              given TEXT, created REAL NOT NULL, updated REAL NOT NULL);
+              given TEXT, created REAL NOT NULL, updated REAL NOT NULL, mac_window INTEGER NOT NULL DEFAULT 0);
           CREATE UNIQUE INDEX IF NOT EXISTS order_nonce ON orders(captain,nonce);
+          CREATE TABLE IF NOT EXISTS payment_events (id TEXT PRIMARY KEY, at REAL NOT NULL);
         """)
+        # Orders saved by the first payments build have no mac_window column.
+        if 'mac_window' not in [r[1] for r in self.db.execute('PRAGMA table_info(orders)')]:
+            self.db.execute('ALTER TABLE orders ADD COLUMN mac_window INTEGER NOT NULL DEFAULT 0')
         if payments:
             payments.setup(self.db)
 
@@ -157,6 +161,10 @@ class Profiles:
             return key in c.get('bought',{}) or all(c['owned'].get(n,0)>=q for n,q in need.items())
         return item in c.get('styles',[])
 
+    def already(self: 'Profiles', c: dict[str, Any], item: str) -> bool:
+        """A cash item this captain owns already, so paying for it again would give nothing. A bundle never is."""
+        return not item.startswith('bundle:') and self.owns(c,item)
+
     def order(self: 'Profiles', owner: str, data: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
         """A cash order, saved before any provider is called. A second click on the same item answers with the open order."""
         setting=self.setting()
@@ -166,8 +174,9 @@ class Profiles:
         goods=payments.product(STORE,starters,body.get('item'))
         if not goods['item'].startswith('bundle:') and self.owns(data['captain'],goods['item']):
             raise ValueError('You already own this.')
-        found=self.db.execute("SELECT id FROM orders WHERE captain=? AND item=? AND state IN ('created','waiting')",
-                              (owner,goods['item'])).fetchone()
+        # Only an open order on the desk and mode set now is answered again; one left on another desk never blocks a new one.
+        found=self.db.execute("SELECT id FROM orders WHERE captain=? AND item=? AND mode=? AND provider=? AND state IN ('created','waiting')",
+                              (owner,goods['item'],setting['mode'],setting['provider'])).fetchone()
         if found:
             return dict(checkout=found[0])
         origin=body.get('_origin')
@@ -175,9 +184,10 @@ class Profiles:
             raise ValueError('Open the store from Grandline to buy.')
         key=secrets.token_hex(12)
         now=time.time()
-        self.db.execute('INSERT INTO orders(id,captain,nonce,item,name,amount,currency,mode,provider,origin,state,created,updated)'
-                        ' VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',(key,owner,body['nonce'],goods['item'],goods['name'],goods['amount'],
-                        goods['currency'],setting['mode'],setting['provider'],origin,'created',now,now))
+        self.db.execute('INSERT INTO orders(id,captain,nonce,item,name,amount,currency,mode,provider,origin,state,created,updated,'
+                        'mac_window) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',(key,owner,body['nonce'],goods['item'],goods['name'],
+                        goods['amount'],goods['currency'],setting['mode'],setting['provider'],origin,'created',now,now,
+                        1 if body.get('_window') is True else 0))
         return dict(checkout=key)
 
     def orders(self: 'Profiles', owner: str) -> list[dict[str, Any]]:
@@ -198,6 +208,9 @@ class Profiles:
             return 'unclaimed'
         data=self.read(owner)
         c=data['captain']
+        if self.already(c,item):
+            self.mark(key,'review','Paid for something this captain already had. Nothing was given: refund it from the provider.')
+            return 'review'
         kind,_,name=item.partition(':')
         given: dict[str, Any] = dict(cards=[],styles=[],berries=0,bought=False)
         if kind=='starter':
@@ -219,7 +232,10 @@ class Profiles:
     def reverse(self: 'Profiles', key: str, why: str) -> None:
         """Take back only what one order gave: its copies, its sleeve or playmat, and its Berries as far as the balance holds."""
         row=self.db.execute('SELECT captain,item,given FROM orders WHERE id=?',(key,)).fetchone()
-        if not row or not row[2]:
+        if not row:
+            return
+        if not row[2]:
+            self.mark(key,'refunded',why+' Nothing had been given.')
             return
         owner,item,given=row[0],row[1],json.loads(row[2])
         note=why
@@ -742,6 +758,12 @@ class Profiles:
             raise ValueError('Choose something the store sells.')
         # The spend and what it buys share the request's transaction: a refusal later rolls the spend back.
         self.credit(owner,f'buy:{owner}:{nonce}',-price)
+        if kind!='pack' and self.db.execute("SELECT 1 FROM orders WHERE captain=? AND item=? AND state IN ('created','waiting')",
+                                            (owner,item)).fetchone():
+            # A checkout for the same item is still open: the reconciler closes it as soon as this request is done.
+            wake=getattr(self.host,'wake',None)
+            if wake:
+                wake.set()
         if kind=='pack':
             if free:
                 c['packs']-=1

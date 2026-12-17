@@ -169,7 +169,8 @@ def captain_record(url: str, device: str) -> dict[str, Any]:
 
 def stand_in() -> tuple[ThreadingHTTPServer, dict[str, Any]]:
     """Stripe's checkout and event calls on a loopback port, with the state a test changes and every request it refused."""
-    state: dict[str, Any] = dict(sessions={},keys={},events=[],requests=[],creates=0,lose=0,fail=0,problems=[],lock=threading.Lock())
+    state: dict[str, Any] = dict(sessions={},keys={},events=[],requests=[],charges={},creates=0,lose=0,fail=0,problems=[],
+                                 lock=threading.Lock())
 
     def reply(handler: BaseHTTPRequestHandler, status: int, body: dict[str, Any]) -> None:
         """A JSON answer."""
@@ -213,6 +214,17 @@ def stand_in() -> tuple[ThreadingHTTPServer, dict[str, Any]]:
             return reply(handler,500,dict(error=dict(type='api_error',message='the reply was lost')))
         return reply(handler,200,state['sessions'][state['keys'][key]])
 
+    def expanded(session: dict[str, Any], query: str) -> dict[str, Any]:
+        """A session read with its payment intent and that intent's charge, which the host must ask for."""
+        if urllib.parse.parse_qs(query).get('expand[]')!=['payment_intent.latest_charge']:
+            state['problems'].append(dict(lookup=query))
+        payment=session['payment_intent']
+        if not payment:
+            return session
+        charge=state['charges'].get(payment,{})
+        return dict(session,payment_intent=dict(id=payment,object='payment_intent',latest_charge=dict(id='ch_'+payment[3:],
+                    object='charge',refunded=charge.get('refunded',False),disputed=bool(charge.get('disputes')))))
+
     def answer(handler: BaseHTTPRequestHandler) -> None:
         """Every request: headers first, then the call."""
         size=int(handler.headers.get('Content-Length','0') or 0)
@@ -234,7 +246,14 @@ def stand_in() -> tuple[ThreadingHTTPServer, dict[str, Any]]:
                 session=state['sessions'][bits[3]]
                 if handler.command=='POST' and bits[4:]==['expire'] and session['status']=='open':
                     session['status']='expired'
+                if handler.command=='GET':
+                    return reply(handler,200,expanded(session,parts.query))
                 return reply(handler,200,session)
+            if handler.command=='GET' and parts.path=='/v1/disputes':
+                payment=urllib.parse.parse_qs(parts.query).get('payment_intent',[''])[0]
+                found=[dict(id=f'dp_{n}',object='dispute',payment_intent=payment,status=s)
+                       for n,s in enumerate(state['charges'].get(payment,{}).get('disputes',[]))]
+                return reply(handler,200,dict(object='list',data=found,has_more=False))
             if handler.command=='GET' and parts.path=='/v1/events':
                 query=urllib.parse.parse_qs(parts.query)
                 after=int(query.get('created[gt]',['0'])[0])
@@ -258,12 +277,19 @@ def pay(state: dict[str, Any], session: str, amount: int | None = None, currency
         return found['payment_intent']
 
 
-def event(state: dict[str, Any], kind: str, payment: str, **fields: Any) -> None:
-    """A refund or dispute event, one second after the last."""
+def event(state: dict[str, Any], kind: str, payment: str, same_second: bool = False, **fields: Any) -> None:
+    """A refund or dispute event, one second after the last or in the same second, with the charge changed to match."""
     with state['lock']:
-        created=max([int(time.time())]+[e['created']+1 for e in state['events']])
+        created=state['events'][-1]['created'] if same_second else max([int(time.time())]+[e['created']+1 for e in state['events']])
         thing=dict(payment_intent=payment,**fields)
         state['events'].append(dict(id=f"evt_{len(state['events'])}",type=kind,created=created,data=dict(object=thing)))
+        charge=state['charges'].setdefault(payment,dict(refunded=False,disputes=[]))
+        if kind=='charge.refunded' and fields.get('refunded'):
+            charge['refunded']=True
+        elif kind=='charge.dispute.created':
+            charge['disputes'].append(fields.get('status','needs_response'))
+        elif kind=='charge.dispute.closed':
+            charge['disputes'][-1]=fields['status']
 
 
 def session_of(state: dict[str, Any], order: str) -> str:
@@ -556,6 +582,222 @@ def test_a_key_for_the_wrong_mode_is_refused_and_errors_never_name_a_key() -> No
 
 
 ###############
+# Money paths found in review: each one once failed against a real host
+###############
+
+def gift(home: Path, amount: int) -> None:
+    """Berries for every captain, written while the host is stopped."""
+    with sqlite3.connect(home/'state'/'grandline.sqlite3') as db:
+        for (owner,) in db.execute('SELECT id FROM captains').fetchall():
+            db.execute('INSERT INTO ledger(captain,source,amount,at) VALUES(?,?,?,0)',(owner,'test-gift:'+owner,amount))
+    db.close()
+
+
+def note_of(home: Path, key: str) -> str:
+    """The note an order shows."""
+    with database(home) as db:
+        row=db.execute('SELECT note FROM orders WHERE id=?',(key,)).fetchone()
+    db.close()
+    return row[0] if row else ''
+
+
+def test_refunded_before_delivery_gives_nothing() -> None:
+    """Paid and refunded before the host saw it paid, with the refund event read first: refunded, nothing given."""
+    server,state=stand_in()
+    api=f'http://127.0.0.1:{server.server_port}'
+    with tempfile.TemporaryDirectory() as folder:
+        home=Path(folder)
+        proc,url=start(home,api=api)
+        try:
+            setting(home,'test','stripe')
+            device=captain(url)
+            key=profile(url,device,'order',item='sleeve:4')['checkout']
+            sid=session_of(state,key)
+            with state['lock']:
+                hidden=state['sessions'].pop(sid)  # the lookup fails for a while; events still answer
+                hidden.update(status='complete',payment_status='paid',payment_intent='pi_late')
+            event(state,'charge.refunded','pi_late',refunded=True)
+            time.sleep(1.5)
+            with state['lock']:
+                state['sessions'][sid]=hidden
+            wait(home,key,'refunded')
+            assert not captain_record(url,device).get('styles') and 'Nothing was given' in note_of(home,key)
+        finally:
+            stop(proc)
+        proc,url=start(home,poll=3600)
+        try:
+            setting(home,'test')
+            made=profile(url,device,'order',item='sleeve:5')
+            path='/practice/'+practice_reference(made['order']['url'])
+            assert page(url,path,'pay')[0]==200 and page(url,path,'refund')[0]==200
+        finally:
+            stop(proc)
+        proc,url=start(home)
+        try:
+            wait(home,made['checkout'],'refunded')
+            assert not captain_record(url,device).get('styles')
+        finally:
+            stop(proc)
+    server.shutdown()
+    server.server_close()
+    assert state['problems']==[], state['problems']
+
+
+def test_refunds_in_one_second_and_a_dispute_read_again() -> None:
+    """Two refunds in the same second both count; events read again never undo a won dispute or a refund."""
+    server,state=stand_in()
+    api=f'http://127.0.0.1:{server.server_port}'
+    with tempfile.TemporaryDirectory() as folder:
+        home=Path(folder)
+        proc,url=start(home,api=api)
+        try:
+            setting(home,'test','stripe')
+            device=captain(url)
+            keys=[profile(url,device,'order',item=i)['checkout'] for i in ('sleeve:3','sleeve:4','mat:3')]
+            paid=[pay(state,session_of(state,k)) for k in keys]
+            for k in keys:
+                wait(home,k,'delivered')
+            event(state,'charge.refunded',paid[0],refunded=True)
+            wait(home,keys[0],'refunded')
+            event(state,'charge.refunded',paid[1],same_second=True,refunded=True)
+            wait(home,keys[1],'refunded')
+            event(state,'charge.dispute.created',paid[2],status='needs_response')
+            wait(home,keys[2],'disputed')
+            event(state,'charge.dispute.closed',paid[2],status='won')
+            wait(home,keys[2],'delivered')
+            time.sleep(2)
+            assert [order_state(home,k) for k in keys]==['refunded','refunded','delivered']
+            assert captain_record(url,device)['styles']==['mat:3']
+            reads=[r['query'] for r in state['requests'] if r['path']=='/v1/events']
+            assert len(reads)>3 and all('created%5Bgt%5D=' in q for q in reads)
+        finally:
+            stop(proc)
+    server.shutdown()
+    server.server_close()
+    assert state['problems']==[], state['problems']
+
+
+def test_paid_for_what_berries_already_bought() -> None:
+    """A Berries purchase closes the open checkout for the same item; a payment that lands anyway is held and gives nothing."""
+    server,state=stand_in()
+    api=f'http://127.0.0.1:{server.server_port}'
+    with tempfile.TemporaryDirectory() as folder:
+        home=Path(folder)
+        proc,url=start(home,api=api)
+        try:
+            device=captain(url)
+        finally:
+            stop(proc)
+        gift(home,STORE['starter']['price']+STORE['styles']['price'])
+        proc,url=start(home,api=api,poll=3600)
+        try:
+            setting(home,'test','stripe')
+            style=profile(url,device,'order',item='sleeve:3')['checkout']
+            deck=profile(url,device,'order',item='starter:ST-03')['checkout']
+            pay(state,session_of(state,deck))
+            profile(url,device,'buy',item='starter:ST-03')
+            wait(home,deck,'review')
+            assert 'Nothing was given' in note_of(home,deck)
+            mine=captain_record(url,device)
+            profile(url,device,'buy',item='sleeve:3')
+            wait(home,style,'expired')
+            assert state['sessions'][session_of(state,style)]['status']=='expired', 'the checkout was closed at Stripe'
+            assert 'Berries' in note_of(home,style)
+            pay(state,session_of(state,style))
+            time.sleep(1)
+            after=captain_record(url,device)
+            assert (after['owned'],after['berries'])==(mine['owned'],mine['berries']-STORE['styles']['price']), 'the held payment gave nothing'
+            assert after['styles']==['sleeve:3'] and order_state(home,style)=='expired'
+        finally:
+            stop(proc)
+    server.shutdown()
+    server.server_close()
+    assert state['problems']==[], state['problems']
+
+
+def test_held_orders_refunded_at_the_provider_end_refunded() -> None:
+    """A payment held for review, and one made after its captain was deleted, end refunded once the provider refunds them."""
+    server,state=stand_in()
+    api=f'http://127.0.0.1:{server.server_port}'
+    with tempfile.TemporaryDirectory() as folder:
+        home=Path(folder)
+        proc,url=start(home,api=api)
+        try:
+            setting(home,'test','stripe')
+            device=captain(url)
+            held=profile(url,device,'order',item='sleeve:3')['checkout']
+            short=pay(state,session_of(state,held),amount=100)
+            wait(home,held,'review')
+            event(state,'charge.refunded',short,refunded=True)
+            wait(home,held,'refunded')
+            gone=captain(url)
+            orphan=profile(url,gone,'order',item='sleeve:4')['checkout']
+            profile(url,gone,'delete',confirm=profile(url,gone,'read')['owner'])
+            late=pay(state,session_of(state,orphan))
+            wait(home,orphan,'unclaimed')
+            event(state,'charge.refunded',late,refunded=True)
+            wait(home,orphan,'refunded')
+            assert not captain_record(url,device).get('styles')
+        finally:
+            stop(proc)
+    server.shutdown()
+    server.server_close()
+    assert state['problems']==[], state['problems']
+
+
+def test_a_new_desk_or_mode_starts_its_own_order() -> None:
+    """After the desk or mode changes, buying again starts a new order; a test order left behind expires, a live one waits."""
+    server,state=stand_in()
+    api=f'http://127.0.0.1:{server.server_port}'
+    with tempfile.TemporaryDirectory() as folder:
+        home=Path(folder)
+        proc,url=start(home,api=api)
+        try:
+            setting(home,'test','stripe')
+            device=captain(url)
+            first=profile(url,device,'order',item='sleeve:3')['checkout']
+            setting(home,'test','practice')
+            again=profile(url,device,'order',item='sleeve:3')
+            assert again['checkout']!=first and '/practice/' in again['order']['url']
+            wait(home,first,'expired')
+        finally:
+            stop(proc)
+        proc,url=start(home,api=api,key=LIVE_KEY)
+        try:
+            setting(home,'live','stripe')
+            live=profile(url,device,'order',item='mat:3')['checkout']
+            setting(home,'test','practice')
+            other=profile(url,device,'order',item='mat:3')['checkout']
+            assert other!=live
+            time.sleep(1.5)
+            assert order_state(home,live)=='waiting', 'a live order may be paid: it never expires because the setting moved'
+            setting(home,'live','stripe')
+            pay(state,session_of(state,live))
+            wait(home,live,'delivered')
+            wait(home,other,'expired')
+            assert 'mat:3' in captain_record(url,device)['styles']
+        finally:
+            stop(proc)
+    server.shutdown()
+    server.server_close()
+    assert state['problems']==[], state['problems']
+
+
+def test_pages_opened_from_the_mac_window_point_back_to_the_app() -> None:
+    """The Mac window opens payment pages in the Mac's browser, where a link back would start a second Grandline."""
+    sys.path.insert(0,str(BROWSER))
+    import payments
+    db=sqlite3.connect(':memory:')
+    payments.setup(db)
+    opened=payments.practice_begin(db,dict(id='o1',amount=199,currency='usd',name='Kraken sleeve',origin='http://127.0.0.1:1'))
+    window=payments.practice_page(db,opened['reference'],True)
+    plain=payments.practice_page(db,opened['reference'])
+    db.close()
+    assert 'go back to the Grandline app' in window and '/#orders' not in window
+    assert '/#orders' in plain and 'go back to the Grandline app' not in plain
+
+
+###############
 # What money can buy
 ###############
 
@@ -581,7 +823,10 @@ CASES=(test_practice_order_double_click_paid_with_the_browser_closed_then_refund
        test_practice_decline_expire_and_the_desk_closed_off_and_live,test_host_killed_after_paying_and_before_delivery,
        test_stripe_session_is_made_as_the_host_decides_and_the_key_never_shows,test_stripe_lost_reply_and_host_killed_before_sending,
        test_stripe_wrong_amount_expiry_and_disputes,test_refund_takes_back_only_what_the_order_gave,
-       test_a_key_for_the_wrong_mode_is_refused_and_errors_never_name_a_key,test_only_starters_styles_and_configured_bundles_are_sold_for_money)
+       test_a_key_for_the_wrong_mode_is_refused_and_errors_never_name_a_key,test_refunded_before_delivery_gives_nothing,
+       test_refunds_in_one_second_and_a_dispute_read_again,test_paid_for_what_berries_already_bought,
+       test_held_orders_refunded_at_the_provider_end_refunded,test_a_new_desk_or_mode_starts_its_own_order,
+       test_pages_opened_from_the_mac_window_point_back_to_the_app,test_only_starters_styles_and_configured_bundles_are_sold_for_money)
 
 
 def load_tests(loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: str | None) -> unittest.TestSuite:

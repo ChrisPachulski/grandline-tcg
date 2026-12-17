@@ -219,6 +219,10 @@ class DesktopHandler(gui.Handler):
         except (OSError, sqlite3.Error) as error:
             print('Grandline.app: window captain not saved:', error, file=sys.stderr, flush=True)
 
+    def in_window(self: 'DesktopHandler') -> bool:
+        """This listener serves the Mac window only; phones use the guest listener's plain handler."""
+        return True
+
     def open_payment(self: 'DesktopHandler', server: DesktopServer) -> None:
         """Open a payment page of the window's own captain in the Mac's browser: the window itself stays on Grandline."""
         # Only an order of that captain still waiting for payment, at the address its desk gave, is opened.
