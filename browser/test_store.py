@@ -309,9 +309,9 @@ class Economy(unittest.TestCase):
         self.assertEqual((again['opened'],again['profile']['captain']['berries']),(last,mine['berries']))
         self.assertEqual(rows(owner),ledger)
         self.assertIn('different request',refused(url,'/profile',dict(device=device,op='buy',item='pack:OP-01',count=5,nonce=nonce)))
-        # One pack keeps the shape captains saved before several could be bought.
+        # One pack keeps the shape captains saved before several could be bought, with the posters it brought beside it.
         one=profile(url,device,'buy',item='pack:OP-01',count=1)['opened']
-        self.assertEqual(sorted(one),['berries','fresh','id','kind','name','picks','set'])
+        self.assertEqual(sorted(one),['berries','earned','found','fresh','id','kind','name','picks','set'])
         self.assertEqual(sorted(profile(url,device,'buy',item='pack:OP-01')['opened']),sorted(one))
         # Short of the full price, nothing is bought.
         left=profile(url,device,'read')['profile']['captain']
@@ -674,7 +674,7 @@ class Migration(unittest.TestCase):
         try:
             after=profile(url,a,'read')
             shown=after['profile']['captain']
-            self.assertEqual((shown.pop('berries'),shown.pop('paid')),(0,{}),'Berries come from the ledger, which starts empty')
+            self.assertEqual((shown.pop('berries'),shown.pop('pearls'),shown.pop('paid')),(0,0,{}),'balances come from the ledger, which starts empty')
             self.assertEqual(after['profile'],before,'every field survives the first start')
             self.assertEqual(after['solo']['token'],state['token'])
             resumed=call(url,'/table',dict(op='state',profileDevice=a))

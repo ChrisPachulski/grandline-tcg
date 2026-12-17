@@ -1,5 +1,5 @@
 {
- "about": "Grandline's store: every number the economy uses. Berries are earned by playing.",
+ "about": "Grandline's store: every number the economy uses. Berries are earned by playing and never sold; Pearls are bought with money.",
  "currency": "Berries",
  "names": {
   "EB-04": "Egghead Crisis"
@@ -112,12 +112,77 @@
    "Starboard"
   ]
  },
+ "pearls": {
+  "about": "The currency bought with money. Prices in Pearls; null means not sold for Pearls. Placeholder numbers, flat: 100 Pearls for each 1.00 of money. Set packs to false to take every pack off sale for Pearls and change nothing else.",
+  "name": "Pearls",
+  "worth": {
+   "pearls": 100,
+   "amount": 100
+  },
+  "packs": true,
+  "pack": 100,
+  "promo": 100,
+  "starter": 500,
+  "style": 200
+ },
+ "posters": {
+  "about": "A poster turns into any one card of its rarity. Leaders and promo cards take a Rare poster. Each set pack may hold one poster beside its cards: 1 in N for each rarity. Every 'every' set packs opened give one of each rarity in 'give', and every 'upgrade.every'-th time the first rarity in 'upgrade' is given as the second.",
+  "rarities": [
+   "C",
+   "UC",
+   "R",
+   "SR",
+   "SEC"
+  ],
+  "for": {
+   "L": "R",
+   "P": "R"
+  },
+  "pack": {
+   "C": 3,
+   "UC": 5,
+   "R": 15,
+   "SR": 30,
+   "SEC": 60
+  },
+  "every": 6,
+  "give": [
+   "UC",
+   "R"
+  ],
+  "upgrade": {
+   "every": 5,
+   "from": "R",
+   "to": "SR"
+  }
+ },
  "cash": {
-  "about": "Prices in money, in the currency's smallest unit, used only when the host is set to test or live payments. These are placeholder test prices. Packs are never sold for money. A Berries bundle would be {\"id\", \"berries\", \"amount\"}; none is configured, since one would buy packs indirectly.",
+  "about": "Prices in money, in the currency's smallest unit, used only when the host is set to test or live payments. Placeholder prices. Money buys Pearls, in bundles of whole packs; a starter deck or a sleeve or playmat can have a direct price here, and null means none. Packs are never sold for money directly.",
   "currency": "usd",
-  "starter": 499,
-  "style": 199,
-  "bundles": []
+  "starter": null,
+  "style": null,
+  "bundles": [
+   {
+    "id": "pearls-500",
+    "pearls": 500,
+    "amount": 499
+   },
+   {
+    "id": "pearls-1000",
+    "pearls": 1000,
+    "amount": 999
+   },
+   {
+    "id": "pearls-2000",
+    "pearls": 2000,
+    "amount": 1999
+   },
+   {
+    "id": "pearls-5000",
+    "pearls": 5000,
+    "amount": 4999
+   }
+  ]
  },
  "open": [
   "OP-18",

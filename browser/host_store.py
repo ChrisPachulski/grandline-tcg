@@ -374,8 +374,12 @@ class Store:
                 if change['kind']=='refund' and state in ('delivered','disputed','review','unclaimed'):
                     self.profiles.reverse(key,'Refunded.')
                 elif change['kind']=='dispute' and state=='delivered':
-                    self.profiles.mark(key,'disputed','Disputed with the bank. What it gave stays until the dispute ends.')
+                    # Pearls are held at once, as goods cannot be: they could otherwise be spent before the bank decides.
+                    self.profiles.hold(key)
+                    self.profiles.mark(key,'disputed','Disputed with the bank. Its Pearls are held, and any other goods stay, until the dispute ends.'
+                                       if self.profiles.pearls_given(key) else 'Disputed with the bank. What it gave stays until the dispute ends.')
                 elif change['kind']=='won' and state=='disputed':
+                    self.profiles.release(key)
                     self.profiles.mark(key,'delivered','The dispute was decided for the store.')
                 elif change['kind']=='lost' and state in ('delivered','disputed','review','unclaimed'):
                     self.profiles.reverse(key,'The dispute was lost.')

@@ -22,6 +22,7 @@ except ImportError:  # a packaged app that does not list payments.py sells for B
 PACKS=(('Sunrise','Red','Yellow'),('Deep sea','Blue','Purple'),('Wild tide','Green','Black'))
 DAY=re.compile('[0-9]{4}-[0-9]{2}-[0-9]{2}')
 STORE=formats.STORE
+CURRENCIES=('berries','pearls')  # Berries are earned by playing, Pearls bought with money; the ledger never mixes them
 
 
 def device_hash(value):
@@ -69,6 +70,58 @@ def roll(rng: secrets.SystemRandom, odds: dict[str, float]) -> str:
     return rarity
 
 
+def named(currency: str) -> str:
+    """A currency's name as players read it, from store.json."""
+    return STORE['pearls']['name'] if currency=='pearls' else STORE['currency']
+
+
+def limit(card: dict[str, Any]) -> int:
+    """How many copies of a card a captain keeps: what a deck can hold, 1 for a Leader."""
+    return 1 if card['category']=='leader' else 50 if card.get('copy_limit') is None else card['copy_limit']
+
+
+def poster_for(card: dict[str, Any]) -> str | None:
+    """The poster rarity that turns into this card: its own, or Rare for a Leader or a promo card. None if no poster does."""
+    rule=STORE['posters']
+    rarity='L' if card['category']=='leader' else card['rarity']
+    rarity=rule['for'].get(rarity,rarity)
+    return rarity if rarity in rule['rarities'] else None
+
+
+def found(rng: Any, odds: dict[str, int]) -> str | None:
+    """The poster a set pack may hold beside its cards: one draw, each rarity 1 in N, or none."""
+    point=rng.random()
+    for rarity,n in odds.items():
+        point-=1/n
+        if point<0:
+            return rarity
+    return None
+
+
+def earned(opened: int) -> list[str]:
+    """Posters the counter gives when a captain's set packs reach this many: one of each listed rarity every few packs."""
+    rule=STORE['posters']
+    if opened<=0 or opened%rule['every']:
+        return []
+    times=opened//rule['every']
+    up=rule['upgrade']
+    # Every fifth time the Rare is a Super Rare.
+    return [up['to'] if r==up['from'] and times%up['every']==0 else r for r in rule['give']]
+
+
+def pearl_price(kind: str, key: str) -> int | None:
+    """An item's price in Pearls, or None when it is not sold for Pearls. One switch takes every pack off sale for Pearls."""
+    rule=STORE['pearls']
+    if kind=='pack':
+        return rule['promo' if key=='promo' else 'pack'] if rule.get('packs') else None
+    return rule.get('starter' if kind=='starter' else 'style')
+
+
+def in_pearls(berries: int) -> int:
+    """What extra copies pay in Pearls: their Berries value at the ratio of a pack's two prices, so no Pearl becomes a Berry."""
+    return berries*STORE['pearls']['pack']//STORE['pack']['price']
+
+
 def moved(label: str, check: Callable[..., Any], value: Any) -> Any:
     """Check one part of an imported library, naming that part when it fails so the player knows what stays local."""
     try:
@@ -106,21 +159,44 @@ class Profiles:
         # Orders saved by the first payments build have no mac_window column.
         if 'mac_window' not in [r[1] for r in self.db.execute('PRAGMA table_info(orders)')]:
             self.db.execute('ALTER TABLE orders ADD COLUMN mac_window INTEGER NOT NULL DEFAULT 0')
+        # Rows saved before Pearls are Berries, with their source and time; a second start finds both columns and changes nothing.
+        columns=[r[1] for r in self.db.execute('PRAGMA table_info(ledger)')]
+        if 'currency' not in columns:
+            self.db.execute("ALTER TABLE ledger ADD COLUMN currency TEXT NOT NULL DEFAULT 'berries'")
+        if 'test' not in columns:
+            self.db.execute('ALTER TABLE ledger ADD COLUMN test INTEGER NOT NULL DEFAULT 0')
         if payments:
             payments.setup(self.db)
 
-    def balance(self: 'Profiles', owner: str) -> int:
-        """A captain's Berries: the sum of its ledger rows."""
-        return self.db.execute('SELECT COALESCE(SUM(amount),0) FROM ledger WHERE captain=?',(owner,)).fetchone()[0]
+    def pool(self: 'Profiles') -> int:
+        """1 while the host is set to test payments, whose Pearls are test Pearls; 0 for the live Pearls of off and live."""
+        return int(self.setting()['mode']=='test')
 
-    def credit(self: 'Profiles', owner: str, source: str, amount: int) -> int:
+    def held(self: 'Profiles', owner: str, currency: str, test: int) -> int:
+        """The sum of one currency's ledger rows, and for Pearls of one pool only. Two currencies are never added."""
+        return self.db.execute('SELECT COALESCE(SUM(amount),0) FROM ledger WHERE captain=? AND currency=? AND test=?',
+                               (owner,currency,test if currency=='pearls' else 0)).fetchone()[0]
+
+    def balance(self: 'Profiles', owner: str, currency: str = 'berries') -> int:
+        """A captain's Berries, or its Pearls as the host's setting counts them: test Pearls in test, live Pearls otherwise."""
+        return self.held(owner,currency,self.pool())
+
+    def credit(self: 'Profiles', owner: str, source: str, amount: int, currency: str = 'berries',
+               test: int | None = None, owe: bool = False) -> int:
         """One ledger row, in the caller's transaction. A source already in the ledger adds nothing; a spend never goes below 0."""
+        # Only taking back a refunded Pearl purchase may owe (owe=True): the balance goes below 0 until it is made good.
         if not amount:
             return 0
-        if amount<0 and self.balance(owner)+amount<0:
-            raise ValueError('Not enough Berries.')
-        return amount if self.db.execute('INSERT OR IGNORE INTO ledger(captain,source,amount,at) VALUES(?,?,?,?)',
-                                         (owner,source,amount,time.time())).rowcount else 0
+        if currency not in CURRENCIES:
+            raise ValueError('Unknown currency.')
+        pool=0 if currency=='berries' else self.pool() if test is None else int(test)
+        have=self.held(owner,currency,pool)
+        if amount<0 and not owe and have+amount<0:
+            if have<0:
+                raise ValueError(f'{named(currency)} cannot be spent until the {-have:,} owed for a refunded purchase is made good.')
+            raise ValueError(f'Not enough {named(currency)}.')
+        return amount if self.db.execute('INSERT OR IGNORE INTO ledger(captain,source,amount,at,currency,test) VALUES(?,?,?,?,?,?)',
+                                         (owner,source,amount,time.time(),currency,pool)).rowcount else 0
 
     def carry(self: 'Profiles') -> None:
         """Move a Berries counter kept in a captain record (an early store build) into the ledger, once."""
@@ -199,10 +275,10 @@ class Profiles:
 
     def deliver(self: 'Profiles', key: str) -> str:
         """Give a paid order's goods once, in the caller's transaction, and record exactly what was given."""
-        row=self.db.execute('SELECT captain,item,state FROM orders WHERE id=?',(key,)).fetchone()
+        row=self.db.execute('SELECT captain,item,state,mode FROM orders WHERE id=?',(key,)).fetchone()
         if not row or row[2] not in ('created','waiting'):
             return row[2] if row else 'missing'
-        owner,item,_=row
+        owner,item,_,mode=row
         if not owner or not self.db.execute('SELECT 1 FROM captains WHERE id=?',(owner,)).fetchone():
             self.mark(key,'unclaimed','Paid after its captain was deleted. Refund it from the provider.')
             return 'unclaimed'
@@ -212,7 +288,7 @@ class Profiles:
             self.mark(key,'review','Paid for something this captain already had. Nothing was given: refund it from the provider.')
             return 'review'
         kind,_,name=item.partition(':')
-        given: dict[str, Any] = dict(cards=[],styles=[],berries=0,bought=False)
+        given: dict[str, Any] = dict(cards=[],styles=[],berries=0,pearls=0,bought=False)
         if kind=='starter':
             numbers=[n for n,q in (self.needs(name) or Counter()).items() for _ in range(q)]
             _,paid=self.grant(c,numbers)
@@ -223,8 +299,10 @@ class Profiles:
                 c.setdefault('styles',[]).append(item)
                 given['styles']=[item]
         elif kind=='bundle':
-            given['berries']=payments.product(STORE,{},item)['berries']
+            given['pearls']=payments.product(STORE,{},item)['pearls']
         self.credit(owner,f'order:{key}',given['berries'])
+        # Pearls from a test order are test Pearls: they never count once the host is set to live.
+        self.credit(owner,f'order:{key}:pearls',given['pearls'],'pearls',test=int(mode=='test'))
         self.save(owner,data)
         self.db.execute("UPDATE orders SET state='delivered',given=?,updated=? WHERE id=?",(json.dumps(given),time.time(),key))
         return 'delivered'
@@ -259,8 +337,44 @@ class Profiles:
             taken=self.credit(owner,f'reverse:{key}',-min(given['berries'],self.balance(owner)))
             if -taken<given['berries']:
                 note+=f" {given['berries']+taken} of its {given['berries']} Berries were already spent."
+            note+=self.take_pearls(owner,key,given)
             self.save(owner,data)
         self.mark(key,'refunded',note)
+
+    def order_pool(self: 'Profiles', key: str) -> int:
+        """The Pearl pool an order paid into: 1 for a test order."""
+        row=self.db.execute('SELECT mode FROM orders WHERE id=?',(key,)).fetchone()
+        return int(bool(row) and row[0]=='test')
+
+    def take_pearls(self: 'Profiles', owner: str, key: str, given: dict[str, Any]) -> str:
+        """Take back all the Pearls an order gave, below 0 if they were spent, unless a dispute holds them already."""
+        pearls=given.get('pearls',0)
+        sources={s for (s,) in self.db.execute("SELECT source FROM ledger WHERE source IN (?,?)",(f'hold:{key}',f'release:{key}'))}
+        if not pearls or (f'hold:{key}' in sources and f'release:{key}' not in sources):
+            return ''
+        pool=self.order_pool(key)
+        self.credit(owner,f'reverse:{key}:pearls',-pearls,'pearls',test=pool,owe=True)
+        short=-self.held(owner,'pearls',pool)
+        return (f" {short:,} of its {named('pearls')} were already spent: no {named('pearls')} can be spent until that is made good."
+                if short>0 else '')
+
+    def pearls_given(self: 'Profiles', key: str) -> int:
+        """The Pearls a delivered order gave, 0 for anything else."""
+        row=self.db.execute('SELECT given FROM orders WHERE id=?',(key,)).fetchone()
+        return json.loads(row[0]).get('pearls',0) if row and row[0] else 0
+
+    def hold(self: 'Profiles', key: str) -> None:
+        """A disputed Pearl purchase: its Pearls are taken until the bank decides, below 0 if they were spent."""
+        row=self.db.execute('SELECT captain FROM orders WHERE id=?',(key,)).fetchone()
+        pearls=self.pearls_given(key)
+        if pearls and row[0] and self.db.execute('SELECT 1 FROM captains WHERE id=?',(row[0],)).fetchone():
+            self.credit(row[0],f'hold:{key}',-pearls,'pearls',test=self.order_pool(key),owe=True)
+
+    def release(self: 'Profiles', key: str) -> None:
+        """A dispute decided for the store gives back the Pearls its hold took."""
+        row=self.db.execute("SELECT captain,amount,test FROM ledger WHERE source=?",(f'hold:{key}',)).fetchone()
+        if row:
+            self.credit(row[0],f'release:{key}',-row[1],'pearls',test=row[2])
 
     def mark(self: 'Profiles', key: str, state: str, note: str = '') -> None:
         """An order's new state, with a note the order history shows."""
@@ -270,7 +384,7 @@ class Profiles:
         """The record as a page reads it: the balance, and what each match paid, read from the ledger."""
         rows=self.db.execute("SELECT source,amount FROM ledger WHERE captain=? AND source LIKE 'match:%'",(owner,)).fetchall()
         paid={source.split(':')[1]:amount for source,amount in rows}
-        return dict(data,captain=dict(data['captain'],berries=self.balance(owner),paid=paid))
+        return dict(data,captain=dict(data['captain'],berries=self.balance(owner),pearls=self.balance(owner,'pearls'),paid=paid))
 
     def mark_releases(self: 'Profiles') -> None:
         """Record the first day this host has each set outside the open list. Never moved by a rollback or restart."""
@@ -720,10 +834,9 @@ class Profiles:
         paid: list[int] = []
         for n in numbers:
             card=library[n]
-            limit=1 if card['category']=='leader' else 50 if card.get('copy_limit') is None else card['copy_limit']
             have=c['owned'].get(n,0)
             fresh.append(not have)
-            if have>=limit:
+            if have>=limit(card):
                 paid.append(STORE['convert'].get(card['rarity'],STORE['convert']['C']))
             else:
                 c['owned'][n]=have+1
@@ -731,61 +844,76 @@ class Profiles:
         return fresh,paid
 
     def count(self: 'Profiles', body: dict[str, Any], kind: str, free: bool) -> int:
-        """How many packs one purchase opens: 1 unless a count of 1, 5 or 10 is sent for packs bought with Berries."""
+        """How many packs one purchase opens: 1 unless a count of 1, 5 or 10 is sent for bought packs, not a free one."""
         if 'count' not in body:
             return 1
         value=body['count']
         if kind!='pack' or free:
-            raise ValueError('Only packs bought with Berries come in a count.')
+            raise ValueError('Only bought packs come in a count.')
         if type(value) is not int or value not in STORE['pack']['counts']:
             raise ValueError('Buy '+', '.join(map(str,STORE['pack']['counts'][:-1]))+f" or {STORE['pack']['counts'][-1]} packs at a time.")
         return value
 
     def buy(self: 'Profiles', owner: str, c: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
-        """Spend Berries, or an old free pack, on a pack, a starter deck or a sleeve or playmat. Never below 0."""
+        """Spend Berries or Pearls, or an old free pack, on a pack, a starter deck or a sleeve or playmat. Never below 0."""
         shop=self.host.table.shop
         item=body.get('item')
         kind,_,key=item.partition(':') if isinstance(item,str) else ('','','')
         free=body.get('free') is True
         nonce=body['nonce']
+        # A page from before Pearls sends no currency and pays in Berries.
+        currency=body.get('currency','berries')
+        if currency not in CURRENCIES:
+            raise ValueError('Pay with '+' or '.join(map(named,CURRENCIES))+'.')
+        if free and currency!='berries':
+            raise ValueError('A free pack costs nothing.')
         count=self.count(body,kind,free)
         if kind=='pack':
             if key!='promo' and key not in shop['packs']:
                 raise ValueError('That pack is not sold here.')
             if free and c['packs']<1:
                 raise ValueError('No free packs left.')
-            price=0 if free else STORE['promo' if key=='promo' else 'pack']['price']*count
+            each=STORE['promo' if key=='promo' else 'pack']['price'] if currency=='berries' else pearl_price(kind,key)
         elif kind=='starter':
             need=self.needs(key)
             if need is None:
                 raise ValueError('That starter deck is not sold here.')
             if self.owns(c,f'starter:{key}'):
                 raise ValueError('You already own this starter deck.')
-            price=STORE['starter']['price']
+            each=STORE['starter']['price'] if currency=='berries' else pearl_price(kind,key)
         elif kind in ('sleeve','mat') and key.isdigit() and STORE['styles']['free']<=int(key)<len(STORE['styles'][kind]):
             if item in c.get('styles',[]):
                 raise ValueError('You already own this.')
-            price=STORE['styles']['price']
+            each=STORE['styles']['price'] if currency=='berries' else pearl_price(kind,key)
         else:
             raise ValueError('Choose something the store sells.')
+        if each is None:
+            raise ValueError(f'That is not sold for {named(currency)}.')
+        price=0 if free else each*count
         # The spend and what it buys share the request's transaction: a refusal later rolls the spend back.
-        self.credit(owner,f'buy:{owner}:{nonce}',-price)
+        self.credit(owner,f'buy:{owner}:{nonce}',-price,currency)
         if kind!='pack' and self.db.execute("SELECT 1 FROM orders WHERE captain=? AND item=? AND state IN ('created','waiting')",
                                             (owner,item)).fetchone():
             # A checkout for the same item is still open: the reconciler closes it as soon as this request is done.
             wake=getattr(self.host,'wake',None)
             if wake:
                 wake.set()
+        # Extra copies pay in the currency spent: Pearls never turn into Berries.
+        back=(lambda paid:paid) if currency=='berries' else (lambda paid:[in_pearls(p) for p in paid])
         if kind=='pack':
             if free:
                 c['packs']-=1
             opened=[]
+            rng=secrets.SystemRandom()
             for _ in range(count):
                 # Each pack is granted before the next is drawn, so missing-first sees the cards of earlier packs.
                 numbers=self.promo(c['owned']) if key=='promo' else self.booster(c['owned'],key)
                 fresh,paid=self.grant(c,numbers)
-                opened.append(dict(picks=numbers,fresh=fresh,berries=paid))
-            self.credit(owner,f'convert:{owner}:{nonce}',sum(sum(p['berries']) for p in opened))
+                one=dict(picks=numbers,fresh=fresh,**{currency:back(paid)})
+                if key!='promo':
+                    one.update(self.posters(c,rng))
+                opened.append(one)
+            self.credit(owner,f'convert:{owner}:{nonce}',sum(sum(p[currency]) for p in opened),currency)
             # One pack keeps the shape saved captains already have; several are listed in order.
             c['last']=dict(id=nonce,kind='pack',set=key,name='Promo pack' if key=='promo' else key,
                            **(opened[0] if count==1 else dict(packs=opened)))
@@ -793,11 +921,37 @@ class Profiles:
         if kind=='starter':
             numbers=[n for n,q in need.items() for _ in range(q)]
             fresh,paid=self.grant(c,numbers)
-            self.credit(owner,f'convert:{owner}:{nonce}',sum(paid))
+            self.credit(owner,f'convert:{owner}:{nonce}',sum(back(paid)),currency)
             c.setdefault('bought',{})[key]=True
-            return dict(opened=dict(kind='starter',set=key,picks=numbers,fresh=fresh,berries=paid))
+            return dict(opened=dict(kind='starter',set=key,picks=numbers,fresh=fresh,**{currency:back(paid)}))
         c.setdefault('styles',[]).append(item)
         return {}
+
+    def posters(self: 'Profiles', c: dict[str, Any], rng: Any) -> dict[str, list[str]]:
+        """One set pack opened: the poster it may hold, and those the counter gives every few packs. Both are kept."""
+        extra=found(rng,STORE['posters']['pack'])
+        c['packsOpened']=c.get('packsOpened',0)+1
+        given=earned(c['packsOpened'])
+        held=c.setdefault('posters',{})
+        for rarity in ([extra] if extra else [])+given:
+            held[rarity]=held.get(rarity,0)+1
+        return dict(found=[extra] if extra else [],earned=given)
+
+    def redeem(self: 'Profiles', c: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
+        """Turn one poster into one copy of the chosen card of its rarity. Never past a deck's copies, never below 0 posters."""
+        number=body.get('card')
+        card=self.host.table.library.get(number) if isinstance(number,str) else None
+        rarity=poster_for(card) if card else None
+        if not card or not rarity:
+            raise ValueError('No poster turns into that card.')
+        if c['owned'].get(number,0)>=limit(card):
+            raise ValueError('You have as many copies of this card as a deck can hold.')
+        held=c.setdefault('posters',{})
+        if held.get(rarity,0)<1:
+            raise ValueError('You have no poster of that rarity.')
+        held[rarity]-=1
+        c['owned'][number]=c['owned'].get(number,0)+1
+        return dict(redeemed=number,rarity=rarity)
 
     def request(self,body):
         proof=device_hash(body.get('device'))
@@ -867,7 +1021,7 @@ class Profiles:
                     return dict(deleted=True)
                 self.db.execute('DELETE FROM devices WHERE captain=? AND proof!=?',(owner,proof))
                 self.db.execute('DELETE FROM recovery WHERE captain=?',(owner,))
-            elif op in ('deck','remove-deck','style','buy','claim','swap','order'):
+            elif op in ('deck','remove-deck','style','buy','claim','swap','order','poster'):
                 nonce=body.get('nonce')
                 if not isinstance(nonce,str) or not re.fullmatch('[0-9a-f]{32}',nonce):
                     raise ValueError('Missing change identifier.')
@@ -921,6 +1075,8 @@ class Profiles:
             return {}
         if op=='buy':
             return self.buy(owner,data['captain'],body)
+        if op=='poster':
+            return self.redeem(data['captain'],body)
         if op=='order':
             return self.order(owner,data,body)
         if op=='swap':
