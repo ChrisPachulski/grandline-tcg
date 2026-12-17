@@ -24,7 +24,7 @@ Grandline is a private One Piece Card Game client for macOS, phones and the term
 - **Cards you can read.** Point at one and it opens large, with its rules text beside it.
 - **3,004 cards, written as data.** The engine reads what each card does from a file. Four of them are strange enough to need code of their own, and even those are never named in the rules.
 - **Company, or none.** Play the AI, find a match on your Wi-Fi, or challenge someone from your friends list or with a code.
-- **More than one match.** Build decks that are checked as you edit, draft a set against three bots, open packs, chase a daily bounty.
+- **More than one match.** Build decks that are checked as you edit, draft a set against three bots, earn Berries by playing and open set packs, chase a daily bounty.
 - **A game you can walk away from.** The Mac app saves captains, decks and open games on your Mac, and picks up where you left off.
 
 ## Quick start
@@ -150,20 +150,32 @@ This is the same client the [Mac app](app/README.md) opens, and it uses the same
 
 ### Main menu
 
-The app opens on the main menu. **Set sail** (**New match** while a game is open) opens match setup. **My decks** lists starter decks, drafts and playable decks. Browse **Card collection** to inspect, favorite or start a deck from any eligible card. **Settings** controls motion, water and new match defaults. **How to play** has seven illustrated lessons.
+The app opens on the main menu. **Set sail** (**New match** while a game is open) opens match setup. **My decks** lists starter decks, drafts and playable decks. Browse **Card collection** to inspect, favorite or start a deck from any eligible card. **Store** sells packs, starter decks, sleeves and playmats for Berries earned by playing. **Settings** controls motion, water and new match defaults. **How to play** has seven illustrated lessons.
 
 Select the helm in a match to return to the menu. **Resume match** requests the server’s current table. In the primary desktop window a solo match is saved after each accepted decision. The rules engine replays the seed and decisions on demand after a restart. It verifies the board and legal choices before resuming. Unreadable saves are kept beside the original path. Standalone browser sessions and live multiplayer require the original server. **Match history** stores the most recent 100 completed results locally. **Replay setup** reuses the decks and seed, not the move sequence. It appears for solo results kept in the browser. Drafts, multiplayer games and captains kept on the Mac show the result only.
 
 </details>
 
 <details>
-<summary><strong>Captain and collection</strong> · levels, packs and dressing the table</summary>
+<summary><strong>Captain and collection</strong> · levels, Berries, the Store, the binder and dressing the table</summary>
 
 ### Captain and collection
 
-Select the portrait to choose a name and avatar. In the Mac app your captain is kept on the Mac and follows every linked device. A browser-only server (`gui.py`) keeps one local captain for its address. Every 250 XP raises your level. A completed match grants 100 XP and a pack, with 50 extra XP for a win. Returning to a completed result does not grant another reward. On first use, previous results in this browser count toward progress.
+Select the portrait to choose a name and avatar. In the Mac app your captain is kept on the Mac and follows every linked device. A browser-only server (`gui.py`) keeps one local captain for its address. Every 250 XP raises your level. A completed match grants 100 XP, with 50 extra XP for a win. In the Mac app it also pays 100 Berries, 150 for a win; with a browser-only server it grants a pack instead. Returning to a completed result does not grant another reward. On first use, previous results in this browser count toward progress.
 
-Both starter decks are included in your inventory. Open **Packs** for the welcome pack, then choose from three color pairs. Each free pack adds five different cards and prioritizes cards missing from the collection. Inspect your last pull again from Packs. Choose **Owned** or **Missing** in Card collection to track copies. Deck building remains unrestricted except for the engine's normal legality checks.
+Both starter decks are included in your inventory. In the Mac app, **Store** (in the top bar and the main menu, beside your balance) sells for Berries, which come only from playing; nothing costs real money. All prices and odds are in `browser/web/store.json`.
+
+- **Packs:** a 100-Berry pack for every set with enough cards, newest first, plus one Promo pack for cards no set pack or starter deck holds. A pack has 12 different cards: six Common, three Uncommon, one Leader or Common (half each), one Rare, and one Rare, Super Rare or Secret Rare (70, 25 and 5 percent). Rare and higher slots favour cards you lack, and a set without a rarity uses the next lower one. A copy beyond what a deck can hold (four, one for a Leader) turns into Berries as it is opened: C 2, UC 4, R, L and P 8, SR 25, SEC 80. Each pack saved before the store opens one pack of any set for free.
+- **Starter decks:** each one whole, once, for 300 Berries. A deck whose cards you already own shows as owned.
+- **Table:** three more sleeves and three more playmats at 300 each. The first three of each stay free.
+
+A bought pack lies face down: turn cards one at a time with a tap, click or Enter, or choose **Show all**. New cards are marked and extra copies show the Berries they paid. With reduced motion every card shows at once, and a reload keeps the pack on screen; **Your last pack** in the Store opens it again.
+
+**Card collection** opens on every set with your progress. A set's page dims the cards you lack and, once you hold one of each, pays 10 Berries per card in the set, once. Search and the filters still reach every card; choose **Owned** or **Missing** to track copies.
+
+Every card in the 64 sets listed in `browser/web/store.json` is playable by everyone. A set that arrives later with a roster update is collected on that Mac: a constructed deck may hold only the copies you own until a year after the host first had the set, then it opens to everyone. The deck builder shows owned counts on those cards and links to the Store, and such a deck saves as a draft. The host checks every door a deck goes through; Draft, the guided game and the computer's deck never check ownership.
+
+With a browser-only server (`gui.py`) there is no store and nothing is collected. **Store** there holds the welcome pack, then three color pairs of free five-card packs that favour missing cards.
 
 **Customize** changes the water, mat and sleeves. Select **Settings → Audio** to enable the original soundtrack and surf, adjust master, music, ambience and effects levels, or preview cues. Audio is off initially. The music note on the home screen toggles the mix.
 
@@ -219,7 +231,7 @@ Play opens Set sail as a full-window screen. Select a format, pick either Leader
 - Bot Match is open practice using constructed decks. Standard uses the 2026–27 rotation and includes eligible reprints. Extra allows every block. Each uses the dated restrictions in `browser/web/formats.json`. The standalone format policy calls the engine for deck composition and Leader restrictions, replacing the older individual ban flags with the November 27 snapshot and enforcing banned pairs. The engine protocol is unchanged.
 - Standard Ranked and Extra Ranked support human and AI opponents with a local Deck Rank. Friendly Battle matches humans under Extra rules. Guided First Game marks one legal move at a time through a fixed beginner match, without paying rewards.
 - Events offers Romance Dawn and Kingdoms of Intrigue drafts. Six twelve-card packs pass around three bots and one player. The picks and draft results are saved locally. Choose a set Leader and 30 matching cards from your pool. The run ends at three wins or two losses. Only the bots can receive on-color filler if their pool falls short. Draft Rank and Deck Rank are separate.
-- Voyage shows recent opponents, one-time achievements, rotating daily bounties, a weekly win chest and a monthly goal. One daily swap is allowed. Local calendar periods reset at midnight, with Monday beginning each week. Claim earned packs before reset. In the Mac app completed games and rank changes are kept with the captain on the Mac; with a browser-only server they are stored per browser origin. There is no online ladder or commercial economy.
+- Voyage shows recent opponents, one-time achievements, rotating daily bounties, a weekly win chest and a monthly goal. One daily swap is allowed. Local calendar periods reset at midnight, with Monday beginning each week. Claim rewards before reset: in the Mac app a daily bounty or an achievement pays 100 Berries, the weekly chest 300 and the monthly goal 500; with a browser-only server each pays a pack. In the Mac app completed games and rank changes are kept with the captain on the Mac; with a browser-only server they are stored per browser origin. There is no online ladder and no real money.
 
 </details>
 
@@ -311,7 +323,7 @@ Run `node browser/test_builder.cjs` with the same module path for the deck break
 
 Run `node browser/test_menus.cjs` with the same module path for menu navigation, saved settings, favorites, deck drafts, resume, history and replay.
 
-Run `node browser/test_crew.cjs` for profile persistence, preferences, pack acquisition, audio output and mobile layouts. Run `node browser/test_multiplayer.cjs` for discovery, cancellation, reload and a complete automatic match. Append `--friends` to test the separate invitation path. Run `node browser/test_discovery.cjs` for live format markers and automatic ranked pairing. Use the same Node module path as above.
+Run `node browser/test_crew.cjs` for profile persistence, preferences, pack acquisition, audio output and mobile layouts. Run `node browser/test_store.cjs` for the Store, pack opening at four window sizes, the binder, owned cards in the deck builder and a set invented in a temporary roster; `browser/test_store.py` proves the economy, every ownership door, a future set and a host database made by the previous build. Run `node browser/test_multiplayer.cjs` for discovery, cancellation, reload and a complete automatic match. Append `--friends` to test the separate invitation path. Run `node browser/test_discovery.cjs` for live format markers and automatic ranked pairing. Use the same Node module path as above.
 
 </details>
 

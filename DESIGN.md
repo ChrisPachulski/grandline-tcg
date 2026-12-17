@@ -214,6 +214,30 @@ narrow portrait screens. Pasting and a refused copy open a sheet over the whole 
 text box in monospace, problems listed by line in the warning amber, and **Use this list** as the sheet's one gold
 button.
 
+## Store, pack opening and binder
+
+The Store is an ordinary page: the title with the purse at its right (the balance in Georgia gold on a panel), one line
+saying Berries come only from playing, then the tabs Packs, Starter decks and Table drawn like the captain tabs. Packs
+are foil wrappers in a grid, newest first, each over a gold label (Collect until a date, for a set still being
+collected), a mint progress bar and plain buttons. The Store has no gold button: buying is never the one primary
+action. The pack odds sit in one panel above the packs. The Store link in the menu bar and the main menu carries the
+balance on a small gold tag.
+
+Pack opening fills the window under the menu bar and never scrolls: one row with the pack name, the count, Show all
+and the gold Done, then the cards, six by two in landscape and three by four in portrait, sized to the height left.
+Cards lie face down in the captain's sleeve and turn in 360ms; with reduced motion or motion off they are all face up.
+New (mint) and +N Berries (gold) sit on dark tags under each card, never on its face.
+
+The binder opens on a grid of set tiles: a cropped picture from the set, the code in Georgia, the gold Collect until
+line where it applies, a mint bar and the set reward. A set page has All sets, the code, the progress, the reward (its
+claim is the page's one gold button) and a link to the set's packs. Cards not owned are greyed and darkened; the
+favorite star and the copy count sit in the label under the face. In the deck builder a collected card shows how many
+are owned under its number, amber when the list needs more, and the check line opens with a gold link to the Store.
+
+Sleeves and playmats are CSS gradients only, like the first three: Kraken (teal scales), Lantern (an amber glow) and
+Mapmaker (a fine chart grid); Tide pool (two soft teal pools), Brass (faint brass rings and compass sectors) and
+Starboard (a star field on night blue).
+
 ## Card states
 
 Legal: mint ring and glow. Preview: 3px gold outline. Picked in the draft: 3px gold outline. Attacking: coral

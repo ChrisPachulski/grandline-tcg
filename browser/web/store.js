@@ -83,7 +83,7 @@ const shop=(()=>{
       // One line, so the free packs still fit a short landscape phone.
       $('.packIntro span').textContent=catalog.privateHost?
         'The Store needs a captain kept on this Mac: open Captain sync on your profile. Until then, five cards per pack.':
-        'No store in this browser: every card is open to play. Five cards per pack, one for every completed match.';
+        'No store in this browser: every card is open to play. One five-card pack per completed match.';
       return;
     }
     root.innerHTML=heading()+'<div class="crewTabs storeTabs" role="group" aria-label="Store sections">'+

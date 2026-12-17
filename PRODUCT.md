@@ -32,12 +32,24 @@ private friend challenges.
 
 ### Collection and progression
 
-Players collect cards through free packs, complete quests (including daily Voyage bounties) and earn captain XP.
-Collection counts track the copies a player has collected. Every legal card is available for constructed play
-from the start, regardless of collection counts, XP or rank. In Draft, players build from their own picks.
+Players collect cards from set packs, starter decks and quests (daily, weekly and monthly Voyage bounties) and earn
+captain XP. Collection counts track the copies a player owns. In Draft, players build from their own picks.
 
-Grandline has no monetization. Nothing is sold. There is no store, currency, battle pass or crafting.
-Preserve existing decks, collections, progress, ranks, match history and saves across updates.
+A captain kept on the Mac earns Berries, a currency that comes only from playing: completed matches, wins, bounties,
+finished sets and copies beyond what a deck can hold. Berries buy set packs, starter decks, sleeves and playmats in
+the Store. No real money is involved anywhere, and there is no battle pass or crafting. (The owner withdrew the
+earlier "no store, no currency" rule on 2026-12-17.) Every number lives in `browser/web/store.json`.
+
+Every card in the 64 sets listed in `browser/web/store.json` stays playable by everyone in constructed play, always,
+whatever their collection, XP or rank. A set that is not on that list is collected: a constructed deck may use only
+the copies its captain owns, until one year after the first day that Mac's host had the set; then it opens to
+everyone. Draft, the guided game and the computer's deck never check ownership. The host decides ownership at every
+door where a deck enters (check, save, solo start, queue, rooms and friend challenges). A browser-only server
+(`gui.py` without the Mac host) has no store and no collected sets: everything stays open and its free packs work as
+before.
+
+Nothing a captain has is taken away: cards, decks, unopened packs, XP, ranks, sleeves, playmats and history survive
+every update. Packs saved before the store each open one pack of any set for free.
 
 ## What matters, in order
 
