@@ -252,7 +252,7 @@ const hub = (() => {
     $('#pageBody').innerHTML=heading('Card collection','<div class="collectionTools">'+crew.packLink()+'<button id="stars" aria-pressed="'+filters.favorites+'">'+
       icon('star')+'Favorites</button></div>')+'<div class="refine"><input type="search" data-filter="search" placeholder="Search cards…" aria-label="Search collection">'+
       choose('type','Type','category')+choose('color','Color','colors')+choose('set','Set','set')+choose('rarity','Rarity','rarity')+
-      '<select data-filter="owned" aria-label="Ownership"><option value="">All cards</option><option value="owned">Owned</option><option value="missing">Missing</option>'+(Object.keys(catalog.held||{}).length?'<option value="held">Collection only</option>':'')+'</select><button id="clear">Reset</button></div><div class="pager"></div><div id="binder"></div>';
+      '<select data-filter="owned" aria-label="Ownership"><option value="">All cards</option><option value="owned">Owned</option><option value="missing">Missing</option>'+(Object.keys(catalog.held||{}).length?'<option value="held">Collection only</option>':'')+'</select><button id="clear">Reset</button></div><div id="setTop"></div><div class="pager"></div><div id="binder"></div>';
     for(const el of app.querySelectorAll('[data-filter]')){
       el.value=filters[el.dataset.filter];
       el.oninput=()=>{filters[el.dataset.filter]=el.value;filters.page=0;results();};
@@ -261,8 +261,47 @@ const hub = (() => {
     $('#clear').onclick=()=>{Object.assign(filters,{owned:'',search:'',type:'',color:'',set:'',rarity:'',favorites:false,page:0});collection();};
     results();
   }
+  // Every set, newest first: one still being collected here, then the store's order, then any other.
+  function sets(){
+    const store=catalog.store, collect=catalog.collect||{};
+    const all=[...new Set(archive().filter(c=>!c.held).map(c=>c.set))];
+    const fresh=all.filter(s=>collect[s]).sort((a,b)=>collect[b].localeCompare(collect[a]));
+    const listed=store.open.filter(s=>all.includes(s)&&!collect[s]);
+    return [...fresh,...listed,...all.filter(s=>!fresh.includes(s)&&!listed.includes(s)).sort()];
+  }
+  function tally(code){
+    const cards=archive().filter(c=>c.set===code&&!c.held);
+    return [cards.filter(c=>crew.count(c.number)).length,cards.length];
+  }
+  const until=code=>catalog.collect?.[code]?'Collect until '+new Date(catalog.collect[code]+'T12:00:00').toLocaleDateString(undefined,{year:'numeric',month:'short',day:'numeric'}):'';
+  const reward=code=>catalog.store.complete*tally(code)[1];
+  const claimed=code=>!!harbor.profile?.captain.claimed['set:'+code];
+  // The first page of the binder: progress in every set. Any search or filter shows cards instead.
+  function overview(){
+    $('.pager').innerHTML='<span>'+sets().length+' sets</span>';
+    $('#binder').className='setShelf';
+    $('#binder').innerHTML=sets().map(code=>{
+      const [have,total]=tally(code), face=archive().find(c=>c.set===code&&c.rarity==='L')||archive().find(c=>c.set===code);
+      const done=have===total;
+      return '<article><button data-set="'+esc(code)+'">'+thumb(face.number)+'<b>'+esc(code)+'</b><small>'+(until(code)||'&nbsp;')+'</small>'+
+        '<label class="setMeter">'+have+' / '+total+'<progress value="'+have+'" max="'+total+'"></progress></label>'+
+        '<span class="setPrize">'+(!harbor.profile?'&nbsp;':claimed(code)?'Reward claimed':done?'Ready · '+reward(code)+' Berries':reward(code)+' Berries to finish')+'</span></button></article>';
+    }).join('');
+  }
+  function setHead(code){
+    const [have,total]=tally(code), done=have===total, sells=catalog.shop.packs.includes(code);
+    const prize=!harbor.profile?'':claimed(code)?'<small>Reward claimed</small>':
+      done?'<button class="gold" data-finish="'+esc(code)+'">Claim '+reward(code)+' Berries</button>':
+      '<small>Collect one of each card for '+reward(code)+' Berries</small>';
+    return '<div class="setHead"><button data-set="">'+icon('tiles')+'All sets</button><h2>'+esc(code)+'</h2>'+
+      (until(code)?'<small>'+until(code)+'</small>':'')+'<label class="setMeter">'+have+' / '+total+' collected<progress value="'+have+'" max="'+total+'"></progress></label>'+
+      prize+(harbor.profile&&sells?'<a href="#store">Buy '+esc(code)+' packs →</a>':'')+'<p id="setStatus" role="status"></p></div>';
+  }
   function results(){
     const {search,type,color,set,rarity}=filters;
+    $('#setTop').innerHTML=set&&!search&&!type&&!color&&!rarity&&!filters.owned&&!filters.favorites?setHead(set):'';
+    if(!search&&!type&&!color&&!set&&!rarity&&!filters.owned&&!filters.favorites) return overview();
+    $('#binder').className=set?'binderSet':'';
     const words=search.toLowerCase().trim().split(/\s+/);
     const cards=archive().filter(c=>{
       if(filters.owned==='held' ? !c.held : filters.owned && (filters.owned==='owned')!==!!crew.count(c.number)) return false;
@@ -276,11 +315,13 @@ const hub = (() => {
     const page=filters.page;
     const inSet=set?archive().filter(c=>c.set===set&&!c.held):[];
     const collected=inSet.filter(c=>crew.count(c.number)).length;
-    const meter=inSet.length?'<label class="setMeter">'+esc(set)+' · '+collected+' / '+inSet.length+' owned <progress value="'+collected+'" max="'+inSet.length+'"></progress></label>':'';
+    const meter=inSet.length&&!$('#setTop').innerHTML?'<label class="setMeter">'+esc(set)+' · '+collected+' / '+inSet.length+' owned <progress value="'+collected+'" max="'+inSet.length+'"></progress></label>':'';
     $('.pager').innerHTML='<span>'+cards.length.toLocaleString()+' cards</span>'+meter+'<button data-page="-1" '+(!page?'disabled':'')+
       '>Previous</button> '+(page+1)+' / '+pages+' <button data-page="1" '+(page+1>=pages?'disabled':'')+'>Next</button>';
-    $('#binder').innerHTML=cards.slice(page*36,(page+1)*36).map(c=>'<article><button data-inspect="'+c.number+'">'+thumb(c.number)+
-      (c.held?'<span class="copies">Collection only</span>':crew.count(c.number)?'<span class="copies">×'+crew.count(c.number)+'</span>':'')+'<b>'+name(c.number)+'</b><small>'+decks.colors(c)+c.number+' · '+esc(c.rarity)+'</small></button>'+star(c.number)+'</article>').join('')||
+    // Copies and the star sit under the card face, never over its printed cost or power. A card not owned is dimmed.
+    $('#binder').innerHTML=cards.slice(page*36,(page+1)*36).map(c=>'<article class="'+(c.held||crew.count(c.number)?'':'missing')+'"><button data-inspect="'+c.number+'">'+thumb(c.number)+
+      '<b>'+name(c.number)+'</b><small>'+decks.colors(c)+c.number+' · '+esc(c.rarity)+
+      (c.held?' · Collection only':crew.count(c.number)?'<span class="copies">×'+crew.count(c.number)+'</span>':'')+'</small></button>'+star(c.number)+'</article>').join('')||
       '<p class="empty">No cards here yet. Reset the filters or star a card to find it here.</p>';
   }
   function logbook(){
@@ -376,6 +417,12 @@ const hub = (() => {
     if(d.lesson!==undefined){lesson=+d.lesson;guide();}
     if(d.step){index=(index+ +d.step+spotlight.length)%spotlight.length;carousel();}
     if(d.page){filters.page+=+d.page;results();scrollTo(0,0);}
+    if(d.set!==undefined&&route==='collection'){Object.assign(filters,{set:d.set,page:0});collection();scrollTo(0,0);}
+    if(d.finish){
+      b.disabled=true;
+      harbor.change('claim',{claim:'set:'+d.finish}).then(()=>{if(route==='collection')collection();})
+        .catch(error=>{const s=$('#setStatus');if(s)s.textContent=error.message;b.disabled=false;});
+    }
     if(d.inspect) inspectCard(d.inspect);
     if(d.star){
       if(favorites.has(d.star)) favorites.delete(d.star); else favorites.add(d.star);

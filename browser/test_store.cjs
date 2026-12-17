@@ -1,7 +1,7 @@
 // The store: Berries, set packs opened face down, starter decks, the binder, owned cards in the deck builder,
 // sleeves and playmats. A host for a captain kept on the Mac, and a browser-only table for everyone else.
 const {chromium}=require('playwright');
-const {spawn}=require('node:child_process');
+const {spawn,spawnSync}=require('node:child_process');
 const {once}=require('node:events');
 const {mkdtempSync,rmSync}=require('node:fs');
 const os=require('node:os');
@@ -54,7 +54,7 @@ async function hosted(browser,errors){
     await page.click('#hostSync');await page.click('#enableHost');
     await page.waitForSelector('#hostSync:text("Synced")');
     await page.evaluate(async()=>{for(const s of ['ST-01','ST-02'])await harbor.change('claim',{claim:'set:'+s});});
-    const balance=()=>page.evaluate(()=>harbor.profile.captain.berries);
+    const balance=()=>page.evaluate(()=>harbor.profile.captain.berries||0);
     const start=await balance();
     await page.goto(url+'/#store');
     await page.waitForSelector('.packShelf');
@@ -134,6 +134,75 @@ async function hosted(browser,errors){
   }finally{server.kill('SIGINT');rmSync(home,{recursive:true,force:true});}
 }
 
+// A set that is not in today's list, made in a temp folder exactly as a reviewed roster would bring it.
+async function collected(browser,errors){
+  const home=mkdtempSync(path.join(os.tmpdir(),'grandline-store-new-'));
+  const made=spawnSync('python3',['-B','-c','import sys\nsys.path.insert(0, sys.argv[1])\nfrom pathlib import Path\n'+
+    'from test_store import invented_roster, select_roster\nprint(select_roster(Path(sys.argv[2]), invented_roster(Path(sys.argv[2]))))',__dirname,home],
+    {env:{...process.env,HOME:home},cwd:__dirname,encoding:'utf8'});
+  assert.equal(made.status,0,made.stderr);
+  const {server,url}=await serve([path.join(__dirname,'host.py'),'run','--port','0','--state',path.join(home,'state')],home);
+  try{
+    const catalog=await (await fetch(url+'/catalog')).json();
+    assert.deepEqual(Object.keys(catalog.collect).sort(),['OP-99','ST-99']);
+    const page=await browser.newPage({viewport:{width:1280,height:800}});
+    watch(page,errors);
+    await page.goto(url+'/#profile');
+    await page.click('#hostSync');await page.click('#enableHost');
+    await page.waitForSelector('#hostSync:text("Synced")');
+    const balance=()=>page.evaluate(()=>harbor.profile.captain.berries||0);
+    // The binder opens on every set, newest first, with what is left to collect.
+    await page.goto(url+'/#collection');
+    await page.waitForSelector('.setShelf');
+    const shelf=await page.$$eval('.setShelf [data-set]',b=>b.map(e=>e.dataset.set));
+    assert.deepEqual(shelf.slice(0,2).sort(),['OP-99','ST-99']);
+    assert.equal(shelf.length,new Set(Object.values(catalog.cards).map(c=>c.set)).size);
+    assert.match(await page.textContent('.setShelf [data-set="OP-99"]'),/Collect until .*2027|Collect until/);
+    assert.match(await page.textContent('.setShelf [data-set="OP-01"]'),/^OP-01\s*0 \/ \d+/);
+    // A finished set pays once, from its own page.
+    await page.click('.setShelf [data-set="ST-01"]');
+    await page.waitForSelector('.setHead [data-finish="ST-01"]');
+    const before=await balance(), size=Object.values(catalog.cards).filter(c=>c.set==='ST-01').length;
+    await page.click('[data-finish="ST-01"]');
+    await page.waitForSelector('.setHead:has-text("Reward claimed")');
+    assert.equal(await balance(),before+10*size);
+    // Missing cards are dimmed, and nothing sits on a card's printed cost or power.
+    await page.click('.setHead [data-set=""]');
+    await page.click('.setShelf [data-set="OP-99"]');
+    await page.waitForSelector('.setHead a[href="#store"]');
+    assert.equal(await page.locator('#binder article').count(),23);
+    assert.equal(await page.locator('#binder article.missing').count(),23);
+    const clear=await page.$$eval('#binder article',a=>a.every(e=>{
+      const face=e.querySelector('img').getBoundingClientRect(), star=e.querySelector('.star').getBoundingClientRect();
+      return star.top>=face.bottom-.5;
+    }));
+    assert(clear,'a favorite star covers a card face');
+    // Search and filters still reach every card.
+    await page.fill('[data-filter=search]','OP99-001');
+    await page.waitForFunction(()=>document.querySelectorAll('#binder [data-inspect]').length===1);
+    // The deck builder marks what is still to collect and leads to the store.
+    await page.goto(url+'/#decks');
+    await page.fill('#crewQuery','Invented');
+    await page.click('[data-build="ST-99"]');
+    await page.waitForSelector('#validation a[href="#store"]');
+    assert.match(await page.textContent('#validation'),/^Collect 51 more copies in the Store/);
+    assert.equal(await page.textContent('#saveDeck'),'Save draft');
+    assert(await page.isDisabled('#playDeck'));
+    assert.equal(await page.locator('#lineup .owns.lacking').count(),13);
+    assert.equal(await page.locator('#lineup [data-row^="ST01"]').count(),0);
+    // Bought whole, the same deck is ready.
+    await page.evaluate(async()=>{for(const s of ['ST-02'])await harbor.change('claim',{claim:'set:'+s});});
+    if(await balance()<300) throw Error('not enough Berries for the starter: '+await balance());
+    await page.evaluate(()=>harbor.change('buy',{item:'starter:ST-99'}));
+    await page.reload();
+    await page.fill('#crewQuery','Invented');
+    await page.click('[data-build="ST-99"]');
+    await page.waitForSelector('#playDeck:enabled');
+    assert.equal(await page.locator('#lineup .owns.lacking').count(),0);
+    await page.close();
+  }finally{server.kill('SIGINT');rmSync(home,{recursive:true,force:true});}
+}
+
 async function browserOnly(browser,errors){
   const home=mkdtempSync(path.join(os.tmpdir(),'grandline-store-local-'));
   const {server,url}=await serve([path.join(__dirname,'gui.py'),'--port','0'],home);
@@ -143,7 +212,7 @@ async function browserOnly(browser,errors){
     await page.goto(url+'/#packs');
     await page.waitForSelector('#packs');
     assert.equal(await page.evaluate(()=>location.hash),'#store');
-    assert.match(await page.textContent('.storeNote'),/This browser plays without a store: every card is open to play/);
+    assert.match(await page.textContent('.packIntro'),/No store in this browser: every card is open to play/);
     assert.equal(await page.locator('.packShelf').count(),0);
     await page.close();
   }finally{server.kill('SIGINT');rmSync(home,{recursive:true,force:true});}
@@ -154,9 +223,10 @@ async function run(){
   const errors=[];
   try{
     await hosted(browser,errors);
+    await collected(browser,errors);
     await browserOnly(browser,errors);
     assert.deepEqual(errors,[]);
-    console.log('Store, Berries, face-down opening at 4 sizes, reload, free pack, starters and the browser-only store passed.');
+    console.log('Store, Berries, face-down opening at 4 sizes, reload, free pack, starters, binder sets and claims, owned cards in the builder and the browser-only store passed.');
   }finally{await browser.close();}
 }
 run().catch(e=>{console.error(e);process.exitCode=1;});

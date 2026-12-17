@@ -72,7 +72,7 @@ const shop=(()=>{
     return '<div class="pageTitle storeHead"><h1>Store</h1><div class="purse" aria-live="polite"><strong>'+balance().toLocaleString()+
       '</strong><span>Berries'+(free?' · '+free+' free pack'+(free===1?'':'s'):'')+'</span></div></div>'+
       '<p class="storeNote">Berries come only from playing: '+rules().match.completed+' for a finished match, '+rules().match.win+
-      ' more for a win, and bounties. Nothing here costs real money.</p>';
+      ' more for a win, and bounties. Nothing here costs real money.'+(captain()?.last?.picks?.length?' <a href="#opening">Your last pack →</a>':'')+'</p>';
   }
   function page(){
     const root=$('#pageBody');
@@ -80,9 +80,10 @@ const shop=(()=>{
       // A browser-only captain keeps the free color packs from every match and plays every card.
       crew.page('packs');
       $('.crewHeading h1').textContent='Store';
-      $('.packIntro').insertAdjacentHTML('beforebegin','<p class="storeNote">'+(catalog.privateHost?
-        'The store needs a captain kept on this Mac. Open Captain sync on your profile to use it.':
-        'This browser plays without a store: every card is open to play, and each finished match still gives a free pack.')+'</p>');
+      // One line, so the free packs still fit a short landscape phone.
+      $('.packIntro span').textContent=catalog.privateHost?
+        'The Store needs a captain kept on this Mac: open Captain sync on your profile. Until then, five cards per pack.':
+        'No store in this browser: every card is open to play. Five cards per pack, one for every completed match.';
       return;
     }
     root.innerHTML=heading()+'<div class="crewTabs storeTabs" role="group" aria-label="Store sections">'+
@@ -120,7 +121,8 @@ const shop=(()=>{
     if(!pack?.picks?.length){root.innerHTML='<div class="quiet"><h2>No pack to open</h2><a href="#store">Back to the store</a></div>';return;}
     const still=matchMedia('(prefers-reduced-motion: reduce)').matches||document.body.dataset.motion==='off';
     const sleeve=['sleeve0','sleeve1','sleeve2','sleeve3','sleeve4','sleeve5'][captain()?.sleeve||0];
-    const title=pack.kind==='starter'?pack.set+' starter deck':pack.set==='promo'?'Promo pack':pack.set+' pack';
+    // A pack opened before the store has a name and no set.
+    const title=pack.kind==='starter'?pack.set+' starter deck':pack.set==='promo'?'Promo pack':(pack.set||pack.name||'Last')+' pack';
     const shown=pack.kind==='starter'?[...new Set(pack.picks)]:pack.picks;
     root.innerHTML='<div class="unpack'+(still?' still':'')+'"><div class="openHead"><h1>'+esc(title)+'</h1>'+
       '<p id="openTotal" role="status">'+pack.picks.length+' cards</p>'+
