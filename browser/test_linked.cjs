@@ -57,7 +57,7 @@ async function run(){
     await phone.reload();await phone.waitForSelector('.savedDecks .box:nth-child(2)');
     assert.match(await phone.innerText('.savedDecks'),/conflict/);
     // The pack saved before the store opens one set pack for free, once for the captain on every device.
-    await phone.goto(url+'#store');await phone.click('.packTile [data-free]');
+    await phone.goto(url+'#store');await phone.click('.shopWindow [data-free]');
     await phone.click('dialog#question[open] [value=yes]');await phone.waitForSelector('.pullGrid');
     await mac.goto(url+'#store');await mac.waitForSelector('.storeHead .purse');
     assert.equal(await mac.innerText('.storeHead .purse span'),'Berries');

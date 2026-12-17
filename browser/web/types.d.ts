@@ -426,14 +426,17 @@ declare namespace Wire {
   interface Shop { packs: string[]; starters: string[]; promo: CardNumber[]; names: Record<string, string> }
   interface StoreRules {
     currency: string; match: { completed: number; win: number }; bounty: Record<"once" | "day" | "week" | "month", number>;
-    pack: { price: number; size: number; slots: { count: number; odds: Record<string, number> }[]; lower: Record<string, string>;
+    pack: { price: number; counts: number[]; size: number; slots: { count: number; odds: Record<string, number> }[]; lower: Record<string, string>;
       missingFirst: string[]; sells: Record<string, number> };
     promo: { price: number; size: number }; starter: { price: number }; convert: Record<string, number>; complete: number;
     collectDays: number; styles: { price: number; free: number; sleeve: string[]; mat: string[] }; open: string[];
     [field: string]: unknown;
   }
   // The pack a captain opened last: picks in slot order, fresh when the captain had no copy, berries for a duplicate.
-  interface Opened { id?: string; kind?: "pack" | "starter"; set?: string; name: string; picks: CardNumber[]; fresh?: boolean[]; berries?: number[] }
+  // Several packs bought at once are listed in packs, in the order they were drawn; one pack keeps the fields at the top.
+  interface OpenedPack { picks: CardNumber[]; fresh?: boolean[]; berries?: number[] }
+  interface Opened { id?: string; kind?: "pack" | "starter"; set?: string; name: string; picks?: CardNumber[]; fresh?: boolean[]; berries?: number[];
+    packs?: OpenedPack[] }
 
   // POST /profile on a private host or the Mac app (host_profiles.Profiles.request). Shapes as stored.
   interface ProfileResult {

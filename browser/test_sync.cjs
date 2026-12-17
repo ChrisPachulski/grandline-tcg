@@ -129,8 +129,8 @@ async function run(){
       const leftover=await first.evaluate(()=>harbor.profile&&harbor.device);
       assert(leftover,'the .local address made its own captain');
       const p=await page(phone);
-      await p.goto(number+'/#store');await p.waitForSelector('.packTile [data-free]');
-      await p.click('.packTile [data-free]');await p.click('dialog#question[open] [value=yes]');await p.waitForSelector('.pullGrid');
+      await p.goto(number+'/#store');await p.waitForSelector('.shopWindow [data-free]');
+      await p.click('.shopWindow [data-free]');await p.click('dialog#question[open] [value=yes]');await p.waitForSelector('.pullGrid');
       const pulled=await p.evaluate(()=>harbor.profile.captain.last.picks);
       assert.equal(pulled.length,12);
       assert.equal((await captains(window)).length,3);

@@ -31,6 +31,13 @@ async function reply(page,yes){
   return text;
 }
 
+// Berries written beside the running host, as the Python tests do; a change made after it shows them.
+function give(home,amount){
+  const done=spawnSync('python3',['-B','-c','import sys\nsys.path.insert(0, sys.argv[1])\nfrom pathlib import Path\nfrom test_store import give_berries\n'+
+    'give_berries(Path(sys.argv[2]), int(sys.argv[3]))',__dirname,home,String(amount)],{env:{...process.env,HOME:home},cwd:__dirname,encoding:'utf8'});
+  assert.equal(done.status,0,done.stderr);
+}
+
 // Nothing on the opening screen leaves the window: no page scroll, every card inside it.
 async function fits(page,label){
   const m=await page.evaluate(()=>{
@@ -53,18 +60,20 @@ async function hosted(browser,errors){
     await page.goto(url+'/#profile');
     await page.click('#hostSync');await page.click('#enableHost');
     await page.waitForSelector('#hostSync:text("Synced")');
+    give(home,1000);
     await page.evaluate(async()=>{for(const s of ['ST-01','ST-02'])await harbor.change('claim',{claim:'set:'+s});});
     const balance=()=>page.evaluate(()=>harbor.profile.captain.berries||0);
     const start=await balance();
+    assert.equal(start,1340);
     await page.goto(url+'/#store');
-    await page.waitForSelector('.packShelf');
-    assert.equal(await page.textContent('.purse strong'),String(start));
-    assert.match(await page.textContent('.sections a[href="#store"]'),new RegExp('Store\\s*'+start));
+    await page.waitForSelector('#shopWindow');
+    assert.equal(await page.textContent('.purse strong'),start.toLocaleString('en-US'));
+    assert.match(await page.textContent('.sections a[href="#store"]'),new RegExp('Store\\s*'+start.toLocaleString('en-US')));
     assert.match(await page.textContent('.storeNote'),/^Berries are earned by playing/);
     // With payments off the store shows Berries prices only.
     assert.doesNotMatch(await page.textContent('#pageBody'),/money|cash|card payment|\$|USD|€/i);
-    // The odds fold behind one line, written out for someone who has never played.
-    assert.equal(await page.textContent('.odds summary'),'What’s in a pack');
+    // The odds fold behind one line in the shop window, written out for someone who has never played.
+    assert.equal(await page.textContent('#shopWindow .odds summary'),'What’s in a pack');
     assert(!await page.isVisible('.oddsBody'));
     await page.click('.odds summary');
     const odds=await page.$$eval('.oddsBody tr',r=>r.map(e=>[...e.cells].map(c=>c.textContent).join(' ')));
@@ -73,17 +82,48 @@ async function hosted(browser,errors){
     assert.match(await page.textContent('.oddsBody p'),/favor ones you don’t have yet/);
     assert.equal(await page.textContent('.oddsBody .slots caption'),'12 different cards from one set');
     await page.click('.odds summary');
-    // At 1280x800 a whole row of packs, buttons included, shows without scrolling.
-    const row=await page.$$eval('.packTile',t=>t.map(e=>e.querySelector('.buyRow').getBoundingClientRect()).filter((r,i,all)=>r.top===all[0].top).map(r=>r.bottom));
-    assert(row.length>=5&&Math.max(...row)<=800,'first row of packs below the fold: '+row);
-    assert.equal(await page.textContent('.packTile .setName'),catalog.shop.names[catalog.shop.packs[0]]);
+    // The window leads with the newest set; at 1280x800 it shows whole, with the top of the shelf under it.
+    const first=catalog.shop.packs[0];
+    assert.equal(await page.textContent('#windowName'),catalog.shop.names[first]);
+    const shown=await page.evaluate(()=>({window:document.querySelector('#shopWindow').getBoundingClientRect().toJSON(),
+      tile:document.querySelector('.packTile').getBoundingClientRect().top}));
+    assert(shown.window.top>=0&&shown.window.bottom<=800&&shown.tile<780,'window or shelf below the fold: '+JSON.stringify(shown));
+    assert.equal(await page.locator('#shopWindow .windowCards img').count(),3);
+    // Buying controls: the free pack first and gold, then 1, 5 and 10 at the same price each, the total on the button.
+    assert.deepEqual(await page.$$eval('.windowBuy button',b=>b.map(e=>e.textContent)),['Open free pack','Buy 1 · 100','Buy 5 · 500','Buy 10 · 1,000']);
+    assert.deepEqual(await page.$$eval('#pageBody .gold',b=>b.map(e=>e.textContent)),['Open free pack'],'one gold button');
+    assert.deepEqual(await page.$$eval('.windowBuy [data-count]',b=>b.map(e=>e.disabled)),[100,500,1000].map(p=>p>start));
+    // The shelf: one button a set, no buying controls, the chosen one pressed.
     assert.equal(await page.locator('.packTile').count(),catalog.shop.packs.length+1);
-    assert.equal(await page.textContent('.packTile .foil b'),catalog.shop.packs[0]);
+    assert.equal(await page.locator('.packShelf [data-buy]').count(),0);
+    assert.equal(await page.textContent('.packTile .setName'),catalog.shop.names[first]);
+    assert.equal(await page.textContent('.packTile .wrapper b'),first);
+    assert.deepEqual(await page.$$eval('.packTile[aria-pressed=true]',t=>t.map(e=>e.dataset.window)),[first]);
+    // Wrapper art is a card's illustration only: the crop stays clear of cost, power, name and rules text.
+    const crops=await page.$$eval('.wrapArt',w=>w.map(e=>{
+      const box=e.getBoundingClientRect(), img=e.querySelector('img').getBoundingClientRect();
+      return {tight:e.parentElement.classList.contains('tight'),src:e.querySelector('img').getAttribute('src'),
+        x0:(box.left-img.left)/img.width,x1:(box.right-img.left)/img.width,y0:(box.top-img.top)/img.height,y1:(box.bottom-img.top)/img.height};
+    }));
+    for(const c of crops){
+      const card=catalog.cards[c.src.split('/').pop()];
+      assert(c.x0>=.17&&c.x1<=.83&&c.y0>=.1&&c.y1<=(c.tight?.49:.58),'wrapper crop shows more than art: '+JSON.stringify(c));
+      assert(c.tight||(!card.effect&&!card.trigger),'a card with rules text needs the tight crop: '+c.src);
+    }
+    // A tile puts its set in the window and keeps the focus.
+    const third=catalog.shop.packs[2];
+    await page.focus('.packTile[data-window="'+third+'"]');
+    await page.keyboard.press('Enter');
+    assert.equal(await page.textContent('#windowName'),catalog.shop.names[third]);
+    assert.equal(await page.evaluate(()=>document.activeElement.dataset.window),third);
+    assert.deepEqual(await page.$$eval('.packTile[aria-pressed=true]',t=>t.map(e=>e.dataset.window)),[third]);
+    await page.click('.packTile[data-window="'+first+'"]');
+    await page.evaluate(()=>scrollTo(0,0));
     // Buying asks first; Cancel spends nothing.
-    await page.click('.packTile:first-child [data-buy]:not([data-free])');
-    assert.equal(await reply(page,false),'Buy one '+catalog.shop.packs[0]+' pack for 100 Berries?');
+    await page.click('.windowBuy [data-count="1"]');
+    assert.equal(await reply(page,false),'Buy one '+first+' pack for 100 Berries?');
     assert.equal(await balance(),start);
-    await page.click('.packTile:first-child [data-buy]:not([data-free])');
+    await page.click('.windowBuy [data-count="1"]');
     await reply(page,true);
     await page.waitForSelector('.pullGrid');
     assert.equal(await balance(),start-100);
@@ -117,22 +157,93 @@ async function hosted(browser,errors){
     }
     await page.setViewportSize({width:1280,height:800});
     await page.click('.unpack a[href="#store"]');
-    await page.waitForSelector('.packShelf');
-    // The old pack opens any set for free; then it is gone.
-    await page.click('.packTile:nth-child(3) [data-free]');
-    assert.match(await reply(page,true),/with a free pack\?$/);
+    await page.waitForSelector('#shopWindow');
+    // The old pack opens any set for free; then it is gone, and Buy 1 leads.
+    await page.click('.packTile[data-window="'+third+'"]');
+    await page.click('.shopWindow [data-free]');
+    assert.equal(await reply(page,true),'Open one '+third+' pack with a free pack?');
     await page.waitForSelector('.pullGrid');
     assert.equal(await page.evaluate(()=>harbor.profile.captain.packs),0);
-    assert.equal(await balance(),start-100);
+    assert.equal(await page.evaluate(()=>harbor.profile.captain.last.set),third);
     await page.goto(url+'/#store');
-    await page.waitForSelector('.packShelf');
+    await page.waitForSelector('#shopWindow');
     assert.equal(await page.locator('[data-free]').count(),0);
-    // Starter decks: owned ones say so, the rest cost 300.
+    assert.deepEqual(await page.$$eval('#pageBody .gold',b=>b.map(e=>e.textContent)),['Buy 1 · 100']);
+    // Five packs in one purchase, opened one after another; a reload comes back to the same pack; then all at once.
+    const before=await balance();
+    await page.click('.windowBuy [data-count="5"]');
+    assert.equal(await reply(page,true),'Buy 5 '+third+' packs for 500 Berries?','the window keeps the set last chosen');
+    await page.waitForSelector('.pullGrid');
+    const bought=await page.evaluate(()=>harbor.profile.captain.last);
+    assert.equal(bought.packs.length,5);
+    assert.equal(await balance(),before-500+bought.packs.flatMap(p=>p.berries).reduce((a,b)=>a+b,0));
+    assert.equal(await page.textContent('#openTotal'),'Pack 1 of 5 · 12 cards');
+    assert.equal(await page.textContent('#nextPack'),'Next pack');
+    await page.click('#showAll');
+    assert.deepEqual(await page.$$eval('.openTools .gold',g=>g.map(e=>e.id)),['nextPack']);
+    await page.click('#nextPack');
+    assert.equal(await page.textContent('#openTotal'),'Pack 2 of 5 · 12 cards');
+    assert.equal(await page.locator('.pull').count(),12);
+    await page.reload();
+    await page.waitForSelector('.pullGrid');
+    assert.equal(await page.textContent('#openTotal'),'Pack 2 of 5 · 12 cards');
+    await fits(page,'second of five packs 1280x800');
+    await page.click('#allPacks');
+    await page.waitForSelector('.summaryGrid');
+    assert.equal(await page.locator('.sumCell').count(),60);
+    const fresh=bought.packs.flatMap(p=>p.fresh).filter(Boolean).length, made=bought.packs.flatMap(p=>p.berries).reduce((a,b)=>a+b,0);
+    assert.equal(await page.textContent('#openTotal'),fresh+' new cards'+(made?' · +'+made.toLocaleString('en-US')+' Berries from extra copies':''));
+    assert.equal(await page.locator('.sumCell .new').count(),fresh);
+    assert.deepEqual(await page.$$eval('.openTools .gold',g=>g.map(e=>e.id)),['doneOpening']);
+    assert(await page.evaluate(()=>document.documentElement.scrollHeight<=innerHeight),'the summary scrolls inside itself');
+    await page.reload();
+    await page.waitForSelector('.summaryGrid');
+    await page.click('#doneOpening');
+    await page.waitForSelector('#shopWindow');
+    // Starter decks as products: decks for sale first, owned ones after, quieter.
     await page.click('[data-section=starters]');
-    assert.equal(await page.locator('.starterRow').count(),catalog.shop.starters.length);
-    assert.match(await page.textContent('.starterRow:has-text("ST-01")'),/Owned/);
-    const affordable=start-100>=300;
-    assert.equal(await page.isDisabled('[data-buy="starter:ST-03"]'),!affordable);
+    assert.equal(await page.locator('.starterBox').count(),catalog.shop.starters.length);
+    assert.match(await page.textContent('.starterBox:has-text("ST-01")'),/You have 51 of 51[\s\S]*Owned/);
+    assert.deepEqual(await page.$$eval('.starterBox',b=>b.slice(-2).map(e=>e.classList.contains('mine'))),[true,true]);
+    assert.match(await page.textContent('.starterBox:has-text("ST-03")'),/Blue[\s\S]*You have 0 of 51/);
+    const affordable=await balance()>=300;
+    assert.equal(await page.isDisabled('.starterShelf [data-buy="starter:ST-03"]'),!affordable);
+    // Pressing a deck shows its whole list, with the same buy button.
+    await page.click('[data-starter="ST-03"]');
+    await page.waitForSelector('dialog[open] .starterSheet');
+    const deck=catalog.formats.decks.find(d=>d.id==='ST-03');
+    assert.equal(await page.locator('.deckFaces li').count(),1+deck.cards.length);
+    assert.deepEqual(await page.$$eval('.deckFaces b',b=>b.map(e=>e.textContent)),['×1',...deck.cards.map(r=>'×'+r[1])]);
+    assert.equal(await page.isDisabled('.starterSheet [data-buy="starter:ST-03"]'),!affordable);
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('dialog[open] .starterSheet',{state:'detached'}).catch(()=>{});
+    assert(!await page.isVisible('.starterSheet'));
+    // Sleeves at card proportions, playmats wide, each shown larger when pressed.
+    await page.click('[data-section=table]');
+    const looks=await page.evaluate(()=>[...document.querySelectorAll('.styleShop .sample')].map(e=>{const r=e.getBoundingClientRect();return [e.className,r.width,r.height];}));
+    assert.equal(looks.length,12);
+    for(const [name,w,h] of looks){
+      if(name.includes('sleeve')) assert(Math.abs(w/h-63/88)<.03&&w>=100,'sleeve '+name+' '+w+'x'+h);
+      else assert(Math.abs(w/h-16/9)<.03&&w>=200,'mat '+name+' '+w+'x'+h);
+    }
+    assert.equal(await page.locator('.sleeveShop .wear').count(),3);
+    await page.click('[data-look="sleeve:3"]');
+    await page.waitForSelector('dialog[open] .lookSheet');
+    assert((await page.$eval('.lookBig .sample',e=>e.getBoundingClientRect().width))>=200);
+    assert.equal(await page.locator('.lookSheet [data-buy="sleeve:3"]').count(),1);
+    await page.keyboard.press('Escape');
+    // Every tab at the four sizes: nothing wider than the window, and on a phone the window's buying controls on the first screen.
+    for(const [w,h] of [[1280,800],[1728,1084],[390,844],[844,390]]){
+      await page.setViewportSize({width:w,height:h});
+      for(const s of ['packs','starters','table']){
+        await page.click('[data-section='+s+']');
+        assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),s+' overflows at '+w+'x'+h);
+      }
+      await page.click('[data-section=packs]');
+      await page.evaluate(()=>scrollTo(0,0));
+      if(w===390) assert((await page.$eval('.windowBuy',e=>e.getBoundingClientRect().bottom))<=h,'buying controls below the fold at 390x844');
+    }
+    await page.setViewportSize({width:1280,height:800});
     // With reduced motion every card shows at once.
     const still=await browser.newContext({viewport:{width:390,height:844},reducedMotion:'reduce',hasTouch:true,isMobile:true});
     const phone=await still.newPage();
@@ -169,6 +280,13 @@ async function collected(browser,errors){
     await page.click('#hostSync');await page.click('#enableHost');
     await page.waitForSelector('#hostSync:text("Synced")');
     const balance=()=>page.evaluate(()=>harbor.profile.captain.berries||0);
+    // The window opens on the set still being collected. With no Berries, the buttons say why they are off.
+    await page.goto(url+'/#store');
+    await page.waitForSelector('#shopWindow');
+    assert.match(await page.textContent('#shopWindow .windowInfo small'),/^OP-99 · Collect until /);
+    assert.equal(await page.textContent('#shopWindow .short'),'100 Berries short of one pack. A finished match pays 100 Berries.');
+    assert.deepEqual(await page.$$eval('.windowBuy [data-count]',b=>b.map(e=>e.disabled)),[true,true,true]);
+    assert.deepEqual(await page.$$eval('#pageBody .gold',b=>b.map(e=>e.textContent)),['Open free pack']);
     // The binder opens on every set, newest first, with what is left to collect.
     await page.goto(url+'/#collection');
     await page.waitForSelector('.setShelf');
@@ -253,7 +371,7 @@ async function paying(browser,errors){
     assert.match(await page.textContent('.orderList'),/ST-03 The Seven Warlords of the Sea[\s\S]*\$4\.99[\s\S]*Delivered/);
     await page.waitForFunction(()=>harbor.profile.captain.bought?.['ST-03']);
     await page.click('[data-section=starters]');
-    assert.match(await page.textContent('.starterRow:has-text("ST-03")'),/Owned/);
+    assert.match(await page.textContent('.starterBox:has-text("ST-03")'),/Owned/);
     await page.setViewportSize({width:390,height:844});
     for(const s of ['starters','table','orders']){
       await page.click('[data-section='+s+']');
@@ -287,7 +405,7 @@ async function run(){
     await paying(browser,errors);
     await browserOnly(browser,errors);
     assert.deepEqual(errors,[]);
-    console.log('Store, Berries, face-down opening at 4 sizes, reload, free pack, starters, binder sets and claims, owned cards in the builder, payments off and in test, and the browser-only store passed.');
+    console.log('Store window and shelf, wrapper crops, Berries, face-down opening at 4 sizes, reload, free pack, five packs with a summary, starter lists, sleeves and playmats, binder sets and claims, owned cards in the builder, payments off and in test, and the browser-only store passed.');
   }finally{await browser.close();}
 }
 run().catch(e=>{console.error(e);process.exitCode=1;});
