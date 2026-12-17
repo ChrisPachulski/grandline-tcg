@@ -58,7 +58,8 @@ Trigger, active, rested). Short labels. No jokes in controls.
 - The rules, legal choices and AI come from the engine (engine/PROTOCOL.md): the client never decides what is legal.
 - Card faces are the official card images. The official card list stamps most of them "SAMPLE": the client shows a
   clean scan where one exists, else the stamped image with the stamp painted out and the result reviewed by eye. For 21
-  cards whose lettering the painting garbled, the covered strip is rebuilt from real pictures of the same card
-  (`assets/cards/repaired`, private). Nothing else on a face is changed.
+  cards whose lettering the painting garbled, the covered strip is rebuilt from real pictures of the same card, and on
+  the 35 newest (ST37, ST38 and P-162) the see-through stamp is subtracted (`assets/cards/repaired`, private). Nothing
+  else on a face is changed.
 - The typefaces are the system's own: Georgia for headings and names, the system sans-serif for reading text and
   labels, and monospace for codes and tags. No font is downloaded.
