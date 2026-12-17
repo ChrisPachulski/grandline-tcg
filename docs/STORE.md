@@ -149,6 +149,21 @@ under one captain id. Exporting synced data, the browser's library transfer and 
 cards and decks, never Berries or Pearls, and a record brought with a balance in it starts at 0. A backup is a whole copy
 of the host for restoring it, not a second host: never run two hosts from copies of one database, or both would deliver.
 
+## Captains brought in
+
+A new captain can arrive with a collection: a browser library brought to the host, or the opening collection a page
+sends when it links. The host checks what it can and keeps two rules.
+
+1. **No card of a set still in its collecting year.** Those cards are dropped as the captain is made; the library is not
+   refused, every other card comes across, and a saved deck that used them stays a draft until they are collected here.
+   Cards of open sets come across as before.
+2. **A finished set pays only for cards gained here.** When the captain is made, the host writes the card numbers it
+   arrived with into its record (`arrived`), once; no request can change that list afterwards. The cards of the host's
+   own starter collection are not on it, since every captain gets them here. A finished set pays `complete` Berries for
+   each of its cards not on the list; when every card came with the captain, the claim is refused as "Nothing to claim"
+   and the binder says "No reward: these cards came with you". A captain with no list (every captain made before this
+   rule, and one made with the starter collection alone) arrived with nothing, so its rewards are as before.
+
 ## Wanted posters
 
 Single cards are not sold, for either currency. A poster has a rarity (Common, Uncommon, Rare, Super Rare, Secret Rare)

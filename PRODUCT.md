@@ -36,7 +36,8 @@ Players collect cards from set packs, starter decks and quests (daily, weekly an
 captain XP. Collection counts track the copies a player owns. In Draft, players build from their own picks.
 
 A captain kept on the Mac earns Berries, a currency that comes only from playing: completed matches, wins, bounties,
-finished sets and copies beyond what a deck can hold. Berries are never sold. Berries buy set packs (one, five or ten at
+finished sets and copies beyond what a deck can hold. A finished set pays only for the cards gained on this Mac, not for
+those a captain arrived with, and a captain never arrives with a card of a set still being collected. Berries are never sold. Berries buy set packs (one, five or ten at
 a time, at the same price each), starter decks, sleeves and playmats in the Store. A second currency, Pearls, is bought
 with money and buys the same things; it exists only once the owner turns payments on at the host (they are off by
 default), and with payments off and none held it appears nowhere. Money buys only Pearls, in bundles of whole packs at a

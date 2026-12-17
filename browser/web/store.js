@@ -24,18 +24,21 @@ const shop=(()=>{
   const cash=item=>paying()&&cashPrice(item)!=null?'<button class="cash" data-pay="'+esc(item)+'">'+icon('chest')+money(cashPrice(item))+'</button>':'';
   // A price in Pearls, or null when the item is not sold for Pearls. One switch takes every pack off sale for Pearls.
   const pearlPrice=(kind,key)=>{const p=rules().pearls;return kind==='pack'?(p.packs?p[key==='promo'?'promo':'pack']:null):kind==='starter'?p.starter:p.style;};
-  // Each price button carries its currency's icon, and its name for screen readers.
-  const coin=currency=>icon(currency==='pearls'?'pearl':'coin');
-  const named=currency=>'<span class="unseen"> '+(currency==='pearls'?pearlName():'Berries')+'</span>';
-  const priced=(n,currency)=>coin(currency)+n.toLocaleString()+named(currency);
+  // Two marks that differ in shape and colour: a gold ringed coin for Berries, a solid frost pearl for Pearls.
+  const word=currency=>currency==='pearls'?pearlName():'Berries';
+  const coin=currency=>icon(currency==='pearls'?'pearl':'coin').replace('<svg ','<svg class="'+(currency==='pearls'?'pearlMark':'berryMark')+'" ');
+  const named=currency=>'<span class="unseen"> '+word(currency)+'</span>';
+  // While two currencies show, a price button says its currency in words beside its mark.
+  const priced=(n,currency)=>coin(currency)+n.toLocaleString()+' '+word(currency);
   const has=currency=>currency==='pearls'?pearls():balance();
-  // A Berries price: the plain number while Pearls are hidden, with its icon and name once two currencies show.
-  const berryPrice=n=>pearling()?priced(n,'berries'):n.toLocaleString();
+  // A Berries button: "Buy · 300" while Pearls are hidden, as it always was; its mark, price and word once two currencies show.
+  const berryButton=(item,price)=>'<button data-buy="'+esc(item)+'" '+(balance()<price?'disabled':'')+
+    (pearling()?' aria-label="Buy for '+price.toLocaleString()+' Berries">'+priced(price,'berries'):'>Buy · '+price.toLocaleString())+'</button>';
   // A Pearl price beside a Berries one, for a starter deck or a style, when Pearls show.
   const pearlButton=item=>{
     const [kind,key]=item.split(':'), price=pearlPrice(kind,key);
-    return pearling()&&price!=null?'<button class="pearlBuy" data-buy="'+esc(item)+'" data-currency="pearls"'+(pearls()<price?' disabled':'')+'>'+
-      'Buy · '+priced(price,'pearls')+'</button>':'';
+    return pearling()&&price!=null?'<button class="pearlBuy" data-buy="'+esc(item)+'" data-currency="pearls"'+(pearls()<price?' disabled':'')+
+      ' aria-label="Buy for '+price.toLocaleString()+' '+esc(pearlName())+'">'+priced(price,'pearls')+'</button>':'';
   };
   const stateName={created:'Opening the payment page',waiting:'Waiting for payment',delivered:'Delivered',expired:'Expired',
     refunded:'Refunded',disputed:'Disputed',review:'Held for review',unclaimed:'Held for review'};
@@ -128,7 +131,8 @@ const shop=(()=>{
     const pearlEach=pearling()?pearlPrice('pack',code):null;
     // The free pack has a line of its own; Buy 1, 5 and 10 share the next, and Pearls have a line of their own below.
     // With two currencies each line starts with its icon, and every button names its currency for screen readers.
-    const row=(currency,each)=>'<div class="countRow'+(currency==='pearls'?' pearlRow':'')+'">'+(pearling()?'<span class="rowCoin">'+coin(currency)+'</span>':'')+counts().map(n=>
+    const row=(currency,each)=>'<div class="countRow'+(currency==='pearls'?' pearlRow':'')+'"'+(pearling()?' role="group" aria-label="'+esc(word(currency))+'">'+
+      '<span class="rowCoin '+currency+'">'+coin(currency)+'<b aria-hidden="true">'+esc(word(currency))+'</b></span>':'>')+counts().map(n=>
       '<button data-buy="pack:'+code+'" data-count="'+n+'"'+(currency==='pearls'?' data-currency="pearls"':'')+
       (currency==='berries'&&n===1&&!free&&balance()>=price?' class="gold"':'')+(has(currency)<each*n?' disabled':'')+
       '>Buy '+n+' · '+(each*n).toLocaleString()+(pearling()?named(currency):'')+'</button>').join('')+'</div>';
@@ -166,8 +170,7 @@ const shop=(()=>{
       '<img class="lead" loading="lazy" src="/thumb/'+d.leader+'" alt=""></span>';
   }
   function deckBuy(d){
-    return starterOwned(d)?'<b class="owned">'+icon('check')+'Owned</b>':'<span class="buyRow"><button data-buy="starter:'+esc(d.id)+'" '+
-      (balance()<rules().starter.price?'disabled':'')+'>Buy · '+berryPrice(rules().starter.price)+'</button>'+pearlButton('starter:'+d.id)+cash('starter:'+d.id)+'</span>';
+    return starterOwned(d)?'<b class="owned">'+icon('check')+'Owned</b>':'<span class="buyRow">'+berryButton('starter:'+d.id,rules().starter.price)+pearlButton('starter:'+d.id)+cash('starter:'+d.id)+'</span>';
   }
   // Each deck as a product; pressing it shows the whole list. Decks already owned follow the ones for sale, quieter.
   function starters(){
@@ -201,8 +204,7 @@ const shop=(()=>{
       }).join('')+'</div></section>').join('')+'</div>';
   }
   const sample=(kind,i)=>'<i class="sample '+kind+i+'">'+(kind==='sleeve'?icon(['helm','sail','star','wave','lamp','rose'][i]):'')+'</i>';
-  const styleBuy=(item,have)=>have?'<a class="wear" href="#style">Wear</a>':'<span class="buyRow"><button data-buy="'+item+'" '+
-    (balance()<rules().styles.price?'disabled':'')+'>Buy · '+berryPrice(rules().styles.price)+'</button>'+pearlButton(item)+cash(item)+'</span>';
+  const styleBuy=(item,have)=>have?'<a class="wear" href="#style">Wear</a>':'<span class="buyRow">'+berryButton(item,rules().styles.price)+pearlButton(item)+cash(item)+'</span>';
   function lookSheet(item){
     const [kind,key]=item.split(':'), i=Number(key), s=rules().styles, name=s[kind][i];
     const have=i<s.free||(captain()?.styles||[]).includes(item);
@@ -219,9 +221,9 @@ const shop=(()=>{
   function heading(){
     const free=captain()?.packs||0;
     // Both balances, each with its icon; Pearls only while they show at all.
-    const pearl=pearling()?'<span class="pearlPurse">'+icon('pearl')+'<strong>'+pearls().toLocaleString()+'</strong><span>'+esc(pearlName())+'</span></span>':'';
+    const pearl=pearling()?'<span class="pearlPurse">'+coin('pearls')+'<strong>'+pearls().toLocaleString()+'</strong><span>'+esc(pearlName())+'</span></span>':'';
     return '<div class="pageTitle storeHead"><h1>Store</h1><div class="purse'+(pearl?' two':'')+'" aria-live="polite">'+
-      (pearl?icon('coin'):'')+'<strong>'+balance().toLocaleString()+
+      (pearl?coin('berries'):'')+'<strong>'+balance().toLocaleString()+
       '</strong><span>Berries'+(free?' · '+free+' free pack'+(free===1?'':'s'):'')+'</span>'+pearl+'</div></div>'+
       '<p class="storeNote">Berries are earned by playing: '+rules().match.completed+' for a finished match, '+rules().match.win+
       ' more for a win, and bounties.'+(captain()?.last?.picks?.length||captain()?.last?.packs?.length?' <a href="#opening">Your last '+(captain()?.last?.packs?.length?'packs':'pack')+' →</a>':'')+'</p>'+
@@ -231,8 +233,8 @@ const shop=(()=>{
   // Pearls sold for money, each bundle with its price as the button, and what Pearls are worth. Only while the host sells them.
   function bundles(){
     const list=rules().cash.bundles||[], w=rules().pearls.worth;
-    return '<p class="pearlRate">'+icon('pearl')+inPearls(w.pearls)+' cost about '+money(w.amount)+'.</p><div class="bundleList">'+list.map(b=>
-      '<article class="box bundleRow"><h3>'+icon('pearl')+inPearls(b.pearls)+'</h3><span class="buyRow">'+cash('bundle:'+b.id)+'</span></article>').join('')+'</div>';
+    return '<p class="pearlRate">'+coin('pearls')+inPearls(w.pearls)+' cost about '+money(w.amount)+'.</p><div class="bundleList">'+list.map(b=>
+      '<article class="box bundleRow"><h3>'+coin('pearls')+inPearls(b.pearls)+'</h3><span class="buyRow">'+cash('bundle:'+b.id)+'</span></article>').join('')+'</div>';
   }
   // Each cash order and where it stands. A page that can still be paid has a way back to it.
   function orders(){
@@ -280,6 +282,9 @@ const shop=(()=>{
       '<div id="storeBody">'+(section==='packs'?shopWindow(chosen())+'<div class="packShelf" role="group" aria-label="Packs">'+packs().map(tile).join('')+'</div>':
         section==='starters'?starters():section==='orders'?orders():section==='pearls'&&paying()?bundles():table())+'</div><p class="storeStatus" role="status"></p>';
     root.onclick=act;
+    // The tab bar scrolls inside itself on a narrow screen; the chosen tab stays in view.
+    const bar=$('.storeTabs'), on=/** @type {HTMLElement|null} */(document.querySelector('.storeTabs [aria-pressed=true]'));
+    if(bar&&on&&(on.offsetLeft+on.offsetWidth>bar.scrollLeft+bar.clientWidth||on.offsetLeft<bar.scrollLeft)) bar.scrollLeft=on.offsetLeft-8;
   }
   async function act(e){
     const b=/** @type {HTMLButtonElement|null} */(/** @type {Element} */(e.target).closest('button'));
@@ -380,15 +385,15 @@ const shop=(()=>{
     const made=sum('berries'), paid=sum('pearls');
     return fresh+' new card'+(fresh===1?'':'s')+(made?' · +'+amount(made)+' from extra copies':'')+(paid?' · +'+inPearls(paid)+' from extra copies':'');
   };
-  // Posters a purchase brought, named below the cards: one found in a pack, and those the counter gave.
+  // Posters a purchase brought, named below the cards: those found in packs, and those the counter gave.
+  // "Wanted posters found: 2 Common, Super Rare · For every 6 packs: Uncommon, Rare. Use them from a card’s close-up."
   function posterNews(list){
-    const found=list.flatMap(p=>p.found||[]), given=list.flatMap(p=>p.earned||[]), s=n=>n>1?'s':'';
-    // Counted by rarity: "2 Common and an Uncommon".
-    const told=all=>rules().posters.rarities.filter(r=>all.includes(r)).map(r=>{const n=all.filter(x=>x===r).length;return n>1?n+' '+rarityName[r]:article(r);})
-      .join(', ').replace(/, ([^,]*)$/,' and $1');
-    const parts=[...(found.length?['Found '+told(found)+' Wanted poster'+s(found.length)]:[]),
-      ...(given.length?[rules().posters.every+' packs opened: '+told(given)+' Wanted poster'+s(given.length)]:[])];
-    return parts.length?'<p class="posterNews">'+icon('poster')+'<span>'+parts.join(' · ')+'. Use '+(found.length+given.length>1?'them':'it')+' from a card’s close-up.</span></p>':'';
+    const found=list.flatMap(p=>p.found||[]), given=list.flatMap(p=>p.earned||[]), every=rules().posters.every;
+    const told=all=>rules().posters.rarities.filter(r=>all.includes(r)).map(r=>{const n=all.filter(x=>x===r).length;return (n>1?n+' ':'')+rarityName[r];}).join(', ');
+    const parts=[...(found.length?['Wanted poster'+(found.length>1?'s':'')+' found: '+told(found)]:[]),
+      ...(given.length?[(found.length?'For every ':'Wanted posters for every ')+every+' packs: '+told(given)]:[])];
+    return parts.length?'<p class="posterNews">'+icon('poster')+'<span>'+parts.join(' · ')+'. Use '+(found.length+given.length>1?'them':'it')+
+      ' from a card’s close-up.</span></p>':'';
   }
   // One pack face down, turned one card at a time. Several packs go one after another, then a summary.
   function showPack(pack,list,at){

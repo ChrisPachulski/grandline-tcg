@@ -412,8 +412,8 @@ body[data-sleeve="2"] .hand .card img{box-shadow:0 0 0 2px #aa8fff}
 .purse span{color:var(--muted);font-size:14px}
 .storeNote{color:#c7d9e0;margin:0 0 18px;line-height:1.5}
 .storeNote a{color:var(--gold);white-space:nowrap}
-.storeTabs{width:max-content;max-width:100%;margin-bottom:20px}
-.storeTabs button{background:none;border:0;font-size:14px;padding:9px 16px;border-radius:6px}
+.storeTabs{width:max-content;max-width:100%;margin-bottom:20px;overflow-x:auto;scrollbar-width:none}
+.storeTabs button{background:none;border:0;font-size:14px;padding:9px 16px;border-radius:6px;white-space:nowrap;flex:none}
 .storeTabs button[aria-pressed=true]{background:#254659;color:var(--gold);box-shadow:inset 0 0 0 1px #ebc781}
 .purse+.packLink,.sections .purse,.destinations .purse{font:700 12px var(--body)}
 .sections .purse,.destinations .purse{background:#f2cb83;color:#342411;border-radius:4px;padding:1px 6px;line-height:16px;margin-left:6px;text-shadow:none;font-variant-numeric:tabular-nums}
@@ -520,7 +520,7 @@ body[data-sleeve="2"] .hand .card img{box-shadow:0 0 0 2px #aa8fff}
 .pearlPurse{display:flex;align-items:baseline;gap:7px}
 .purse svg{width:18px;height:18px;color:var(--gold);align-self:center;flex:none}
 .windowBuy button svg,.buyRow button svg{width:15px;height:15px;margin-right:3px;vertical-align:-2px;color:var(--gold)}
-.windowBuy button:disabled svg,.buyRow button:disabled svg{color:inherit}
+#app .windowBuy button:disabled svg,#app .buyRow button:disabled svg{color:inherit}
 .storeShort.pearlDebt{color:var(--warn)}
 .storeNote+.pearlDebt{margin:-10px 0 18px}
 .posterLine,.posterNews,.posterUse{display:flex;align-items:center;gap:8px;margin:0;color:#c7d9e0;font-size:14px}
@@ -533,8 +533,13 @@ body[data-sleeve="2"] .hand .card img{box-shadow:0 0 0 2px #aa8fff}
 .bundleList{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px;margin-bottom:30px}
 .bundleRow{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:14px 16px}
 .bundleRow h3{display:flex;align-items:center;gap:8px;margin:0;font:600 18px var(--head);white-space:nowrap}
-.rowCoin{display:flex;align-items:center;flex:none;width:18px}
-.rowCoin svg{width:17px;height:17px;color:var(--gold)}
+/* Each currency's line of counts starts with its mark and its word: a gold ringed coin for Berries, a solid frost pearl for Pearls */
+.rowCoin{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;flex:none;width:54px}
+.rowCoin b{font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;line-height:12px}
+.rowCoin.berries b{color:var(--gold)}.rowCoin.pearls b{color:var(--frost)}
+#app .berryMark{color:var(--gold)}
+#app .pearlMark{color:var(--frost)}
+.rowCoin svg{width:18px;height:18px}
 .bundleRow h3 svg{width:20px;height:20px;color:var(--gold)}
 .orderList{list-style:none;padding:0;margin:0 0 30px;display:grid;gap:12px}
 .orderList li{display:flex;align-items:center;gap:16px;padding:14px 18px}
@@ -572,6 +577,7 @@ details.odds[open] summary{border-bottom:1px solid var(--line)}
 .windowCards{display:flex;gap:12px}
 .windowCards button{width:clamp(88px,12.6vw,206px);padding:0;border:0;background:none;border-radius:5%}
 .windowCards img{display:block;width:100%;aspect-ratio:.716;border-radius:5%;box-shadow:0 8px 18px #000a}
+.shopWindow:has(.pearlRow) .windowCards button{width:clamp(88px,12.6vw,184px)}
 .windowInfo{display:grid;gap:10px;align-content:center;min-width:0}
 .windowInfo>small{color:var(--gold);font-size:11px;font-weight:700;letter-spacing:.13em;text-transform:uppercase}
 #pageBody .windowInfo h2{margin:0;font:500 29px/1.12 var(--head);color:#fff3d9}
@@ -709,5 +715,7 @@ dialog:has(.lookSheet){width:min(760px,95vw)}
  .windowBuy button{min-height:44px;padding:0 12px;font-size:14px}
 }
 @media(max-width:380px){.countRow{gap:6px}.countRow button{padding:0 8px;font-size:13px}}
-@media(max-width:730px){.countRow:has(.rowCoin){gap:6px}.countRow .rowCoin{width:15px}.countRow .rowCoin~button{padding:0 8px;font-size:13px}}
-@media(max-width:380px){.countRow .rowCoin~button{padding:0 6px}}
+@media(max-width:730px){
+ .countRow:has(.rowCoin){flex-wrap:wrap;row-gap:4px}
+ .countRow .rowCoin{flex-direction:row;justify-content:flex-start;gap:6px;width:100%}
+}

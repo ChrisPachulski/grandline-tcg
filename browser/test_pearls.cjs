@@ -53,10 +53,31 @@ async function linked(browser,url,errors,size={width:1280,height:800}){
   return page;
 }
 
+// Every picture in the window has loaded before a capture: a lazy image still on its way would show as a blank frame.
 async function shoot(page,name){
   if(!shots) return;
   mkdirSync(shots,{recursive:true});
+  await page.waitForFunction(()=>[...document.images].filter(i=>{const r=i.getBoundingClientRect();
+    return r.width>0&&r.bottom>0&&r.top<innerHeight&&r.right>0&&r.left<innerWidth;}).every(i=>i.complete&&i.naturalWidth>0),null,{timeout:20000});
+  await page.waitForTimeout(400);
   await page.screenshot({path:path.join(shots,name+'.png')});
+}
+
+// Lines of text in an element: one for a label that does not wrap.
+const lines=(page,selector)=>page.$$eval(selector,els=>els.map(e=>{const r=document.createRange();r.selectNodeContents(e);
+  return new Set([...r.getClientRects()].filter(q=>q.width>0).map(q=>Math.round(q.top))).size;}));
+
+// The two currencies told apart at a glance: each line of counts and each two-price button says its currency in words,
+// and the two marks differ in shape and colour.
+async function apart(page,label){
+  const m=await page.evaluate(()=>{
+    const seen=e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0&&getComputedStyle(e).visibility!=='hidden';};
+    const mark=svg=>({shape:svg.querySelector('use').getAttribute('href'),color:getComputedStyle(svg).color});
+    return {rows:[...document.querySelectorAll('.windowBuy .rowCoin')].map(r=>({text:r.textContent,seen:seen(r.querySelector('b')),mark:mark(r.querySelector('svg'))}))};
+  });
+  assert.deepEqual(m.rows.map(r=>[r.text,r.seen]),[['Berries',true],['Pearls',true]],label+': '+JSON.stringify(m));
+  assert.notEqual(m.rows[0].mark.shape,m.rows[1].mark.shape,label);
+  assert.notEqual(m.rows[0].mark.color,m.rows[1].mark.color,label);
 }
 
 const words=page=>page.evaluate(()=>document.body.innerText+' '+[...document.querySelectorAll('[aria-label],[title]')].map(e=>e.getAttribute('aria-label')+' '+e.getAttribute('title')).join(' '));
@@ -75,7 +96,11 @@ async function nowhere(browser,errors){
       await page.click('[data-section='+tab+']');
       seen.push(await words(page));
     }
-    assert.equal(await page.locator('[data-section=pearls],[data-currency],.pearlRow,.pearlBuy,.pearlPurse').count(),0);
+    assert.equal(await page.locator('[data-section=pearls],[data-currency],.pearlRow,.pearlBuy,.pearlPurse,.rowCoin,.berryMark,.pearlMark').count(),0);
+    await page.click('[data-section=packs]');
+    assert.deepEqual(await page.$$eval('.windowBuy [data-count]',b=>b.map(e=>e.innerHTML)),['Buy 1 · 100','Buy 5 · 500','Buy 10 · 1,000'],'unchanged with payments off');
+    await page.click('[data-section=starters]');
+    assert.equal(await page.innerHTML('.starterBox:not(.mine) .buyRow button'),'Buy · 300');
     await page.click('[data-section=packs]');
     await page.click('[data-buy="pack:'+(await page.getAttribute('#shopWindow [data-count="1"]','data-buy')).split(':')[1]+'"][data-count="1"]');
     seen.push(await reply(page,false));
@@ -102,10 +127,13 @@ async function nowhere(browser,errors){
 // Every size: the whole window above the fold at 1280x800, the buying controls on the first screen at 390x844,
 // one line of counts for each currency, and nothing wider than the window.
 async function sizes(page,url,label){
-  for(const [w,h] of [[1280,800],[1728,1084],[390,844],[844,390]]){
+  for(const [w,h] of [[1280,800],[1440,900],[1728,1084],[390,844],[844,390],[360,740]]){
     await page.setViewportSize({width:w,height:h});
     await page.goto(url+'/#store');
     await page.click('[data-section=packs]');
+    // Every tab on one line; on a narrow screen the bar scrolls inside itself, never the page.
+    const tabs=await lines(page,'.storeTabs button');
+    assert(tabs.length===5&&tabs.every(n=>n===1),label+' '+w+'x'+h+' tabs wrap: '+JSON.stringify(tabs));
     await page.waitForSelector('#shopWindow .pearlRow');
     const m=await page.evaluate(()=>{
       const rows=[...document.querySelectorAll('.windowBuy .countRow')].map(r=>{
@@ -120,6 +148,7 @@ async function sizes(page,url,label){
     assert(m.wide<=0,where);
     if(w===1280) assert(m.window.bottom<=h,where);
     if(w===390) assert(m.rows.every(r=>r.bottom<=h),where);
+    if(w===1280||w===390) await apart(page,label+' '+w+'x'+h);
     await shoot(page,label+'-'+w+'x'+h);
   }
   await page.setViewportSize({width:1280,height:800});
@@ -165,6 +194,17 @@ async function practice(browser,errors){
     const left=await page.evaluate(()=>harbor.profile.captain.pearls);
     await page.click('[data-section=starters]');
     assert(await page.locator('.starterBox .pearlBuy').count()>10,'starter decks show a Pearls button');
+    const priced=async(scope,label)=>{
+      const texts=await page.$$eval(scope+' .buyRow',rows=>rows.slice(0,3).map(r=>[...r.querySelectorAll('button')].map(b=>b.innerText.trim())));
+      assert(texts.length&&texts.every(([berries,pearls])=>/^\d[\d,]* Berries$/.test(berries)&&/^\d[\d,]* Pearls$/.test(pearls)),label+': '+JSON.stringify(texts));
+    };
+    for(const [w,h] of [[390,844],[1280,800]]){
+      await page.setViewportSize({width:w,height:h});
+      await priced('.starterBox:not(.mine)','starters '+w);
+      await page.click('[data-section=table]');
+      await priced('.styleItem','styles '+w);
+      await page.click('[data-section=starters]');
+    }
     await shoot(page,'pearls-starters-1280x800');
     await page.click('[data-section=table]');
     assert(await page.locator('.styleItem .pearlBuy').count()>3,'sleeves and playmats show a Pearls button');
@@ -218,7 +258,7 @@ async function posters(browser,errors){
     await reply(page,true);
     await page.waitForSelector('.unpack');
     await page.click('#allPacks');
-    assert.match(await page.textContent('.posterNews'),/6 packs opened: an Uncommon and a Rare Wanted posters\. Use them from a card’s close-up\.$/);
+    assert.match(await page.textContent('.posterNews'),/^(Wanted posters? found: [^·]+ · For every 6 packs|Wanted posters for every 6 packs): Uncommon, Rare\. Use them from a card’s close-up\.$/);
     await shoot(page,'posters-summary-1280x800');
     await page.click('#doneOpening');
     await page.waitForSelector('.posterLine');
