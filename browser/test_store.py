@@ -73,6 +73,11 @@ def profile(url: str, device: str, op: str, **fields: Any) -> dict[str, Any]:
     return call(url,'/profile',dict(device=device,op=op,**fields))
 
 
+def friends(url: str, device: str, **fields: Any) -> dict[str, Any]:
+    """A friend-list action from a linked device."""
+    return call(url,'/room',dict(op='friends',profileDevice=device,**fields))
+
+
 def starter_cards(catalog: dict[str, Any], *ids: str) -> dict[str, int]:
     """Every card of these starter decks, as a browser captain brings them."""
     owned: Counter = Counter()
@@ -309,6 +314,17 @@ class FutureSets(unittest.TestCase):
             self.assertIn('Collect these cards',refused(url,'/room',dict(op='create',deck=deck)))
             check=call(url,'/table',dict(op='check',deck=deck))
             self.assertFalse(check['legal'],'a deck brought without a captain owns no collectible card')
+            # A friend challenge checks the deck of the captain who sends it and of the one who accepts it.
+            g=new_captain(url,catalog,'Gull')
+            tag_a,tag_g=friends(url,a,action='list')['tag'],friends(url,g,action='list')['tag']
+            friends(url,a,action='request',friend=tag_g)
+            friends(url,g,action='accept',friend=tag_a)
+            friends(url,g,action='list')
+            self.assertIn('Collect these cards',refused(url,'/room',dict(op='friends',action='challenge',friend=tag_g,deck=deck,profileDevice=a)))
+            friends(url,g,action='challenge',friend=tag_a,deck=deck_of(catalog,'ST-01'))
+            friends(url,a,action='list')
+            self.assertIn('Collect these cards',refused(url,'/room',dict(op='friends',action='play',friend=tag_g,deck=deck,profileDevice=a)))
+            friends(url,g,action='cancel',friend=tag_a)
             # Draft, lessons and the computer's deck are exempt.
             computer=dict(op='new',profileDevice=a,token=state['token'],decision=state['ask']['decision'],deck='ST-01',opponent=deck,seed=3)
             self.assertEqual(call(url,'/table',computer)['settings']['opponent'],deck)
