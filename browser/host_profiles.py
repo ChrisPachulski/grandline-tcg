@@ -617,6 +617,8 @@ class Profiles:
         """Results oldest first. A receipt with no match entry is kept for counts and left out of History."""
         if not isinstance(matches,list) or len(matches)>1000:
             raise ValueError('unreadable match list')
+        # Nothing can have finished after it arrives here; a day's allowance covers a clock that runs ahead.
+        latest=int((time.time()+86400)*1000)
         def outcome(r: Any) -> dict:
             """A game result as the engine reports it."""
             if (not isinstance(r,dict) or type(r.get('draw')) is not bool or not isinstance(r.get('reason'),str)
@@ -641,18 +643,18 @@ class Profiles:
             mode=settings.get('mode') or ('friendly' if human else 'bot')
             seat=m.get('seat') or 1
             if (not text(mode,24) or seat not in (1,2) or not whole(m.get('turn',0),0,10000)
-                    or not text(m.get('you'),20) or not text(m.get('opponent'),20) or not whole(m.get('finished'),0,10**14)):
+                    or not text(m.get('you'),20) or not text(m.get('opponent'),20) or not whole(m.get('finished'),0,latest)):
                 raise ValueError('unreadable match')
             extra=ticket(receipts.get(m['token']))
             rows.setdefault(m['token'],dict(token=m['token'],mode=mode,seat=seat,result=outcome(m['result']),
                 turn=m.get('turn',0),finished=m['finished'],you=m['you'],opponent=m['opponent'],
                 name=(extra['name'] or 'Opponent') if human else 'Computer',face=extra['face'] or m['opponent'],
-                before=extra['before'],after=extra['after'],human=human))
+                before=extra['before'],after=extra['after'],human=human,brought=True))
         for token,r in receipts.items():
             if token in rows:
                 continue
             if (not text(token,64) or not isinstance(r,dict) or not text(r.get('mode'),24) or not text(r.get('you'),20)
-                    or not whole(r.get('completed',0),0,10**14) or not whole(r.get('turn',0),0,10000)):
+                    or not whole(r.get('completed',0),0,latest) or not whole(r.get('turn',0),0,10000)):
                 raise ValueError('unreadable receipt')
             draw=bool(r.get('draw'))
             extra=ticket(r)
@@ -661,7 +663,7 @@ class Profiles:
                             reason='concession' if r.get('conceded') else 'imported'),
                 turn=r.get('turn',0),finished=r.get('completed',0),you=r['you'],opponent=None,
                 name=extra['name'] or 'Computer',face=extra['face'],before=extra['before'],after=extra['after'],
-                human=bool(extra['name']),unlisted=True)
+                human=bool(extra['name']),unlisted=True,brought=True)
         return sorted(rows.values(),key=lambda row:row['finished'])
 
     def drafts(self: 'Profiles', runs: Any) -> dict:
@@ -1109,7 +1111,8 @@ class Profiles:
     def claim(self: 'Profiles', owner: str, data: dict[str, Any], key: Any) -> dict[str, int]:
         """A bounty or a finished set, paid once into the ledger."""
         from datetime import date, datetime, timedelta
-        games=[g for g in data['results'] if g['mode']!='guided']  # lessons never count toward a bounty
+        # Lessons never count toward a bounty, nor results brought in with a library: only games this host recorded.
+        games=[g for g in data['results'] if g['mode']!='guided' and not g.get('brought')]
         goals={'First voyage':bool(games),'Draft crew':any(g['mode']=='draft' for g in games),'Helmsman':sum(g['result']['winner']==g['seat'] for g in games)>=3,
                'New waters':len({g['mode'] for g in games})>=3,'Captain':len({g['you'] for g in games})>=5}
         today=date.today()

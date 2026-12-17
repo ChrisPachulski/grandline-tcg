@@ -163,6 +163,11 @@ sends when it links. The host checks what it can and keeps two rules.
    each of its cards not on the list; when every card came with the captain, the claim is refused as "Nothing to claim"
    and the binder says "No reward: these cards came with you". A captain with no list (every captain made before this
    rule, and one made with the starter collection alone) arrived with nothing, so its rewards are as before.
+3. **Bounties come only from games this host recorded.** Results and receipts brought in with a library stay in Match
+   history, marked `brought` once as the captain is made (no request can set or clear the mark afterwards), and never
+   count toward a bounty: not the one-time ones, nor the daily, weekly or monthly ones. A brought-in result or receipt
+   dated more than a day after it arrives makes the history unreadable, and no captain is made. Games recorded before
+   this rule carry no mark and count as before.
 
 ## Wanted posters
 

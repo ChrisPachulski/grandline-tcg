@@ -453,7 +453,8 @@ declare namespace Wire {
     you: CardNumber;
     opponent: CardNumber | null;      // null for a result moved from a Voyage receipt without its match entry
     name: string; face: CardNumber | null; before: number; after: number; human: boolean;
-    unlisted?: true;                  // counted in Voyage and bounties, not shown in History
+    unlisted?: true;                  // counted in Voyage, not shown in History
+    brought?: true;                   // brought in with a library, marked once by the host: never counts for a bounty
   }
   interface ProfileRecord {
     revision: number; appearance: number;

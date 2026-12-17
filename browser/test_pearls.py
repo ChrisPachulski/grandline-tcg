@@ -591,6 +591,120 @@ def test_captains_of_earlier_builds_claim_the_whole_reward() -> None:
                 stop_host(proc)
 
 
+###############
+# Brought-in history: kept in Match history, never paid
+###############
+
+def crafted(catalog: dict[str, Any], count: int, finished: int) -> list[dict[str, Any]]:
+    """Wins a client could invent: every mode and many Leaders, all finished at this time in ms."""
+    leaders=[d['leader'] for d in catalog['formats']['decks']][:6]
+    modes=['standard','extra','draft','standard_ranked','extra_ranked']
+    return [dict(token=f'made-{n:04d}',settings=dict(mode=modes[n%len(modes)]),seat=1,turn=7,you=leaders[n%len(leaders)],
+                 opponent=leaders[(n+1)%len(leaders)],finished=finished,result=dict(draw=False,winner=1,reason='life')) for n in range(count)]
+
+
+def bounties() -> list[str]:
+    """Every bounty key a captain could claim today."""
+    from datetime import date, timedelta
+    today=date.today()
+    week=today-timedelta(days=today.weekday())
+    return ['First voyage','Draft crew','Helmsman','New waters','Captain','day-'+today.isoformat(),'week-'+week.isoformat(),
+            'month-'+today.isoformat()[:7]]
+
+
+def bounty(url: str, device: str, key: str) -> Any:
+    """A bounty claimed: the reply, or the host's refusal."""
+    try:
+        return profile(url,device,'claim',claim=key)
+    except urllib.error.HTTPError as error:
+        message=json.loads(error.read())['error']
+        error.close()
+        return message
+
+
+def finish_a_game(url: str, device: str) -> None:
+    """One real ranked game recorded by this host: the captain wins when the opponent leaves."""
+    other=secrets.token_hex(32)
+    profile(url,other,'enable',captain=dict(name='Gull',face='ST02-001'))
+    seats=[call(url,'/room',dict(op='find',mode='extra_ranked',deck=d,profileDevice=k)) for d,k in (('ST-01',device),('ST-02',other))]
+    call(url,'/room',dict(op='leave',code=seats[1]['code'],key=seats[1]['key'],profileDevice=other))
+    call(url,'/room',dict(op='poll',code=seats[0]['code'],key=seats[0]['key'],profileDevice=device))
+
+
+def test_brought_in_history_is_kept_but_earns_no_bounty() -> None:
+    """A thousand invented wins dated today stay in history and pay nothing; a game played here pays as always."""
+    with tempfile.TemporaryDirectory() as folder:
+        home=Path(folder)
+        proc,url=start(home,store=SHIPPED)
+        try:
+            catalog=call(url,'/catalog')
+            device=secrets.token_hex(32)
+            made=profile(url,device,'enable',library=dict(captain=dict(name='Copy',face='ST01-001',owned={},sky=0,mat=0,sleeve=0),
+                                                         decks=[],matches=crafted(catalog,1000,int(time.time()*1000))))
+            results=made['profile']['results']
+            assert len(results)==1000 and all(r['brought'] for r in results), 'kept in history, each marked once as brought in'
+            answers={key:bounty(url,device,key) for key in bounties()}
+            assert all(isinstance(a,str) for a in answers.values()), answers
+            assert captain_record(url,device)['berries']==0
+            finish_a_game(url,device)
+            first=bounty(url,device,'First voyage')
+            assert isinstance(first,dict) and first['paid']==SHIPPED['bounty']['once'], first
+            assert isinstance(bounty(url,device,'Helmsman'),str), 'one game here is one win, not three'
+            played=[r for r in profile(url,device,'read')['profile']['results'] if not r.get('brought')]
+            assert len(played)==1 and 'brought' not in played[0]
+        finally:
+            stop(proc)
+
+
+def test_history_dated_after_it_arrives_is_refused() -> None:
+    """A result or a receipt dated next year makes the history unreadable: no captain is made."""
+    with tempfile.TemporaryDirectory() as folder:
+        home=Path(folder)
+        proc,url=start(home,store=SHIPPED)
+        try:
+            catalog=call(url,'/catalog')
+            later=int((time.time()+366*86400)*1000)
+            soon=int((time.time()+12*3600)*1000)  # inside the allowance for a clock that runs ahead
+            for voyage,matches in ((None,crafted(catalog,1,later)),
+                                   (dict(receipts={'made-r':dict(mode='extra',you='ST01-001',completed=later,won=True)}),[])):
+                device=secrets.token_hex(32)
+                library: dict[str, Any]=dict(captain=dict(name='Copy',face='ST01-001',owned={},sky=0,mat=0,sleeve=0),decks=[],matches=matches)
+                if voyage:
+                    library['voyage']=voyage
+                assert 'History could not be moved' in refused(url,device,'enable',library=library)
+                assert 'Link this device' in refused(url,device,'read')
+            ahead=secrets.token_hex(32)
+            profile(url,ahead,'enable',library=dict(captain=dict(name='Copy',face='ST01-001',owned={},sky=0,mat=0,sleeve=0),
+                                                      decks=[],matches=crafted(catalog,1,soon)))
+            with database(home) as db:
+                assert db.execute('SELECT count(*) FROM captains').fetchone()[0]==1, 'only the captain within the allowance was made'
+            db.close()
+        finally:
+            stop(proc)
+
+
+def test_captains_of_earlier_builds_keep_their_bounties() -> None:
+    """A game recorded by the shipped store or by decks1 still earns its bounty after the update."""
+    case=unittest.TestCase()
+    for commit in (MAIN_STORE,OLD_MAIN):
+        with tempfile.TemporaryDirectory() as folder:
+            home=Path(folder)
+            old=old_build(case,home,commit)
+            proc,url=start_host(home,old)
+            try:
+                device=secrets.token_hex(32)
+                profile(url,device,'enable',captain=dict(name='Reef',face='ST01-001',packs=1,xp=0))
+                finish_a_game(url,device)
+            finally:
+                stop_host(proc)
+            proc,url=start_host(home)
+            try:
+                first=bounty(url,device,'First voyage')
+                assert isinstance(first,dict) and first['paid']==SHIPPED['bounty']['once'], (commit,first)
+            finally:
+                stop_host(proc)
+
+
 CASES=(test_a_shipped_database_keeps_every_balance_as_berries,test_a_decks1_database_starts_both_currencies_and_posters_at_zero,
        test_balances_are_never_added_or_converted,test_every_purchase_names_a_currency_and_refusals_change_nothing,
        test_the_packs_switch_takes_only_packs_off_sale_for_pearls,test_the_catalog_prices_are_whole_packs_at_a_flat_rate,
@@ -598,7 +712,8 @@ CASES=(test_a_shipped_database_keeps_every_balance_as_berries,test_a_decks1_data
        test_payments_off_keeps_live_pearls_usable_and_test_pearls_never_go_live,test_no_path_copies_a_balance_and_deleting_one_names_it,
        test_poster_odds_and_counter_with_a_fixed_seed,test_the_counter_across_single_five_and_ten_packs,test_redeeming_a_poster,
        test_a_brought_in_collection_drops_sets_still_collected_and_claims_nothing,test_a_set_finished_here_pays_only_for_the_cards_gained_here,
-       test_captains_of_earlier_builds_claim_the_whole_reward)
+       test_captains_of_earlier_builds_claim_the_whole_reward,test_brought_in_history_is_kept_but_earns_no_bounty,
+       test_history_dated_after_it_arrives_is_refused,test_captains_of_earlier_builds_keep_their_bounties)
 
 
 def load_tests(loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: str | None) -> unittest.TestSuite:

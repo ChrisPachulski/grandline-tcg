@@ -99,14 +99,15 @@ const OLD={
 };
 
 // What the store changed on a captain kept on the Mac: packs became Berries, and the five unopened packs are kept
-// as five free packs of any set. The last pack still opens, card for card.
+// as five free packs of any set. The last pack still opens, card for card. The results it brought stay in History
+// but count toward no bounty: those come only from games the Mac recorded.
 const STORE={
  "profile packs": ["0 Berries · 5 free packs\n›"],
  "packs intro": ["0\nBerries · 5 free packs"],
  "packs last pull": ["OP16-080","OP16-109","OP13-117","OP07-108","OP14-003"],
  "packs last name": ["Sunrise pack"],
- "voyage bountyBoard": ["DAILY BOUNTY\n2 / 2\nPlay two different Leaders\n100 Berries\nClaim 100 Berries\nWEEKLY CHEST\n0 / 3\nWin three Standard, Extra or Draft games\n300 Berries\nDECEMBER VOYAGE\n3 / 10\nFinish ten battles\n500 Berries"],
- "voyage milestones": ["First voyage\n\nFinish a match\n\n1 / 1\nCLAIMED\nHelmsman\n\nWin three duels\n\n1 / 3\nNew waters\n\nPlay three formats\n\n3 / 3\nClaim 100 Berries\nDraft crew\n\nFinish a draft match\n\n1 / 1\nClaim 100 Berries\nCaptain\n\nPlay five Leaders\n\n3 / 5"],
+ "voyage bountyBoard": ["DAILY BOUNTY\n0 / 2\nPlay two different Leaders\n100 Berries\nWEEKLY CHEST\n0 / 3\nWin three Standard, Extra or Draft games\n300 Berries\nDECEMBER VOYAGE\n0 / 10\nFinish ten battles\n500 Berries"],
+ "voyage milestones": ["First voyage\n\nFinish a match\n\n0 / 1\nHelmsman\n\nWin three duels\n\n0 / 3\nNew waters\n\nPlay three formats\n\n0 / 3\nDraft crew\n\nFinish a draft match\n\n0 / 1\nCaptain\n\nPlay five Leaders\n\n0 / 5"],
  "voyage packs": ["0"]
 };
 
