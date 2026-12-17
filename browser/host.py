@@ -115,14 +115,21 @@ def serve(args,guard):
             except KeyboardInterrupt:
                 pass
             finally:
-                with server.table.lock:
-                    store.failed=True
-                    store.close()
+                store.close()
+
+
+def set_payments(db: Path, mode: str, provider: str) -> dict[str, str]:
+    """The payment setting, kept in the host database like draining. Only the person at the host sets it; no page can."""
+    provider='stripe' if mode=='live' else provider
+    with closing(host_store.connect(db)) as connection, connection:
+        connection.execute('CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL)')
+        connection.executemany('INSERT OR REPLACE INTO settings VALUES(?,?)',[('payments',mode),('provider',provider)])
+    return dict(payments=mode,provider=provider)
 
 
 def run():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action',choices=['run','supervise','status','backup','restore','drain','resume'])
+    parser.add_argument('action',choices=['run','supervise','status','backup','restore','drain','resume','payments'])
     parser.add_argument('--state',type=Path,required=True,help='Directory private to this host')
     parser.add_argument('--backup-hours',type=int,default=0,choices=range(0,25),metavar='0..24',
                         help='Snapshot at startup and every N hours. Zero disables automatic copies.')
@@ -130,6 +137,9 @@ def run():
     parser.add_argument('--roster-dir',type=Path,help='Opt into approved scheduled releases from this private store')
     parser.add_argument('--origin',help='Optional exact origin of an access-controlled HTTPS proxy')
     parser.add_argument('--file',type=Path,help='Backup destination or restore source')
+    parser.add_argument('--mode',choices=['off','test','live'],help='payments: off (the default), test or live')
+    parser.add_argument('--provider',choices=['practice','stripe'],default='practice',
+                        help='payments in test mode: the practice desk or Stripe with a test key. Live always uses Stripe.')
     args=parser.parse_args()
     os.umask(0o077)
     db=args.state/host_store.DB
@@ -147,6 +157,12 @@ def run():
             result=host_store.copy_database(args.file,db)
         else:
             result=host_store.copy_database(db,args.file)
+    elif args.action=='payments':
+        if not db.is_file():
+            parser.error('Host state not found. Start the host once first.')
+        if args.mode is None:
+            parser.error('Specify --mode off, test or live')
+        result=set_payments(db,args.mode,args.provider)
     else:
         if not db.is_file():
             parser.error('Host state not found')

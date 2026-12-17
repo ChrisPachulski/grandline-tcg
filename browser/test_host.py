@@ -68,7 +68,7 @@ class Host(unittest.TestCase):
         self.profile(device,'enable',captain=dict(name=name,face='ST01-001'))
         return device
 
-    def test_restart_backup_and_settlement(self):
+    def test_restart_backup_and_settlement(self: 'Host') -> None:
         keys=[self.register('Reef'),self.register('Sun')]
         def find(i):
             return self.call('/room',dict(op='find',mode='extra_ranked',deck=['ST-01','ST-02'][i],
@@ -119,8 +119,9 @@ class Host(unittest.TestCase):
         for i in range(2):
             p=self.profile(keys[i])['profile']
             self.assertEqual(len(p['results']),1)
-            self.assertEqual(p['captain']['packs'],2)
             win=both[0]['view']['result']['winner']==i+1
+            # A completed match pays Berries, not a pack.
+            self.assertEqual((p['captain']['packs'],p['captain']['berries']),(1,150 if win else 100))
             self.assertEqual(p['captain']['xp'],150 if win else 100)
             self.assertEqual(p['rank'],int(win))
         self.cmd('resume')
@@ -131,7 +132,7 @@ class Host(unittest.TestCase):
         self.start()
         self.assertEqual(states()[0]['view'],before[0]['view'])
 
-    def test_link_merge_replay_and_revocation(self):
+    def test_link_merge_replay_and_revocation(self: 'Host') -> None:
         a=self.register('Reef')
         b=secrets.token_hex(32)
         code=self.profile(a,'pair')['code']
@@ -147,12 +148,12 @@ class Host(unittest.TestCase):
         self.assertTrue(saved['conflict'])
         self.assertEqual(len(saved['profile']['decks']),2)
         nonce=secrets.token_hex(16)
-        pull=self.profile(a,'pack',index=1,nonce=nonce)
+        pull=self.profile(a,'buy',item='pack:OP-01',free=True,nonce=nonce)
         self.halt()
         self.start()
-        self.assertEqual(self.profile(b,'pack',index=1,nonce=nonce)['pull'],pull['pull'])
-        self.reject('/profile',op='pack',device=a,index=1,nonce=secrets.token_hex(16))
-        self.assertEqual(sum(self.profile(a)['profile']['captain']['owned'].values()),5)
+        self.assertEqual(self.profile(b,'buy',item='pack:OP-01',free=True,nonce=nonce)['opened'],pull['opened'])
+        self.reject('/profile',op='buy',device=a,item='pack:OP-01',free=True,nonce=secrets.token_hex(16))
+        self.assertEqual(sum(self.profile(a)['profile']['captain']['owned'].values()),12)
         self.profile(a,'revoke')
         self.reject('/profile',op='read',device=b)
         self.profile(a,'delete',confirm=linked['owner'])
@@ -231,7 +232,7 @@ class Host(unittest.TestCase):
         self.start()
         self.assertEqual(request('poll')['view'],initial['view'])
 
-    def test_mcp_summary_and_repeated_grants(self):
+    def test_mcp_summary_and_repeated_grants(self: 'Host') -> None:
         a,b=self.register('Ace'),self.register('Rival')
         def find(device,deck):
             return self.call('/room',dict(op='find',profileDevice=device,deck=deck,mode='extra_ranked'))
@@ -239,10 +240,11 @@ class Host(unittest.TestCase):
         find(b,'ST-02')
         self.call('/room',dict(op='leave',profileDevice=a,code=seat['code'],key=seat['key']))
         change=dict(nonce=secrets.token_hex(16),claim='First voyage')
-        self.assertEqual(self.profile(a,'claim',**change)['profile']['captain']['packs'],3)
-        self.assertEqual(self.profile(a,'claim',**change)['profile']['captain']['packs'],3)
+        # The conceding captain's match paid 100 Berries; the bounty pays 100 more, once, however often it is delivered.
+        for _ in range(2):
+            self.assertEqual(self.profile(a,'claim',**change)['profile']['captain']['berries'],200)
         self.reject('/profile',op='claim',device=a,nonce=secrets.token_hex(16),claim='First voyage')
-        self.reject('/profile',op='pack',device=a,nonce=change['nonce'],index=1)
+        self.reject('/profile',op='buy',device=a,nonce=change['nonce'],item='pack:OP-01')
         port=self.url.rsplit(':',1)[-1]
         message=json.dumps(dict(jsonrpc='2.0',id=1,method='tools/call',
                                 params=dict(name='server_status',arguments={})))+'\n'

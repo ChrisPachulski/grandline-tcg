@@ -105,7 +105,8 @@ declare namespace Wire {
   // (4, or null for a card whose own text allows any number).
   interface ListedCard extends Omit<CardRecord, "abilities"> { banned: boolean; copy_limit: number | null }
   interface CardList { cards: ListedCard[] }
-  interface DeckProblem { code: OpenString; message: string; cards: CardNumber[] }
+  // missing: added by a private host to its 'unowned' problem, copies still to collect per card.
+  interface DeckProblem { code: OpenString; message: string; cards: CardNumber[]; missing?: Record<CardNumber, number> }
   interface DeckCheck {
     legal: boolean; leader: CardNumber | null; size: number; needs: number; don: number; problems: DeckProblem[];
   }
@@ -418,7 +419,24 @@ declare namespace Wire {
     unfinished?: { file: string; reason: string } | null;
     storageIssue?: string;
     permanent?: string;
+    shop: Shop;                       // what the store sells, worked out from the catalog (formats.shop)
+    store: StoreRules;                // browser/web/store.json
+    collect?: Record<string, string>; // a private host's collectible sets: set -> the day it opens to everyone
   }
+  interface Shop { packs: string[]; starters: string[]; promo: CardNumber[]; names: Record<string, string> }
+  interface StoreRules {
+    currency: string; match: { completed: number; win: number }; bounty: Record<"once" | "day" | "week" | "month", number>;
+    pack: { price: number; counts: number[]; size: number; slots: { count: number; odds: Record<string, number> }[]; lower: Record<string, string>;
+      missingFirst: string[]; sells: Record<string, number> };
+    promo: { price: number; size: number }; starter: { price: number }; convert: Record<string, number>; complete: number;
+    collectDays: number; styles: { price: number; free: number; sleeve: string[]; mat: string[] }; open: string[];
+    [field: string]: unknown;
+  }
+  // The pack a captain opened last: picks in slot order, fresh when the captain had no copy, berries for a duplicate.
+  // Several packs bought at once are listed in packs, in the order they were drawn; one pack keeps the fields at the top.
+  interface OpenedPack { picks: CardNumber[]; fresh?: boolean[]; berries?: number[] }
+  interface Opened { id?: string; kind?: "pack" | "starter"; set?: string; name: string; picks?: CardNumber[]; fresh?: boolean[]; berries?: number[];
+    packs?: OpenedPack[] }
 
   // POST /profile on a private host or the Mac app (host_profiles.Profiles.request). Shapes as stored.
   interface ProfileResult {
@@ -433,7 +451,7 @@ declare namespace Wire {
     revision: number; appearance: number;
     captain: { name: string; face: CardNumber; sky: number; mat: number; sleeve: number; owned: Record<CardNumber, number>;
       xp: number; packs: number; started: true; awards: Record<string, number>; claimed: Record<string, true>;
-      last?: { name: string; picks: CardNumber[] } };
+      last?: Opened; berries?: number; paid?: Record<string, number>; bought?: Record<string, true>; styles?: string[] };
     decks: Record<string, { id: string; name: string; deck: DeckSpec; legal: boolean; version: number }>;
     rank: number; draftRank?: number; swap?: string; results: ProfileResult[];
     drafts?: Record<string, { edition: string; seed: number; picks: number[]; chosen: CardNumber[]; leader: CardNumber | null;
@@ -453,6 +471,7 @@ declare namespace Wire {
 // Each file also binds its object to a global const, whose type the window property takes.
 interface Window {
   crew: typeof crew;
+  shop: typeof shop;
   hub: typeof hub;
   motion: typeof motion;
   audioDeck: typeof audioDeck;

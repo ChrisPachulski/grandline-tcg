@@ -62,13 +62,21 @@ const voyage=(()=>{
     const ready=goals(played()).filter(([id,,,n,max])=>n>=max&&!crew.claimed(id)).length;
     return ready?'<small class="duePack">'+ready+' ready</small>':'';
   }
+  // A captain on the Mac is paid in Berries; a browser-only captain still gets a free pack.
+  const prize=id=>{
+    if(!harbor.profile)return '1 pack';
+    const rules=catalogRules();
+    const kind=id.split('-')[0];
+    return (rules?rules.bounty[['day','week','month'].includes(kind)?kind:'once']:0).toLocaleString()+' Berries';
+  };
+  const catalogRules=()=>shop.rules();
   function board(games){
     return '<section class="bountyBoard">'+goals(games).map(([id,title,text,n,max,swap])=>{
       const complete=n>=max, claimed=crew.claimed(id);
-      const action=claimed?'<small>Claimed</small>':complete?'<button class="gold" data-claim="'+id+'">Claim pack</button>':
+      const action=claimed?'<small>Claimed</small>':complete?'<button class="gold" data-claim="'+id+'">Claim '+(harbor.profile?prize(id):'pack')+'</button>':
         swap?'<button data-swap-bounty="'+id+'">Swap</button>':'';
       return '<article class="'+(complete?'complete':'')+'"><div><small>'+title+'</small><b>'+Math.min(n,max)+' / '+max+'</b></div>'+
-        '<strong>'+text+'</strong><progress value="'+Math.min(n,max)+'" max="'+max+'"></progress><div><span>'+icon('stack')+' 1 pack</span>'+action+'</div></article>';
+        '<strong>'+text+'</strong><progress value="'+Math.min(n,max)+'" max="'+max+'"></progress><div><span>'+icon(harbor.profile?'chest':'stack')+' '+prize(id)+'</span>'+action+'</div></article>';
     }).join('')+'</section>';
   }
   function rivals(games){
@@ -84,10 +92,10 @@ const voyage=(()=>{
       ['New waters','Play three formats',new Set(games.map(r=>r.mode)).size,3],
       ['Draft crew','Finish a draft match',games.filter(r=>r.kind==='draft').length,1],['Captain','Play five Leaders',new Set(games.map(r=>r.you)).size,5]]);
     $('#pageBody').innerHTML='<div class="pageTitle"><h1>Voyage</h1>'+crew.packLink()+'<a href="#play" class="setSail">Set sail</a></div>'+
-      board(games)+'<p class="subtle bountyNote">Local resets at midnight, Monday and the first of each month. Lessons and concessions don’t count toward these packs.</p>'+
+      board(games)+'<p class="subtle bountyNote">Local resets at midnight, Monday and the first of each month. Lessons and concessions don’t count toward these rewards.</p>'+
       '<div class="rankPair">'+progress('deck')+progress('draft')+'</div>'+
-      rivals(games)+'<h2>Captain’s log</h2><p class="subtle">Complete each bounty to claim a pack.</p><div class="milestones">'+achievements.map(([title,desc,n,max])=>
-        '<article>'+icon(n>=max?'check':'sail')+'<div><strong>'+title+'</strong><p>'+desc+'</p></div><b>'+Math.min(max,n)+' / '+max+'</b>'+(n>=max?(crew.claimed(title)?'<small>Claimed</small>':'<button class="gold" data-claim="'+title+'">Claim pack</button>'):'')+'</article>').join('')+
+      rivals(games)+'<h2>Captain’s log</h2><p class="subtle">Complete each bounty to claim '+(harbor.profile?prize('once'):'a pack')+'.</p><div class="milestones">'+achievements.map(([title,desc,n,max])=>
+        '<article>'+icon(n>=max?'check':'sail')+'<div><strong>'+title+'</strong><p>'+desc+'</p></div><b>'+Math.min(max,n)+' / '+max+'</b>'+(n>=max?(crew.claimed(title)?'<small>Claimed</small>':'<button class="gold" data-claim="'+title+'">Claim '+(harbor.profile?prize(title):'pack')+'</button>'):'')+'</article>').join('')+
       '</div><p class="subtle">Local ranks track ranked and draft games. Six wins advance a tier. A loss costs one step, down to your current tier’s floor.</p>';
   }
   document.addEventListener('click',async e=>{

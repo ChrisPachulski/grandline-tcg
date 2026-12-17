@@ -2,10 +2,13 @@
 from contextlib import ExitStack
 import argparse
 import hashlib
+import html
 import itertools
 import json
 import random
+import re
 import secrets
+import urllib.parse
 import subprocess
 import tempfile
 import threading
@@ -51,7 +54,11 @@ class Table:
         for n, card in self.library.items():
             card.update(standard=n not in formats.ROTATED, banned=n in formats.BANNED)
         self.held = {n:c for n,c in operations.collection_only().items() if n not in self.library}
-        payload=dict(cards=self.library,held=self.held,starters=self.starters,formats=formats.library(self))
+        # A private host sets this: (captain or None, deck) -> an 'unowned' problem or None. Without one every card is open.
+        self.ownership: Callable[[str | None, Any], dict[str, Any] | None] | None = None
+        self.shop = formats.shop(self.library, formats.RULES)
+        payload=dict(cards=self.library,held=self.held,starters=self.starters,formats=formats.library(self),
+                     shop=self.shop,store=formats.STORE)
         self.catalog=json.dumps(payload).encode()
         self.guest_catalog=json.dumps(dict(payload,guest=True)).encode()
 
@@ -144,7 +151,16 @@ class Table:
                 return dict(leader=lead, cards=rows)
         raise ValueError('Choose a starter or a deck of up to 50 known cards.')
 
-    def start(self: 'Table', data: dict[str, Any]) -> None:
+    def owned_verdict(self: 'Table', spec: Any, mode: str, owner: str | None) -> dict[str, Any]:
+        """The format verdict, plus the cards a captain must still collect on a private host. Draft and lessons are exempt."""
+        result = formats.verdict(self, spec, mode)
+        problem = self.ownership(owner, spec) if self.ownership and mode not in ('draft', 'guided') else None
+        if problem:
+            result = dict(result, legal=False, problems=[*result['problems'], problem])
+        return result
+
+    def start(self: 'Table', data: dict[str, Any], replay: bool = False) -> None:
+        """A new solo match. A replayed save was checked when it began, so only a new match is checked for ownership."""
         mode = data.get('mode','bot')
         if mode not in formats.MODES:
             raise ValueError('Unknown format.')
@@ -163,8 +179,10 @@ class Table:
         if mode=='draft':
             deck,opponent=formats.draft(self,data.get('draft'),launch=True)
         else:
-            for candidate in (deck,opponent):
-                check=formats.verdict(self,candidate,mode)
+            # The computer's deck is never held to what the captain owns.
+            for seat,candidate in enumerate((deck,opponent)):
+                check=(self.owned_verdict(candidate,mode,data.get('_captain')) if seat==0 and not replay
+                       else formats.verdict(self,candidate,mode))
                 if not check['legal']:
                     raise ValueError(' '.join(p['message'] for p in check['problems']))
         numbers = set()
@@ -203,7 +221,7 @@ class Table:
         recorded=saved.get('ai_turns',{})
         if not isinstance(recorded,dict) or not all(isinstance(turn,list) for turn in recorded.values()):
             raise ValueError('Invalid AI history')
-        self.start(saved['settings'])
+        self.start(saved['settings'],replay=True)
         self.token=saved['token']
         state=self.step(dict(op='state'))
         # Replay each recorded computer decision in the step it was taken, then the player's next move.
@@ -261,7 +279,7 @@ class Table:
         """One table command. `advance` makes one computer decision, or replays `recorded` from a save."""
         op = data.get('op')
         if op == 'check':
-            return formats.verdict(self,self.deck_spec(data.get('deck')),data.get('mode','extra'))
+            return self.owned_verdict(self.deck_spec(data.get('deck')),data.get('mode','extra'),data.get('_captain'))
         if op=='draft':
             return formats.draft(self,data.get('draft'))
         if op not in ('state', 'new', 'move', 'advance'):
@@ -377,6 +395,44 @@ class Handler(BaseHTTPRequestHandler):
     def linked(self: 'Handler', data: dict, result: dict) -> None:
         """Called with the table lock held after a successful profile request. The Mac window adds to it."""
 
+    def in_window(self: 'Handler') -> bool:
+        """The request comes from the Mac app's own window. Only the Mac window's handler says so."""
+        return False
+
+    def address(self: 'Handler') -> str:
+        """The origin this page was loaded from, which a payment provider sends the player back to. trusted() checked it."""
+        if getattr(self.server,'authorities',None) is None and getattr(self.server,'origin',None):
+            return self.server.origin
+        return 'http://'+(self.headers.get('Host') or '')
+
+    def payment_page(self: 'Handler', post: bool) -> bool:
+        """The practice checkout and the page a provider returns to, served by the host. False when the path is neither."""
+        host=self.server.table.host
+        parts=self.path.split('?')[0].split('/')
+        if not host or len(parts)!=3 or parts[1] not in ('practice','payment') or not re.fullmatch('[a-z0-9_]{1,64}',parts[2]):
+            return False
+        if post and (parts[1]!='practice' or self.headers.get('Content-Type')!='application/x-www-form-urlencoded'):
+            self.send_error(403)
+            return True
+        try:
+            size=int(self.headers.get('Content-Length','0'))
+            action=urllib.parse.parse_qs(self.rfile.read(size).decode()).get('action',[''])[0] if post and 0<size<=200 else None
+            with self.server.table.lock:
+                page=host.practice(parts[2],action) if parts[1]=='practice' else host.returned(parts[2])
+        except LookupError:
+            self.send_error(404)
+            return True
+        except ValueError as error:
+            page='<!doctype html><meta charset="utf-8"><p>'+html.escape(str(error))+'</p><p><a href="/#orders">Back to Grandline</a></p>'
+        if post:
+            self.send_response(303)
+            self.send_header('Location',self.path)
+            self.send_header('Content-Length','0')
+            self.end_headers()
+            return True
+        self.send(page.encode(),'text/html; charset=utf-8')
+        return True
+
     def do_GET(self):
         if not self.trusted():
             return self.send_error(403)
@@ -397,10 +453,12 @@ class Handler(BaseHTTPRequestHandler):
                  '/table.js': ('table.js', 'text/javascript'), '/chart.svg': ('chart.svg', 'image/svg+xml')}
         for name in ('motion.js', 'library.js', 'menus.js', 'interface.css', 'crew.js', 'transfer.js', 'sound.js', 'lobby.js', 'crew.css'):
             files['/' + name] = (name, 'text/css' if name.endswith('.css') else 'text/javascript')
-        for file in ('harbor.js','play.js','play.css','voyage.js','draft.js','ops.js'):
+        for file in ('harbor.js','play.js','play.css','voyage.js','draft.js','ops.js','store.js'):
             files['/'+file]=(file,'text/javascript' if file.endswith('.js') else 'text/css')
         if self.path == '/health':
             return self.send(json.dumps(operations.health(self.server.table,ART)).encode())
+        if self.payment_page(post=False):
+            return None
         if self.path == '/catalog':
             self.send(self.server.table.guest_catalog if self.guest else self.server.table.catalog)
         elif self.path in files:
@@ -418,6 +476,13 @@ class Handler(BaseHTTPRequestHandler):
         host=self.server.table.host
         if host and host.failed:
             return self.send(b'{"error":"Storage unavailable. Restart the private host."}',status=503)
+        if self.path.startswith('/practice/'):
+            # The page is sent with no-referrer, so a browser posts its form with Origin null. The checkout's own random
+            # reference in the path is what lets a press through, and only on this host's own names.
+            if not self.trusted():
+                return self.send_error(403)
+            if self.payment_page(post=True):
+                return None
         if (self.path not in (('/table','/room','/profile') if host else ('/table','/room')) or self.headers.get('Content-Type') != 'application/json'
                 or not self.trusted(post=True)):
             return self.send_error(403)
@@ -428,7 +493,14 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(size))
             if not isinstance(data, dict):
                 raise ValueError('Expected a table command.')
-            personal=host and self.path=='/table' and data.get('profileDevice') and data.get('op')!='check'
+            # Underscored fields are the server's own (the captain a host identified); a client never supplies them.
+            data = {k: v for k, v in data.items() if not k.startswith('_')}
+            if self.path=='/profile':
+                data['_origin']=self.address()
+                if self.in_window():
+                    data['_window']=True
+            # A linked captain's deck check goes to the host too, which knows what that captain owns.
+            personal=host and self.path=='/table' and data.get('profileDevice')
             if self.guest and self.path=='/table' and data.get('op')!='check' and not personal:
                 return self.send(b'{"error":"Solo play is available in the host app."}',status=403)
             if personal or self.path in ('/room','/profile'):
@@ -445,6 +517,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(b'{"error":"Local storage or engine unavailable. Please retry."}',status=503)
         except (ValueError, RuntimeError) as error:
             return self.send(json.dumps({'error': str(error)}).encode(), status=400)
+        if host and self.path=='/profile' and isinstance(result,dict) and result.get('checkout'):
+            # A new cash order goes to its payment desk after the lock is released, so a slow provider holds up no table.
+            result=host.checkout(result)
         self.send(json.dumps(result).encode())
 
 

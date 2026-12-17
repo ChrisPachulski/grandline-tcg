@@ -35,6 +35,7 @@
       "../../browser/host.py": "browser/host.py",
       "../../browser/host_profiles.py": "browser/host_profiles.py",
       "../../browser/host_store.py": "browser/host_store.py",
+      "../../browser/payments.py": "browser/payments.py",
       "../../browser/host_rehearsal.py": "browser/host_rehearsal.py",
       "../../browser/gui.py": "browser/gui.py",
       "../../browser/desktop.py": "browser/desktop.py",

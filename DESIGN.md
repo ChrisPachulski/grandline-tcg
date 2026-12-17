@@ -181,7 +181,7 @@ Header 74px (58px at 800px and narrower); menu bar (`.mast`) 76px; page body min
 11px 17px; panels 12 to 46px inside, 20 to 22px apart. Setup screens are three rows (bar, stage, footer) that fit the
 window without scrolling: format list, matchup and deck list side by side above 900px, the deck list as an overlay
 below that. Breakpoints stay where the files put them: width steps from 1210 down to 410, short-landscape steps
-from 775 down to 340 high.
+from 775 down to 340 high. Below 1280px the menu bar's brand shows only its helm, so every menu label keeps one line.
 
 ## Buttons
 
@@ -213,6 +213,63 @@ cards share one row. Copy list, Paste list and Delete sit with Duplicate in the 
 narrow portrait screens. Pasting and a refused copy open a sheet over the whole builder, like card details: the
 text box in monospace, problems listed by line in the warning amber, and **Use this list** as the sheet's one gold
 button.
+
+## Store, pack opening and binder
+
+The Store is an ordinary page: the title with the purse at its right (the balance in Georgia gold on a panel), one line
+saying how Berries are earned, then the tabs Packs, Starter decks and Table drawn like the captain tabs.
+
+Packs open on a shop window, one panel holding one set large: its wrapper, its three rarest cards whole (a hover or tap
+reads them up close), the code with the gold Collect until line where it applies, the set's name in Georgia, a mint
+progress bar up to 320px wide and the buying controls. The controls are Open free pack on a line of its own when the
+captain has one, then Buy 1, Buy 5 and Buy 10 together on one line at the same price each with the total on the button.
+Up to 1100px wide the three cards go under the name and controls; on a phone the controls span the whole window. The window's one main action is the page's one gold
+button: the free pack if there is one, else Buy 1 while it is affordable; nothing else in the Store is gold. A button
+the balance cannot pay is disabled, and one line under the controls says how many Berries short of one pack the captain
+is and what a finished match pays. "What's in a pack" folds along the window's foot; opened, it is two small tables
+with the rarities written out. At 1280x800 the whole window and the top of the shelf show; on a phone the controls
+show on the first screen. The window opens on the newest set, a set still being collected first.
+
+Under it the shelf lists every set as one button: the wrapper, the name (two lines at most) and the count collected.
+Pressing it puts that set in the window, marks it with the selected fill and a gold edge, keeps the focus and scrolls
+the window into view when it is off screen. A wrapper is a brass foil with crimped ends around a square window of
+illustration and the code on a dark band. The illustration is cropped from a card with no rules text where the set has
+one, so no cost, power, name or text ever shows; otherwise a tighter crop keeps to the art.
+
+Starter decks are products: the Leader large with three of the deck's rarest cards fanned behind it, the code, name,
+colors and "You have N of 51", and the buy buttons. Pressing a deck opens a sheet with every card face and its count,
+and the same buttons. Decks already owned come after the ones for sale, darker and with muted names. Table draws
+sleeves at card proportions in a gold edge and playmats wide at 16:9; pressing one opens a sheet with it larger and its
+Buy or Wear.
+
+The Store link in the menu bar and the main menu carries the balance on a small gold tag with dark digits and no
+shadow; from 1440px down and on narrow phones it sits on the chest icon's corner, so the labels keep one line. Berries
+always show with thousands separators.
+
+Pack opening fills the window under the menu bar and never scrolls: one row with the pack name and set name, the count,
+Show all and Done at one size (gold on Show all while a card is face down, then on Done), then the cards, six by two in landscape and three by four in portrait, sized to the height left.
+Several packs bought at once open one at a time: the count reads "Pack 2 of 5", Done becomes Next pack (Summary on the
+last) with All packs beside it, and gold moves from Show all to Next pack. The summary lists every card of the purchase
+with its tag in a grid that scrolls inside the window, under one line of new cards and Berries from extra copies, and
+the gold Done. A reload comes back to the same pack.
+Cards lie face down in the captain's sleeve and turn in 360ms; with reduced motion or motion off they are all face up.
+New (mint) and +N Berries (gold) sit on dark tags under each card, never on its face.
+
+The binder opens on a grid of set tiles: a cropped picture from the set, the code in Georgia over the set's name, the
+gold Collect until line where it applies, a mint bar and the set reward ("Reward: 1,190 Berries"). A set page has All sets, the code, the progress, the reward (its
+claim is the page's one gold button) and a link to the set's packs. Cards not owned are greyed and darkened; the
+favorite star and the copy count sit in the label under the face. In the deck builder a collected card shows how many
+are owned under its number, amber when the list needs more, and the check line opens with a gold link to the Store.
+
+With payments on, a price in money is a second plain button with the chest icon beside the Berries one, never gold;
+it sits beside Buy on a starter deck, in its sheet and under a sleeve or playmat. Test mode adds one dashed gold line, "Test payments", under the
+Berries line, and an Orders tab lists each purchase as a panel with its date, name, price, a note and its state: mint
+when delivered, gold while waiting, amber when held. The practice payment page and the page a provider returns to are
+plain host pages in the same ink, Georgia and gold.
+
+Sleeves and playmats are CSS gradients only, like the first three: Kraken (teal scales), Lantern (an amber glow) and
+Mapmaker (a fine chart grid); Tide pool (two soft teal pools), Brass (faint brass rings and compass sectors) and
+Starboard (a star field on night blue).
 
 ## Card states
 

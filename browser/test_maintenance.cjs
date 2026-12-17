@@ -94,13 +94,14 @@ async function run(){
       awards:{x:150,y:100},sky:0,mat:0,sleeve:0,started:true})});
     const phone=await page(first);
     await phone.goto(phoneUrl+'/');await phone.waitForSelector('.destinations');
-    await phone.goto(phoneUrl+'/#packs');await phone.waitForSelector('[data-pack="1"]');
-    await phone.click('[data-pack="1"]');await phone.waitForSelector('#keepPack');await phone.click('#keepPack');
+    await phone.goto(phoneUrl+'/#store');await phone.waitForSelector('.shopWindow [data-free]');
+    await phone.click('.shopWindow [data-free]');await phone.click('dialog#question[open] [value=yes]');await phone.waitForSelector('.pullGrid');
     const shown=p=>p.evaluate(()=>({name:harbor.profile.captain.name,xp:harbor.profile.captain.xp,last:harbor.profile.captain.last}));
     const before=await shown(phone);
     assert.equal(before.name,'Marlin');
     assert.equal(before.xp,250);
-    assert.equal(before.last.name,'Deep sea');
+    assert.equal(before.last.kind,'pack');
+    assert.equal(before.last.picks.length,12);
     assert.equal((await captains(window)).find(c=>c.name==='Marlin').devices,1);
 
     // The window hands out a code for that captain.

@@ -30,6 +30,8 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0  # the migration tests build old commits
 
       - name: Show tool versions
         run: |

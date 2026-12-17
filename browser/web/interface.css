@@ -154,6 +154,10 @@ progress{accent-color:var(--mint);height:8px;flex:1;min-width:0}
 .row .qty{min-width:91px}
 #validation{font-size:13px;color:#ffd291;max-height:12vh;overflow:auto;overflow-wrap:anywhere}
 #validation.valid{color:var(--mint)}
+#validation a{color:var(--gold);white-space:nowrap}
+.owns{font-size:11px;color:var(--muted);text-align:center;margin:-3px 0 6px}
+.row .owns,#captain .owns{font-style:normal;font-size:inherit}
+.owns.lacking{color:#ffd291}
 .save{gap:8px;padding-bottom:3px}
 .save button{flex:1}
 #print{position:absolute;z-index:5;inset:0;background:#041320f5;display:flex;justify-content:center;align-items:center;gap:4vw;padding:5%}

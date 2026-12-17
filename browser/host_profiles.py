@@ -1,19 +1,27 @@
 """Opt-in private captain profiles. No external identity service or directory."""
 import hashlib
+import importlib
 import json
 import re
 import secrets
 import time
+from collections import Counter
 from collections.abc import Callable
+from datetime import date, timedelta
 from typing import Any, Literal, cast, overload
 
 if __package__:
     from . import formats, friends
 else:
     import formats, friends
+try:
+    payments: Any = importlib.import_module(f'{__package__}.payments' if __package__ else 'payments')
+except ImportError:  # a packaged app that does not list payments.py sells for Berries only
+    payments=None
 
 PACKS=(('Sunrise','Red','Yellow'),('Deep sea','Blue','Purple'),('Wild tide','Green','Black'))
 DAY=re.compile('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+STORE=formats.STORE
 
 
 def device_hash(value):
@@ -40,6 +48,27 @@ def text(value: Any, limit: int) -> bool:
     return isinstance(value,str) and 0<len(value)<=limit
 
 
+def opens(day: str) -> date:
+    """The day a collectible set opens to everyone: one collecting period after this host first had it."""
+    return date.fromisoformat(day)+timedelta(days=STORE['collectDays'])
+
+
+def bounty(key: str) -> int:
+    """Berries for a claimed bounty, by its kind: daily, weekly, monthly or once."""
+    kind=key.split('-',1)[0]
+    return STORE['bounty'][kind if kind in ('day','week','month') else 'once']
+
+
+def roll(rng: secrets.SystemRandom, odds: dict[str, float]) -> str:
+    """One rarity drawn by the slot's odds."""
+    point=rng.random()*sum(odds.values())
+    for rarity,weight in odds.items():
+        point-=weight
+        if point<0:
+            return rarity
+    return rarity
+
+
 def moved(label: str, check: Callable[..., Any], value: Any) -> Any:
     """Check one part of an imported library, naming that part when it fails so the player knows what stays local."""
     try:
@@ -62,7 +91,222 @@ class Profiles:
               REFERENCES captains(id) ON DELETE CASCADE);
           CREATE TABLE IF NOT EXISTS receipts (captain TEXT REFERENCES captains(id) ON DELETE CASCADE,
               nonce TEXT, outcome TEXT NOT NULL, PRIMARY KEY(captain,nonce));
+          CREATE TABLE IF NOT EXISTS releases (name TEXT PRIMARY KEY, day TEXT NOT NULL);
+          CREATE TABLE IF NOT EXISTS ledger (id INTEGER PRIMARY KEY, captain TEXT NOT NULL, source TEXT NOT NULL UNIQUE,
+              amount INTEGER NOT NULL, at REAL NOT NULL);
+          CREATE INDEX IF NOT EXISTS ledger_captain ON ledger(captain);
+          CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
+          CREATE TABLE IF NOT EXISTS orders (id TEXT PRIMARY KEY, captain TEXT, nonce TEXT NOT NULL, item TEXT NOT NULL,
+              name TEXT NOT NULL, amount INTEGER NOT NULL, currency TEXT NOT NULL, mode TEXT NOT NULL, provider TEXT NOT NULL,
+              origin TEXT NOT NULL, reference TEXT, payment TEXT, url TEXT, state TEXT NOT NULL, note TEXT NOT NULL DEFAULT '',
+              given TEXT, created REAL NOT NULL, updated REAL NOT NULL, mac_window INTEGER NOT NULL DEFAULT 0);
+          CREATE UNIQUE INDEX IF NOT EXISTS order_nonce ON orders(captain,nonce);
+          CREATE TABLE IF NOT EXISTS payment_events (id TEXT PRIMARY KEY, at REAL NOT NULL);
         """)
+        # Orders saved by the first payments build have no mac_window column.
+        if 'mac_window' not in [r[1] for r in self.db.execute('PRAGMA table_info(orders)')]:
+            self.db.execute('ALTER TABLE orders ADD COLUMN mac_window INTEGER NOT NULL DEFAULT 0')
+        if payments:
+            payments.setup(self.db)
+
+    def balance(self: 'Profiles', owner: str) -> int:
+        """A captain's Berries: the sum of its ledger rows."""
+        return self.db.execute('SELECT COALESCE(SUM(amount),0) FROM ledger WHERE captain=?',(owner,)).fetchone()[0]
+
+    def credit(self: 'Profiles', owner: str, source: str, amount: int) -> int:
+        """One ledger row, in the caller's transaction. A source already in the ledger adds nothing; a spend never goes below 0."""
+        if not amount:
+            return 0
+        if amount<0 and self.balance(owner)+amount<0:
+            raise ValueError('Not enough Berries.')
+        return amount if self.db.execute('INSERT OR IGNORE INTO ledger(captain,source,amount,at) VALUES(?,?,?,?)',
+                                         (owner,source,amount,time.time())).rowcount else 0
+
+    def carry(self: 'Profiles') -> None:
+        """Move a Berries counter kept in a captain record (an early store build) into the ledger, once."""
+        for owner,body in self.db.execute('SELECT id,data FROM captains').fetchall():
+            record=json.loads(body)
+            c=record['captain']
+            if 'berries' in c or 'paid' in c:
+                # What each match paid keeps its own row, so results still show it; the rest is the counter's difference.
+                paid={k:v for k,v in c.pop('paid',{}).items() if isinstance(k,str) and whole(v,0,10**6)}
+                for token,amount in paid.items():
+                    self.credit(owner,f'match:{token}:{owner}',amount)
+                self.credit(owner,f'carried:{owner}',c.pop('berries',0)-sum(paid.values()))
+                self.db.execute('UPDATE captains SET data=? WHERE id=?',(json.dumps(record),owner))
+
+    def setting(self: 'Profiles') -> dict[str, str]:
+        """The payment setting made on the host: off, test or live, and the desk test mode uses. Off without payments.py."""
+        values=dict(self.db.execute("SELECT name,value FROM settings WHERE name IN ('payments','provider')").fetchall())
+        mode=values.get('payments','off') if payments else 'off'
+        mode=mode if mode in ('off','test','live') else 'off'
+        provider='stripe' if mode=='live' else values.get('provider','practice')
+        return dict(mode=mode,provider=provider if provider in ('practice','stripe') else 'practice')
+
+    def needs(self: 'Profiles', key: str) -> Counter | None:
+        """Every card of a starter deck the store sells, or None."""
+        deck=next((d for d in formats.RULES['decks'] if d['id']==key and key in self.host.table.shop['starters']),None)
+        if not deck:
+            return None
+        need=Counter({deck['leader']:1})
+        for n,q in deck['cards']:
+            need[n]+=q
+        return need
+
+    def owns(self: 'Profiles', c: dict[str, Any], item: str) -> bool:
+        """A starter deck bought or held whole, or a sleeve or playmat bought."""
+        kind,_,key=item.partition(':')
+        if kind=='starter':
+            need=self.needs(key) or Counter()
+            return key in c.get('bought',{}) or all(c['owned'].get(n,0)>=q for n,q in need.items())
+        return item in c.get('styles',[])
+
+    def already(self: 'Profiles', c: dict[str, Any], item: str) -> bool:
+        """A cash item this captain owns already, so paying for it again would give nothing. A bundle never is."""
+        return not item.startswith('bundle:') and self.owns(c,item)
+
+    def order(self: 'Profiles', owner: str, data: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
+        """A cash order, saved before any provider is called. A second click on the same item answers with the open order."""
+        setting=self.setting()
+        if setting['mode']=='off':
+            raise ValueError('Payments are off on this host.')
+        starters={d['id']:d['name'] for d in formats.RULES['decks'] if d['id'] in self.host.table.shop['starters']}
+        goods=payments.product(STORE,starters,body.get('item'))
+        if not goods['item'].startswith('bundle:') and self.owns(data['captain'],goods['item']):
+            raise ValueError('You already own this.')
+        # Only an open order on the desk and mode set now is answered again; one left on another desk never blocks a new one.
+        found=self.db.execute("SELECT id FROM orders WHERE captain=? AND item=? AND mode=? AND provider=? AND state IN ('created','waiting')",
+                              (owner,goods['item'],setting['mode'],setting['provider'])).fetchone()
+        if found:
+            return dict(checkout=found[0])
+        origin=body.get('_origin')
+        if not isinstance(origin,str) or not re.fullmatch(r'https?://[^/\s]+',origin):
+            raise ValueError('Open the store from Grandline to buy.')
+        key=secrets.token_hex(12)
+        now=time.time()
+        self.db.execute('INSERT INTO orders(id,captain,nonce,item,name,amount,currency,mode,provider,origin,state,created,updated,'
+                        'mac_window) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',(key,owner,body['nonce'],goods['item'],goods['name'],
+                        goods['amount'],goods['currency'],setting['mode'],setting['provider'],origin,'created',now,now,
+                        1 if body.get('_window') is True else 0))
+        return dict(checkout=key)
+
+    def orders(self: 'Profiles', owner: str) -> list[dict[str, Any]]:
+        """A captain's orders, newest first, as the order history shows them. A payment page only while it can be paid."""
+        rows=self.db.execute('SELECT id,item,name,amount,currency,mode,state,url,note,created,updated FROM orders'
+                             ' WHERE captain=? ORDER BY created DESC LIMIT 100',(owner,)).fetchall()
+        return [dict(id=r[0],item=r[1],name=r[2],amount=r[3],currency=r[4],mode=r[5],state=r[6],
+                     url=r[7] if r[6]=='waiting' else None,note=r[8],created=r[9],updated=r[10]) for r in rows]
+
+    def deliver(self: 'Profiles', key: str) -> str:
+        """Give a paid order's goods once, in the caller's transaction, and record exactly what was given."""
+        row=self.db.execute('SELECT captain,item,state FROM orders WHERE id=?',(key,)).fetchone()
+        if not row or row[2] not in ('created','waiting'):
+            return row[2] if row else 'missing'
+        owner,item,_=row
+        if not owner or not self.db.execute('SELECT 1 FROM captains WHERE id=?',(owner,)).fetchone():
+            self.mark(key,'unclaimed','Paid after its captain was deleted. Refund it from the provider.')
+            return 'unclaimed'
+        data=self.read(owner)
+        c=data['captain']
+        if self.already(c,item):
+            self.mark(key,'review','Paid for something this captain already had. Nothing was given: refund it from the provider.')
+            return 'review'
+        kind,_,name=item.partition(':')
+        given: dict[str, Any] = dict(cards=[],styles=[],berries=0,bought=False)
+        if kind=='starter':
+            numbers=[n for n,q in (self.needs(name) or Counter()).items() for _ in range(q)]
+            _,paid=self.grant(c,numbers)
+            given.update(cards=[n for n,p in zip(numbers,paid) if not p],berries=sum(paid),bought=name not in c.get('bought',{}))
+            c.setdefault('bought',{})[name]=True
+        elif kind in ('sleeve','mat'):
+            if item not in c.get('styles',[]):
+                c.setdefault('styles',[]).append(item)
+                given['styles']=[item]
+        elif kind=='bundle':
+            given['berries']=payments.product(STORE,{},item)['berries']
+        self.credit(owner,f'order:{key}',given['berries'])
+        self.save(owner,data)
+        self.db.execute("UPDATE orders SET state='delivered',given=?,updated=? WHERE id=?",(json.dumps(given),time.time(),key))
+        return 'delivered'
+
+    def reverse(self: 'Profiles', key: str, why: str) -> None:
+        """Take back only what one order gave: its copies, its sleeve or playmat, and its Berries as far as the balance holds."""
+        row=self.db.execute('SELECT captain,item,given FROM orders WHERE id=?',(key,)).fetchone()
+        if not row:
+            return
+        if not row[2]:
+            self.mark(key,'refunded',why+' Nothing had been given.')
+            return
+        owner,item,given=row[0],row[1],json.loads(row[2])
+        note=why
+        if owner and self.db.execute('SELECT 1 FROM captains WHERE id=?',(owner,)).fetchone():
+            data=self.read(owner)
+            c=data['captain']
+            for n,k in Counter(given['cards']).items():
+                left=c['owned'].get(n,0)-k
+                if left>0:
+                    c['owned'][n]=left
+                else:
+                    c['owned'].pop(n,None)
+            if given['bought']:
+                c.get('bought',{}).pop(item.partition(':')[2],None)
+            for style in given['styles']:
+                c['styles'].remove(style)
+                kind,_,index=style.partition(':')
+                if c.get(kind)==int(index):
+                    c[kind]=0
+                    data['appearance']=data['revision']+1
+            taken=self.credit(owner,f'reverse:{key}',-min(given['berries'],self.balance(owner)))
+            if -taken<given['berries']:
+                note+=f" {given['berries']+taken} of its {given['berries']} Berries were already spent."
+            self.save(owner,data)
+        self.mark(key,'refunded',note)
+
+    def mark(self: 'Profiles', key: str, state: str, note: str = '') -> None:
+        """An order's new state, with a note the order history shows."""
+        self.db.execute('UPDATE orders SET state=?,note=?,updated=? WHERE id=?',(state,note,time.time(),key))
+
+    def shown(self: 'Profiles', owner: str, data: dict[str, Any]) -> dict[str, Any]:
+        """The record as a page reads it: the balance, and what each match paid, read from the ledger."""
+        rows=self.db.execute("SELECT source,amount FROM ledger WHERE captain=? AND source LIKE 'match:%'",(owner,)).fetchall()
+        paid={source.split(':')[1]:amount for source,amount in rows}
+        return dict(data,captain=dict(data['captain'],berries=self.balance(owner),paid=paid))
+
+    def mark_releases(self: 'Profiles') -> None:
+        """Record the first day this host has each set outside the open list. Never moved by a rollback or restart."""
+        today=date.today().isoformat()
+        for name in sorted({c['set'] for c in self.host.table.library.values()}-formats.OPEN):
+            self.db.execute('INSERT OR IGNORE INTO releases VALUES(?,?)',(name,today))
+
+    def collecting(self: 'Profiles') -> dict[str, str]:
+        """Sets still collectible today, with the day each opens to everyone."""
+        present={c['set'] for c in self.host.table.library.values()}
+        today=date.today()
+        return {name:opens(day).isoformat() for name,day in self.db.execute('SELECT name,day FROM releases')
+                if name in present and name not in formats.OPEN and today<opens(day)}
+
+    def missing(self: 'Profiles', owned: dict[str, int], spec: Any) -> dict[str, Any] | None:
+        """An 'unowned' problem for the collectible cards a deck needs beyond what the captain owns."""
+        collect=self.collecting()
+        if not collect:
+            return None
+        table=self.host.table
+        if isinstance(spec,str):
+            spec=next(d for d in table.starters if d['id']==spec)
+        need=Counter({spec['leader']:1} if spec.get('leader') else {})
+        for n,q in spec['cards']:
+            need[n]+=q
+        short={n:q-owned.get(n,0) for n,q in sorted(need.items())
+               if table.library[n]['set'] in collect and owned.get(n,0)<q}
+        if not short:
+            return None
+        listed=', '.join(f'{n} ({k} more)' for n,k in short.items())
+        return dict(code='unowned',message='Collect these cards in the Store first: '+listed+'.',
+                    cards=sorted(short),missing=short)
+
+    def unowned(self: 'Profiles', owner: str | None, spec: Any) -> dict[str, Any] | None:
+        """The same problem for a linked captain, or for a deck brought without one, which owns no collectible card."""
+        return self.missing(self.read(owner)['captain']['owned'] if owner else {},spec)
 
     def lookup(self,proof):
         row=self.db.execute('SELECT captain FROM devices WHERE proof=?',(proof,)).fetchone()
@@ -112,7 +356,8 @@ class Profiles:
                 data['_tag']=owner
         return data,None
 
-    def deck(self,entry):
+    def deck(self: 'Profiles', entry: Any, owned: dict[str, int] | None = None) -> dict[str, Any]:
+        """A saved deck checked by the engine. One with cards still to collect is kept as a draft."""
         if not isinstance(entry,dict) or not isinstance(entry.get('name'),str):
             raise ValueError('Expected a named deck.')
         key=entry.get('id')
@@ -122,9 +367,11 @@ class Profiles:
         if not isinstance(spec,dict):
             raise ValueError('Save a copy of the starter first.')
         verdict=formats.verdict(self.host.table,spec)
-        return dict(id=key,name=entry['name'][:100],deck=spec,legal=verdict['legal'],dirty=False)
+        legal=verdict['legal'] and not self.missing(owned or {},spec)
+        return dict(id=key,name=entry['name'][:100],deck=spec,legal=legal,dirty=False)
 
-    def appearance(self,values):
+    def appearance(self: 'Profiles', values: Any, styles: list[str] | None = None) -> dict[str, Any]:
+        """Name, portrait and style. Sleeves and playmats past the free ones must have been bought."""
         if not isinstance(values,dict):
             raise ValueError('Missing captain.')
         name=values.get('name')
@@ -133,7 +380,15 @@ class Profiles:
                 or not isinstance(face,str) or face not in self.host.table.library):
             raise ValueError('Invalid captain name or portrait.')
         options={k:values.get(k,0) for k in ('sky','mat','sleeve')}
-        if any(type(v) is not int or v not in range(3) for v in options.values()):
+        free=STORE['styles']['free']
+        def allowed(kind: str, index: Any) -> bool:
+            """Free, or bought by this captain."""
+            if type(index) is not int:
+                return False
+            if kind=='sky' or index<free:
+                return index in range(3)
+            return index<len(STORE['styles'][kind]) and f'{kind}:{index}' in (styles or [])
+        if not all(allowed(k,v) for k,v in options.items()):
             raise ValueError('Invalid captain style.')
         return dict(name=name.strip(),face=face,**options)
 
@@ -147,7 +402,7 @@ class Profiles:
         lists=body.get('decks',[])
         if not isinstance(lists,list) or len(lists)>200:
             raise ValueError('Too many decks.')
-        decks={d['id']:dict(d,version=1) for d in map(self.deck,lists)}
+        decks={d['id']:dict(d,version=1) for d in (self.deck(e,owned) for e in lists)}
         if len(decks)!=len(lists):
             raise ValueError('Duplicate deck IDs.')
         # Preserve the chosen local starting balance for private play only.
@@ -163,8 +418,10 @@ class Profiles:
         if not isinstance(lib,dict):
             raise ValueError('Missing library.')
         voyage=moved('Voyage',self.voyage,lib.get('voyage') or {})
-        record=dict(revision=1,appearance=1,captain=moved('Captain',self.captain,lib.get('captain')),
-                    decks=moved('Decks',self.decks,lib.get('decks') or []),rank=voyage['deck'],draftRank=voyage['draft'],
+        captain=moved('Captain',self.captain,lib.get('captain'))
+        record=dict(revision=1,appearance=1,captain=captain,
+                    decks=moved('Decks',lambda lists:self.decks(lists,captain['owned']),lib.get('decks') or []),
+                    rank=voyage['deck'],draftRank=voyage['draft'],
                     results=moved('History',lambda m:self.history(m,voyage['receipts']),lib.get('matches') or []),
                     drafts=moved('Drafts',self.drafts,lib.get('drafts') or {}),used=time.time())
         if voyage['swap']:
@@ -203,11 +460,11 @@ class Profiles:
             captain['last']=dict(name=last['name'],picks=last['picks'])
         return captain
 
-    def decks(self: 'Profiles', lists: Any) -> dict:
-        """Saved decks by id, each checked by the engine."""
+    def decks(self: 'Profiles', lists: Any, owned: dict[str, int]) -> dict:
+        """Saved decks by id, each checked by the engine and against the cards the captain brings."""
         if not isinstance(lists,list) or len(lists)>200:
             raise ValueError('too many decks')
-        decks={d['id']:dict(d,version=1) for d in map(self.deck,lists)}
+        decks={d['id']:dict(d,version=1) for d in (self.deck(e,owned) for e in lists)}
         if len(decks)!=len(lists):
             raise ValueError('duplicate deck identifiers')
         return decks
@@ -305,12 +562,16 @@ class Profiles:
         book=self.host.table.rooms.friends
         return (not self.db.execute('SELECT 1 FROM devices WHERE captain=?',(owner,)).fetchone()
                 and c['xp']==0 and c['packs']==1 and not c.get('awards') and not c.get('claimed') and not c.get('last')
+                and not self.db.execute('SELECT 1 FROM ledger WHERE captain=?',(owner,)).fetchone()
+                and not self.db.execute('SELECT 1 FROM orders WHERE captain=?',(owner,)).fetchone()
+                and not c.get('bought') and not c.get('styles')
                 and c['owned']==starter_collection(self.host.table) and not record['results'] and not record['decks']
                 and not record.get('drafts') and not record.get('rank') and not record.get('draftRank')
                 and not (solo and solo.game) and not any(owner in k.split(':') for k in [*book.links,*book.pending]))
 
     def remove(self: 'Profiles', owner: str) -> None:
-        """Delete a captain with its pairing codes, solo game and friendships."""
+        """Delete a captain with its pairing codes, solo game, friendships and Berries."""
+        # The ledger rows go too: the same device could enable a captain with this id again, and must start at 0.
         self.pairs={k:v for k,v in self.pairs.items() if v[0]!=owner}
         solo=self.host.solos.pop(owner,None)
         if solo and solo.game:
@@ -318,6 +579,9 @@ class Profiles:
         book=self.host.table.rooms.friends
         book.links={k:v for k,v in book.links.items() if owner not in k.split(':')}
         book.pending={k:v for k,v in book.pending.items() if owner not in k.split(':')}
+        self.db.execute('DELETE FROM ledger WHERE captain=?',(owner,))
+        # Orders are a record of money and stay; a later delivery finds no captain and waits for a refund.
+        self.db.execute('UPDATE orders SET captain=NULL WHERE captain=?',(owner,))
         self.db.execute('DELETE FROM captains WHERE id=?',(owner,))
         self.host.checkpoint()
 
@@ -356,7 +620,8 @@ class Profiles:
             token=state['token']
             c=entry['captain']
             c['xp']+=amount
-            c['packs']+=1
+            # A completed match pays Berries where it used to pay a pack.
+            self.credit(owner,f'match:{token}:{owner}',STORE['match']['completed']+(STORE['match']['win'] if win else 0))
             c['awards'][token]=amount
             track='draftRank' if mode=='draft' else 'rank'
             before=entry.get(track,0)
@@ -415,21 +680,124 @@ class Profiles:
                 self.save(owner,entry)
         return dict(pool,run=updated)
 
-    def open_pack(self,c,index):
-        if type(index) is not int or not 0<=index<len(PACKS) or c['packs']<1:
-            raise ValueError('No available pack of this type.')
-        name,*colors=PACKS[index]
-        pool=[n for n,card in self.host.table.library.items() if not card['banned']
-              and any(color in colors for color in card['colors'])]
-        picks=[]
-        for _ in range(5):
-            n=secrets.choice([k for k in pool if not c['owned'].get(k)] or pool)
-            picks.append(n)
-            pool.remove(n)
-            c['owned'][n]=c['owned'].get(n,0)+1
-        c['packs']-=1
-        c['last']=dict(name=name,picks=picks)
-        return c['last']
+    def booster(self: 'Profiles', owned: dict[str, int], name: str) -> list[str]:
+        """Twelve different cards from one set, slot by slot. A rarity the set lacks falls to the nearest lower one."""
+        rule=STORE['pack']
+        by: dict[str, list[str]] = {}
+        for n,card in self.host.table.library.items():
+            if card['set']==name:
+                by.setdefault(card['rarity'],[]).append(n)
+        rng=secrets.SystemRandom()
+        picks: list[str] = []
+        for slot in rule['slots']:
+            for _ in range(slot['count']):
+                rarity=roll(rng,slot['odds'])
+                left=[n for n in by.get(rarity,[]) if n not in picks]
+                while not left and rarity in rule['lower']:
+                    rarity=rule['lower'][rarity]
+                    left=[n for n in by.get(rarity,[]) if n not in picks]
+                if rarity in rule['missingFirst']:
+                    left=[n for n in left if not owned.get(n)] or left
+                if not left:
+                    raise ValueError('This set cannot fill a pack.')
+                picks.append(rng.choice(left))
+        return picks
+
+    def promo(self: 'Profiles', owned: dict[str, int]) -> list[str]:
+        """Twelve different cards from the pool no pack or starter deck sells, those the captain lacks first."""
+        rng=secrets.SystemRandom()
+        pool=self.host.table.shop['promo']
+        lacking=[n for n in pool if not owned.get(n)]
+        rest=[n for n in pool if owned.get(n)]
+        size=STORE['promo']['size']
+        picks=rng.sample(lacking,min(size,len(lacking)))
+        return picks+rng.sample(rest,min(size-len(picks),len(rest)))
+
+    def grant(self: 'Profiles', c: dict[str, Any], numbers: list[str]) -> tuple[list[bool], list[int]]:
+        """Add copies. One past what a deck can hold is worth Berries, which the caller credits; owned copies are never touched."""
+        library=self.host.table.library
+        fresh: list[bool] = []
+        paid: list[int] = []
+        for n in numbers:
+            card=library[n]
+            limit=1 if card['category']=='leader' else 50 if card.get('copy_limit') is None else card['copy_limit']
+            have=c['owned'].get(n,0)
+            fresh.append(not have)
+            if have>=limit:
+                paid.append(STORE['convert'].get(card['rarity'],STORE['convert']['C']))
+            else:
+                c['owned'][n]=have+1
+                paid.append(0)
+        return fresh,paid
+
+    def count(self: 'Profiles', body: dict[str, Any], kind: str, free: bool) -> int:
+        """How many packs one purchase opens: 1 unless a count of 1, 5 or 10 is sent for packs bought with Berries."""
+        if 'count' not in body:
+            return 1
+        value=body['count']
+        if kind!='pack' or free:
+            raise ValueError('Only packs bought with Berries come in a count.')
+        if type(value) is not int or value not in STORE['pack']['counts']:
+            raise ValueError('Buy '+', '.join(map(str,STORE['pack']['counts'][:-1]))+f" or {STORE['pack']['counts'][-1]} packs at a time.")
+        return value
+
+    def buy(self: 'Profiles', owner: str, c: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
+        """Spend Berries, or an old free pack, on a pack, a starter deck or a sleeve or playmat. Never below 0."""
+        shop=self.host.table.shop
+        item=body.get('item')
+        kind,_,key=item.partition(':') if isinstance(item,str) else ('','','')
+        free=body.get('free') is True
+        nonce=body['nonce']
+        count=self.count(body,kind,free)
+        if kind=='pack':
+            if key!='promo' and key not in shop['packs']:
+                raise ValueError('That pack is not sold here.')
+            if free and c['packs']<1:
+                raise ValueError('No free packs left.')
+            price=0 if free else STORE['promo' if key=='promo' else 'pack']['price']*count
+        elif kind=='starter':
+            need=self.needs(key)
+            if need is None:
+                raise ValueError('That starter deck is not sold here.')
+            if self.owns(c,f'starter:{key}'):
+                raise ValueError('You already own this starter deck.')
+            price=STORE['starter']['price']
+        elif kind in ('sleeve','mat') and key.isdigit() and STORE['styles']['free']<=int(key)<len(STORE['styles'][kind]):
+            if item in c.get('styles',[]):
+                raise ValueError('You already own this.')
+            price=STORE['styles']['price']
+        else:
+            raise ValueError('Choose something the store sells.')
+        # The spend and what it buys share the request's transaction: a refusal later rolls the spend back.
+        self.credit(owner,f'buy:{owner}:{nonce}',-price)
+        if kind!='pack' and self.db.execute("SELECT 1 FROM orders WHERE captain=? AND item=? AND state IN ('created','waiting')",
+                                            (owner,item)).fetchone():
+            # A checkout for the same item is still open: the reconciler closes it as soon as this request is done.
+            wake=getattr(self.host,'wake',None)
+            if wake:
+                wake.set()
+        if kind=='pack':
+            if free:
+                c['packs']-=1
+            opened=[]
+            for _ in range(count):
+                # Each pack is granted before the next is drawn, so missing-first sees the cards of earlier packs.
+                numbers=self.promo(c['owned']) if key=='promo' else self.booster(c['owned'],key)
+                fresh,paid=self.grant(c,numbers)
+                opened.append(dict(picks=numbers,fresh=fresh,berries=paid))
+            self.credit(owner,f'convert:{owner}:{nonce}',sum(sum(p['berries']) for p in opened))
+            # One pack keeps the shape saved captains already have; several are listed in order.
+            c['last']=dict(id=nonce,kind='pack',set=key,name='Promo pack' if key=='promo' else key,
+                           **(opened[0] if count==1 else dict(packs=opened)))
+            return dict(opened=c['last'])
+        if kind=='starter':
+            numbers=[n for n,q in need.items() for _ in range(q)]
+            fresh,paid=self.grant(c,numbers)
+            self.credit(owner,f'convert:{owner}:{nonce}',sum(paid))
+            c.setdefault('bought',{})[key]=True
+            return dict(opened=dict(kind='starter',set=key,picks=numbers,fresh=fresh,berries=paid))
+        c.setdefault('styles',[]).append(item)
+        return {}
 
     def request(self,body):
         proof=device_hash(body.get('device'))
@@ -488,6 +856,8 @@ class Profiles:
                 return dict(code=code)
             if op=='pair':
                 return self.pair(owner)
+            if op=='orders':
+                return dict(orders=self.orders(owner),payments=self.setting()['mode'])
             if op in ('revoke','delete'):
                 self.pairs={k:v for k,v in self.pairs.items() if v[0]!=owner}
                 if op=='delete':
@@ -497,11 +867,12 @@ class Profiles:
                     return dict(deleted=True)
                 self.db.execute('DELETE FROM devices WHERE captain=? AND proof!=?',(owner,proof))
                 self.db.execute('DELETE FROM recovery WHERE captain=?',(owner,))
-            elif op in ('deck','remove-deck','style','pack','claim','swap'):
+            elif op in ('deck','remove-deck','style','buy','claim','swap','order'):
                 nonce=body.get('nonce')
                 if not isinstance(nonce,str) or not re.fullmatch('[0-9a-f]{32}',nonce):
                     raise ValueError('Missing change identifier.')
-                signature=hashlib.sha256(json.dumps({k:v for k,v in body.items() if k!='device'},
+                # The device and the host's own fields (the page's origin) are left out: a retry may come from another device.
+                signature=hashlib.sha256(json.dumps({k:v for k,v in body.items() if k!='device' and not k.startswith('_')},
                                                      sort_keys=True).encode()).hexdigest()
                 prior=self.db.execute('SELECT outcome FROM receipts WHERE captain=? AND nonce=?',(owner,nonce)).fetchone()
                 if prior:
@@ -510,17 +881,19 @@ class Profiles:
                         raise ValueError('Change identifier already used for a different request.')
                     result=receipt['result']
                 else:
-                    result=self.mutate(op,data,body)
+                    result=self.mutate(op,data,body,owner)
                     self.save(owner,data)
                     self.db.execute('INSERT INTO receipts VALUES(?,?,?)',(owner,nonce,json.dumps(dict(signature=signature,result=result))))
             elif op not in ('enable','link','read','recover'):
                 raise ValueError('Unknown profile operation.')
             count=self.db.execute('SELECT count(*) FROM devices WHERE captain=?',(owner,)).fetchone()[0]
-            return dict(profile=data,owner=owner,devices=count,seat=self.live(owner),solo=self.host.solo_summary(owner),**result)
+            return dict(profile=self.shown(owner,data),owner=owner,devices=count,seat=self.live(owner),
+                        solo=self.host.solo_summary(owner),payments=self.setting()['mode'],**result)
 
-    def mutate(self,op,data,body):
+    def mutate(self: 'Profiles', op: str, data: dict[str, Any], body: dict[str, Any], owner: str) -> dict[str, Any]:
+        """One change to a captain's record, inside the nonce receipt: a retried request is answered, never repeated."""
         if op=='deck':
-            deck=self.deck(body.get('entry'))
+            deck=self.deck(body.get('entry'),data['captain']['owned'])
             old=data['decks'].get(deck['id'])
             conflict=bool(old and body.get('version')!=old['version'])
             if conflict:
@@ -543,11 +916,13 @@ class Profiles:
         if op=='style':
             if body.get('version')!=data['appearance']:
                 raise ValueError('Captain changed elsewhere. Refresh before editing.')
-            data['captain'].update(self.appearance(body.get('captain')))
+            data['captain'].update(self.appearance(body.get('captain'),data['captain'].get('styles',[])))
             data['appearance']=data['revision']+1
             return {}
-        if op=='pack':
-            return dict(pull=self.open_pack(data['captain'],body.get('index')))
+        if op=='buy':
+            return self.buy(owner,data['captain'],body)
+        if op=='order':
+            return self.order(owner,data,body)
         if op=='swap':
             from datetime import date
             today=date.today().isoformat()
@@ -555,9 +930,10 @@ class Profiles:
                 raise ValueError('Daily swap unavailable.')
             data['swap']=today
             return {}
-        return self.claim(data,body.get('claim'))
+        return self.claim(owner,data,body.get('claim'))
 
-    def claim(self,data,key):
+    def claim(self: 'Profiles', owner: str, data: dict[str, Any], key: Any) -> dict[str, int]:
+        """A bounty or a finished set, paid once into the ledger."""
         from datetime import date, datetime, timedelta
         games=[g for g in data['results'] if g['mode']!='guided']  # lessons never count toward a bounty
         goals={'First voyage':bool(games),'Draft crew':any(g['mode']=='draft' for g in games),'Helmsman':sum(g['result']['winner']==g['seat'] for g in games)>=3,
@@ -572,8 +948,20 @@ class Profiles:
         goals['week-'+week.isoformat()]=sum(d>=week and g['result']['winner']==g['seat']
                 and g['mode'] in ('standard','extra','draft','standard_ranked','extra_ranked') for d,g in eligible)>=3
         goals['month-'+today.isoformat()[:7]]=sum(d.replace(day=1)==today.replace(day=1) for d,_ in eligible)>=10
-        if not isinstance(key,str) or not goals.get(key) or key in data['captain']['claimed']:
+        c=data['captain']
+        if isinstance(key,str) and key.startswith('set:'):
+            # A finished set pays once. Cards the set gains later never take the claim back.
+            cards=[n for n,card in self.host.table.library.items() if card['set']==key[4:]]
+            if key in c['claimed']:
+                raise ValueError('That set reward is already claimed.')
+            if not cards or any(not c['owned'].get(n) for n in cards):
+                raise ValueError('Collect one copy of every card in the set first.')
+            c['claimed'][key]=True
+            paid=STORE['complete']*len(cards)
+        elif not isinstance(key,str) or not goals.get(key) or key in c['claimed']:
             raise ValueError('Bounty is unavailable or already claimed.')
-        data['captain']['claimed'][key]=True
-        data['captain']['packs']+=1
-        return {}
+        else:
+            c['claimed'][key]=True
+            paid=bounty(key)
+        self.credit(owner,f'claim:{owner}:{key}',paid)
+        return dict(paid=paid)

@@ -86,6 +86,19 @@ const decks = (() => {
     return !c.banned && (c.category==='leader' ||
       (compatible(c) && count(c.number)<(c.copy_limit??50) && size()<50));
   }
+  // A card of a set still being collected on this Mac counts only the copies the captain owns.
+  const collecting=c=>!!(harbor.profile&&library.collect?.[c.set]);
+  function owns(c){
+    if(!collecting(c)) return '';
+    const have=crew.count(c.number), want=c.category==='leader'?(working.deck.leader===c.number?1:0):count(c.number);
+    return '<div class="owns'+(want>have?' lacking':'')+'">'+have+' owned'+(want>have?' · '+(want-have)+' to collect':'')+'</div>';
+  }
+  // In the deck list the same count shares the line under the card name.
+  function ownsShort(c){
+    if(!collecting(c)) return '';
+    const have=crew.count(c.number), want=count(c.number);
+    return ' · <em class="owns'+(want>have?' lacking':'')+'">'+Math.min(have,want)+' of '+want+' owned</em>';
+  }
   function quantity(c){
     const n=c.number;
     if(c.category==='leader') return '<button data-plus="'+n+'" '+(c.banned?'disabled':'')+'>'+
@@ -116,18 +129,18 @@ const decks = (() => {
     $('#next').disabled=page>=pages-1;
     $('#collection').innerHTML=filtered.slice(page*perPage,(page+1)*perPage).map(c=>
       '<article><button class="art" data-preview="'+c.number+'">'+thumb(c.number)+'</button>'+
-      '<div class="code">'+chips(c)+c.number+'</div>'+quantity(c)+'</article>').join('')||
+      '<div class="code">'+chips(c)+c.number+'</div>'+owns(c)+quantity(c)+'</article>').join('')||
       '<p class="empty">No cards match. Try another name or clear the filters.</p>';
     if(top) $('#collection').scrollTop=0;
   }
   function list(){
     const {leader,cards}=working.deck;
     $('#captain').innerHTML=leader?'<button data-preview="'+leader+'">'+thumb(leader)+'</button><div><small>'+
-      chips(card(leader))+'Leader</small><strong>'+esc(card(leader).name)+'</strong></div>':'<span>Choose a leader</span>';
+      chips(card(leader))+'Leader'+(collecting(card(leader))?' · '+(crew.count(leader)?'owned':'<em class="owns lacking">to collect</em>'):'')+'</small><strong>'+esc(card(leader).name)+'</strong></div>':'<span>Choose a leader</span>';
     $('#total').textContent=size()+' / 50';
     $('#meter').value=size();
     $('#lineup').innerHTML=ordered(cards).map(([n])=>'<div class="row" data-row="'+n+'"><button data-preview="'+n+'">'+
-      thumb(n)+'<span>'+esc(card(n).name)+'<small>'+n+'</small></span></button>'+quantity(card(n))+'</div>').join('')||
+      thumb(n)+'<span>'+esc(card(n).name)+'<small>'+n+ownsShort(card(n))+'</small></span></button>'+quantity(card(n))+'</div>').join('')||
       '<p>Add cards from the collection. Your Leader sets the deck colors.</p>';
     actions();
     showView();
@@ -196,13 +209,19 @@ const decks = (() => {
     timer=setTimeout(async()=>{
       try{
         const res=await fetch('/table',{method:'POST',headers:{'Content-Type':'application/json'},
-          body:JSON.stringify({op:'check',deck:working.deck,mode:$('#standardOnly').checked?'standard':'extra'})});
+          body:JSON.stringify({op:'check',deck:working.deck,mode:$('#standardOnly').checked?'standard':'extra',profileDevice:harbor.device})});
         const verdict=await res.json();
         if(!res.ok) throw Error(verdict.error);
         if(version!==revision || !$('#validation')) return;
         working.legal=verdict.legal;
         $('#validation').textContent=verdict.legal?'Ready to play · '+verdict.don+' DON!!':
-          verdict.problems.map(p=>p.message+(p.cards.length?' '+p.cards.join(', '):'')).join(' ');
+          verdict.problems.filter(p=>p.code!=='unowned').map(p=>p.message+(p.cards.length?' '+p.cards.join(', '):'')).join(' ');
+        // Cards still to collect are marked on their rows; the line counts them and leads to the store.
+        const unowned=verdict.problems?.find(p=>p.code==='unowned');
+        if(unowned){
+          const copies=Object.values(unowned.missing||{}).reduce((a,b)=>a+Number(b),0);
+          $('#validation').insertAdjacentHTML('afterbegin','<a href="#store">Collect '+copies+' more '+(copies===1?'copy':'copies')+' in the Store →</a> ');
+        }
         $('#validation').classList.toggle('valid',verdict.legal);
         $('#saveDeck').textContent=verdict.legal?'Save deck':'Save draft';
         $('#saveDeck').disabled=false;

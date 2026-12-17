@@ -219,15 +219,38 @@ class DesktopHandler(gui.Handler):
         except (OSError, sqlite3.Error) as error:
             print('Grandline.app: window captain not saved:', error, file=sys.stderr, flush=True)
 
+    def in_window(self: 'DesktopHandler') -> bool:
+        """This listener serves the Mac window only; phones use the guest listener's plain handler."""
+        return True
+
+    def open_payment(self: 'DesktopHandler', server: DesktopServer) -> None:
+        """Open a payment page of the window's own captain in the Mac's browser: the window itself stays on Grandline."""
+        # Only an order of that captain still waiting for payment, at the address its desk gave, is opened.
+        store=server.table.host
+        try:
+            size=int(self.headers.get('Content-Length','0'))
+            body=json.loads(self.rfile.read(size)) if 0<size<=4096 else {}
+            with server.table.lock:
+                owner=store.profiles.owner(window_key(store)) if store and not store.failed and window_key(store) else None
+                row=store.db.execute('SELECT captain,state,url FROM orders WHERE id=?',(str(body.get('order','')),)).fetchone() if owner else None
+            if not row or row[0]!=owner or row[1]!='waiting' or not str(row[2]).startswith(('https://','http://')):
+                raise ValueError('That payment page is not open for this captain.')
+            subprocess.run(['/usr/bin/open',row[2]],check=True,timeout=10,capture_output=True)
+        except (ValueError,sqlite3.Error,OSError,subprocess.SubprocessError) as error:
+            return self.send(json.dumps({'error':str(error)}).encode(),status=400)
+        return self.send(b'{}')
+
     def do_POST(self):
         if self.path not in ('/desktop/share','/desktop/ready','/desktop/scan','/desktop/automatic/on','/desktop/automatic/off',
-                             '/desktop/captains','/desktop/reconnect'):
+                             '/desktop/captains','/desktop/reconnect','/desktop/pay'):
             return super().do_POST()
         server = self.desk()
         if (self.headers.get('Host')!=server.authority or
                 self.headers.get('Origin')!='http://'+server.authority or
                 self.headers.get('Content-Type')!='application/json'):
             return self.send_error(403)
+        if self.path=='/desktop/pay':
+            return self.open_payment(server)
         if self.path in ('/desktop/captains','/desktop/reconnect'):
             # Only the Mac's own window can list captains or hand out a reconnect code.
             store=server.table.host
@@ -328,9 +351,7 @@ def serve_window():
                     server.guest.shutdown()
                     server.guest.server_close()
                 if store:
-                    with table.lock:
-                        store.failed=True
-                        store.close()
+                    store.close()
                 elif guard:
                     guard.close()
 

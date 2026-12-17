@@ -1,7 +1,10 @@
 """Standalone format policy, using the owner's dated Grandline card and deck records."""
+import html
 import json
 import random
+import re
 from collections import Counter
+from pathlib import Path
 from typing import Any, Literal, overload
 if __package__:
     from . import roster_store
@@ -16,6 +19,9 @@ ROTATED = set(SEASON['rotated'])
 BANNED = set(RULES['banned'])
 MODES = ('bot','guided','standard','extra','standard_ranked','extra_ranked','draft')
 EVENTS = ('OP-01','OP-04')
+# Prices, pack slots and the sets open to everyone. Not roster data: a new roster never changes it.
+STORE = json.loads((Path(__file__).resolve().parent/'web'/'store.json').read_text())
+OPEN = frozenset(STORE['open'])
 
 
 def verdict(table: Any, spec: Any, mode: str = 'extra') -> dict[str, Any]:
@@ -47,6 +53,57 @@ def library(table: Any) -> dict[str, Any]:
         numbers={d['leader'], *(n for n,_ in d['cards'])}
         decks.append(dict(d,standard=not bool(numbers & ROTATED),problems=result['problems']))
     return dict(decks=decks,season=SEASON['id'],asOf=RULES['asOf'],pairs=RULES['pairs'])
+
+
+def set_name(printed: str) -> str:
+    """A set's name as the card list prints it, without its code, frame words or shouting: '-ROMANCE DAWN- [OP01]' is 'Romance Dawn'."""
+    name=re.sub(r'\s*\[[^\]]*\]\s*$','',html.unescape(printed))
+    name=re.sub(r'^(BOOSTER PACK|STARTER DECK|EXTRA BOOSTER)\s*','',name).strip(' -')
+    if name!=name.upper():
+        return name
+    small={'of','the','in','and','a','to','on','for'}
+    words=name.split()
+    def word(i: int, w: str) -> str:
+        """One word in title case; a word with digits, such as 3D2Y, as printed."""
+        if any(ch.isdigit() for ch in w) and not w.isdigit():
+            return w
+        return w.capitalize() if i==0 or w.lower() not in small else w.lower()
+    return ' '.join(word(i,w) for i,w in enumerate(words))
+
+
+def named_by(card_set: str, series: Any) -> bool:
+    """A printing's series names this set: the set itself, or a joint booster whose first code is this set's ('OP14-EB04')."""
+    if not isinstance(series,list) or len(series)!=1 or not isinstance(series[0],str):
+        return False
+    return series[0]==card_set or (series[0].count('-')==1 and series[0].split('-')[0]==card_set.replace('-',''))
+
+
+def set_names(corpus: Path) -> dict[str, str]:
+    """Each set's name from the base printings in the card data. A set with none printed is left out, never guessed."""
+    seen: dict[str, Counter] = {}
+    for card in json.loads(corpus.read_text()):
+        for p in card.get('printings') or []:
+            if p.get('kind')=='base' and named_by(card['set'],p.get('series')) and p.get('card_sets'):
+                seen.setdefault(card['set'],Counter())[p['card_sets']]+=1
+    return {code:set_name(counts.most_common(1)[0][0]) for code,counts in seen.items()}
+
+
+def shop(cards: dict[str, dict[str, Any]], rules: dict[str, Any]) -> dict[str, Any]:
+    """What the store sells, from the catalog alone: pack sets newest first, starter decks, the promo pool, and set names."""
+    rarities: dict[str, Counter] = {}
+    for c in cards.values():
+        rarities.setdefault(c['set'],Counter())[c['rarity']]+=1
+    need=STORE['pack']['sells']
+    selling={s for s,have in rarities.items() if all(have[r]>=k for r,k in need.items())}
+    order={s:i for i,s in enumerate(STORE['open'])}
+    # A set this build has never listed is newer than every listed one.
+    packs=sorted(selling-order.keys(),reverse=True)+sorted(selling&order.keys(),key=order.__getitem__)
+    starters=[d for d in rules['decks'] if d['id'].startswith('ST-')]
+    boxed={n for d in starters for n in (d['leader'],*(row[0] for row in d['cards']))}
+    promo=sorted(n for n,c in cards.items() if c['set'] not in selling and n not in boxed)
+    # A name written in store.json fills a set the card data leaves unnamed; a later roster's own name wins.
+    names={**STORE.get('names',{}),**set_names(roster_store.ACTIVE/roster_store.CORPUS)}
+    return dict(packs=packs,starters=[d['id'] for d in starters],promo=promo,names={s:n for s,n in names.items() if s in rarities})
 
 
 @overload

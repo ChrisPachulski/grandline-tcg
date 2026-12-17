@@ -56,10 +56,12 @@ async function run(){
     }
     await phone.reload();await phone.waitForSelector('.savedDecks .box:nth-child(2)');
     assert.match(await phone.innerText('.savedDecks'),/conflict/);
-    await phone.goto(url+'#packs');await phone.click('[data-pack="1"]');
-    await phone.waitForSelector('#keepPack');await phone.click('#keepPack');
-    await mac.goto(url+'#packs');await mac.waitForSelector('.packIntro');
-    assert.match(await mac.innerText('.packIntro'),/0 available/);
+    // The pack saved before the store opens one set pack for free, once for the captain on every device.
+    await phone.goto(url+'#store');await phone.click('.shopWindow [data-free]');
+    await phone.click('dialog#question[open] [value=yes]');await phone.waitForSelector('.pullGrid');
+    await mac.goto(url+'#store');await mac.waitForSelector('.storeHead .purse');
+    assert.equal(await mac.innerText('.storeHead .purse span'),'Berries');
+    assert.equal(await mac.locator('[data-free]').count(),0);
     const rival=await page(844,390,'Dawn');
     await rival.click('#enableHost');await rival.waitForSelector('#hostSync:text("Synced")');
     for(const p of [mac,rival]){

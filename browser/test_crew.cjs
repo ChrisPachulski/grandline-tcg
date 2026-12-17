@@ -44,7 +44,9 @@ async function run(){
   await go('profile');
   assert.equal(await p.inputValue('#nickname'),'Halcyon');
   assert.equal(await p.locator('#portrait img').getAttribute('src'),'/thumb/OP01-001');
-  await go('packs');
+  // The old Packs address opens the Store, which for a browser-only captain holds the three free packs.
+  await p.goto(url+'#packs');
+  await p.waitForSelector('[data-screen="store"] #packs');
   await click('[data-pack="0"]');
   assert.equal(await p.locator('.pulls button').count(),5);
   await click('#keepPack');
@@ -84,7 +86,7 @@ async function run(){
   for(const [width,height] of [[750,292],[844,390],[667,375],[390,844],[1280,800]]){
     await p.setViewportSize({width,height});
     await p.waitForFunction(([w,h])=>innerWidth===w&&innerHeight===h,[width,height]);
-    for(const screen of ['home','profile','packs','style','settings','audio','lobby','collection']){
+    for(const screen of ['home','profile','store','style','settings','audio','lobby','collection']){
       await go(screen);
       await p.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
       const size=await p.evaluate(()=>[document.documentElement.scrollWidth,document.documentElement.scrollHeight]);

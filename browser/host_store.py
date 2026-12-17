@@ -2,12 +2,15 @@
 import contextlib
 import copy
 import hashlib
+import html
+import importlib
 import itertools
 import os
 import json
 import sqlite3
 import time
 import tempfile
+import threading
 import shutil
 import zlib
 from pathlib import Path
@@ -17,8 +20,15 @@ if __package__:
     from . import roster_store
 else:
     import roster_store
+try:
+    payments: Any = importlib.import_module(f'{__package__}.payments' if __package__ else 'payments')
+except ImportError:  # a packaged app that does not list payments.py sells for Berries only
+    payments=None
 
 SOLO_FIELDS=('game','token','settings','lesson_step','history','seq','finished','summary')
+ORDER_FIELDS=('id','captain','item','name','amount','currency','mode','provider','origin','reference','payment','url','state','created')
+CREATED_LIMIT=23*3600  # an order never sent to the provider is begun again only inside Stripe's 24 hours of idempotency
+DISPUTED_FIRST='The payment is disputed. Nothing is given until the bank decides.'
 SCHEMA = 1
 DB = 'grandline.sqlite3'
 
@@ -121,8 +131,9 @@ def content(path: Path) -> str:
     """Digest of what players would miss: captains, devices, results and open games, not timestamps."""
     with contextlib.closing(connect(path,True)) as db:
         state=read_snapshot(db) or {}
+        present={row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         tables=[db.execute(f'SELECT * FROM {name} ORDER BY 1').fetchall()
-                for name in ('captains','devices','results','receipts','recovery')]
+                for name in ('captains','devices','results','receipts','recovery','ledger','orders','settings') if name in present]
     kept={k:state.get(k) for k in ('version','games','solos','friends')}
     return digest(encode([kept,sorted(state.get('rooms',{})),tables]))
 
@@ -184,6 +195,10 @@ class Store:
             self.last_write=0
             self.setup()
             self.profiles=host_profiles.Profiles(self)
+            # A set this host has not seen before starts its collecting year today, once.
+            with self.db:
+                self.profiles.mark_releases()
+                self.profiles.carry()
             self.restore()
             with self.db:
                 prior=read_snapshot(self.db)
@@ -196,8 +211,19 @@ class Store:
             if backups:
                 self.last_backup=max(b.stat().st_mtime for b in backups)
             self.table.host=self
+            # Set only once the store is open: a store that failed to open must not answer for any deck.
+            for table in (self.table,*self.solos.values()):
+                table.ownership=self.profiles.unowned
+            collect=self.profiles.collecting()
+            self.table.catalog=encode(dict(json.loads(self.table.catalog),collect=collect)).encode()
             catalog=json.loads(self.table.guest_catalog)
-            self.table.guest_catalog=encode(dict(catalog,privateHost=True)).encode()
+            self.table.guest_catalog=encode(dict(catalog,privateHost=True,collect=collect)).encode()
+            self.closing=threading.Event()
+            self.wake=threading.Event()
+            self.payment_issue=None
+            self.poll=max(.2,float(os.environ.get('GRANDLINE_PAYMENTS_POLL','15')))
+            if payments:
+                threading.Thread(target=self.reconcile_forever,daemon=True).start()
         except Exception:
             if hasattr(self,'db'):
                 self.db.close()
@@ -218,10 +244,204 @@ class Store:
               token TEXT PRIMARY KEY, completed INTEGER NOT NULL, mode TEXT NOT NULL, result TEXT NOT NULL);
         """)
 
-    def close(self):
-        if hasattr(self,'db'):
+    def close(self: 'Store') -> None:
+        """Stop the reconciler and close the database, under the table lock: a pass never meets a database closing under it."""
+        with self.table.lock:
+            self.failed=True
+            self.closing.set()
+            self.wake.set()
             self.db.close()
         self.guard.close()
+
+    def order_row(self: 'Store', key: str) -> dict[str, Any]:
+        """One order as the desks read it."""
+        row=self.db.execute(f"SELECT {','.join(ORDER_FIELDS)} FROM orders WHERE id=?",(key,)).fetchone()
+        if not row:
+            raise ValueError('No such order.')
+        return dict(zip(ORDER_FIELDS,row))
+
+    def desk_for(self: 'Store', order: dict[str, Any]) -> dict[str, Any] | None:
+        """The desk that can answer for this order under the host's current setting."""
+        return payments.desk(self.db,self.profiles.setting(),order['provider'],order['mode']) if payments else None
+
+    def ask(self: 'Store', found: dict[str, Any], call: str, value: Any) -> Any:
+        """One desk call: under the table lock and in its own transaction for the practice desk, which lives in this database."""
+        if found['local']:
+            with self.table.lock, self.db:
+                return found[call](value)
+        return found[call](value)
+
+    def view(self: 'Store', order: dict[str, Any]) -> dict[str, Any] | None:
+        """An order as its owner's order history shows it."""
+        return next((o for o in self.profiles.orders(order['captain']) if o['id']==order['id']),None) if order['captain'] else None
+
+    def begun(self: 'Store', key: str, opened: dict[str, str]) -> None:
+        """Keep the provider's checkout for an order still waiting to be sent."""
+        with self.db:
+            self.db.execute("UPDATE orders SET reference=?,url=?,state='waiting',updated=? WHERE id=? AND state='created'",
+                            (opened['reference'],opened['url'],time.time(),key))
+
+    def checkout(self: 'Store', result: dict[str, Any]) -> dict[str, Any]:
+        """Send a new order to its desk and add the payment page to the reply. Called without the table lock: Stripe may be slow."""
+        # The order is already saved, so a failure here leaves it for a retry or for the reconciler.
+        key=result['checkout']
+        with self.table.lock:
+            order=self.order_row(key)
+            found=self.desk_for(order)
+        if order['state']=='created' and found:
+            try:
+                opened=self.ask(found,'begin',order)
+                with self.table.lock:
+                    self.begun(key,opened)
+            except (RuntimeError,ValueError,OSError,KeyError) as error:
+                result=dict(result,paymentError=str(error))
+        with self.table.lock:
+            return dict(result,order=self.view(self.order_row(key)))
+
+    def had(self: 'Store', order: dict[str, Any]) -> bool:
+        """The order's captain owns its item already, bought with Berries since the order was made."""
+        owner=order['captain']
+        if not owner or not self.db.execute('SELECT 1 FROM captains WHERE id=?',(owner,)).fetchone():
+            return False
+        return self.profiles.already(self.profiles.read(owner)['captain'],order['item'])
+
+    def settle_order(self: 'Store', order: dict[str, Any]) -> None:
+        """Ask about one unfinished order: deliver it once paid in full, expire it, or begin it again if it was never sent."""
+        with self.table.lock:
+            found=self.desk_for(order)
+            if not found:
+                # A live order may have been paid, so it waits for live to be set again; a test one moves no money.
+                if order['mode']!='live':
+                    with self.db:
+                        self.profiles.mark(order['id'],'expired','Its payment desk is no longer set on this host. Nothing was charged.')
+                return
+            had=self.had(order)
+            if order['state']=='created' and (had or time.time()-order['created']>CREATED_LIMIT):
+                with self.db:
+                    self.profiles.mark(order['id'],'expired','Bought with Berries instead. Nothing was charged.' if had else
+                                       'It never reached the payment page. Nothing was charged.')
+                return
+        if order['state']=='created':
+            opened=self.ask(found,'begin',order)
+            with self.table.lock:
+                self.begun(order['id'],opened)
+            return
+        if had:
+            try:
+                self.ask(found,'cancel',order['reference'])
+            except (RuntimeError,ValueError,OSError,KeyError):
+                pass  # a checkout already paid or closed cannot be cancelled; the lookup below says which
+        seen=self.ask(found,'look',order['reference'])
+        with self.table.lock, self.db:
+            current=self.order_row(order['id'])['state']
+            if current!='waiting':
+                return
+            if seen.get('payment'):
+                self.db.execute('UPDATE orders SET payment=? WHERE id=?',(seen['payment'],order['id']))
+            if seen['state']=='expired':
+                self.profiles.mark(order['id'],'expired','Closed after it was bought with Berries. Nothing was charged.' if had else
+                                   'The payment page expired. Nothing was charged.')
+            elif seen['state']=='refunded':
+                self.profiles.mark(order['id'],'refunded','Refunded before it was delivered. Nothing was given.')
+            elif seen['state']=='disputed':
+                self.db.execute("UPDATE orders SET note=? WHERE id=? AND note!=?",(DISPUTED_FIRST,order['id'],DISPUTED_FIRST))
+            elif seen['state']=='paid':
+                if seen['amount']!=order['amount'] or str(seen['currency'] or '').lower()!=order['currency']:
+                    self.profiles.mark(order['id'],'review',f"Paid {seen['amount']} {seen['currency']} instead of "
+                                       f"{order['amount']} {order['currency']}. Not delivered: refund it from the provider.")
+                else:
+                    self.profiles.deliver(order['id'])
+
+    def follow(self: 'Store', provider: str, setting: dict[str, str]) -> None:
+        """Apply refunds and disputes the desk reports after the last point read."""
+        with self.table.lock:
+            found=payments.desk(self.db,setting,provider,setting['mode'])
+            if not found:
+                return
+            cursor=f"changes:{provider}:{setting['mode']}"
+            row=self.db.execute('SELECT value FROM settings WHERE name=?',(cursor,)).fetchone()
+        changes,after=self.ask(found,'changes',row[0] if row else '')
+        now=time.time()
+        with self.table.lock, self.db:
+            for change in changes:
+                # Events are read again from a little before the cursor; each one is handled once.
+                if not self.db.execute('INSERT OR IGNORE INTO payment_events VALUES(?,?)',(change['id'],now)).rowcount:
+                    continue
+                hit=self.db.execute('SELECT id,state FROM orders WHERE payment=?',(change['payment'],)).fetchone()
+                if not hit:
+                    continue
+                key,state=hit
+                if change['kind']=='refund' and state in ('delivered','disputed','review','unclaimed'):
+                    self.profiles.reverse(key,'Refunded.')
+                elif change['kind']=='dispute' and state=='delivered':
+                    self.profiles.mark(key,'disputed','Disputed with the bank. What it gave stays until the dispute ends.')
+                elif change['kind']=='won' and state=='disputed':
+                    self.profiles.mark(key,'delivered','The dispute was decided for the store.')
+                elif change['kind']=='lost' and state in ('delivered','disputed','review','unclaimed'):
+                    self.profiles.reverse(key,'The dispute was lost.')
+            self.db.execute('DELETE FROM payment_events WHERE at<?',(now-2*86400,))
+            self.db.execute('INSERT OR REPLACE INTO settings VALUES(?,?)',(cursor,after))
+
+    def reconcile(self: 'Store') -> None:
+        """One pass over every unfinished order and every paid one a refund or dispute could touch."""
+        with self.table.lock:
+            if self.failed:
+                return
+            setting=self.profiles.setting()
+            waiting=[self.order_row(k) for (k,) in self.db.execute("SELECT id FROM orders WHERE state IN ('created','waiting')")]
+            providers=[p for (p,) in self.db.execute("SELECT DISTINCT provider FROM orders WHERE state IN ('delivered','disputed','review','unclaimed')")]
+        issues=[]
+        for order in waiting:
+            try:
+                self.settle_order(order)
+            except (RuntimeError,ValueError,OSError,KeyError) as error:
+                issues.append(str(error))
+        for provider in providers:
+            try:
+                self.follow(provider,setting)
+            except (RuntimeError,ValueError,OSError,KeyError) as error:
+                issues.append(str(error))
+        self.payment_issue=issues[0] if issues else None
+
+    def reconcile_forever(self: 'Store') -> None:
+        """The reconciler: at start and every few seconds, so a closed browser or a lost reply never loses a paid order."""
+        while not self.closing.is_set():
+            try:
+                self.reconcile()
+            except (sqlite3.Error,ValueError,RuntimeError,OSError) as error:
+                self.payment_issue=str(error)[:200]
+            # A Berries purchase wakes it early, so an open checkout for the same item is closed at once.
+            self.wake.wait(self.poll)
+            self.wake.clear()
+
+    def practice(self: 'Store', reference: str, action: str | None = None) -> str:
+        """The practice checkout page, after an optional button press. Only while the host is set to test with practice."""
+        setting=self.profiles.setting()
+        if not payments or setting['mode']!='test' or setting['provider']!='practice':
+            raise LookupError('Practice payments are off.')
+        if action:
+            with self.db:
+                payments.practice_act(self.db,reference,action)
+        return payments.practice_page(self.db,reference,self.window(reference=reference))
+
+    def window(self: 'Store', key: str | None = None, reference: str | None = None) -> bool:
+        """The order, by id or by its practice checkout, was begun in the Mac window, whose browser has no way back to it."""
+        if reference is not None:
+            row=self.db.execute('SELECT ord FROM practice WHERE reference=?',(reference,)).fetchone()
+            key=row[0] if row else None
+        row=self.db.execute('SELECT mac_window FROM orders WHERE id=?',(key,)).fetchone()
+        return bool(row and row[0])
+
+    def returned(self: 'Store', key: str) -> str:
+        """The page a payment provider sends the player back to. It shows the order; only the reconciler delivers."""
+        row=self.db.execute('SELECT name,state FROM orders WHERE id=?',(key,)).fetchone()
+        text={'delivered':'It is in your collection.','refunded':'It was refunded.','expired':'Nothing was charged.'}.get(
+            row[1] if row else '','Grandline is checking the payment. Your order history shows when it arrives.')
+        name=html.escape(row[0]) if row else 'Your order'
+        return ('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+                '<title>Grandline order</title><body style="font:16px system-ui;background:#071725;color:#eff4ed;max-width:520px;'
+                f'margin:40px auto;padding:0 20px"><h1 style="font:500 29px Georgia">{name}</h1><p>{text}</p>'
+                +(payments.back(self.window(key=key)) if payments else '')+'</body>')
 
     def restore(self):
         state=read_snapshot(self.db)
@@ -386,7 +606,8 @@ class Store:
                     active=sum(bool(r['game']) and not r.get('complete') for r in self.table.rooms.rooms.values()),
                     settled=self.db.execute('SELECT count(*) FROM results').fetchone()[0],
                     version=self.version[:12],requests=self.requests,rejected=self.rejects,
-                    lastRequestMs=self.last_ms,backupAt=self.last_backup,backupAttention=self.backup_issue)
+                    lastRequestMs=self.last_ms,backupAt=self.last_backup,backupAttention=self.backup_issue,
+                    payments=self.profiles.setting()['mode'],paymentIssue=getattr(self,'payment_issue',None))
 
     def personal_table(self,owner):
         if owner not in self.solos:
@@ -404,6 +625,8 @@ class Store:
 
     def solo(self: 'Store', data: dict[str, Any]) -> dict[str, Any]:
         owner=data.get('_captain')
+        if data.get('op')=='check':
+            return self.table.owned_verdict(self.table.deck_spec(data.get('deck')),data.get('mode','extra'),owner)
         if not owner:
             raise ValueError('A linked captain is required.')
         op=data.get('op')

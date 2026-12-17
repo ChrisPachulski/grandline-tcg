@@ -122,6 +122,7 @@ async function run(engine){
     await page.keyboard.press('Escape');
 
     await page.goto(url+'#collection');
+    await page.click('.setShelf [data-set="OP-01"]');
     await page.waitForSelector('#binder [data-inspect] img');
     await read(page.locator('#binder [data-inspect]').nth(4),'card collection');
     await page.goto(url+'#home');
