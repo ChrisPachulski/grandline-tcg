@@ -554,8 +554,8 @@ class Profiles:
                 and not (solo and solo.game) and not any(owner in k.split(':') for k in [*book.links,*book.pending]))
 
     def remove(self: 'Profiles', owner: str) -> None:
-        """Delete a captain with its pairing codes, solo game, friendships and Berries.
-        The ledger rows go too: the same device could enable a captain with this id again, and must start at 0."""
+        """Delete a captain with its pairing codes, solo game, friendships and Berries."""
+        # The ledger rows go too: the same device could enable a captain with this id again, and must start at 0.
         self.pairs={k:v for k,v in self.pairs.items() if v[0]!=owner}
         solo=self.host.solos.pop(owner,None)
         if solo and solo.game:

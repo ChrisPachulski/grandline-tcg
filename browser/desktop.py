@@ -220,8 +220,8 @@ class DesktopHandler(gui.Handler):
             print('Grandline.app: window captain not saved:', error, file=sys.stderr, flush=True)
 
     def open_payment(self: 'DesktopHandler', server: DesktopServer) -> None:
-        """Open a payment page of the window's own captain in the Mac's browser: the window itself stays on Grandline.
-        Only an order of that captain still waiting for payment, at the address its desk gave, is opened."""
+        """Open a payment page of the window's own captain in the Mac's browser: the window itself stays on Grandline."""
+        # Only an order of that captain still waiting for payment, at the address its desk gave, is opened.
         store=server.table.host
         try:
             size=int(self.headers.get('Content-Length','0'))

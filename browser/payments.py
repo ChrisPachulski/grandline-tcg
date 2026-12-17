@@ -269,8 +269,8 @@ def stripe(mode: str) -> dict[str, Any]:
 ###############
 
 def desk(db: sqlite3.Connection, setting: dict[str, str], provider: str, mode: str) -> dict[str, Any] | None:
-    """The desk for an order made with this provider in this mode, if the host's setting still allows it.
-    The practice desk exists only while the host is set to test with practice; nothing reaches it in live or off."""
+    """The desk for an order made with this provider in this mode, if the host's setting still allows it."""
+    # The practice desk exists only while the host is set to test with practice; nothing reaches it in live or off.
     if setting['mode']=='off' or mode!=setting['mode']:
         return None
     if provider=='practice':

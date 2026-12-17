@@ -278,8 +278,8 @@ class Store:
                             (opened['reference'],opened['url'],time.time(),key))
 
     def checkout(self: 'Store', result: dict[str, Any]) -> dict[str, Any]:
-        """Send a new order to its desk and add the payment page to the reply. Called without the table lock: Stripe may be slow.
-        The order is already saved, so a failure here leaves it for a retry or for the reconciler."""
+        """Send a new order to its desk and add the payment page to the reply. Called without the table lock: Stripe may be slow."""
+        # The order is already saved, so a failure here leaves it for a retry or for the reconciler.
         key=result['checkout']
         with self.table.lock:
             order=self.order_row(key)

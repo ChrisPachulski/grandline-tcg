@@ -133,8 +133,8 @@ def invented_card(base: dict[str, Any], number: str, rarity: str, name: str) -> 
 
 
 def invented_roster(home: Path) -> Path:
-    """A reviewed roster built in a temp folder: today's cards, plus booster set OP-99 and starter deck ST-99.
-    Nothing here is committed as card data; the folder goes with the test."""
+    """A reviewed roster built in a temp folder: today's cards, plus booster set OP-99 and starter deck ST-99."""
+    # Nothing here is committed as card data; the folder goes with the test.
     preview=home/'preview'
     names='import json, roster_store\nprint(json.dumps([[str(f) for f in roster_store.FILES],str(roster_store.CORPUS),str(roster_store.RULES)]))'
     files,corpus_file,rules_file=json.loads(in_home(home,names))
