@@ -121,8 +121,9 @@ def content(path: Path) -> str:
     """Digest of what players would miss: captains, devices, results and open games, not timestamps."""
     with contextlib.closing(connect(path,True)) as db:
         state=read_snapshot(db) or {}
+        present={row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         tables=[db.execute(f'SELECT * FROM {name} ORDER BY 1').fetchall()
-                for name in ('captains','devices','results','receipts','recovery')]
+                for name in ('captains','devices','results','receipts','recovery','ledger','orders','settings') if name in present]
     kept={k:state.get(k) for k in ('version','games','solos','friends')}
     return digest(encode([kept,sorted(state.get('rooms',{})),tables]))
 
@@ -187,6 +188,7 @@ class Store:
             # A set this host has not seen before starts its collecting year today, once.
             with self.db:
                 self.profiles.mark_releases()
+                self.profiles.carry()
             self.restore()
             with self.db:
                 prior=read_snapshot(self.db)

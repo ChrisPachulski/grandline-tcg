@@ -87,7 +87,39 @@ class Profiles:
           CREATE TABLE IF NOT EXISTS receipts (captain TEXT REFERENCES captains(id) ON DELETE CASCADE,
               nonce TEXT, outcome TEXT NOT NULL, PRIMARY KEY(captain,nonce));
           CREATE TABLE IF NOT EXISTS releases (name TEXT PRIMARY KEY, day TEXT NOT NULL);
+          CREATE TABLE IF NOT EXISTS ledger (id INTEGER PRIMARY KEY, captain TEXT NOT NULL, source TEXT NOT NULL UNIQUE,
+              amount INTEGER NOT NULL, at REAL NOT NULL);
+          CREATE INDEX IF NOT EXISTS ledger_captain ON ledger(captain);
         """)
+
+    def balance(self: 'Profiles', owner: str) -> int:
+        """A captain's Berries: the sum of its ledger rows."""
+        return self.db.execute('SELECT COALESCE(SUM(amount),0) FROM ledger WHERE captain=?',(owner,)).fetchone()[0]
+
+    def credit(self: 'Profiles', owner: str, source: str, amount: int) -> int:
+        """One ledger row, in the caller's transaction. A source already in the ledger adds nothing; a spend never goes below 0."""
+        if not amount:
+            return 0
+        if amount<0 and self.balance(owner)+amount<0:
+            raise ValueError('Not enough Berries.')
+        return amount if self.db.execute('INSERT OR IGNORE INTO ledger(captain,source,amount,at) VALUES(?,?,?,?)',
+                                         (owner,source,amount,time.time())).rowcount else 0
+
+    def carry(self: 'Profiles') -> None:
+        """Move a Berries counter kept in a captain record (an early store build) into the ledger, once."""
+        for owner,body in self.db.execute('SELECT id,data FROM captains').fetchall():
+            record=json.loads(body)
+            c=record['captain']
+            if 'berries' in c or 'paid' in c:
+                self.credit(owner,f'carried:{owner}',c.pop('berries',0))
+                c.pop('paid',None)
+                self.db.execute('UPDATE captains SET data=? WHERE id=?',(json.dumps(record),owner))
+
+    def shown(self: 'Profiles', owner: str, data: dict[str, Any]) -> dict[str, Any]:
+        """The record as a page reads it: the balance, and what each match paid, read from the ledger."""
+        rows=self.db.execute("SELECT source,amount FROM ledger WHERE captain=? AND source LIKE 'match:%'",(owner,)).fetchall()
+        paid={source.split(':')[1]:amount for source,amount in rows}
+        return dict(data,captain=dict(data['captain'],berries=self.balance(owner),paid=paid))
 
     def mark_releases(self: 'Profiles') -> None:
         """Record the first day this host has each set outside the open list. Never moved by a rollback or restart."""
@@ -379,13 +411,15 @@ class Profiles:
         book=self.host.table.rooms.friends
         return (not self.db.execute('SELECT 1 FROM devices WHERE captain=?',(owner,)).fetchone()
                 and c['xp']==0 and c['packs']==1 and not c.get('awards') and not c.get('claimed') and not c.get('last')
-                and not c.get('berries') and not c.get('bought') and not c.get('styles')
+                and not self.db.execute('SELECT 1 FROM ledger WHERE captain=?',(owner,)).fetchone()
+                and not c.get('bought') and not c.get('styles')
                 and c['owned']==starter_collection(self.host.table) and not record['results'] and not record['decks']
                 and not record.get('drafts') and not record.get('rank') and not record.get('draftRank')
                 and not (solo and solo.game) and not any(owner in k.split(':') for k in [*book.links,*book.pending]))
 
     def remove(self: 'Profiles', owner: str) -> None:
-        """Delete a captain with its pairing codes, solo game and friendships."""
+        """Delete a captain with its pairing codes, solo game, friendships and Berries.
+        The ledger rows go too: the same device could enable a captain with this id again, and must start at 0."""
         self.pairs={k:v for k,v in self.pairs.items() if v[0]!=owner}
         solo=self.host.solos.pop(owner,None)
         if solo and solo.game:
@@ -393,6 +427,7 @@ class Profiles:
         book=self.host.table.rooms.friends
         book.links={k:v for k,v in book.links.items() if owner not in k.split(':')}
         book.pending={k:v for k,v in book.pending.items() if owner not in k.split(':')}
+        self.db.execute('DELETE FROM ledger WHERE captain=?',(owner,))
         self.db.execute('DELETE FROM captains WHERE id=?',(owner,))
         self.host.checkpoint()
 
@@ -432,9 +467,7 @@ class Profiles:
             c=entry['captain']
             c['xp']+=amount
             # A completed match pays Berries where it used to pay a pack.
-            paid=STORE['match']['completed']+(STORE['match']['win'] if win else 0)
-            c['berries']=c.get('berries',0)+paid
-            c.setdefault('paid',{})[token]=paid
+            self.credit(owner,f'match:{token}:{owner}',STORE['match']['completed']+(STORE['match']['win'] if win else 0))
             c['awards'][token]=amount
             track='draftRank' if mode=='draft' else 'rank'
             before=entry.get(track,0)
@@ -527,7 +560,7 @@ class Profiles:
         return picks+rng.sample(rest,min(size-len(picks),len(rest)))
 
     def grant(self: 'Profiles', c: dict[str, Any], numbers: list[str]) -> tuple[list[bool], list[int]]:
-        """Add copies. One past what a deck can hold turns into Berries; copies already owned are never touched."""
+        """Add copies. One past what a deck can hold is worth Berries, which the caller credits; owned copies are never touched."""
         library=self.host.table.library
         fresh: list[bool] = []
         paid: list[int] = []
@@ -541,16 +574,15 @@ class Profiles:
             else:
                 c['owned'][n]=have+1
                 paid.append(0)
-        c['berries']=c.get('berries',0)+sum(paid)
         return fresh,paid
 
-    def buy(self: 'Profiles', c: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
+    def buy(self: 'Profiles', owner: str, c: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
         """Spend Berries, or an old free pack, on a pack, a starter deck or a sleeve or playmat. Never below 0."""
         shop=self.host.table.shop
         item=body.get('item')
         kind,_,key=item.partition(':') if isinstance(item,str) else ('','','')
         free=body.get('free') is True
-        c.setdefault('berries',0)
+        nonce=body['nonce']
         if kind=='pack':
             if key!='promo' and key not in shop['packs']:
                 raise ValueError('That pack is not sold here.')
@@ -573,20 +605,21 @@ class Profiles:
             price=STORE['styles']['price']
         else:
             raise ValueError('Choose something the store sells.')
-        if c['berries']<price:
-            raise ValueError('Not enough Berries.')
-        c['berries']-=price
+        # The spend and what it buys share the request's transaction: a refusal later rolls the spend back.
+        self.credit(owner,f'buy:{owner}:{nonce}',-price)
         if kind=='pack':
             if free:
                 c['packs']-=1
             numbers=self.promo(c['owned']) if key=='promo' else self.booster(c['owned'],key)
             fresh,paid=self.grant(c,numbers)
-            c['last']=dict(id=body['nonce'],kind='pack',set=key,name='Promo pack' if key=='promo' else key,
+            self.credit(owner,f'convert:{owner}:{nonce}',sum(paid))
+            c['last']=dict(id=nonce,kind='pack',set=key,name='Promo pack' if key=='promo' else key,
                            picks=numbers,fresh=fresh,berries=paid)
             return dict(opened=c['last'])
         if kind=='starter':
             numbers=[n for n,q in need.items() for _ in range(q)]
             fresh,paid=self.grant(c,numbers)
+            self.credit(owner,f'convert:{owner}:{nonce}',sum(paid))
             c.setdefault('bought',{})[key]=True
             return dict(opened=dict(kind='starter',set=key,picks=numbers,fresh=fresh,berries=paid))
         c.setdefault('styles',[]).append(item)
@@ -671,15 +704,16 @@ class Profiles:
                         raise ValueError('Change identifier already used for a different request.')
                     result=receipt['result']
                 else:
-                    result=self.mutate(op,data,body)
+                    result=self.mutate(op,data,body,owner)
                     self.save(owner,data)
                     self.db.execute('INSERT INTO receipts VALUES(?,?,?)',(owner,nonce,json.dumps(dict(signature=signature,result=result))))
             elif op not in ('enable','link','read','recover'):
                 raise ValueError('Unknown profile operation.')
             count=self.db.execute('SELECT count(*) FROM devices WHERE captain=?',(owner,)).fetchone()[0]
-            return dict(profile=data,owner=owner,devices=count,seat=self.live(owner),solo=self.host.solo_summary(owner),**result)
+            return dict(profile=self.shown(owner,data),owner=owner,devices=count,seat=self.live(owner),
+                        solo=self.host.solo_summary(owner),**result)
 
-    def mutate(self: 'Profiles', op: str, data: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
+    def mutate(self: 'Profiles', op: str, data: dict[str, Any], body: dict[str, Any], owner: str) -> dict[str, Any]:
         """One change to a captain's record, inside the nonce receipt: a retried request is answered, never repeated."""
         if op=='deck':
             deck=self.deck(body.get('entry'),data['captain']['owned'])
@@ -709,7 +743,7 @@ class Profiles:
             data['appearance']=data['revision']+1
             return {}
         if op=='buy':
-            return self.buy(data['captain'],body)
+            return self.buy(owner,data['captain'],body)
         if op=='swap':
             from datetime import date
             today=date.today().isoformat()
@@ -717,9 +751,10 @@ class Profiles:
                 raise ValueError('Daily swap unavailable.')
             data['swap']=today
             return {}
-        return self.claim(data,body.get('claim'))
+        return self.claim(owner,data,body.get('claim'))
 
-    def claim(self,data,key):
+    def claim(self: 'Profiles', owner: str, data: dict[str, Any], key: Any) -> dict[str, int]:
+        """A bounty or a finished set, paid once into the ledger."""
         from datetime import date, datetime, timedelta
         games=[g for g in data['results'] if g['mode']!='guided']  # lessons never count toward a bounty
         goals={'First voyage':bool(games),'Draft crew':any(g['mode']=='draft' for g in games),'Helmsman':sum(g['result']['winner']==g['seat'] for g in games)>=3,
@@ -738,7 +773,9 @@ class Profiles:
         if isinstance(key,str) and key.startswith('set:'):
             # A finished set pays once. Cards the set gains later never take the claim back.
             cards=[n for n,card in self.host.table.library.items() if card['set']==key[4:]]
-            if not cards or key in c['claimed'] or any(not c['owned'].get(n) for n in cards):
+            if key in c['claimed']:
+                raise ValueError('That set reward is already claimed.')
+            if not cards or any(not c['owned'].get(n) for n in cards):
                 raise ValueError('Collect one copy of every card in the set first.')
             c['claimed'][key]=True
             paid=STORE['complete']*len(cards)
@@ -747,5 +784,5 @@ class Profiles:
         else:
             c['claimed'][key]=True
             paid=bounty(key)
-        c['berries']=c.get('berries',0)+paid
+        self.credit(owner,f'claim:{owner}:{key}',paid)
         return dict(paid=paid)

@@ -71,8 +71,8 @@ const shop=(()=>{
     const free=captain()?.packs||0;
     return '<div class="pageTitle storeHead"><h1>Store</h1><div class="purse" aria-live="polite"><strong>'+balance().toLocaleString()+
       '</strong><span>Berries'+(free?' · '+free+' free pack'+(free===1?'':'s'):'')+'</span></div></div>'+
-      '<p class="storeNote">Berries come only from playing: '+rules().match.completed+' for a finished match, '+rules().match.win+
-      ' more for a win, and bounties. Nothing here costs real money.'+(captain()?.last?.picks?.length?' <a href="#opening">Your last pack →</a>':'')+'</p>';
+      '<p class="storeNote">Berries are earned by playing: '+rules().match.completed+' for a finished match, '+rules().match.win+
+      ' more for a win, and bounties.'+(captain()?.last?.picks?.length?' <a href="#opening">Your last pack →</a>':'')+'</p>';
   }
   function page(){
     const root=$('#pageBody');

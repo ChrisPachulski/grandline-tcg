@@ -60,7 +60,9 @@ async function hosted(browser,errors){
     await page.waitForSelector('.packShelf');
     assert.equal(await page.textContent('.purse strong'),String(start));
     assert.match(await page.textContent('.sections a[href="#store"]'),new RegExp('Store\\s*'+start));
-    assert.match(await page.textContent('.storeNote'),/Nothing here costs real money/);
+    assert.match(await page.textContent('.storeNote'),/^Berries are earned by playing/);
+    // With payments off the store shows Berries prices only.
+    assert.doesNotMatch(await page.textContent('#pageBody'),/money|cash|card payment|\$|USD|€/i);
     assert.match(await page.textContent('.odds'),/6 × Common · 3 × Uncommon · 1 × 50% Leader or 50% Common · 1 × Rare · 1 × 70% Rare or 25% Super Rare or 5% Secret Rare/);
     assert.equal(await page.locator('.packTile').count(),catalog.shop.packs.length+1);
     assert.equal(await page.textContent('.packTile .foil b'),catalog.shop.packs[0]);

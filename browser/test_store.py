@@ -1,4 +1,10 @@
 """Store, Berries, set packs and collecting, against real private hosts with disposable homes. Never a player's own."""
+
+###############
+# Imports and constants
+###############
+
+import concurrent.futures
 import json
 import os
 import secrets
@@ -20,6 +26,10 @@ ROOT=BROWSER.parent
 STORE=json.loads((BROWSER/'web'/'store.json').read_text())
 OLD_MAIN='d99e6b4'  # main just before the store: the build whose saved captains must come through unchanged
 
+
+###############
+# Hosts and requests
+###############
 
 def start_host(home: Path, code: Path = ROOT) -> tuple[subprocess.Popen, str]:
     """A private host on a free port, its state and rosters under home."""
@@ -102,6 +112,10 @@ def deck_of(catalog: dict[str, Any], deck_id: str) -> dict[str, Any]:
     return dict(leader=deck['leader'],cards=deck['cards'])
 
 
+###############
+# A roster with an invented set
+###############
+
 def in_home(home: Path, script: str) -> str:
     """Run Python with this home, so no module reads the player's own rosters or captains."""
     done=subprocess.run([sys.executable,'-B','-c',script],cwd=BROWSER,env=dict(os.environ,HOME=str(home)),
@@ -111,43 +125,35 @@ def in_home(home: Path, script: str) -> str:
     return done.stdout.strip()
 
 
+def invented_card(base: dict[str, Any], number: str, rarity: str, name: str) -> dict[str, Any]:
+    """A printed card with its text removed, renumbered into an invented set, so the engine plays it as it is."""
+    return dict(base,number=number,rarity=rarity,set=name,name='Invented '+number,effect=None,trigger=None,
+                printings=[],block='9',blocks=['9'])
+
+
 def invented_roster(home: Path) -> Path:
     """A reviewed roster built in a temp folder: today's cards, plus booster set OP-99 and starter deck ST-99.
-
-    Every invented card is a copy of a printed card with its text removed, so the engine plays it as it is.
-    Nothing here is committed as card data; the folder goes with the test.
-    """
+    Nothing here is committed as card data; the folder goes with the test."""
     preview=home/'preview'
-    in_home(home,f'''
-import json, shutil
-from pathlib import Path
-import roster_store
-root, preview = Path({str(ROOT)!r}), Path({str(preview)!r})
-for rel in roster_store.FILES:
-    (preview/rel).parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(root/rel, preview/rel)
-corpus = json.loads((preview/roster_store.CORPUS).read_text())
-plain = [c for c in corpus if c['category']=='Character' and not c.get('effect') and not c.get('trigger') and c['colors']==['Red']]
-leader = next(c for c in corpus if c['category']=='Leader' and c['colors']==['Red'])
-def copy(base, number, rarity, name):
-    return dict(base, number=number, rarity=rarity, set=name, name='Invented '+number, effect=None, trigger=None,
-                printings=[], block='9', blocks=['9'])
-made = [copy(leader, f'OP99-{{i:03d}}', 'L', 'OP-99') for i in (1, 2)]
-for rarity, count in (('C', 10), ('UC', 4), ('R', 4), ('SR', 2), ('SEC', 1)):
-    for _ in range(count):
-        made.append(copy(plain[len(made)], f'OP99-{{len(made)+1:03d}}', rarity, 'OP-99'))
-boxed = [copy(leader, 'ST99-001', 'L', 'ST-99')]+[copy(plain[i], f'ST99-{{i+2:03d}}', 'C', 'ST-99') for i in range(13)]
-corpus += made+boxed
-(preview/roster_store.CORPUS).write_text(json.dumps(corpus))
-playable = json.loads((preview/'engine/playable.json').read_text())
-for c in made+boxed:
-    playable['cards'][c['number']] = dict(engine_ok=True, tier='vanilla')
-(preview/'engine/playable.json').write_text(json.dumps(playable))
-rules = json.loads((preview/roster_store.RULES).read_text())
-rules['decks'].append(dict(id='ST-99', name='Invented crew', leader='ST99-001',
-                           cards=[[c['number'], 4] for c in boxed[1:13]]+[[boxed[13]['number'], 2]]))
-(preview/roster_store.RULES).write_text(json.dumps(rules))
-''')
+    names='import json, roster_store\nprint(json.dumps([[str(f) for f in roster_store.FILES],str(roster_store.CORPUS),str(roster_store.RULES)]))'
+    files,corpus_file,rules_file=json.loads(in_home(home,names))
+    for rel in files:
+        (preview/rel).parent.mkdir(parents=True,exist_ok=True)
+        shutil.copyfile(ROOT/rel,preview/rel)
+    corpus=json.loads((preview/corpus_file).read_text())
+    plain=[c for c in corpus if c['category']=='Character' and not c.get('effect') and not c.get('trigger') and c['colors']==['Red']]
+    leader=next(c for c in corpus if c['category']=='Leader' and c['colors']==['Red'])
+    rarities=[r for r,count in (('L',2),('C',10),('UC',4),('R',4),('SR',2),('SEC',1)) for _ in range(count)]
+    made=[invented_card(leader if r=='L' else plain[i],f'OP99-{i+1:03d}',r,'OP-99') for i,r in enumerate(rarities)]
+    boxed=[invented_card(leader,'ST99-001','L','ST-99')]+[invented_card(plain[i],f'ST99-{i+2:03d}','C','ST-99') for i in range(13)]
+    (preview/corpus_file).write_text(json.dumps(corpus+made+boxed))
+    playable=json.loads((preview/'engine'/'playable.json').read_text())
+    playable['cards'].update({c['number']:dict(engine_ok=True,tier='vanilla') for c in made+boxed})
+    (preview/'engine'/'playable.json').write_text(json.dumps(playable))
+    rules=json.loads((preview/rules_file).read_text())
+    rules['decks'].append(dict(id='ST-99',name='Invented crew',leader='ST99-001',
+                               cards=[[c['number'],4] for c in boxed[1:13]]+[[boxed[13]['number'],2]]))
+    (preview/rules_file).write_text(json.dumps(rules))
     return preview
 
 
@@ -169,6 +175,10 @@ def set_release(home: Path, name: str, day: date) -> None:
         db.execute('UPDATE releases SET day=? WHERE name=?',(day.isoformat(),name))
     db.close()
 
+
+###############
+# The economy
+###############
 
 class Economy(unittest.TestCase):
     def setUp(self: 'Economy') -> None:
@@ -208,7 +218,7 @@ class Economy(unittest.TestCase):
         paid=profile(url,device,'claim',claim='set:ST-01')
         cards=sum(c['set']=='ST-01' for c in catalog['cards'].values())
         self.assertEqual(paid['paid'],10*cards)
-        self.assertIn('every card',refused(url,'/profile',dict(device=device,op='claim',claim='set:ST-01',nonce=secrets.token_hex(16))))
+        self.assertIn('already claimed',refused(url,'/profile',dict(device=device,op='claim',claim='set:ST-01',nonce=secrets.token_hex(16))))
         self.assertIn('every card',refused(url,'/profile',dict(device=device,op='claim',claim='set:OP-01',nonce=secrets.token_hex(16))))
         berries=profile(url,device,'claim',claim='set:ST-02')['profile']['captain']['berries']
         self.assertEqual(berries,10*cards+10*sum(c['set']=='ST-02' for c in catalog['cards'].values()))
@@ -254,6 +264,61 @@ class Economy(unittest.TestCase):
         dressed=profile(url,a,'style',version=bought['profile']['appearance'],captain=dict(name='Reef',face='ST01-001',sky=0,mat=0,sleeve=3))
         self.assertEqual(dressed['profile']['captain']['sleeve'],3)
 
+    def test_the_ledger_is_the_balance(self: 'Economy') -> None:
+        url,catalog=self.url,self.catalog
+        db=self.home/'state'/'grandline.sqlite3'
+        def rows(owner: str) -> list[tuple[str, int]]:
+            """One captain's ledger, read beside the running host."""
+            with sqlite3.connect(db.resolve().as_uri()+'?mode=ro',uri=True) as conn:
+                found=conn.execute('SELECT source,amount FROM ledger WHERE captain=? ORDER BY id',(owner,)).fetchall()
+            conn.close()
+            return found
+        a=new_captain(url,catalog,'Reef')
+        owner=profile(url,a,'read')['owner']
+        for name in ('ST-01','ST-02'):
+            profile(url,a,'claim',claim='set:'+name)
+        tablet=secrets.token_hex(32)
+        profile(url,tablet,'link',code=profile(url,a,'pair')['code'])
+        # Six packs at once from two devices, with Berries for three: three are bought and the balance never dips below 0.
+        def attempt(device: str) -> bool:
+            """One purchase; False when the host refused it."""
+            try:
+                profile(url,device,'buy',item='pack:OP-01')
+                return True
+            except urllib.error.HTTPError as error:
+                self.assertIn('Not enough Berries',json.loads(error.read())['error'])
+                error.close()
+                return False
+        with concurrent.futures.ThreadPoolExecutor(6) as pool:
+            bought=list(pool.map(attempt,[a,tablet]*3))
+        self.assertEqual(bought.count(True),3)
+        ledger=rows(owner)
+        balance=profile(url,a,'read')['profile']['captain']['berries']
+        self.assertEqual(balance,sum(amount for _,amount in ledger))
+        self.assertEqual(balance,340-300+sum(amount for source,amount in ledger if source.startswith('convert:')))
+        self.assertEqual(len({source for source,_ in ledger}),len(ledger),'every row has its own source')
+        self.assertEqual(sum(source.startswith('buy:') for source,_ in ledger),3)
+        # A bounty already in the ledger is never paid again, whatever the change identifier.
+        self.assertIn('already',refused(url,'/profile',dict(device=a,op='claim',claim='set:ST-01',nonce=secrets.token_hex(16))))
+        # A captain with Berries stays when its device moves to another captain; an unused one goes.
+        c=new_captain(url,catalog,'Gull')
+        other=profile(url,c,'read')['owner']
+        profile(url,c,'claim',claim='set:ST-01')
+        profile(url,c,'link',code=profile(url,a,'pair')['code'])
+        self.assertEqual(sum(amount for _,amount in rows(other)),170,'its Berries stay with it')
+        empty=new_captain(url,catalog,'Tide')
+        gone=profile(url,empty,'read')['owner']
+        profile(url,empty,'link',code=profile(url,a,'pair')['code'])
+        self.assertEqual(rows(gone),[])
+        # Deleting a captain deletes its Berries: the same device starts again at 0.
+        lone=new_captain(url,catalog,'Spray')
+        mine=profile(url,lone,'read')['owner']
+        profile(url,lone,'claim',claim='set:ST-01')
+        profile(url,lone,'delete',confirm=mine)
+        self.assertEqual(rows(mine),[])
+        again=profile(url,lone,'enable',captain=dict(name='Spray',face='ST01-001',owned=starter_cards(catalog,'ST-01','ST-02')))
+        self.assertEqual((again['owner'],again['profile']['captain']['berries']),(mine,0))
+
     def test_duplicates_never_pay_back_a_pack(self: 'Economy') -> None:
         # A captain at the copy limit of every card gets Berries for each card. On average that must stay under the price.
         sample=self.home/'catalog.json'
@@ -282,6 +347,10 @@ print(json.dumps(paid))
         top=sum(slot['count']*sum(p*convert[r] for r,p in slot['odds'].items()) for slot in STORE['pack']['slots'])
         self.assertLess(top,STORE['pack']['price'])
 
+
+###############
+# Sets that arrive later
+###############
 
 class FutureSets(unittest.TestCase):
     def test_a_new_set_is_collected_then_opens(self: 'FutureSets') -> None:
@@ -379,6 +448,10 @@ class FutureSets(unittest.TestCase):
             stop_host(proc)
 
 
+###############
+# A host database made by main
+###############
+
 class Migration(unittest.TestCase):
     def test_a_host_from_main_keeps_every_field(self: 'Migration') -> None:
         home=Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -416,8 +489,9 @@ class Migration(unittest.TestCase):
         def players() -> list[Any]:
             """What a player owns or has done, table by table; the checkpoint's clock is left out."""
             with sqlite3.connect(db) as conn:
-                rows=[conn.execute(f'SELECT * FROM {name} ORDER BY 1').fetchall()
-                      for name in ('captains','devices','results','receipts','recovery')]
+                present={row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+                rows=[conn.execute(f'SELECT * FROM {name} ORDER BY 1').fetchall() if name in present else []
+                      for name in ('captains','devices','results','receipts','recovery','ledger')]
                 body=json.loads(conn.execute('SELECT body FROM snapshot').fetchone()[0])
             conn.close()
             return [rows,{k:body[k] for k in ('version','roster','season','games','solos','friends')}]
@@ -426,6 +500,8 @@ class Migration(unittest.TestCase):
         proc,url=start_host(home)
         try:
             after=profile(url,a,'read')
+            shown=after['profile']['captain']
+            self.assertEqual((shown.pop('berries'),shown.pop('paid')),(0,{}),'Berries come from the ledger, which starts empty')
             self.assertEqual(after['profile'],before,'every field survives the first start')
             self.assertEqual(after['solo']['token'],state['token'])
             resumed=call(url,'/table',dict(op='state',profileDevice=a))
@@ -440,6 +516,18 @@ class Migration(unittest.TestCase):
         try:
             # The old packs are now one free pack each, of any set, and the captain starts at 0 Berries.
             opened=profile(url,a,'buy',item='pack:OP-01',free=True)
-            self.assertEqual((opened['profile']['captain']['packs'],opened['profile']['captain']['berries']),(2,0))
+            self.assertEqual(opened['profile']['captain']['packs'],2)
+            claimed=profile(url,a,'claim',claim='set:ST-01')
+            self.assertEqual(claimed['profile']['captain']['berries'],claimed['paid']+sum(opened['opened']['berries']))
         finally:
             stop_host(proc)
+        # A backup holds the ledger exactly as the host does.
+        copy=home/'copy.sqlite3'
+        subprocess.run([sys.executable,'-B',str(BROWSER/'host.py'),'backup','--state',str(home/'state'),'--file',str(copy)],
+                       env=dict(os.environ,HOME=str(home)),check=True,capture_output=True)
+        with sqlite3.connect(db) as live, sqlite3.connect(copy) as saved:
+            ledger=[c.execute('SELECT captain,source,amount FROM ledger ORDER BY id').fetchall() for c in (live,saved)]
+        live.close()
+        saved.close()
+        self.assertTrue(ledger[0])
+        self.assertEqual(ledger[0],ledger[1])
