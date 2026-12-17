@@ -36,8 +36,8 @@ Players collect cards from set packs, starter decks and quests (daily, weekly an
 captain XP. Collection counts track the copies a player owns. In Draft, players build from their own picks.
 
 A captain kept on the Mac earns Berries, a currency that comes only from playing: completed matches, wins, bounties,
-finished sets and copies beyond what a deck can hold. Berries buy set packs, starter decks, sleeves and playmats in
-the Store. When the owner turns payments on at the host (they are off by default), starter decks, sleeves and
+finished sets and copies beyond what a deck can hold. Berries buy set packs (one, five or ten at a time, at the same
+price each), starter decks, sleeves and playmats in the Store. When the owner turns payments on at the host (they are off by default), starter decks, sleeves and
 playmats can also be bought with money through Stripe Checkout; packs are always Berries only, and there is no battle
 pass or crafting. (The owner withdrew the earlier "no store, no currency" rule on 2026-12-17.) Every number lives in
 `browser/web/store.json`; how payments work is in `docs/STORE.md`.

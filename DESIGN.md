@@ -217,17 +217,40 @@ button.
 ## Store, pack opening and binder
 
 The Store is an ordinary page: the title with the purse at its right (the balance in Georgia gold on a panel), one line
-saying how Berries are earned, then the tabs Packs, Starter decks and Table drawn like the captain tabs. Packs
-are foil wrappers in a grid, newest first, each over a gold label (Collect until a date, for a set still being
-collected), the set's name from the card data (two lines at most), a mint progress bar and plain buttons. The Store has
-no gold button: buying is never the one primary action. The pack odds fold behind one gold line, "What's in a pack",
-above the packs, so a full row of packs and their buttons shows at 1280x800; opened, it is two small tables with the
-rarities written out. The Store link in the menu bar and the main menu carries the balance on a small gold tag with
-dark digits and no shadow; on narrow phones it sits on the chest icon's corner. Berries always show with thousands
-separators.
+saying how Berries are earned, then the tabs Packs, Starter decks and Table drawn like the captain tabs.
+
+Packs open on a shop window, one panel holding one set large: its wrapper, its three rarest cards whole (a hover or tap
+reads them up close), the code with the gold Collect until line where it applies, the set's name in Georgia, a mint
+progress bar and the buying controls. The controls are Open free pack first when the captain has one, then Buy 1, Buy 5
+and Buy 10 at the same price each with the total on the button. The window's one main action is the page's one gold
+button: the free pack if there is one, else Buy 1 while it is affordable; nothing else in the Store is gold. A button
+the balance cannot pay is disabled, and one line under the controls says how many Berries short of one pack the captain
+is and what a finished match pays. "What's in a pack" folds along the window's foot; opened, it is two small tables
+with the rarities written out. At 1280x800 the whole window and the top of the shelf show; on a phone the controls
+show on the first screen. The window opens on the newest set, a set still being collected first.
+
+Under it the shelf lists every set as one button: the wrapper, the name (two lines at most) and the count collected.
+Pressing it puts that set in the window, marks it with the selected fill and a gold edge, keeps the focus and scrolls
+the window into view when it is off screen. A wrapper is a brass foil with crimped ends around a square window of
+illustration and the code on a dark band. The illustration is cropped from a card with no rules text where the set has
+one, so no cost, power, name or text ever shows; otherwise a tighter crop keeps to the art.
+
+Starter decks are products: the Leader large with three of the deck's rarest cards fanned behind it, the code, name,
+colors and "You have N of 51", and the buy buttons. Pressing a deck opens a sheet with every card face and its count,
+and the same buttons. Decks already owned come after the ones for sale, darker and with muted names. Table draws
+sleeves at card proportions in a gold edge and playmats wide at 16:9; pressing one opens a sheet with it larger and its
+Buy or Wear.
+
+The Store link in the menu bar and the main menu carries the balance on a small gold tag with dark digits and no
+shadow; from 1440px down and on narrow phones it sits on the chest icon's corner, so the labels keep one line. Berries
+always show with thousands separators.
 
 Pack opening fills the window under the menu bar and never scrolls: one row with the pack name and set name, the count,
 Show all and Done at one size (gold on Show all while a card is face down, then on Done), then the cards, six by two in landscape and three by four in portrait, sized to the height left.
+Several packs bought at once open one at a time: the count reads "Pack 2 of 5", Done becomes Next pack (Summary on the
+last) with All packs beside it, and gold moves from Show all to Next pack. The summary lists every card of the purchase
+with its tag in a grid that scrolls inside the window, under one line of new cards and Berries from extra copies, and
+the gold Done. A reload comes back to the same pack.
 Cards lie face down in the captain's sleeve and turn in 360ms; with reduced motion or motion off they are all face up.
 New (mint) and +N Berries (gold) sit on dark tags under each card, never on its face.
 
@@ -238,7 +261,7 @@ favorite star and the copy count sit in the label under the face. In the deck bu
 are owned under its number, amber when the list needs more, and the check line opens with a gold link to the Store.
 
 With payments on, a price in money is a second plain button with the chest icon beside the Berries one, never gold;
-starter rows go to two columns so names stay whole. Test mode adds one dashed gold line, "Test payments", under the
+it sits beside Buy on a starter deck, in its sheet and under a sleeve or playmat. Test mode adds one dashed gold line, "Test payments", under the
 Berries line, and an Orders tab lists each purchase as a panel with its date, name, price, a note and its state: mint
 when delivered, gold while waiting, amber when held. The practice payment page and the page a provider returns to are
 plain host pages in the same ink, Georgia and gold.
