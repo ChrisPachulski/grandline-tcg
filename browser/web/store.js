@@ -50,7 +50,7 @@ const shop=(()=>{
       rows(['Cards',p.size+' different cards from one set'],p.slots.map(s=>[s.count,part(s.odds)]))+
       rows(['An extra copy of a','turns into'],Object.entries(rules().convert).map(([r,b])=>[rarityName[r],amount(b)]))+
       '<p>'+names(p.missingFirst)+' cards favor ones you don’t have yet. A set without a rarity uses the next lower one. '+
-      'A deck holds 4 copies of a card and 1 of a Leader; a copy past that turns into Berries. The promo pack holds '+rules().promo.size+
+      'A deck holds 4 copies of most cards and 1 of a Leader; a copy past that turns into Berries. The promo pack holds '+rules().promo.size+
       ' cards that no set pack or starter deck sells.</p></div></details>';
   }
   const setName=code=>catalog.shop.names?.[code]||'';
