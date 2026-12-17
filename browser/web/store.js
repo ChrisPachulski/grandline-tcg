@@ -50,7 +50,7 @@ const shop=(()=>{
   const packPrice=code=>code==='promo'?rules().promo.price:rules().pack.price;
   const counts=()=>rules().pack.counts||[1];
   // Why a button is off: how far the balance is from the price, and what one match pays.
-  const short=(price,what)=>price>balance()?'<p class="short">'+amount(price-balance())+' short of '+what+'. A finished match pays '+
+  const short=(price,what)=>price>balance()?'<p class="storeShort">'+amount(price-balance())+' short of '+what+'. A finished match pays '+
     amount(rules().match.completed)+'.</p>':'';
   function starterOwned(d){
     if(captain()?.bought?.[d.id]) return true;
@@ -110,7 +110,7 @@ const shop=(()=>{
   // The Leader large, three of its rarest cards fanned behind it.
   function fan(d){
     const behind=d.cards.map(r=>catalog.cards[r[0]]).filter(Boolean).sort(rank).slice(0,3);
-    return '<span class="fan" aria-hidden="true">'+behind.map((c,i)=>'<img class="behind b'+i+'" loading="lazy" src="/thumb/'+c.number+'" alt="">').join('')+
+    return '<span class="deckFan" aria-hidden="true">'+behind.map((c,i)=>'<img class="behind b'+i+'" loading="lazy" src="/thumb/'+c.number+'" alt="">').join('')+
       '<img class="lead" loading="lazy" src="/thumb/'+d.leader+'" alt=""></span>';
   }
   function deckBuy(d){

@@ -284,7 +284,7 @@ async function collected(browser,errors){
     await page.goto(url+'/#store');
     await page.waitForSelector('#shopWindow');
     assert.match(await page.textContent('#shopWindow .windowInfo small'),/^OP-99 · Collect until /);
-    assert.equal(await page.textContent('#shopWindow .short'),'100 Berries short of one pack. A finished match pays 100 Berries.');
+    assert.equal(await page.textContent('#shopWindow .storeShort'),'100 Berries short of one pack. A finished match pays 100 Berries.');
     assert.deepEqual(await page.$$eval('.windowBuy [data-count]',b=>b.map(e=>e.disabled)),[true,true,true]);
     assert.deepEqual(await page.$$eval('#pageBody .gold',b=>b.map(e=>e.textContent)),['Open free pack']);
     // The binder opens on every set, newest first, with what is left to collect.

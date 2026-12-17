@@ -553,7 +553,7 @@ details.odds[open] summary{border-bottom:1px solid var(--line)}
 .windowInfo .setMeter{display:grid;gap:6px;font-size:14px;color:#d3e7f0;max-width:320px}
 .windowBuy{justify-content:flex-start}
 .windowBuy button{min-height:44px;padding:0 16px;font-size:15px;white-space:nowrap}
-.short{margin:0;color:#c7d9e0;font-size:14px}
+.storeShort{margin:0;color:#c7d9e0;font-size:14px}
 .shopWindow details.odds{grid-column:1/-1;margin:0;background:none;border:0;border-top:1px solid var(--line);border-radius:0;box-shadow:none}
 .shopWindow details.odds summary{padding:12px 0 0}
 .shopWindow details.odds[open] summary{border:0;padding-bottom:4px}
@@ -578,12 +578,12 @@ details.odds[open] summary{border-bottom:1px solid var(--line)}
 .starterOpen{width:100%;min-width:0;display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:18px;padding:0;background:none;border:0;text-align:left;font-weight:500;justify-content:stretch}
 .starterOpen:hover{background:none}
 .starterOpen:hover strong{color:var(--gold)}
-.fan{position:relative;width:146px;height:176px}
-.fan img{position:absolute;width:96px;aspect-ratio:.716;border-radius:5px;box-shadow:0 6px 14px #0009}
-.fan .b0{left:0;top:26px;transform:rotate(-13deg)}
-.fan .b1{left:26px;top:4px;transform:rotate(-4deg)}
-.fan .b2{left:50px;top:20px;transform:rotate(9deg)}
-.fan .lead{left:30px;top:24px;width:112px;box-shadow:0 10px 22px #000c}
+.deckFan{position:relative;width:146px;height:176px}
+.deckFan img{position:absolute;width:96px;aspect-ratio:.716;border-radius:5px;box-shadow:0 6px 14px #0009}
+.deckFan .b0{left:0;top:26px;transform:rotate(-13deg)}
+.deckFan .b1{left:26px;top:4px;transform:rotate(-4deg)}
+.deckFan .b2{left:50px;top:20px;transform:rotate(9deg)}
+.deckFan .lead{left:30px;top:24px;width:112px;box-shadow:0 10px 22px #000c}
 .starterText{display:grid;gap:5px;min-width:0}
 .starterText small{color:var(--muted);font-size:11px;font-weight:700;letter-spacing:.13em}
 .starterText strong{font:600 19px/1.2 var(--head);color:var(--frost)}
@@ -591,7 +591,7 @@ details.odds[open] summary{border-bottom:1px solid var(--line)}
 .starterBox .buyRow,.starterBox .owned{justify-content:flex-end}
 .starterBox .buyRow button{min-height:44px}
 .starterBox.mine{background:#071d2d99;box-shadow:none}
-.starterBox.mine .fan{filter:saturate(.55) brightness(.72)}
+.starterBox.mine .deckFan{filter:saturate(.55) brightness(.72)}
 .starterBox.mine strong{color:var(--muted)}
 dialog:has(.starterSheet){width:min(1000px,95vw)}
 .sheetHead{display:grid;gap:8px;margin-bottom:18px}
@@ -650,7 +650,7 @@ dialog:has(.lookSheet){width:min(760px,95vw)}
  .packTile{padding:8px 4px 10px}
  .packTile .setName{font-size:12px}
  .starterShelf{grid-template-columns:minmax(0,1fr)}
- .fan{transform:scale(.85);transform-origin:0 50%;width:124px}
+ .deckFan{transform:scale(.85);transform-origin:0 50%;width:124px}
  .starterOpen{gap:10px}
  .sleeveShop .styleGrid{grid-template-columns:repeat(2,minmax(0,1fr))}
  .matShop .styleGrid{grid-template-columns:1fr}
