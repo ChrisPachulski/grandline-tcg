@@ -468,6 +468,7 @@ declare namespace Wire {
 // Each file also binds its object to a global const, whose type the window property takes.
 interface Window {
   crew: typeof crew;
+  shop: typeof shop;
   hub: typeof hub;
   motion: typeof motion;
   audioDeck: typeof audioDeck;

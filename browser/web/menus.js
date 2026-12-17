@@ -55,8 +55,10 @@ $('#preferences').onclick=()=>{
 const hub = (() => {
   const app=$('#app');
   const screens={home:'Main menu',decks:'My decks',collection:'Card collection',history:'Match history',
-    play:'Play',events:'Draft',voyage:'Voyage',health:'Maintenance',audio:'Audio',duel:'Multiplayer table',profile:'Captain profile',style:'Customize',packs:'Packs',lobby:'Multiplayer',friends:'Play a friend',settings:'Settings',guide:'How to play',table:'Table'};
-  const routes={voyage:'sail',lobby:'people',decks:'stack',collection:'tiles',history:'time',guide:'book',settings:'gear'};
+    play:'Play',events:'Draft',voyage:'Voyage',health:'Maintenance',audio:'Audio',duel:'Multiplayer table',profile:'Captain profile',style:'Customize',packs:'Packs',store:'Store',opening:'Pack opening',lobby:'Multiplayer',friends:'Play a friend',settings:'Settings',guide:'How to play',table:'Table'};
+  const routes={voyage:'sail',lobby:'people',decks:'stack',collection:'tiles',store:'chest',history:'time',guide:'book',settings:'gear'};
+  // The Store link carries the balance of a captain kept on the Mac.
+  const purse=()=>harbor.profile?'<b class="purse">'+shop.balance().toLocaleString()+'</b>':'';
   const spotlight=['EB02-061','EB03-062','EB05-061','OP01-120','EB04-061','OP01-001'];
   const filters={owned:'',search:'',type:'',color:'',set:'',rarity:'',favorites:false,page:0};
   let catalog,route,index=0,lesson=0;
@@ -144,7 +146,7 @@ const hub = (() => {
   }
   function mast(){
     return '<div class="mast"><a class="brand" href="#home" aria-label="Main menu">'+icon('helm')+
-      'Grandline</a><div class="sections">'+Object.keys(routes).filter(k=>k!=='voyage').map(id=>link(id)).join('')+
+      'Grandline</a><div class="sections">'+Object.keys(routes).filter(k=>k!=='voyage').map(id=>link(id,id==='store'?purse():'')).join('')+
       '</div>'+crew.badge()+'<button data-solo class="gold">'+icon('sail')+' Play</button></div>';
   }
   function carousel(){
@@ -164,7 +166,7 @@ const hub = (() => {
       '<div class="destinations">'+(current?'<a href="#table" class="continue">'+icon('sail')+
       '<span>Resume match<small>'+name(current.you)+' · '+(current.turn?'Turn '+current.turn:'Opening hand')+'</small></a>':'')+
       '<button class="'+(current?'':'gold')+'" data-solo>'+icon(current?'plus':'sail')+(current?'New match':'Set sail')+'</button>'+
-      (lobby.active()?'<a href="#lobby">'+icon('people')+'Resume battle</a>':link('lobby'))+link('decks')+link('collection')+link('voyage',voyage.badge())+link('history')+'</div></section><section id="showcase"></section></div>';
+      (lobby.active()?'<a href="#lobby">'+icon('people')+'Resume battle</a>':link('lobby'))+link('decks')+link('collection')+link('store',purse())+link('voyage',voyage.badge())+link('history')+'</div></section><section id="showcase"></section></div>';
     carousel();
     if(catalog.desktop){
       if(catalog.temporaryProfile&&!temporaryWarningShown){
@@ -346,12 +348,16 @@ const hub = (() => {
       await harbor.boot(catalog);
       if(route!==id) return;
       crew.init(catalog);
+      shop.init(catalog);
+      if(id==='packs'){location.replace('#store');return;}
       if(id==='home') return home();
       if(id==='play'||(id==='lobby'&&!lobby.active()))return await selection.render(catalog,id==='lobby');
       if(id==='events'&&catalog.guest){location.hash='lobby';return;}
       if(id==='events')return draftRun.render(catalog);
       app.innerHTML=mast()+'<main id="pageBody"></main>';
-      if(['profile','style','packs'].includes(id)) return crew.page(id);
+      if(['profile','style'].includes(id)) return crew.page(id);
+      if(id==='store') return shop.page();
+      if(id==='opening') return shop.opening();
       if(id==='voyage')return voyage.page();
       if(id==='health')return maintenance.page(catalog);
       if(id==='audio')return audioDeck.screen();

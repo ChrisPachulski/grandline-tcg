@@ -1,0 +1,172 @@
+'use strict';
+// The store. Berries come only from playing; they buy set packs, starter decks, sleeves and playmats for a captain
+// kept on the Mac. A captain who lives in one browser has no store: every card is open, as before.
+const shop=(()=>{
+  let catalog=/** @type {any} */(null), section='packs', recent=/** @type {any} */(null);
+  const rules=()=>catalog.store;
+  const captain=()=>harbor.profile?.captain;
+  const balance=()=>captain()?.berries||0;
+  const amount=n=>n.toLocaleString()+' Berries';
+  const owned=n=>captain()?.owned[n]||0;
+  const cards=code=>Object.values(catalog.cards).filter(c=>c.set===code);
+  const day=iso=>new Date(iso+'T12:00:00').toLocaleDateString(undefined,{year:'numeric',month:'short',day:'numeric'});
+  const thumb=n=>'<img loading="lazy" src="/thumb/'+n+'" alt="">';
+  const rarityName={C:'Common',UC:'Uncommon',R:'Rare',SR:'Super Rare',SEC:'Secret Rare',L:'Leader',P:'Promo'};
+  function progress(code){
+    const all=code==='promo'?catalog.shop.promo.map(n=>catalog.cards[n]):cards(code);
+    return [all.filter(c=>owned(c.number)).length,all.length];
+  }
+  // Newest first: a set still being collected by its first day here, then the order the store lists.
+  function packs(){
+    const collect=catalog.collect||{};
+    const fresh=catalog.shop.packs.filter(s=>collect[s]).sort((a,b)=>collect[b].localeCompare(collect[a]));
+    return [...fresh,...catalog.shop.packs.filter(s=>!collect[s]),'promo'];
+  }
+  function face(code){
+    const pool=code==='promo'?catalog.shop.promo.map(n=>catalog.cards[n]):cards(code);
+    const order=['SEC','SR','L','R','P','UC','C'];
+    return pool.slice().sort((a,b)=>order.indexOf(a.rarity)-order.indexOf(b.rarity)||a.number.localeCompare(b.number))[0]?.number;
+  }
+  function starterOwned(d){
+    if(captain()?.bought?.[d.id]) return true;
+    return owned(d.leader)>=1 && d.cards.every(([n,q])=>owned(n)>=q);
+  }
+  function odds(){
+    const p=rules().pack, part=o=>Object.entries(o).map(([r,x])=>(Object.keys(o).length>1?Math.round(x*100)+'% ':'')+rarityName[r]).join(' or ');
+    return '<section class="odds" aria-label="Pack odds"><h2>In every pack</h2><p>'+p.size+' different cards from one set: '+
+      p.slots.map(s=>s.count+' × '+part(s.odds)).join(' · ')+'.</p><p>'+p.missingFirst.map(r=>rarityName[r]).join(', ')+
+      ' cards favour ones you lack. A set without a rarity uses the next lower one. A copy beyond what a deck can hold turns into Berries: '+
+      Object.entries(rules().convert).map(([r,b])=>r+' '+b).join(' · ')+'.</p><p>The promo pack holds '+rules().promo.size+
+      ' cards no set pack or starter deck sells.</p></section>';
+  }
+  function tile(code){
+    const promo=code==='promo', [have,total]=progress(code), until=catalog.collect?.[code];
+    const price=promo?rules().promo.price:rules().pack.price, free=captain()?.packs||0;
+    return '<article class="packTile"><span class="foil">'+(face(code)?thumb(face(code)):'')+'<b>'+(promo?'Promo':esc(code))+'</b></span>'+
+      '<div><small>'+(until?'Collect until '+day(until):'&nbsp;')+'</small>'+
+      '<label class="setMeter">'+have+' / '+total+' collected<progress value="'+have+'" max="'+total+'"></progress></label>'+
+      '<div class="buyRow"><button data-buy="pack:'+code+'" '+(balance()<price?'disabled':'')+'>Buy · '+price+'</button>'+
+      (free?'<button data-buy="pack:'+code+'" data-free>Free pack</button>':'')+'</div></div></article>';
+  }
+  function starters(){
+    return '<div class="starterList">'+catalog.formats.decks.filter(d=>catalog.shop.starters.includes(d.id)).map(d=>{
+      const mine=starterOwned(d), until=catalog.collect?.[d.id];
+      return '<article class="box starterRow">'+thumb(d.leader)+'<div><small>'+esc(d.id)+(until?' · Collect until '+day(until):'')+
+        '</small><h3>'+esc(d.name)+'</h3><span>'+(1+d.cards.reduce((n,r)=>n+r[1],0))+' cards</span></div>'+
+        (mine?'<b class="owned">'+icon('check')+'Owned</b>':'<button data-buy="starter:'+esc(d.id)+'" '+
+          (balance()<rules().starter.price?'disabled':'')+'>Buy · '+rules().starter.price+'</button>')+'</article>';
+    }).join('')+'</div>';
+  }
+  function table(){
+    const s=rules().styles, mine=captain()?.styles||[];
+    return '<div class="styleShop">'+['sleeve','mat'].map(kind=>'<section class="box"><h2>'+(kind==='sleeve'?'Card sleeves':'Playmats')+
+      '</h2>'+s[kind].map((name,i)=>{
+        const item=kind+':'+i, free=i<s.free, have=free||mine.includes(item);
+        return '<div class="styleRow"><i class="sample '+kind+i+'">'+(kind==='sleeve'?icon(['helm','sail','star','helm','sail','star'][i]):'')+'</i>'+
+          '<span>'+esc(name)+'<small>'+(free?'Included':have?'Yours':'')+'</small></span>'+
+          (have?'<a href="#style">Wear</a>':'<button data-buy="'+item+'" '+(balance()<s.price?'disabled':'')+'>Buy · '+s.price+'</button>')+'</div>';
+      }).join('')+'</section>').join('')+'</div>';
+  }
+  function heading(){
+    const free=captain()?.packs||0;
+    return '<div class="pageTitle storeHead"><h1>Store</h1><div class="purse" aria-live="polite"><strong>'+balance().toLocaleString()+
+      '</strong><span>Berries'+(free?' · '+free+' free pack'+(free===1?'':'s'):'')+'</span></div></div>'+
+      '<p class="storeNote">Berries come only from playing: '+rules().match.completed+' for a finished match, '+rules().match.win+
+      ' more for a win, and bounties. Nothing here costs real money.</p>';
+  }
+  function page(){
+    const root=$('#pageBody');
+    if(!harbor.profile){
+      // A browser-only captain keeps the free color packs from every match and plays every card.
+      crew.page('packs');
+      $('.crewHeading h1').textContent='Store';
+      $('.packIntro').insertAdjacentHTML('beforebegin','<p class="storeNote">'+(catalog.privateHost?
+        'The store needs a captain kept on this Mac. Open Captain sync on your profile to use it.':
+        'This browser plays without a store: every card is open to play, and each finished match still gives a free pack.')+'</p>');
+      return;
+    }
+    root.innerHTML=heading()+'<div class="crewTabs storeTabs" role="group" aria-label="Store sections">'+
+      [['packs','Packs'],['starters','Starter decks'],['table','Table']].map(([id,label])=>
+        '<button data-section="'+id+'" aria-pressed="'+(section===id)+'">'+label+'</button>').join('')+'</div>'+
+      '<div id="storeBody">'+(section==='packs'?odds()+'<div class="packShelf">'+packs().map(tile).join('')+'</div>':
+        section==='starters'?starters():table())+'</div><p class="storeStatus" role="status"></p>';
+    root.onclick=async e=>{
+      const b=/** @type {HTMLButtonElement|null} */(/** @type {Element} */(e.target).closest('button'));
+      if(!b) return;
+      if(b.dataset.section){section=b.dataset.section;page();return;}
+      if(b.dataset.buy) await buy(b.dataset.buy,b.dataset.free!==undefined,b);
+    };
+  }
+  async function buy(item,free,button){
+    const [kind,key]=item.split(':');
+    const label=kind==='pack'?(key==='promo'?'a promo pack':'one '+key+' pack'):kind==='starter'?'the '+key+' starter deck':
+      'the '+rules().styles[kind][Number(key)]+(kind==='sleeve'?' sleeve':' playmat');
+    const price=free?0:kind==='pack'?(key==='promo'?rules().promo.price:rules().pack.price):kind==='starter'?rules().starter.price:rules().styles.price;
+    if(!await question(free?'Open '+label+' with a free pack?':'Buy '+label+' for '+amount(price)+'?',free?'Open':'Buy')) return;
+    if(!button.isConnected) return;
+    button.disabled=true;
+    try{
+      const reply=await harbor.change('buy',{item,free});
+      if(reply.opened){recent=reply.opened;location.hash='opening';return;}
+      if(location.hash==='#store'){page();const status=$('.storeStatus');if(status)status.textContent='Added to your table. Choose it in Customize.';}
+    }catch(error){
+      if(location.hash==='#store'){page();const status=$('.storeStatus');if(status)status.textContent=error.message;}
+    }
+  }
+  // The pack just bought, or after a reload the last one the host kept. Face down, turned one at a time.
+  function opening(){
+    const pack=recent||captain()?.last;
+    const root=$('#pageBody');
+    if(!pack?.picks?.length){root.innerHTML='<div class="quiet"><h2>No pack to open</h2><a href="#store">Back to the store</a></div>';return;}
+    const still=matchMedia('(prefers-reduced-motion: reduce)').matches||document.body.dataset.motion==='off';
+    const sleeve=['sleeve0','sleeve1','sleeve2','sleeve3','sleeve4','sleeve5'][captain()?.sleeve||0];
+    const title=pack.kind==='starter'?pack.set+' starter deck':pack.set==='promo'?'Promo pack':pack.set+' pack';
+    const shown=pack.kind==='starter'?[...new Set(pack.picks)]:pack.picks;
+    root.innerHTML='<div class="unpack'+(still?' still':'')+'"><div class="openHead"><h1>'+esc(title)+'</h1>'+
+      '<p id="openTotal" role="status">'+pack.picks.length+' cards</p>'+
+      '<div class="openTools"><button id="showAll">Show all</button><a class="setSail" href="#store">Done</a></div></div>'+
+      '<div class="pullGrid'+(shown.length>12?' many':'')+'">'+shown.map((n,i)=>{
+        const at=pack.picks.indexOf(n), card=catalog.cards[n];
+        // The note sits under the card, never on its printed name or numbers.
+        const note=pack.fresh?.[at]?'<b class="new">New</b>':pack.berries?.[at]?'<b class="paid">+'+pack.berries[at]+' Berries</b>':'<b></b>';
+        return '<div class="pullCell"><button class="pull" data-pull="'+i+'" aria-label="Turn card '+(i+1)+' of '+shown.length+'">'+
+          '<span class="back '+sleeve+'">'+icon('helm')+'</span><span class="front">'+thumb(n)+'</span>'+
+          '<span class="sr" hidden>'+esc(card?.name||n)+'</span></button>'+note+'</div>';
+      }).join('')+'</div></div>';
+    const fit=()=>document.documentElement.style.setProperty('--below',($('.mast')?.getBoundingClientRect().bottom||0)+'px');
+    fit();
+    window.addEventListener('resize',fit);
+    const turn=b=>{
+      if(b.classList.contains('turned')) return;
+      b.classList.add('turned');
+      // Only a turned card can be read up close; before that its face stays hidden.
+      b.dataset.inspect=shown[Number(b.dataset.pull)];
+      b.setAttribute('aria-label',(b.querySelector('.sr')?.textContent||'')+' · '+(b.nextElementSibling?.textContent||'already in your collection'));
+      const left=[...document.querySelectorAll('.pull:not(.turned)')];
+      if(!left.length) done();
+      return left[0];
+    };
+    function done(){
+      const made=(pack.berries||[]).reduce((a,b)=>a+b,0), fresh=(pack.fresh||[]).filter(Boolean).length;
+      $('#openTotal').textContent=fresh+' new card'+(fresh===1?'':'s')+(made?' · +'+amount(made)+' from extra copies':'');
+      $('#showAll').hidden=true;
+    }
+    const grid=$('.pullGrid');
+    grid.onclick=e=>{
+      const b=/** @type {HTMLElement|null} */(/** @type {Element} */(e.target).closest('.pull'));
+      if(!b) return;
+      if(b.classList.contains('turned')) return;
+      e.stopPropagation();
+      const next=/** @type {HTMLElement|undefined} */(turn(b));
+      if(next&&document.activeElement===b) next.focus();
+    };
+    $('#showAll').onclick=()=>{for(const b of document.querySelectorAll('.pull'))turn(b);$('.openTools a').focus();};
+    if(still) $('#showAll').click();
+    else /** @type {HTMLElement} */(grid.querySelector('.pull')).focus();
+  }
+  function init(data){catalog=data;}
+  const link=()=>harbor.profile?'<a class="packLink" href="#store">'+icon('chest')+' Store <b>'+balance().toLocaleString()+'</b></a>':
+    '<a class="packLink" href="#store">'+icon('stack')+' Packs <b>'+crew.packs()+'</b></a>';
+  return {init,page,opening,link,balance,rules:()=>catalog?.store};
+})();
+window.shop=shop;

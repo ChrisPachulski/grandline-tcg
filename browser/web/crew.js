@@ -59,11 +59,11 @@ const crew=(()=>{
   function badge(){
     return '<a href="#profile" class="identityLink" title="Captain profile">'+avatar(state.face)+'<span><b>'+esc(state.name)+'</b><small>Level '+level()+' · '+rank()+'</small></span></a>';
   }
-  const packLink=()=>'<a class="packLink" href="#packs">'+icon('stack')+' Packs <b>'+state.packs+'</b></a>';
+  const packLink=()=>shop.link();
   function tabs(){
     return '<div class="crewTabs"><a href="#profile" '+(panel==='profile'?'aria-current="page"':'')+'>Profile</a>'+
       '<a href="#style" '+(panel==='style'?'aria-current="page"':'')+'>Customize</a>'+
-      '<a href="#packs" '+(panel==='packs'?'aria-current="page"':'')+'>Packs · '+state.packs+'</a></div>';
+      '<a href="#store" '+(panel==='packs'?'aria-current="page"':'')+'>Store</a></div>';
   }
   document.addEventListener('captainsync',()=>{
     state=structuredClone(harbor.profile.captain);
@@ -81,7 +81,7 @@ const crew=(()=>{
   function page(id){
     panel=id;
     const root=$('#pageBody');
-    root.innerHTML='<div class="pageTitle crewHeading"><h1>'+({profile:'Captain profile',style:'Customize',packs:'Card packs'})[id]+'</h1>'+tabs()+'</div>';
+    root.innerHTML='<div class="pageTitle crewHeading"><h1>'+({profile:'Captain profile',style:'Customize',packs:'Store'})[id]+'</h1>'+tabs()+'</div>';
     root.insertAdjacentHTML('beforeend',id==='profile'?profile():id==='style'?style():packRoom());
     if(id==='profile'){
       if($('#hostSync'))$('#hostSync').onclick=()=>harbor.open(state);
@@ -133,12 +133,20 @@ const crew=(()=>{
       (catalog.privateHost?'<button id="hostSync">'+(harbor.live?'Resume on host':harbor.profile?'Synced · Devices':'Captain sync')+'</button>':'')+'</div></section>'+
       '<section class="facePanel"><h3>Choose your portrait</h3><div id="faces">'+faces.map(n=>'<button data-face="'+n+'" aria-label="'+esc(catalog.cards[n].name)+'" aria-pressed="'+(state.face===n)+'">'+avatar(n)+'</button>').join('')+'</div>'+
       '<a class="friendShortcut" href="#friends">Friends &amp; challenges →</a>'+
-      '<a class="packCTA" href="#packs">'+icon('stack')+'<span>'+state.packs+' pack'+(state.packs===1?'':'s')+' available</span> ›</a></section></div>';
+      '<a class="packCTA" href="#store">'+(harbor.profile?icon('chest')+'<span>'+(state.berries||0).toLocaleString()+' Berries'+(state.packs?' · '+state.packs+' free pack'+(state.packs===1?'':'s'):'')+'</span>':
+        icon('stack')+'<span>'+state.packs+' pack'+(state.packs===1?'':'s')+' available</span>')+' ›</a></section></div>';
   }
+  // The three of each that were always free, then those bought in the store. A captain on the Mac sees what the store sells.
   function style(){
-    return '<div id="variants">'+Object.entries(styles).map(([kind,choices])=>'<section><h3>'+({sky:'Environment',mat:'Playmat',sleeve:'Card sleeve'})[kind]+'</h3>'+
-      choices.map((label,i)=>'<button data-variant="'+kind+'" data-index="'+i+'" aria-pressed="'+(state[kind]===i)+'"><i class="sample '+kind+i+'">'+
-        (kind==='sleeve'?icon(['helm','sail','star'][i]):'')+'</i><span>'+label+'</span>'+(state[kind]===i?icon('check'):'')+'</button>').join('')+'</section>').join('')+'</div>';
+    const sold=catalog.store.styles, mine=state.styles||[];
+    const names=kind=>kind==='sky'||!harbor.profile?styles[kind]:sold[kind];
+    return '<div id="variants">'+Object.keys(styles).map(kind=>'<section><h3>'+({sky:'Environment',mat:'Playmat',sleeve:'Card sleeve'})[kind]+'</h3>'+
+      names(kind).map((label,i)=>{
+        const have=kind==='sky'||i<sold.free||mine.includes(kind+':'+i);
+        return '<button data-variant="'+kind+'" data-index="'+i+'" aria-pressed="'+(state[kind]===i)+'" '+(have?'':'disabled')+'><i class="sample '+kind+i+'">'+
+          (kind==='sleeve'?icon(['helm','sail','star','helm','sail','star'][i]):'')+'</i><span>'+label+(have?'':'<small>In the store</small>')+'</span>'+
+          (state[kind]===i?icon('check'):'')+'</button>';
+      }).join('')+'</section>').join('')+(harbor.profile?'<a class="storeLink" href="#store">More sleeves and playmats in the store →</a>':'')+'</div>';
   }
   function packRoom(){
     return '<div class="packIntro"><strong>'+state.packs+' available</strong><span>Five cards per pack. Earn one pack for every completed match.</span>'+
@@ -148,15 +156,8 @@ const crew=(()=>{
       '<p class="packNote">All legal cards are playable. <a href="#collection">View collection →</a></p>';
   }
   async function openPack(index){
-    if(harbor.profile){
-      const buttons=/** @type {HTMLButtonElement[]} */(Array.from(document.querySelectorAll('#packs button')));
-      buttons.forEach(b=>{b.disabled=true;});
-      try{
-        const {pull}=await harbor.change('pack',{index});
-        if(location.hash==='#packs'){state.last=pull;page('packs');reveal(true);}
-      }catch{if(location.hash==='#packs')page('packs');}
-      return;
-    }
+    // Only a browser-only captain opens these color packs; a captain on the Mac buys set packs in the store.
+    if(harbor.profile) return;
     const [name,,a,b]=packs[index];
     const pool=Object.values(catalog.cards).filter(c=>!c.banned && c.colors.some(color=>color===a||color===b));
     const picks=[];
@@ -169,7 +170,7 @@ const crew=(()=>{
       state.owned[c.number]=count(c.number)+1;
     }
     state.last={name,picks};state.packs--;save();
-    page('packs');reveal(true);
+    shop.page();reveal(true);
   }
   function reveal(animate){
     const {name,picks}=state.last;
@@ -181,6 +182,7 @@ const crew=(()=>{
     if(animate) window.audioDeck?.cue('pack');
   }
   window.addEventListener('storage',e=>{if(e.key===key&&!harbor.profile){state=read();apply();}});
-  return {init,badge,packLink,claim,claimed:key=>!!state.claimed?.[key],finish,page,count,identity:()=>({name:state.name,face:state.face}),back:()=>['helm','sail','star'][state.sleeve]};
+  return {init,badge,packLink,claim,claimed:key=>!!state.claimed?.[key],finish,page,count,packs:()=>state.packs,
+    identity:()=>({name:state.name,face:state.face}),back:()=>['helm','sail','star','helm','sail','star'][state.sleeve]};
 })();
 window.crew=crew;
