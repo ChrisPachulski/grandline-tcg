@@ -1,7 +1,7 @@
 'use strict';
 const decks = (() => {
   const key='grandline.decks.v1';
-  let library, working, timer, revision=0, page=0;
+  let library, working, timer, revision=0, page=0, view='list', hand=null, dealt='';
   const perPage=36;
   const saved=()=>{
     if(harbor.profile)return Object.values(harbor.profile.decks).map(d=>structuredClone(d));
@@ -15,6 +15,17 @@ const decks = (() => {
   const option=(value,text)=>'<option value="'+esc(value)+'">'+esc(text)+'</option>';
   const options=(name,values)=>option('',name)+values.map(v=>option(v,v)).join('');
   const chips=c=>c.colors.map(color=>'<i title="'+color+'" class="dot '+color+'"></i>').join('');
+  // The list reads by cost, then number. The saved order is left as it was.
+  const ordered=rows=>rows.slice().sort((a,b)=>(card(a[0])?.cost??Infinity)-(card(b[0])?.cost??Infinity)||a[0].localeCompare(b[0]));
+  const plural=word=>word[0].toUpperCase()+word.slice(1)+'s';
+  // Card kinds and printed counters come from the catalog, so a new set adds its own without a code change.
+  function traits(){
+    const all=Object.values(library.cards);
+    const kinds=[...new Set(all.map(c=>c.category))].filter(k=>k!=='leader')
+      .sort((a,b)=>all.filter(c=>c.category===b).length-all.filter(c=>c.category===a).length);
+    const counters=[...new Set(all.map(c=>c.counter).filter(Boolean))].sort((a,b)=>b-a);
+    return {kinds,counters};
+  }
   async function load(){
     if(!library){
       const response=await fetch('/catalog');
@@ -82,9 +93,66 @@ const decks = (() => {
       chips(card(leader))+'Leader</small><strong>'+esc(card(leader).name)+'</strong></div>':'<span>Choose a leader</span>';
     $('#total').textContent=size()+' / 50';
     $('#meter').value=size();
-    $('#lineup').innerHTML=cards.map(([n])=>'<div class="row" data-row="'+n+'"><button data-preview="'+n+'">'+
+    $('#lineup').innerHTML=ordered(cards).map(([n])=>'<div class="row" data-row="'+n+'"><button data-preview="'+n+'">'+
       thumb(n)+'<span>'+esc(card(n).name)+'<small>'+n+'</small></span></button>'+quantity(card(n))+'</div>').join('')||
       '<p>Add cards from the collection. Your Leader sets the deck colors.</p>';
+    actions();
+    showView();
+  }
+  function actions(){
+    $('#copyList').disabled=!working.deck.leader&&!working.deck.cards.length;
+    $('#deleteDeck').disabled=!saved().some(d=>d.id===working.id);
+  }
+  function showView(){
+    for(const b of /** @type {NodeListOf<HTMLElement>} */(document.querySelectorAll('[data-view]'))) b.setAttribute('aria-pressed',String(b.dataset.view===view));
+    $('#lineup').hidden=view!=='list';
+    $('#breakdown').hidden=view!=='breakdown';
+    $('#hand').hidden=view!=='hand';
+    if(view==='breakdown') breakdown();
+    if(view==='hand') deal();
+  }
+  // Counts of the 50 main-deck cards. A card with no printed cost or counter is counted apart, never as 0.
+  function breakdown(){
+    const {kinds,counters}=traits();
+    const curve=Array(9).fill(0), types={}, counted={};
+    let costless=0;
+    for(const [n,q] of working.deck.cards){
+      const c=card(n);
+      if(!c) continue;
+      if(c.cost==null) costless+=q;
+      else curve[Math.min(c.cost,8)]+=q;
+      types[c.category]=(types[c.category]||0)+q;
+      counted[c.counter||0]=(counted[c.counter||0]||0)+q;
+    }
+    const peak=Math.max(1,...curve);
+    const cell=(label,value)=>'<div><dd>'+value+'</dd><dt>'+label+'</dt></div>';
+    $('#breakdown').innerHTML='<small>Cost curve</small><ol class="curve">'+curve.map((q,i)=>{
+      const cost=i<8?String(i):'8+';
+      return '<li aria-label="Cost '+cost+': '+q+' card'+(q===1?'':'s')+'"><b>'+q+'</b><i style="height:'+
+        Math.round(q/peak*100)+'%"></i><span>'+cost+'</span></li>';
+    }).join('')+'</ol>'+(costless?'<p class="costless">'+costless+' with no cost</p>':'')+
+      '<small>Card types</small><dl class="tally">'+kinds.map(k=>cell(plural(k),types[k]||0)).join('')+'</dl>'+
+      '<small>Counters</small><dl class="tally">'+counters.map(v=>cell('+'+v+' counter',counted[v]||0)).join('')+
+      cell('No counter',counted[0]||0)+'</dl>';
+  }
+  // A preview of an opening hand. It reads only the list on screen: no game, no request, no save.
+  function deal(again=false){
+    const pool=working.deck.cards.flatMap(([n,q])=>card(n)?Array(q).fill(n):[]);
+    const signature=JSON.stringify(working.deck.cards);
+    if(again || !hand || dealt!==signature){
+      const order=pool.slice();
+      const random=crypto.getRandomValues(new Uint32Array(order.length));
+      for(let i=order.length-1;i>0;i--){
+        const j=random[i]%(i+1);
+        [order[i],order[j]]=[order[j],order[i]];
+      }
+      hand=order.slice(0,5);
+      dealt=signature;
+    }
+    $('#hand').innerHTML=hand.length?'<div class="drawn">'+hand.map(n=>'<button data-preview="'+n+'">'+thumb(n)+
+      '</button>').join('')+'</div><div class="redraw"><span>'+(pool.length<5?'Only '+pool.length+' card'+
+      (pool.length===1?'':'s')+' in the list':'5 of '+pool.length+' cards')+'</span><button id="redraw">Draw again</button></div>':
+      '<p>Add cards to draw a test hand.</p>';
   }
   function validate(){
     const version=++revision;
@@ -147,6 +215,7 @@ const decks = (() => {
           button.textContent=reply.conflict?'Saved both copies':'Saved';
         }
         $('#base').innerHTML=sources();$('#base').value=saved.id;
+        actions();
         window.hub?.refreshDecks();
       }catch(error){if(button.isConnected)$('#validation').textContent=error.message;}
       finally{if(button.isConnected)button.disabled=false;}
@@ -161,11 +230,119 @@ const decks = (() => {
     $('#base').innerHTML=sources();
     $('#base').value=working.id;
     $('#saveDeck').textContent='Saved';
+    actions();
     window.hub?.refreshDecks();
+  }
+  // One line per card, the Leader first as 1x: "4xOP01-016".
+  function text(){
+    const {leader,cards}=working.deck;
+    return [...(leader?['1x'+leader]:[]),...ordered(cards).map(([n,q])=>q+'x'+n)].join('\n');
+  }
+  // Reads "4xOP01-016", "4 OP01-016" and "OP01-016 x4"; blank lines and names after the number are ignored.
+  // Legality is left to the engine: this only reports what it could not read.
+  function parse(source){
+    const problems=[], counts=new Map(), leaders=[];
+    source.split(/\r?\n/).forEach((raw,i)=>{
+      const line=raw.trim(), at='Line '+(i+1)+': ';
+      if(!line) return;
+      const front=/^(\d+)\s*[x×]?\s*([a-z0-9]+-[a-z0-9]+)(?=\s|$)/i.exec(line);
+      const back=front?null:/^([a-z0-9]+-[a-z0-9]+)\s*[x×]\s*(\d+)(?=\s|$)/i.exec(line);
+      if(!front && !back){problems.push(at+'cannot read “'+line.slice(0,40)+'”');return;}
+      const n=(front?front[2]:back[1]).toUpperCase(), q=Number(front?front[1]:back[2]), c=card(n);
+      if(!c){problems.push(at+n+' is not a known card number');return;}
+      if(q<1){problems.push(at+'the count for '+n+' is 0');return;}
+      if(c.category==='leader'){
+        if(q!==1) problems.push(at+'a deck has 1 Leader, not '+q);
+        else if(leaders.length) problems.push(at+'a second Leader, '+c.name+'. Keep one');
+        leaders.push(n);
+        return;
+      }
+      counts.set(n,(counts.get(n)||0)+q);
+    });
+    if(!leaders.length) problems.push('No Leader. Add it as a 1x line.');
+    return {problems,deck:{leader:leaders[0]||null,cards:[...counts]},size:[...counts.values()].reduce((a,b)=>a+b,0)};
+  }
+  let back=null;
+  function sheet(html,focus){
+    back=document.activeElement;
+    const panel=$('#print');
+    panel.className='sheet';
+    panel.innerHTML='<button aria-label="Close" data-back>'+icon('close')+'</button><section>'+html+'</section>';
+    panel.hidden=false;
+    for(const part of ['.worktop','.shelves']) /** @type {HTMLElement} */($(part)).inert=true;
+    $(focus).focus();
+  }
+  function closeSheet(){
+    $('#print').hidden=true;
+    for(const part of ['.worktop','.shelves']) if($(part)) /** @type {HTMLElement} */($(part)).inert=false;
+    if(back?.isConnected) back.focus();
+    back=null;
+  }
+  async function copy(){
+    const button=$('#copyList'), list=text();
+    try{
+      await navigator.clipboard.writeText(list);
+      button.textContent='Copied';
+      setTimeout(()=>{if(button.isConnected)button.textContent='Copy list';},1800);
+    }catch{
+      // Clipboard access can be refused (an address without https, a setting): the text stays selectable.
+      sheet('<h2>Deck list</h2><p>Copying was blocked here. The list is selected: copy it with ⌘C, Ctrl+C or a long press.</p>'+
+        '<textarea id="listText" readonly aria-label="Deck list" spellcheck="false"></textarea>','#listText');
+      $('#listText').value=list;
+      $('#listText').select();
+    }
+  }
+  function paste(){
+    sheet('<h2>Paste a deck list</h2><p>One card per line, such as 4xOP01-016, 4 OP01-016 or OP01-016 x4, with the Leader as 1x.</p>'+
+      '<textarea id="listText" aria-label="Deck list" spellcheck="false" autocomplete="off" aria-describedby="listReport"></textarea>'+
+      '<div id="listReport" role="status"></div><div class="save"><button data-back>Cancel</button>'+
+      '<button id="useList" class="gold" disabled>Use this list</button></div>','#listText');
+    let reading=null;
+    $('#listText').oninput=e=>{
+      const value=/** @type {HTMLTextAreaElement} */(e.target).value;
+      reading=value.trim()?parse(value):null;
+      $('#useList').disabled=!reading||reading.problems.length>0;
+      $('#listReport').classList.toggle('valid',!!reading&&!reading.problems.length);
+      $('#listReport').innerHTML=!reading?'':reading.problems.length?
+        '<ul>'+reading.problems.map(p=>'<li>'+esc(p)+'</li>').join('')+'</ul>':
+        esc(card(reading.deck.leader).name)+' · '+reading.size+' cards. The rules check runs after you use it.';
+    };
+    $('#useList').onclick=()=>{
+      if(!reading||reading.problems.length) return;
+      if(working.dirty && !confirm('Replace your unsaved deck edits?')) return;
+      working={name:card(reading.deck.leader).name+' crew',deck:reading.deck,dirty:true};
+      back=null;
+      closeSheet();
+      reload();
+      $('#pasteList').focus();
+    };
+  }
+  let reload=()=>{};
+  // Deleting needs a confirmation that names the deck. On the host a deck changed on another device is refused.
+  // version is the one the player was shown, so a deck saved since on another device is refused rather than lost.
+  async function remove(id,version=undefined){
+    const entry=saved().find(d=>d.id===id);
+    if(!entry) return {ok:false,message:'That deck is no longer saved.'};
+    const losing=working?.id===id && working.dirty;
+    if(!confirm('Delete the deck “'+entry.name+'”?'+(losing?' Your unsaved edits to it are lost too.':'')+
+      (harbor.profile?' It goes from every linked device.':''))) return {ok:false};
+    if(harbor.profile){
+      try{await harbor.change('remove-deck',{id,version:version??entry.version});}
+      catch(error){
+        return {ok:false,noticed:true,message:error.refused?error.message:'Host unavailable. The deck is deleted when the host is back.'};
+      }
+    }else{
+      try{localRecords.write(key,localRecords.read(key,[]).filter(d=>d.id!==id));}
+      catch{return {ok:false,message:'Browser storage is unavailable. The deck was not deleted.'};}
+    }
+    if(working?.id===id) working=null;
+    window.hub?.refreshDecks();
+    return {ok:true};
   }
   function preview(n){
     const c=card(n);
     const detail=$('#print');
+    detail.className='';
     detail.innerHTML='<button aria-label="Back to collection" data-back>'+icon('close')+'</button>'+
       '<img src="/art/'+n+'" alt="'+esc(c.name)+'"><section><small>'+chips(c)+n+' · '+c.category+'</small>'+
       '<h2>'+esc(c.name)+'</h2><p>'+esc(c.types.join(' / '))+'</p><p>'+esc(c.effect||'')+'</p>'+
@@ -188,7 +365,8 @@ const decks = (() => {
     }
     const sets=[...new Set(Object.values(library.cards).map(c=>c.set))].sort();
     show('<div class="workshop"><div class="worktop"><h2 id="title">Deck builder</h2>'+
-      '<select id="base" aria-label="Load a deck">'+sources()+'</select><button id="duplicate">Duplicate</button></div>'+
+      '<select id="base" aria-label="Load a deck">'+sources()+'</select><div class="deckTools"><button id="duplicate">Duplicate</button>'+
+      '<button id="copyList">Copy list</button><button id="pasteList">Paste list</button><button id="deleteDeck">Delete</button></div></div>'+
       '<div class="shelves"><section class="browse"><div class="filters">'+
       '<input id="search" aria-label="Search cards" type="search" placeholder="Name, number, type or effect">'+
       '<select id="type" aria-label="Category">'+options('All types',['leader','character','stage','event'])+'</select>'+
@@ -199,8 +377,10 @@ const decks = (() => {
       '<div class="pagination"><label><input type="checkbox" id="fit" checked> Leader colors</label><label><input type="checkbox" id="ownedOnly"> Owned</label><label><input type="checkbox" id="standardOnly"> Standard</label><span id="results"></span>'+
       '<button id="prev" aria-label="Previous page">‹</button><span id="page"></span><button id="next" aria-label="Next page">›</button></div>'+
       '<div id="collection"></div></section><section class="build"><input id="deckName" aria-label="Deck name" maxlength="48">'+
-      '<div id="captain"></div><div class="meter"><progress id="meter" max="50"></progress><b id="total"></b></div>'+
-      '<div id="lineup"></div><div id="validation" role="status"></div><div class="save">'+
+      '<div id="captain"></div><div class="meter"><div class="views" role="group" aria-label="Show">'+
+      '<button data-view="list">List</button><button data-view="breakdown">Breakdown</button><button data-view="hand">Test hand</button></div>'+
+      '<progress id="meter" max="50"></progress><b id="total"></b></div>'+
+      '<div id="lineup"></div><div id="breakdown" hidden></div><div id="hand" hidden></div><div id="validation" role="status"></div><div class="save">'+
       '<button id="saveDeck">Save</button><button id="playDeck" class="gold">Play deck</button></div></section></div>'+
       '<div id="print" hidden></div></div>');
     dialog.className='builder';
@@ -212,6 +392,7 @@ const decks = (() => {
       page=0;
       list();browse(true);validate();
     }
+    reload=()=>{$('#base').innerHTML=sources();refresh();};
     refresh();
     $('#base').onchange=e=>{
       if(!e.target.value) return;
@@ -229,13 +410,31 @@ const decks = (() => {
     $('#next').onclick=()=>{page++;browse(true);};
     $('#prev').onclick=()=>{page--;browse(true);};
     $('#saveDeck').onclick=save;
+    $('#copyList').onclick=copy;
+    $('#pasteList').onclick=paste;
+    $('#deleteDeck').onclick=async()=>{
+      $('#deleteDeck').disabled=true;
+      const outcome=await remove(working.id,working.version);
+      const button=$('#deleteDeck');
+      if(!button) return;
+      if(outcome.ok){
+        selectBase('blank');reload();
+        button.textContent='Deleted';
+        setTimeout(()=>{if(button.isConnected)button.textContent='Delete';},1800);
+      }else{
+        actions();
+        if(outcome.message) $('#validation').textContent=outcome.message;
+      }
+    };
     $('#playDeck').onclick=()=>matchMenu(working);
     $('.workshop').onclick=e=>{
       const button=e.target.closest('button');
       if(!button) return;
       const d=button.dataset;
       if(d.preview) preview(d.preview);
-      if(d.back!==undefined) $('#print').hidden=true;
+      if(d.back!==undefined) closeSheet();
+      if(d.view){view=d.view;showView();}
+      if(button.id==='redraw') deal(true);
       if(d.plus||d.minus){
         const n=d.plus||d.minus;
         change(n,d.plus?1:-1);
@@ -248,10 +447,10 @@ const decks = (() => {
   }
   dialog.addEventListener('cancel',e=>{
     if(dialog.classList.contains('builder') && $('#print') && !$('#print').hidden){
-      e.preventDefault();$('#print').hidden=true;
+      e.preventDefault();closeSheet();
     }
   });
   $('#decks').hidden=false;
   $('#decks').onclick=open;
-  return {open,load,record:n=>library?.cards[n]||library?.held?.[n],specs,option,saved,thumbnail:thumb,colors:chips,dirty:()=>working?.dirty};
+  return {open,load,remove,record:n=>library?.cards[n]||library?.held?.[n],specs,option,saved,thumbnail:thumb,colors:chips,dirty:()=>working?.dirty};
 })();

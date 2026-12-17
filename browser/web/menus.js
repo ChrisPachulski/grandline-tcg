@@ -184,6 +184,8 @@ const hub = (() => {
   }
   function deckPage(){
     const saved=decks.saved();
+    // Redrawn after a save or a delete: the search stays as the player left it.
+    const kept=['crewQuery','crewColor','crewSource'].map(id=>/** @type {HTMLInputElement|null} */($('#'+id))?.value);
     const templates=catalog.formats.decks;
     function shelf(d){
       const spec=d.deck||d, leader=spec.leader;
@@ -195,14 +197,16 @@ const hub = (() => {
         '<section><small>'+(leader&&catalog.cards[leader]?decks.colors(catalog.cards[leader]):'')+total+' / 50 cards'+
         (d.deck?'':playable?d.standard?' · Standard':' · Extra':' · Needs edits')+'</small>'+
         '<h3>'+esc(d.name)+'</h3><div><button data-build="'+esc(d.id)+'">'+(d.deck?'Edit':'Edit a copy')+'</button>'+
-        (playable?'<button data-use="'+esc(d.id)+'">Play</button>':'')+'</div></section></article>';
+        (playable?'<button data-use="'+esc(d.id)+'">Play</button>':'')+
+        (d.deck?'<button data-drop="'+esc(d.id)+'" data-version="'+esc(d.version??'')+'">Delete</button>':'')+'</div></section></article>';
     }
     $('#pageBody').innerHTML=heading('My decks','<button data-build="blank" class="gold">'+icon('plus')+'Create deck</button>')+
       (decks.dirty()?'<button data-build="">Continue unsaved edits</button>':'')+
       '<div class="crewSearch"><input id="crewQuery" type="search" placeholder="Search by deck or Leader" aria-label="Search decks">'+
       '<select id="crewColor" aria-label="Leader color">'+option('','All colors')+['Red','Green','Blue','Black','Purple','Yellow'].map(color=>option(color,color)).join('')+'</select>'+
       '<select id="crewSource" aria-label="Deck library">'+option('ST-','Starter decks')+option('deck_','Constructed lists')+option('','All templates')+'</select></div>'+
-      '<div id="deckShelves"></div>';
+      '<p id="deckStatus" role="status" hidden></p><div id="deckShelves"></div>';
+    ['crewQuery','crewColor','crewSource'].forEach((id,i)=>{if(kept[i]!=null)/** @type {HTMLInputElement} */($('#'+id)).value=kept[i];});
     let limit=12;
     function draw(){
       const words=$('#crewQuery').value.trim().toLowerCase().split(/\s+/);
@@ -372,6 +376,15 @@ const hub = (() => {
     }
     if(d.found) decks.open('blank',d.found);
     if(d.build!==undefined) decks.open(d.build || null);
+    if(d.drop){
+      b.disabled=true;
+      decks.remove(d.drop,d.version?Number(d.version):undefined).then(outcome=>{
+        b.disabled=false;
+        const status=$('#deckStatus');
+        if(outcome.ok) $('#pageBody [data-build="blank"]')?.focus();
+        else if(outcome.message&&!outcome.noticed&&status){status.hidden=false;status.textContent=outcome.message;}
+      });
+    }
     if(d.use){
       const saved=decks.specs().find(item=>item.id===d.use);
       matchMenu(saved || {deck:d.use});
