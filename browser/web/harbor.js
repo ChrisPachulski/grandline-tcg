@@ -3,7 +3,7 @@
 const harbor=(()=>{
   const linked='grandline.private.link.v1',deviceKey='grandline.friends.device.v1',imported='grandline.private.imported.v1';
   const random=n=>Array.from(crypto.getRandomValues(new Uint8Array(n)),v=>v.toString(16).padStart(2,'0')).join('');
-  let solo=null,enabled=false,current=null,owner=null,devices=0,device,live=null,loading=/** @type {Promise<void>|false} */(false),issue='',catalog=null,damaged=[];
+  let paying='off',solo=null,enabled=false,current=null,owner=null,devices=0,device,live=null,loading=/** @type {Promise<void>|false} */(false),issue='',catalog=null,damaged=[];
   // Everything a browser kept before this Mac held the captains. The originals are only read, never changed.
   const parts=[['captain','grandline.captain.v1','captain and collection'],['decks','grandline.decks.v1','saved decks'],
     ['matches','grandline.matches','match history'],['voyage','grandline.voyage.v1','voyage and ranks'],
@@ -25,6 +25,7 @@ const harbor=(()=>{
   }
   function ingest(data){
     if(data&&'solo' in data)solo=data.solo;
+    if(typeof data?.payments==='string')paying=data.payments;
     if(data?.unchanged){live=data.seat;devices=data.devices;return;}
     if(!data?.profile||current&&owner===data.owner&&current.revision>data.profile.revision)return;
     current=data.profile;owner=data.owner;devices=data.devices;live=data.seat;
@@ -285,6 +286,8 @@ const harbor=(()=>{
   }
   window.addEventListener('online',()=>refresh());
   window.addEventListener('focus',()=>{if(!dialog.open&&!decks.dirty())refresh();});
-  return {boot,open,refresh,change,ingest,matches,voyage,notice,
-    get profile(){return current;},get device(){return enabled?device:null;},get live(){return live;},get solo(){return solo;}};
+  // A captain's cash orders and the host's payment setting; read only, so no change identifier.
+  const orders=()=>request('orders');
+  return {boot,open,refresh,change,ingest,matches,voyage,notice,orders,
+    get payments(){return paying;},get profile(){return current;},get device(){return enabled?device:null;},get live(){return live;},get solo(){return solo;}};
 })();

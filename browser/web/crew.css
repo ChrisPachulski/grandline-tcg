@@ -521,3 +521,27 @@ body[data-sleeve="2"] .hand .card img{box-shadow:0 0 0 2px #aa8fff}
 @media(orientation:portrait) and (max-width:730px){#binder.setShelf{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}#binder.setShelf img{height:96px}}
 @media(orientation:landscape) and (max-height:630px){#binder.setShelf{grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}#binder.setShelf img{height:74px}#binder.setShelf b{font-size:16px}}
 @media(orientation:landscape) and (max-height:650px){.landing .destinations>:first-child:nth-last-child(odd){grid-column:1/-1}}
+/* Payments: shown only when the host is set to test or live */
+.buyRow .cash{display:inline-flex;align-items:center;gap:6px}
+.buyRow .cash svg{width:16px;height:16px;color:var(--gold)}
+.starterRow .buyRow{display:flex;gap:8px;flex:none}
+.starterList.paying{grid-template-columns:repeat(auto-fill,minmax(440px,1fr))}
+.styleRow .buyRow{display:flex;gap:8px}
+.testPay{display:flex;align-items:center;gap:8px;width:max-content;max-width:100%;margin:-8px 0 18px;padding:6px 12px;border:1px dashed var(--gold);border-radius:var(--radius);color:var(--gold);font-size:13px;font-weight:600}
+.testPay svg{width:16px;height:16px;flex:none}
+.orderList{list-style:none;padding:0;margin:0 0 30px;display:grid;gap:12px}
+.orderList li{display:flex;align-items:center;gap:16px;padding:14px 18px}
+.orderList li>div{flex:1;min-width:0}
+.orderList small{color:var(--muted);font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase}
+.orderList h3{font:600 17px var(--head);margin:3px 0}
+.orderList span{color:#c7d9e0;font-size:14px}
+.orderList p{margin:6px 0 0;color:#c7d9e0;font-size:13px}
+.orderState{font-size:13px;color:var(--muted);white-space:nowrap}
+.orderState[data-state=delivered]{color:var(--mint)}
+.orderState[data-state=waiting],.orderState[data-state=created]{color:var(--gold)}
+.orderState[data-state=review],.orderState[data-state=unclaimed],.orderState[data-state=disputed]{color:#ffd291}
+@media(orientation:portrait) and (max-width:730px){
+ .starterList.paying{grid-template-columns:1fr}
+ .starterRow{flex-wrap:wrap}.starterRow .buyRow{width:100%;justify-content:flex-end}
+ .orderList li{flex-wrap:wrap}.orderList li>div{flex-basis:100%}
+}

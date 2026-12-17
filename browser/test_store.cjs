@@ -8,8 +8,8 @@ const os=require('node:os');
 const path=require('node:path');
 const assert=require('node:assert/strict');
 
-async function serve(args,home){
-  const server=spawn('python3',['-Bu',...args],{env:{...process.env,HOME:home}});
+async function serve(args,home,extra={}){
+  const server=spawn('python3',['-Bu',...args],{env:{...process.env,HOME:home,...extra}});
   server.stderr.pipe(process.stderr);
   const url=String((await once(server.stdout,'data'))[0]).match(/http:\/\/\S+/)[0].replace(/\/$/,'');
   return {server,url};
@@ -205,6 +205,48 @@ async function collected(browser,errors){
   }finally{server.kill('SIGINT');rmSync(home,{recursive:true,force:true});}
 }
 
+// Money appears only when the host is set to test or live, and a payment goes through the practice desk in the same tab.
+async function paying(browser,errors){
+  const home=mkdtempSync(path.join(os.tmpdir(),'grandline-store-pay-'));
+  const state=path.join(home,'state');
+  const {server,url}=await serve([path.join(__dirname,'host.py'),'run','--port','0','--state',state],home,{GRANDLINE_PAYMENTS_POLL:'0.5'});
+  try{
+    const page=await browser.newPage({viewport:{width:1280,height:800}});
+    watch(page,errors);
+    await page.goto(url+'/#profile');
+    await page.click('#hostSync');await page.click('#enableHost');
+    await page.waitForSelector('#hostSync:text("Synced")');
+    await page.evaluate(async()=>{for(const s of ['ST-01','ST-02'])await harbor.change('claim',{claim:'set:'+s});});
+    await page.goto(url+'/#store');
+    await page.click('[data-section=starters]');
+    assert.equal(await page.locator('.cash').count(),0,'payments are off: Berries prices only');
+    assert.equal(await page.locator('[data-section=orders]').count(),0);
+    const set=spawnSync('python3',['-B',path.join(__dirname,'host.py'),'payments','--state',state,'--mode','test'],{env:{...process.env,HOME:home},encoding:'utf8'});
+    assert.equal(set.status,0,set.stderr);
+    await page.reload();
+    await page.waitForSelector('.testPay');
+    await page.click('[data-section=starters]');
+    assert(await page.locator('.cash').count()>30);
+    await page.click('[data-pay="starter:ST-03"]');
+    assert.match(await reply(page,true),/^Buy the ST-03 starter deck for \$4\.99\? The payment page opens here\. Test payments: no real card is charged\.$/);
+    await page.waitForURL(/\/practice\/pr_/);
+    await page.click('button[value=pay]');
+    await page.waitForSelector('text=Paid.');
+    await page.click('a[href="/#orders"]');
+    await page.waitForSelector('.orderState[data-state=delivered]',{timeout:20000});
+    assert.match(await page.textContent('.orderList'),/ST-03 The Seven Warlords of the Sea[\s\S]*\$4\.99[\s\S]*Delivered/);
+    await page.waitForFunction(()=>harbor.profile.captain.bought?.['ST-03']);
+    await page.click('[data-section=starters]');
+    assert.match(await page.textContent('.starterRow:has-text("ST-03")'),/Owned/);
+    await page.setViewportSize({width:390,height:844});
+    for(const s of ['starters','table','orders']){
+      await page.click('[data-section='+s+']');
+      assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),s+' overflows at 390x844');
+    }
+    await page.close();
+  }finally{server.kill('SIGINT');rmSync(home,{recursive:true,force:true});}
+}
+
 async function browserOnly(browser,errors){
   const home=mkdtempSync(path.join(os.tmpdir(),'grandline-store-local-'));
   const {server,url}=await serve([path.join(__dirname,'gui.py'),'--port','0'],home);
@@ -226,9 +268,10 @@ async function run(){
   try{
     await hosted(browser,errors);
     await collected(browser,errors);
+    await paying(browser,errors);
     await browserOnly(browser,errors);
     assert.deepEqual(errors,[]);
-    console.log('Store, Berries, face-down opening at 4 sizes, reload, free pack, starters, binder sets and claims, owned cards in the builder and the browser-only store passed.');
+    console.log('Store, Berries, face-down opening at 4 sizes, reload, free pack, starters, binder sets and claims, owned cards in the builder, payments off and in test, and the browser-only store passed.');
   }finally{await browser.close();}
 }
 run().catch(e=>{console.error(e);process.exitCode=1;});
