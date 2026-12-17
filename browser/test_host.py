@@ -158,20 +158,20 @@ class Host(unittest.TestCase):
         self.profile(a,'delete',confirm=linked['owner'])
         self.reject('/profile',op='read',device=a)
 
-    def test_deck_removal_refuses_stale_unknown_and_reused_changes(self):
+    def test_deck_removal_refuses_stale_unknown_and_reused_changes(self: 'Host') -> None:
         a=self.register('Reef')
         phone=secrets.token_hex(32)
         self.profile(phone,'link',code=self.profile(a,'pair')['code'])
         starter=self.call('/catalog')['formats']['decks'][0]
         spec=dict(leader=starter['leader'],cards=starter['cards'])
         key=secrets.token_hex(16)
-        def save(device,name,version):
+        def save(device: str, name: str, version: int) -> int:
             reply=self.profile(device,'deck',entry=dict(id=key,name=name,deck=spec),version=version,nonce=secrets.token_hex(16))
             return reply['profile']['decks'][key]['version']
-        def remove(device,version,nonce=None,deck=key):
+        def remove(device: str, version: int, nonce: str | None = None, deck: str = key) -> dict:
             return self.profile(device,'remove-deck',id=deck,version=version,nonce=nonce or secrets.token_hex(16))
         seen=save(a,'Reef deck',0)
-        def play(op='state',**data):
+        def play(op: str = 'state', **data: object) -> dict:
             return self.call('/table',dict(profileDevice=a,op=op,**data))
         s=play()
         s=play('new',token=s['token'],decision=s['ask']['decision'],deck=spec,first='you',seed=5,level='fast')
