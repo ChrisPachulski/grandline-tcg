@@ -177,6 +177,13 @@ const harbor=(()=>{
       '<details><summary>Lost your devices?</summary><form id="recover"><input aria-label="Recovery key" type="password" autocomplete="off" maxlength="48" required placeholder="Recovery key"><button>Recover captain</button></form></details>';
     show('<div class="hostPanel"><small>Private host</small><h2 id="title">Captain sync</h2>'+body+
       '<p role="status" id="syncMessage">'+esc(issue||'Your original local library stays on this device.')+'</p></div>');
+    // A question in the page (window.confirm shows nothing in the Mac app). The answer counts only if the panel and
+    // the captain it was asked about are still the ones on screen.
+    const viewed=current;
+    async function sure(button,text,action){
+      const yes=await question(text,action);
+      return yes && button.isConnected && current===viewed;
+    }
     async function connect(op,data,whole=false){
       if(lobby.active()){notice('Leave your table before linking.');return;}
       try{
@@ -202,17 +209,19 @@ const harbor=(()=>{
         connect('enable',{captain:{name,face,owned,xp,packs,sky,sleeve,mat},
           decks:decks.saved().map(({id,name,deck})=>({id,name,deck}))});
       };
-      $('#recover').onsubmit=e=>{
+      $('#recover').onsubmit=async e=>{
         e.preventDefault();
-        if(confirm('Recover this captain and disconnect all previous devices?'))connect('recover',{code:e.currentTarget.querySelector('input').value});
+        const form=/** @type {HTMLFormElement} */(e.currentTarget), code=form.querySelector('input').value;
+        if(await sure(form.querySelector('button'),'Recover this captain and disconnect all previous devices?','Recover'))connect('recover',{code});
       };
       $('#pairDevice').onsubmit=e=>{e.preventDefault();connect('link',{code:$('#pairInput').value});};
       return;
     }
-    $('#pairDevice').onsubmit=e=>{
+    $('#pairDevice').onsubmit=async e=>{
       e.preventDefault();
-      if(confirm('Move this device to another captain? Your current captain stays on the host unless it was never used.'))
-        connect('link',{code:$('#pairInput').value});
+      const code=$('#pairInput').value;
+      if(await sure($('#pairDevice button'),'Move this device to another captain? Your current captain stays on the host unless it was never used.','Switch'))
+        connect('link',{code});
     };
     if($('#permanentHost'))$('#permanentHost').onclick=async()=>{
       try{
@@ -222,9 +231,11 @@ const harbor=(()=>{
     };
     if(live)$('#resumeHost').onclick=recoverSeat;
     if(solo)$('#endSolo').onclick=async()=>{
-      if(!confirm('Discard the synced solo match for every linked device?'))return;
+      // The token is the match the player was shown; the server refuses it if the match has moved on since.
+      const token=solo.token;
+      if(!await sure($('#endSolo'),'Discard the synced solo match for every linked device?','Discard'))return;
       const response=await fetch('/table',{method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({op:'discard',token:solo.token,profileDevice:device})});
+        body:JSON.stringify({op:'discard',token,profileDevice:device})});
       if(response.ok)location.reload();else notice('The match changed. Refresh before discarding.');
     };
     $('#linkCode').onclick=async()=>{
@@ -250,7 +261,7 @@ const harbor=(()=>{
       link.click();setTimeout(()=>URL.revokeObjectURL(link.href),30000);
     };
     $('#recoveryKey').onclick=async()=>{
-      if(!confirm('Replace any previous recovery key? Keep the new key somewhere private.'))return;
+      if(!await sure($('#recoveryKey'),'Replace any previous recovery key? Keep the new key somewhere private.','Replace'))return;
       try{
         const {code}=await request('recovery-key');
         if(!$('#pairCode'))return;
@@ -259,11 +270,11 @@ const harbor=(()=>{
       }catch(error){notice(error.message);}
     };
     $('#revokeDevices').onclick=async()=>{
-      if(!confirm('Disconnect other devices and invalidate outstanding pairing and recovery keys?'))return;
+      if(!await sure($('#revokeDevices'),'Disconnect other devices and invalidate outstanding pairing and recovery keys?','Disconnect'))return;
       try{await request('revoke');open(state);}catch(error){notice(error.message);}
     };
     $('#deleteProfile').onclick=async()=>{
-      if(!confirm('Delete this captain, synced decks, results and friendships from the host? Local copies and existing backups remain.'))return;
+      if(!await sure($('#deleteProfile'),'Delete this captain, synced decks, results and friendships from the host? Local copies and existing backups remain.','Delete'))return;
       try{
         await request('delete',{confirm:owner});
         localStorage.removeItem(linked);

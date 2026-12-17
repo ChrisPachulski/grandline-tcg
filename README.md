@@ -201,7 +201,11 @@ Both players open the exact printed address. The default launch stays on loopbac
 
 Open **Decks** to edit a starter, load a saved list or choose an empty deck. Select a Leader and use the plus and minus buttons to build a 50-card list. Remove a copy first if the list is already full. Search by number, name, type or effect. Turn off the Leader colors filter to browse the entire catalog. Select a card image for its full details.
 
-The engine checks the list as you edit. **Save draft** keeps incomplete lists. **Save deck** makes a legal deck available to both seats in New match. **Duplicate** creates a separate working copy. **Play deck** opens match setup with the edited list. Save before reloading. In the Mac app decks are kept with your captain on the Mac. With a browser-only server they are stored in this browser for the exact local address, including the port. Preferences always stay in the browser.
+The engine checks the list as you edit. **Save draft** keeps incomplete lists. **Save deck** makes a legal deck available to both seats in New match. **Duplicate** creates a separate working copy. **Play deck** opens match setup with the edited list. Save before reloading. The list reads by cost, then card number; the saved order is unchanged.
+
+Beside the list, **Breakdown** shows the cost curve (0 to 7 and 8+), the Character, Event and Stage counts and how many cards carry each printed counter. A card with no cost or counter is counted apart. **Test hand** draws five random cards from the list, or every card when there are fewer, and **Draw again** redraws. It never starts a game or saves anything.
+
+**Copy list** puts one `4xOP01-016` line per card on the clipboard, the Leader first as 1x. If the clipboard is refused, the list opens selected in a text box instead. **Paste list** reads `4xOP01-016`, `4 OP01-016` and `OP01-016 x4` lines, skips blank lines and names after the number, and reports unreadable lines, unknown numbers and a missing or extra Leader by line. Nothing changes until **Use this list**, which asks first when there are unsaved edits. The pasted list is a new unsaved deck, and the engine checks it as usual. **Delete**, in the builder and on each saved deck in **My decks**, asks for confirmation naming the deck. Starter decks and templates cannot be deleted. On a Mac-kept captain a deck saved since on another device is not deleted: reload and try again. An open match or draft keeps its own copy of the list. In the Mac app decks are kept with your captain on the Mac. With a browser-only server they are stored in this browser for the exact local address, including the port. Preferences always stay in the browser.
 
 </details>
 
@@ -302,6 +306,8 @@ See the [engine protocol](engine/PROTOCOL.md) for custom decks and the JSON-line
 If Node, Playwright and Chromium are already available, run `node browser/test_gui.cjs`. For a global Playwright installation, use `NODE_PATH=$(npm root -g) node browser/test_gui.cjs`. These tools are optional and only used for automated testing. The test opens a separate temporary local table and plays seven matches, including two landscape phone sizes and a recorded winning line. The animation checks require WebGL in Chromium.
 
 Run `node browser/test_interactions.cjs` with the same module path to exercise mouse and touch drags, invalid drops, tap targeting, settings, deck editing, saving and a complete custom-deck match.
+
+Run `node browser/test_builder.cjs` with the same module path for the deck breakdown, list order, test hand, list text and deck deletion in browser storage and on a private host.
 
 Run `node browser/test_menus.cjs` with the same module path for menu navigation, saved settings, favorites, deck drafts, resume, history and replay.
 

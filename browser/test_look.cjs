@@ -126,7 +126,8 @@ async function run(){
       const errors=[],design=[];
       p.on('pageerror',e=>errors.push(e.message));
       p.on('request',r=>{if(new URL(r.url()).pathname.startsWith('/design/'))design.push(r.url());});
-      p.on('dialog',d=>d.accept());
+      // A native dialog shows nothing in the Mac app; the page must ask in its own question instead.
+      p.on('dialog',d=>{errors.push('native '+d.type()+': '+d.message());d.dismiss().catch(()=>{});});
       const click=s=>p.locator(s).first().click();
       const go=async(hash,ready)=>{await p.goto(url+'#'+hash);await p.waitForSelector(ready);};
       const check=async name=>{
@@ -158,6 +159,13 @@ async function run(){
       await click('[data-build="ST-01"]');
       await p.waitForSelector('#saveDeck');
       await check('builder');
+      // The page's own question over the open builder: same type, buttons and width rules.
+      await p.fill('#deckName','Unsaved');
+      await p.selectOption('#base','ST-02');
+      await p.waitForSelector('dialog#question[open]');
+      await check('question');
+      await p.keyboard.press('Escape');
+      await p.waitForSelector('#question',{state:'detached'});
       await p.keyboard.press('Escape');
       await go('lobby','#findMatch');
       await check('lobby');

@@ -155,11 +155,16 @@ const lobby=(()=>{
       e.preventDefault();const input=e.currentTarget.querySelector('input');
       sync('request',input.value);input.value='';
     };
-    root.onclick=e=>{
+    root.onclick=async e=>{
       const target=/** @type {HTMLElement|null} */(/** @type {Element} */(e.target).closest('[data-social]'));
       if(!target||pending)return;
-      if(target.dataset.social==='remove'&&target.textContent==='Remove'&&!confirm('Remove this friend from both lists?'))return;
-      sync(target.dataset.social,target.dataset.peer);
+      const {social,peer}=target.dataset;
+      if(social==='remove'&&target.textContent==='Remove'){
+        if(!await question('Remove this friend from both lists?','Remove'))return;
+        // The list may have been redrawn or a request started while the question was open.
+        if(pending||!root.isConnected)return;
+      }
+      sync(social,peer);
     };
     if(device)sync();
   }
@@ -259,7 +264,12 @@ const lobby=(()=>{
       if(!room.started)return showSearch(room);
       if(!room.finished){
         $('#pageBody').innerHTML='<div class="quiet seats"><h2>Battle in progress</h2><a href="#duel">Resume battle</a><button id="leaveRoom">Concede</button></div>';
-        $('#leaveRoom').onclick=()=>{if(confirm('Concede this battle? Your opponent will win.'))change('leave');};
+        $('#leaveRoom').onclick=async()=>{
+          const asked=room;
+          if(!await question('Concede this battle? Your opponent will win.','Concede'))return;
+          // Polling may have moved the room on: a finished or different battle is not conceded.
+          if(room&&room.code===asked.code&&!room.finished)change('leave');
+        };
       }else{
         $('#pageBody').innerHTML='<div class="quiet seats"><h2>Battle complete</h2><a class="roomReturn" href="#duel">View result</a></div>';
       }
@@ -303,7 +313,12 @@ const lobby=(()=>{
       $('#pageBody').append(invite);
       if(sharedAddress)showAddress(sharedAddress);
     }
-    $('#leaveRoom').onclick=()=>{if(!room.started||room.finished||confirm('End this multiplayer table for both players?')) change('leave');};
+    $('#leaveRoom').onclick=async()=>{
+      if(!room.started||room.finished)return change('leave');
+      const code=room.code;
+      if(!await question('End this multiplayer table for both players?','End table'))return;
+      if(room?.code===code)change('leave');
+    };
     if($('#beginRoom'))$('#beginRoom').onclick=()=>change('start');
     if($('#rematchFriend'))$('#rematchFriend').onclick=()=>change('rematch');
     if(!room.started && room.seat===1 && room.players.length===2 && !ready){

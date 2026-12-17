@@ -203,6 +203,17 @@ with a light edge; cards, links, menu doors, event choices, recent plays and the
 Tabs: the current one is gold with a gold underline, hover is frost with a faint underline. A player waiting is a mint
 dot with "Player ready"; it never changes the item's fill or edge.
 
+## Deck builder
+
+The deck column keeps one height for its middle: the tabs List, Breakdown and Test hand swap what fills it, with the
+50-card meter under them. Breakdown bars are muted, never gold or mint, because a curve is information and not a
+choice; counts sit above the bars and costs below. Card types and counters are small control-coloured tiles, number
+over label. Below 620px high in landscape the Leader shows as its picture beside the deck name, and the five test
+cards share one row. Copy list, Paste list and Delete sit with Duplicate in the top bar and wrap to their own row on
+narrow portrait screens. Pasting and a refused copy open a sheet over the whole builder, like card details: the
+text box in monospace, problems listed by line in the warning amber, and **Use this list** as the sheet's one gold
+button.
+
 ## Card states
 
 Legal: mint ring and glow. Preview: 3px gold outline. Picked in the draft: 3px gold outline. Attacking: coral

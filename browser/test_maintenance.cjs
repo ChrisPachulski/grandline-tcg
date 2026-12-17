@@ -59,7 +59,8 @@ async function run(){
       const p=await context.newPage();
       p.setDefaultTimeout(20000);
       p.on('pageerror',e=>errors.push(e.message));
-      p.on('dialog',d=>d.accept());
+      // A native dialog shows nothing in the Mac app; the page must ask in its own question instead.
+      p.on('dialog',d=>{errors.push('native '+d.type()+': '+d.message());d.dismiss().catch(()=>{});});
       return p;
     }
     const captains=p=>p.evaluate(async()=>(await (await fetch('/desktop/captains',{method:'POST',
@@ -131,7 +132,10 @@ async function run(){
     await second.goto(phoneUrl+'/#profile');await second.waitForSelector('#hostSync');
     await second.click('#hostSync');await second.waitForSelector('.hostPanel');
     await second.fill('#pairInput',code);
-    await Promise.all([second.waitForEvent('load'),second.locator('#pairDevice button').click()]);
+    await second.locator('#pairDevice button').click();
+    // A phone that already holds a captain is asked in the page before it moves.
+    assert.match(await second.textContent('dialog#question[open] p'),/^Move this device to another captain\?/);
+    await Promise.all([second.waitForEvent('load'),second.locator('dialog#question[open] [value=yes]').click()]);
     await second.waitForSelector('.passport');
     assert.deepEqual(await shown(second),before);
     assert.equal(await second.inputValue('#nickname'),'Marlin');

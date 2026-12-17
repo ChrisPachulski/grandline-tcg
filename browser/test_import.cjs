@@ -55,7 +55,7 @@ const OLD={
    "Sunrise"
   ],
   "decks saved": [
-   "Draft\n49 / 50 CARDS\nEast Blue\nEdit\nSaved\n50 / 50 CARDS\nSupernovas\nEditPlay"
+   "Draft\n49 / 50 CARDS\nEast Blue\nEditDelete\nSaved\n50 / 50 CARDS\nSupernovas\nEditPlayDelete"
   ],
   "collection owned": [
    "39 cards"

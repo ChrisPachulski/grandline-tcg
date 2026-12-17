@@ -36,7 +36,8 @@ async function run(){
       const p=await context.newPage();
       p.setDefaultTimeout(20000);
       p.on('pageerror',e=>errors.push(e.message));
-      p.on('dialog',d=>d.accept());
+      // A native dialog shows nothing in the Mac app; the page must ask in its own question instead.
+      p.on('dialog',d=>{errors.push('native '+d.type()+': '+d.message());d.dismiss().catch(()=>{});});
       return p;
     }
     const captains=p=>p.evaluate(async()=>(await (await fetch('/desktop/captains',{method:'POST',
