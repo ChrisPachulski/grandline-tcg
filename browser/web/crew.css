@@ -582,6 +582,7 @@ details.odds[open] summary{border-bottom:1px solid var(--line)}
 .countRow button{flex:none;padding:0 13px;font-size:14px}
 .windowInfo .setMeter progress{width:100%}
 .storeShort{margin:0;color:#c7d9e0;font-size:14px}
+.windowNotes{display:grid;gap:8px;min-width:0}
 .shopWindow details.odds{grid-column:1/-1;margin:0;background:none;border:0;border-top:1px solid var(--line);border-radius:0;box-shadow:none}
 .shopWindow details.odds summary{padding:12px 0 0}
 .shopWindow details.odds[open] summary{border:0;padding-bottom:4px}
@@ -684,7 +685,7 @@ dialog:has(.lookSheet){width:min(760px,95vw)}
  #pageBody .windowInfo h2{grid-column:2;grid-row:2}
  .windowInfo .setMeter{grid-column:2;grid-row:3;align-self:start}
  .windowBuy{grid-column:1/-1;grid-row:4}
- .shopWindow .storeShort{grid-column:1/-1;grid-row:5}
+ .shopWindow .windowNotes{grid-column:1/-1;grid-row:5}
  .windowCards{grid-column:1/-1;grid-row:6;justify-content:center}
  .shopWindow details.odds{grid-row:7}
  .windowCards button{width:calc((100% - 24px)/3)}

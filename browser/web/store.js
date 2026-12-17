@@ -110,6 +110,8 @@ const shop=(()=>{
   const ordinal=n=>['first','second','third','fourth','fifth','sixth','seventh','eighth','ninth','tenth'][n-1]||n+'th';
   const article=r=>(/^[AEIOU]/.test(rarityName[r])?'an ':'a ')+rarityName[r];
   const posterList=list=>list.map(article).join(', ').replace(/, ([^,]*)$/,' and $1');
+  // The lines under the buying controls travel together, so a phone's grid places them as one.
+  const notes=html=>html?'<div class="windowNotes">'+html+'</div>':'';
   // Wanted posters held, and how far the counter is: one small line in the shop window.
   function posterLine(){
     const w=rules().posters, held=captain()?.posters||{}, have=w.rarities.filter(r=>held[r]>0);
@@ -138,7 +140,7 @@ const shop=(()=>{
       '<div class="windowInfo"><small>'+(promo?'Promo pack':esc(code))+(until?' · Collect until '+day(until):'')+'</small>'+
       '<h2 id="windowName">'+(promo?'Promos and extras':esc(setName(code)||code))+'</h2>'+
       '<label class="setMeter">'+have.toLocaleString()+' / '+total.toLocaleString()+' collected<progress value="'+have+'" max="'+total+'"></progress></label>'+
-      '<div class="windowBuy">'+buttons+'</div>'+short(price,'one pack')+pearlShort(pearlEach,'one pack')+(promo?'':posterLine())+'</div>'+odds()+'</section>';
+      '<div class="windowBuy">'+buttons+'</div>'+notes(short(price,'one pack')+pearlShort(pearlEach,'one pack')+(promo?'':posterLine()))+'</div>'+odds()+'</section>';
   }
   // A shelf tile is one button: it puts its set in the window.
   function tile(code){
@@ -386,7 +388,7 @@ const shop=(()=>{
       .join(', ').replace(/, ([^,]*)$/,' and $1');
     const parts=[...(found.length?['Found '+told(found)+' Wanted poster'+s(found.length)]:[]),
       ...(given.length?[rules().posters.every+' packs opened: '+told(given)+' Wanted poster'+s(given.length)]:[])];
-    return parts.length?'<p class="posterNews">'+icon('poster')+'<span>'+parts.join(' · ')+'. Use them from a card’s close-up.</span></p>':'';
+    return parts.length?'<p class="posterNews">'+icon('poster')+'<span>'+parts.join(' · ')+'. Use '+(found.length+given.length>1?'them':'it')+' from a card’s close-up.</span></p>':'';
   }
   // One pack face down, turned one card at a time. Several packs go one after another, then a summary.
   function showPack(pack,list,at){
