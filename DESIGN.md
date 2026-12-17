@@ -221,8 +221,9 @@ saying how Berries are earned, then the tabs Packs, Starter decks and Table draw
 
 Packs open on a shop window, one panel holding one set large: its wrapper, its three rarest cards whole (a hover or tap
 reads them up close), the code with the gold Collect until line where it applies, the set's name in Georgia, a mint
-progress bar and the buying controls. The controls are Open free pack first when the captain has one, then Buy 1, Buy 5
-and Buy 10 at the same price each with the total on the button. The window's one main action is the page's one gold
+progress bar up to 320px wide and the buying controls. The controls are Open free pack on a line of its own when the
+captain has one, then Buy 1, Buy 5 and Buy 10 together on one line at the same price each with the total on the button.
+Up to 1100px wide the three cards go under the name and controls; on a phone the controls span the whole window. The window's one main action is the page's one gold
 button: the free pack if there is one, else Buy 1 while it is affordable; nothing else in the Store is gold. A button
 the balance cannot pay is disabled, and one line under the controls says how many Berries short of one pack the captain
 is and what a finished match pays. "What's in a pack" folds along the window's foot; opened, it is two small tables

@@ -79,16 +79,17 @@ const shop=(()=>{
   // The shop window: one set, large, with its best cards and everything needed to buy it.
   function shopWindow(code){
     const promo=code==='promo', [have,total]=progress(code), until=catalog.collect?.[code], price=packPrice(code), free=captain()?.packs||0;
-    const buttons=(free?'<button class="gold" data-buy="pack:'+code+'" data-free>Open free pack</button>':'')+counts().map(n=>
+    // The free pack has a line of its own; Buy 1, 5 and 10 share the next.
+    const buttons=(free?'<button class="gold" data-buy="pack:'+code+'" data-free>Open free pack</button>':'')+'<div class="countRow">'+counts().map(n=>
       '<button data-buy="pack:'+code+'" data-count="'+n+'"'+(n===1&&!free&&balance()>=price?' class="gold"':'')+(balance()<price*n?' disabled':'')+
-      '>Buy '+n+' · '+(price*n).toLocaleString()+'</button>').join('');
+      '>Buy '+n+' · '+(price*n).toLocaleString()+'</button>').join('')+'</div>';
     return '<section class="shopWindow box" id="shopWindow" aria-labelledby="windowName"><div class="windowPack">'+wrapper(code)+'</div>'+
       '<div class="windowCards">'+best(code).map(n=>'<button data-inspect="'+n+'" aria-label="'+esc(catalog.cards[n].name)+', '+
         (rarityName[catalog.cards[n].rarity]||esc(catalog.cards[n].rarity))+'"><img src="/art/'+n+'" alt=""></button>').join('')+'</div>'+
       '<div class="windowInfo"><small>'+(promo?'Promo pack':esc(code))+(until?' · Collect until '+day(until):'')+'</small>'+
       '<h2 id="windowName">'+(promo?'Promos and extras':esc(setName(code)||code))+'</h2>'+
       '<label class="setMeter">'+have.toLocaleString()+' / '+total.toLocaleString()+' collected<progress value="'+have+'" max="'+total+'"></progress></label>'+
-      '<div class="buyRow windowBuy">'+buttons+'</div>'+short(price,'one pack')+'</div>'+odds()+'</section>';
+      '<div class="windowBuy">'+buttons+'</div>'+short(price,'one pack')+'</div>'+odds()+'</section>';
   }
   // A shelf tile is one button: it puts its set in the window.
   function tile(code){

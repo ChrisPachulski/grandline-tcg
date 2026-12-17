@@ -49,6 +49,31 @@ async function fits(page,label){
   assert(m.bottom<=m.h+.5&&m.right<=m.w+.5&&m.top>=0,label+': a card is cut off '+JSON.stringify(m));
 }
 
+// The shop window's controls: the free pack on its own line, Buy 1, 5 and 10 on one line, each label whole and 44px tall.
+async function controls(page,label){
+  const m=await page.evaluate(()=>{
+    const box=b=>{const r=b.getBoundingClientRect();return {top:Math.round(r.top),bottom:r.bottom,h:r.height,whole:b.scrollWidth<=b.clientWidth+1,right:r.right};};
+    return {free:[...document.querySelectorAll('.windowBuy [data-free]')].map(box),counts:[...document.querySelectorAll('.windowBuy [data-count]')].map(box),
+      bar:document.querySelector('.windowInfo progress').getBoundingClientRect().width,meter:document.querySelector('.windowInfo .setMeter').getBoundingClientRect().width,
+      window:document.querySelector('#shopWindow').getBoundingClientRect().right};
+  });
+  assert.equal(new Set(m.counts.map(c=>c.top)).size,1,label+': Buy 1, 5 and 10 are not on one line '+JSON.stringify(m.counts));
+  assert(m.counts.every(c=>c.whole&&c.h>=44&&c.right<=m.window),label+': a count button is cut, short or outside the window '+JSON.stringify(m.counts));
+  if(m.free.length) assert(m.free[0].bottom<=m.counts[0].top,label+': the free pack shares a line with the counts');
+  assert(m.bar>=Math.min(m.meter,320)-1&&m.bar>100,label+': the progress bar is '+m.bar+'px in a '+m.meter+'px label');
+  return m;
+}
+
+// The fanned cards of a starter deck keep at least 10px from its text.
+async function fanGap(page,label){
+  const gap=await page.evaluate(()=>Math.min(...[...document.querySelectorAll('.starterBox')].map(b=>{
+    const text=b.querySelector('.starterText').getBoundingClientRect().left;
+    return text-Math.max(...[...b.querySelectorAll('.deckFan img')].map(i=>i.getBoundingClientRect().right));
+  })));
+  assert(gap>=10,label+': fanned cards '+gap.toFixed(1)+'px from the text');
+  return gap;
+}
+
 async function hosted(browser,errors){
   const home=mkdtempSync(path.join(os.tmpdir(),'grandline-store-'));
   const {server,url}=await serve([path.join(__dirname,'host.py'),'run','--port','0','--state',path.join(home,'state')],home);
@@ -93,6 +118,8 @@ async function hosted(browser,errors){
     assert.deepEqual(await page.$$eval('.windowBuy button',b=>b.map(e=>e.textContent)),['Open free pack','Buy 1 · 100','Buy 5 · 500','Buy 10 · 1,000']);
     assert.deepEqual(await page.$$eval('#pageBody .gold',b=>b.map(e=>e.textContent)),['Open free pack'],'one gold button');
     assert.deepEqual(await page.$$eval('.windowBuy [data-count]',b=>b.map(e=>e.disabled)),[100,500,1000].map(p=>p>start));
+    await controls(page,'1280x800 with a free pack');
+    assert((await page.$eval('#shopWindow',e=>e.getBoundingClientRect().bottom))<=800,'the window ends below the fold at 1280x800');
     // The shelf: one button a set, no buying controls, the chosen one pressed.
     assert.equal(await page.locator('.packTile').count(),catalog.shop.packs.length+1);
     assert.equal(await page.locator('.packShelf [data-buy]').count(),0);
@@ -194,6 +221,16 @@ async function hosted(browser,errors){
     const fresh=bought.packs.flatMap(p=>p.fresh).filter(Boolean).length, made=bought.packs.flatMap(p=>p.berries).reduce((a,b)=>a+b,0);
     assert.equal(await page.textContent('#openTotal'),fresh+' new cards'+(made?' · +'+made.toLocaleString('en-US')+' Berries from extra copies':''));
     assert.equal(await page.locator('.sumCell .new').count(),fresh);
+    // Card tops line up in every row, tagged or not.
+    for(const [w,h] of [[1280,800],[390,844],[844,390]]){
+      await page.setViewportSize({width:w,height:h});
+      const rows=await page.evaluate(()=>{const by={};for(const c of document.querySelectorAll('.sumCell')){
+        const row=Math.round(c.getBoundingClientRect().top), top=Math.round(c.querySelector('img').getBoundingClientRect().top);
+        (by[row]??=[]).push([top,c.querySelector('b').textContent?1:0]);}return Object.values(by);});
+      assert(rows.flat().some(([,tag])=>!tag),'no untagged card to compare at '+w);
+      for(const row of rows) assert.equal(new Set(row.map(([top])=>top)).size,1,'summary card tops differ at '+w+'x'+h+': '+JSON.stringify(row));
+    }
+    await page.setViewportSize({width:1280,height:800});
     assert.deepEqual(await page.$$eval('.openTools .gold',g=>g.map(e=>e.id)),['doneOpening']);
     assert(await page.evaluate(()=>document.documentElement.scrollHeight<=innerHeight),'the summary scrolls inside itself');
     await page.reload();
@@ -233,14 +270,16 @@ async function hosted(browser,errors){
     assert.equal(await page.locator('.lookSheet [data-buy="sleeve:3"]').count(),1);
     await page.keyboard.press('Escape');
     // Every tab at the four sizes: nothing wider than the window, and on a phone the window's buying controls on the first screen.
-    for(const [w,h] of [[1280,800],[1728,1084],[390,844],[844,390]]){
+    for(const [w,h] of [[1280,800],[1440,900],[1728,1084],[1024,768],[768,1024],[390,844],[360,740],[844,390]]){
       await page.setViewportSize({width:w,height:h});
       for(const s of ['packs','starters','table']){
         await page.click('[data-section='+s+']');
         assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),s+' overflows at '+w+'x'+h);
+        if(s==='starters') await fanGap(page,w+'x'+h);
       }
       await page.click('[data-section=packs]');
       await page.evaluate(()=>scrollTo(0,0));
+      await controls(page,w+'x'+h);
       if(w===390) assert((await page.$eval('.windowBuy',e=>e.getBoundingClientRect().bottom))<=h,'buying controls below the fold at 390x844');
     }
     await page.setViewportSize({width:1280,height:800});
@@ -287,6 +326,14 @@ async function collected(browser,errors){
     assert.equal(await page.textContent('#shopWindow .storeShort'),'100 Berries short of one pack. A finished match pays 100 Berries.');
     assert.deepEqual(await page.$$eval('.windowBuy [data-count]',b=>b.map(e=>e.disabled)),[true,true,true]);
     assert.deepEqual(await page.$$eval('#pageBody .gold',b=>b.map(e=>e.textContent)),['Open free pack']);
+    for(const [w,h] of [[1280,800],[1440,900],[1728,1084],[1024,768],[768,1024],[390,844],[360,740],[844,390]]){
+      await page.setViewportSize({width:w,height:h});
+      await page.evaluate(()=>scrollTo(0,0));
+      await controls(page,w+'x'+h+' with a free pack');
+      if(w===1280) assert((await page.$eval('#shopWindow',e=>e.getBoundingClientRect().bottom))<=800,'the window ends below the fold at 1280x800');
+      if(w===390) assert((await page.$eval('.windowBuy',e=>e.getBoundingClientRect().bottom))<=h,'buying controls below the fold at 390x844');
+    }
+    await page.setViewportSize({width:1280,height:800});
     // The binder opens on every set, newest first, with what is left to collect.
     await page.goto(url+'/#collection');
     await page.waitForSelector('.setShelf');

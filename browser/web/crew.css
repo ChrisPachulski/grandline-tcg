@@ -551,8 +551,11 @@ details.odds[open] summary{border-bottom:1px solid var(--line)}
 .windowInfo>small{color:var(--gold);font-size:11px;font-weight:700;letter-spacing:.13em;text-transform:uppercase}
 #pageBody .windowInfo h2{margin:0;font:500 29px/1.12 var(--head);color:#fff3d9}
 .windowInfo .setMeter{display:grid;gap:6px;font-size:14px;color:#d3e7f0;max-width:320px}
-.windowBuy{justify-content:flex-start}
+.windowBuy{display:grid;gap:8px;justify-items:start}
 .windowBuy button{min-height:44px;padding:0 16px;font-size:15px;white-space:nowrap}
+.countRow{display:flex;flex-wrap:nowrap;gap:8px}
+.countRow button{flex:none;padding:0 13px;font-size:14px}
+.windowInfo .setMeter progress{width:100%}
 .storeShort{margin:0;color:#c7d9e0;font-size:14px}
 .shopWindow details.odds{grid-column:1/-1;margin:0;background:none;border:0;border-top:1px solid var(--line);border-radius:0;box-shadow:none}
 .shopWindow details.odds summary{padding:12px 0 0}
@@ -573,18 +576,18 @@ details.odds[open] summary{border-bottom:1px solid var(--line)}
 .packTile .wrapper b{font-size:17px}
 .packTile .setName{font:600 14px/1.25 var(--head);color:var(--frost);min-height:2.5em;max-height:2.5em;overflow:hidden;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;text-align:center;width:100%}
 .tileCount{font-size:13px;color:#c7d9e0}
-.starterShelf{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:18px;margin-bottom:30px}
+.starterShelf{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));gap:18px;margin-bottom:30px}
 .starterBox{min-width:0;display:grid;gap:14px;align-content:space-between;padding:16px 18px;background:var(--panel);border:1px solid var(--panel-edge);border-radius:var(--panel-radius);box-shadow:var(--panel-shadow)}
 .starterOpen{width:100%;min-width:0;display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:18px;padding:0;background:none;border:0;text-align:left;font-weight:500;justify-content:stretch}
 .starterOpen:hover{background:none}
 .starterOpen:hover strong{color:var(--gold)}
-.deckFan{position:relative;width:146px;height:176px}
+.deckFan{position:relative;width:158px;height:176px}
 .deckFan img{position:absolute;width:96px;aspect-ratio:.716;border-radius:5px;box-shadow:0 6px 14px #0009}
 .deckFan .b0{left:0;top:26px;transform:rotate(-13deg)}
 .deckFan .b1{left:26px;top:4px;transform:rotate(-4deg)}
 .deckFan .b2{left:50px;top:20px;transform:rotate(9deg)}
 .deckFan .lead{left:30px;top:24px;width:112px;box-shadow:0 10px 22px #000c}
-.starterText{display:grid;gap:5px;min-width:0}
+.starterText{display:grid;gap:5px;min-width:0;overflow-wrap:anywhere}
 .starterText small{color:var(--muted);font-size:11px;font-weight:700;letter-spacing:.13em}
 .starterText strong{font:600 19px/1.2 var(--head);color:var(--frost)}
 .starterText span{color:#c7d9e0;font-size:14px}
@@ -632,25 +635,42 @@ dialog:has(.lookSheet){width:min(760px,95vw)}
 .lookSheet .buyRow,.lookSheet .wear{justify-content:center;display:flex}
 #app .lookSheet .wear{color:var(--gold)}
 .summaryGrid{flex:1;min-height:0;overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:12px 10px;align-content:start;padding:4px}
-.sumCell{display:grid;justify-items:center;gap:4px}
-.sumCell button{padding:0;border:0;background:none;width:100%;border-radius:5%}
+.sumCell{display:grid;justify-items:center;align-content:start;gap:4px}
+.sumCell button{display:block;padding:0;border:0;background:none;width:100%;border-radius:5%}
 .sumCell img{display:block;width:100%;aspect-ratio:.716;border-radius:5%}
 .sumCell>b{font-size:11px;line-height:18px;padding:0 6px;border-radius:4px;white-space:nowrap;background:#061522;border:1px solid #7595aa70}
 .sumCell>b:empty{display:none}
 .sumCell .new{color:var(--mint);border-color:#70e3c88c}
 .sumCell .paid{color:var(--gold);border-color:#c7a15a80}
+/* Up to 1100px the cards go under the set's name and controls, so Buy 1, 5 and 10 keep one line */
+@media(max-width:1100px){
+ .shopWindow{grid-template-columns:auto minmax(0,1fr)}
+ .windowPack{grid-row:1/3}
+ .windowInfo{grid-column:2;grid-row:1}
+ .windowCards{grid-column:2;grid-row:2}
+ .shopWindow details.odds{grid-row:3}
+}
 @media(orientation:portrait) and (max-width:730px){
  .shopWindow{grid-template-columns:96px minmax(0,1fr);gap:14px;padding:14px}
  .windowPack .wrapper{width:96px}
- .windowInfo{order:1}.windowCards{order:2;grid-column:1/-1;justify-content:center}.shopWindow details.odds{order:3}
+ .windowPack{grid-row:1/4;grid-column:1;align-self:center}
+ .windowInfo{display:contents}
+ .windowInfo>small{grid-column:2;grid-row:1;align-self:end}
+ #pageBody .windowInfo h2{grid-column:2;grid-row:2}
+ .windowInfo .setMeter{grid-column:2;grid-row:3;align-self:start}
+ .windowBuy{grid-column:1/-1;grid-row:4}
+ .shopWindow .storeShort{grid-column:1/-1;grid-row:5}
+ .windowCards{grid-column:1/-1;grid-row:6;justify-content:center}
+ .shopWindow details.odds{grid-row:7}
  .windowCards button{width:calc((100% - 24px)/3)}
  #pageBody .windowInfo h2{font-size:22px}
  .windowBuy button{padding:0 11px;font-size:14px}
+ .countRow button{padding:0 10px}
  .packShelf{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
  .packTile{padding:8px 4px 10px}
  .packTile .setName{font-size:12px}
  .starterShelf{grid-template-columns:minmax(0,1fr)}
- .deckFan{transform:scale(.85);transform-origin:0 50%;width:124px}
+ .deckFan{transform:scale(.85);transform-origin:0 50%;width:134px}
  .starterOpen{gap:10px}
  .sleeveShop .styleGrid{grid-template-columns:repeat(2,minmax(0,1fr))}
  .matShop .styleGrid{grid-template-columns:1fr}
@@ -662,3 +682,4 @@ dialog:has(.lookSheet){width:min(760px,95vw)}
  #pageBody .windowInfo h2{font-size:21px}
  .windowBuy button{min-height:44px;padding:0 12px;font-size:14px}
 }
+@media(max-width:380px){.countRow{gap:6px}.countRow button{padding:0 8px;font-size:13px}}
