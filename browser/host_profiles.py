@@ -1,5 +1,6 @@
 """Opt-in private captain profiles. No external identity service or directory."""
 import hashlib
+import importlib
 import json
 import re
 import secrets
@@ -13,6 +14,10 @@ if __package__:
     from . import formats, friends
 else:
     import formats, friends
+try:
+    payments: Any = importlib.import_module(f'{__package__}.payments' if __package__ else 'payments')
+except ImportError:  # a packaged app that does not list payments.py sells for Berries only
+    payments=None
 
 PACKS=(('Sunrise','Red','Yellow'),('Deep sea','Blue','Purple'),('Wild tide','Green','Black'))
 DAY=re.compile('[0-9]{4}-[0-9]{2}-[0-9]{2}')
@@ -90,7 +95,15 @@ class Profiles:
           CREATE TABLE IF NOT EXISTS ledger (id INTEGER PRIMARY KEY, captain TEXT NOT NULL, source TEXT NOT NULL UNIQUE,
               amount INTEGER NOT NULL, at REAL NOT NULL);
           CREATE INDEX IF NOT EXISTS ledger_captain ON ledger(captain);
+          CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
+          CREATE TABLE IF NOT EXISTS orders (id TEXT PRIMARY KEY, captain TEXT, nonce TEXT NOT NULL, item TEXT NOT NULL,
+              name TEXT NOT NULL, amount INTEGER NOT NULL, currency TEXT NOT NULL, mode TEXT NOT NULL, provider TEXT NOT NULL,
+              origin TEXT NOT NULL, reference TEXT, payment TEXT, url TEXT, state TEXT NOT NULL, note TEXT NOT NULL DEFAULT '',
+              given TEXT, created REAL NOT NULL, updated REAL NOT NULL);
+          CREATE UNIQUE INDEX IF NOT EXISTS order_nonce ON orders(captain,nonce);
         """)
+        if payments:
+            payments.setup(self.db)
 
     def balance(self: 'Profiles', owner: str) -> int:
         """A captain's Berries: the sum of its ledger rows."""
@@ -114,6 +127,125 @@ class Profiles:
                 self.credit(owner,f'carried:{owner}',c.pop('berries',0))
                 c.pop('paid',None)
                 self.db.execute('UPDATE captains SET data=? WHERE id=?',(json.dumps(record),owner))
+
+    def setting(self: 'Profiles') -> dict[str, str]:
+        """The payment setting made on the host: off, test or live, and the desk test mode uses. Off without payments.py."""
+        values=dict(self.db.execute("SELECT name,value FROM settings WHERE name IN ('payments','provider')").fetchall())
+        mode=values.get('payments','off') if payments else 'off'
+        mode=mode if mode in ('off','test','live') else 'off'
+        provider='stripe' if mode=='live' else values.get('provider','practice')
+        return dict(mode=mode,provider=provider if provider in ('practice','stripe') else 'practice')
+
+    def needs(self: 'Profiles', key: str) -> Counter | None:
+        """Every card of a starter deck the store sells, or None."""
+        deck=next((d for d in formats.RULES['decks'] if d['id']==key and key in self.host.table.shop['starters']),None)
+        if not deck:
+            return None
+        need=Counter({deck['leader']:1})
+        for n,q in deck['cards']:
+            need[n]+=q
+        return need
+
+    def owns(self: 'Profiles', c: dict[str, Any], item: str) -> bool:
+        """A starter deck bought or held whole, or a sleeve or playmat bought."""
+        kind,_,key=item.partition(':')
+        if kind=='starter':
+            need=self.needs(key) or Counter()
+            return key in c.get('bought',{}) or all(c['owned'].get(n,0)>=q for n,q in need.items())
+        return item in c.get('styles',[])
+
+    def order(self: 'Profiles', owner: str, data: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
+        """A cash order, saved before any provider is called. A second click on the same item answers with the open order."""
+        setting=self.setting()
+        if setting['mode']=='off':
+            raise ValueError('Payments are off on this host.')
+        starters={d['id']:d['name'] for d in formats.RULES['decks'] if d['id'] in self.host.table.shop['starters']}
+        goods=payments.product(STORE,starters,body.get('item'))
+        if not goods['item'].startswith('bundle:') and self.owns(data['captain'],goods['item']):
+            raise ValueError('You already own this.')
+        found=self.db.execute("SELECT id FROM orders WHERE captain=? AND item=? AND state IN ('created','waiting')",
+                              (owner,goods['item'])).fetchone()
+        if found:
+            return dict(checkout=found[0])
+        origin=body.get('_origin')
+        if not isinstance(origin,str) or not re.fullmatch(r'https?://[^/\s]+',origin):
+            raise ValueError('Open the store from Grandline to buy.')
+        key=secrets.token_hex(12)
+        now=time.time()
+        self.db.execute('INSERT INTO orders(id,captain,nonce,item,name,amount,currency,mode,provider,origin,state,created,updated)'
+                        ' VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',(key,owner,body['nonce'],goods['item'],goods['name'],goods['amount'],
+                        goods['currency'],setting['mode'],setting['provider'],origin,'created',now,now))
+        return dict(checkout=key)
+
+    def orders(self: 'Profiles', owner: str) -> list[dict[str, Any]]:
+        """A captain's orders, newest first, as the order history shows them. A payment page only while it can be paid."""
+        rows=self.db.execute('SELECT id,item,name,amount,currency,mode,state,url,note,created,updated FROM orders'
+                             ' WHERE captain=? ORDER BY created DESC LIMIT 100',(owner,)).fetchall()
+        return [dict(id=r[0],item=r[1],name=r[2],amount=r[3],currency=r[4],mode=r[5],state=r[6],
+                     url=r[7] if r[6]=='waiting' else None,note=r[8],created=r[9],updated=r[10]) for r in rows]
+
+    def deliver(self: 'Profiles', key: str) -> str:
+        """Give a paid order's goods once, in the caller's transaction, and record exactly what was given."""
+        row=self.db.execute('SELECT captain,item,state FROM orders WHERE id=?',(key,)).fetchone()
+        if not row or row[2] not in ('created','waiting'):
+            return row[2] if row else 'missing'
+        owner,item,_=row
+        if not owner or not self.db.execute('SELECT 1 FROM captains WHERE id=?',(owner,)).fetchone():
+            self.mark(key,'unclaimed','Paid after its captain was deleted. Refund it from the provider.')
+            return 'unclaimed'
+        data=self.read(owner)
+        c=data['captain']
+        kind,_,name=item.partition(':')
+        given: dict[str, Any] = dict(cards=[],styles=[],berries=0,bought=False)
+        if kind=='starter':
+            numbers=[n for n,q in (self.needs(name) or Counter()).items() for _ in range(q)]
+            _,paid=self.grant(c,numbers)
+            given.update(cards=[n for n,p in zip(numbers,paid) if not p],berries=sum(paid),bought=name not in c.get('bought',{}))
+            c.setdefault('bought',{})[name]=True
+        elif kind in ('sleeve','mat'):
+            if item not in c.get('styles',[]):
+                c.setdefault('styles',[]).append(item)
+                given['styles']=[item]
+        elif kind=='bundle':
+            given['berries']=payments.product(STORE,{},item)['berries']
+        self.credit(owner,f'order:{key}',given['berries'])
+        self.save(owner,data)
+        self.db.execute("UPDATE orders SET state='delivered',given=?,updated=? WHERE id=?",(json.dumps(given),time.time(),key))
+        return 'delivered'
+
+    def reverse(self: 'Profiles', key: str, why: str) -> None:
+        """Take back only what one order gave: its copies, its sleeve or playmat, and its Berries as far as the balance holds."""
+        row=self.db.execute('SELECT captain,item,given FROM orders WHERE id=?',(key,)).fetchone()
+        if not row or not row[2]:
+            return
+        owner,item,given=row[0],row[1],json.loads(row[2])
+        note=why
+        if owner and self.db.execute('SELECT 1 FROM captains WHERE id=?',(owner,)).fetchone():
+            data=self.read(owner)
+            c=data['captain']
+            for n,k in Counter(given['cards']).items():
+                left=c['owned'].get(n,0)-k
+                if left>0:
+                    c['owned'][n]=left
+                else:
+                    c['owned'].pop(n,None)
+            if given['bought']:
+                c.get('bought',{}).pop(item.partition(':')[2],None)
+            for style in given['styles']:
+                c['styles'].remove(style)
+                kind,_,index=style.partition(':')
+                if c.get(kind)==int(index):
+                    c[kind]=0
+                    data['appearance']=data['revision']+1
+            taken=self.credit(owner,f'reverse:{key}',-min(given['berries'],self.balance(owner)))
+            if -taken<given['berries']:
+                note+=f" {given['berries']+taken} of its {given['berries']} Berries were already spent."
+            self.save(owner,data)
+        self.mark(key,'refunded',note)
+
+    def mark(self: 'Profiles', key: str, state: str, note: str = '') -> None:
+        """An order's new state, with a note the order history shows."""
+        self.db.execute('UPDATE orders SET state=?,note=?,updated=? WHERE id=?',(state,note,time.time(),key))
 
     def shown(self: 'Profiles', owner: str, data: dict[str, Any]) -> dict[str, Any]:
         """The record as a page reads it: the balance, and what each match paid, read from the ledger."""
@@ -412,6 +544,7 @@ class Profiles:
         return (not self.db.execute('SELECT 1 FROM devices WHERE captain=?',(owner,)).fetchone()
                 and c['xp']==0 and c['packs']==1 and not c.get('awards') and not c.get('claimed') and not c.get('last')
                 and not self.db.execute('SELECT 1 FROM ledger WHERE captain=?',(owner,)).fetchone()
+                and not self.db.execute('SELECT 1 FROM orders WHERE captain=?',(owner,)).fetchone()
                 and not c.get('bought') and not c.get('styles')
                 and c['owned']==starter_collection(self.host.table) and not record['results'] and not record['decks']
                 and not record.get('drafts') and not record.get('rank') and not record.get('draftRank')
@@ -428,6 +561,8 @@ class Profiles:
         book.links={k:v for k,v in book.links.items() if owner not in k.split(':')}
         book.pending={k:v for k,v in book.pending.items() if owner not in k.split(':')}
         self.db.execute('DELETE FROM ledger WHERE captain=?',(owner,))
+        # Orders are a record of money and stay; a later delivery finds no captain and waits for a refund.
+        self.db.execute('UPDATE orders SET captain=NULL WHERE captain=?',(owner,))
         self.db.execute('DELETE FROM captains WHERE id=?',(owner,))
         self.host.checkpoint()
 
@@ -590,13 +725,10 @@ class Profiles:
                 raise ValueError('No free packs left.')
             price=0 if free else STORE['promo' if key=='promo' else 'pack']['price']
         elif kind=='starter':
-            deck=next((d for d in formats.RULES['decks'] if d['id']==key and key in shop['starters']),None)
-            if not deck:
+            need=self.needs(key)
+            if need is None:
                 raise ValueError('That starter deck is not sold here.')
-            need=Counter({deck['leader']:1})
-            for n,q in deck['cards']:
-                need[n]+=q
-            if key in c.get('bought',{}) or all(c['owned'].get(n,0)>=q for n,q in need.items()):
+            if self.owns(c,f'starter:{key}'):
                 raise ValueError('You already own this starter deck.')
             price=STORE['starter']['price']
         elif kind in ('sleeve','mat') and key.isdigit() and STORE['styles']['free']<=int(key)<len(STORE['styles'][kind]):
@@ -682,6 +814,8 @@ class Profiles:
                 return dict(code=code)
             if op=='pair':
                 return self.pair(owner)
+            if op=='orders':
+                return dict(orders=self.orders(owner),payments=self.setting()['mode'])
             if op in ('revoke','delete'):
                 self.pairs={k:v for k,v in self.pairs.items() if v[0]!=owner}
                 if op=='delete':
@@ -691,11 +825,12 @@ class Profiles:
                     return dict(deleted=True)
                 self.db.execute('DELETE FROM devices WHERE captain=? AND proof!=?',(owner,proof))
                 self.db.execute('DELETE FROM recovery WHERE captain=?',(owner,))
-            elif op in ('deck','remove-deck','style','buy','claim','swap'):
+            elif op in ('deck','remove-deck','style','buy','claim','swap','order'):
                 nonce=body.get('nonce')
                 if not isinstance(nonce,str) or not re.fullmatch('[0-9a-f]{32}',nonce):
                     raise ValueError('Missing change identifier.')
-                signature=hashlib.sha256(json.dumps({k:v for k,v in body.items() if k!='device'},
+                # The device and the host's own fields (the page's origin) are left out: a retry may come from another device.
+                signature=hashlib.sha256(json.dumps({k:v for k,v in body.items() if k!='device' and not k.startswith('_')},
                                                      sort_keys=True).encode()).hexdigest()
                 prior=self.db.execute('SELECT outcome FROM receipts WHERE captain=? AND nonce=?',(owner,nonce)).fetchone()
                 if prior:
@@ -711,7 +846,7 @@ class Profiles:
                 raise ValueError('Unknown profile operation.')
             count=self.db.execute('SELECT count(*) FROM devices WHERE captain=?',(owner,)).fetchone()[0]
             return dict(profile=self.shown(owner,data),owner=owner,devices=count,seat=self.live(owner),
-                        solo=self.host.solo_summary(owner),**result)
+                        solo=self.host.solo_summary(owner),payments=self.setting()['mode'],**result)
 
     def mutate(self: 'Profiles', op: str, data: dict[str, Any], body: dict[str, Any], owner: str) -> dict[str, Any]:
         """One change to a captain's record, inside the nonce receipt: a retried request is answered, never repeated."""
@@ -744,6 +879,8 @@ class Profiles:
             return {}
         if op=='buy':
             return self.buy(owner,data['captain'],body)
+        if op=='order':
+            return self.order(owner,data,body)
         if op=='swap':
             from datetime import date
             today=date.today().isoformat()

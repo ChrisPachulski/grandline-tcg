@@ -104,6 +104,13 @@
    "Starboard"
   ]
  },
+ "cash": {
+  "about": "Prices in money, in the currency's smallest unit, used only when the host is set to test or live payments. These are placeholder test prices. Packs are never sold for money. A Berries bundle would be {\"id\", \"berries\", \"amount\"}; none is configured, since one would buy packs indirectly.",
+  "currency": "usd",
+  "starter": 499,
+  "style": 199,
+  "bundles": []
+ },
  "open": [
   "OP-18",
   "OP-17",

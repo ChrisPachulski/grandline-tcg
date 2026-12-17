@@ -2,10 +2,13 @@
 from contextlib import ExitStack
 import argparse
 import hashlib
+import html
 import itertools
 import json
 import random
+import re
 import secrets
+import urllib.parse
 import subprocess
 import tempfile
 import threading
@@ -392,6 +395,40 @@ class Handler(BaseHTTPRequestHandler):
     def linked(self: 'Handler', data: dict, result: dict) -> None:
         """Called with the table lock held after a successful profile request. The Mac window adds to it."""
 
+    def address(self: 'Handler') -> str:
+        """The origin this page was loaded from, which a payment provider sends the player back to. trusted() checked it."""
+        if getattr(self.server,'authorities',None) is None and getattr(self.server,'origin',None):
+            return self.server.origin
+        return 'http://'+(self.headers.get('Host') or '')
+
+    def payment_page(self: 'Handler', post: bool) -> bool:
+        """The practice checkout and the page a provider returns to, served by the host. False when the path is neither."""
+        host=self.server.table.host
+        parts=self.path.split('?')[0].split('/')
+        if not host or len(parts)!=3 or parts[1] not in ('practice','payment') or not re.fullmatch('[a-z0-9_]{1,64}',parts[2]):
+            return False
+        if post and (parts[1]!='practice' or self.headers.get('Content-Type')!='application/x-www-form-urlencoded'):
+            self.send_error(403)
+            return True
+        try:
+            size=int(self.headers.get('Content-Length','0'))
+            action=urllib.parse.parse_qs(self.rfile.read(size).decode()).get('action',[''])[0] if post and 0<size<=200 else None
+            with self.server.table.lock:
+                page=host.practice(parts[2],action) if parts[1]=='practice' else host.returned(parts[2])
+        except LookupError:
+            self.send_error(404)
+            return True
+        except ValueError as error:
+            page='<!doctype html><meta charset="utf-8"><p>'+html.escape(str(error))+'</p><p><a href="/#orders">Back to Grandline</a></p>'
+        if post:
+            self.send_response(303)
+            self.send_header('Location',self.path)
+            self.send_header('Content-Length','0')
+            self.end_headers()
+            return True
+        self.send(page.encode(),'text/html; charset=utf-8')
+        return True
+
     def do_GET(self):
         if not self.trusted():
             return self.send_error(403)
@@ -416,6 +453,8 @@ class Handler(BaseHTTPRequestHandler):
             files['/'+file]=(file,'text/javascript' if file.endswith('.js') else 'text/css')
         if self.path == '/health':
             return self.send(json.dumps(operations.health(self.server.table,ART)).encode())
+        if self.payment_page(post=False):
+            return None
         if self.path == '/catalog':
             self.send(self.server.table.guest_catalog if self.guest else self.server.table.catalog)
         elif self.path in files:
@@ -433,6 +472,13 @@ class Handler(BaseHTTPRequestHandler):
         host=self.server.table.host
         if host and host.failed:
             return self.send(b'{"error":"Storage unavailable. Restart the private host."}',status=503)
+        if self.path.startswith('/practice/'):
+            # The page is sent with no-referrer, so a browser posts its form with Origin null. The checkout's own random
+            # reference in the path is what lets a press through, and only on this host's own names.
+            if not self.trusted():
+                return self.send_error(403)
+            if self.payment_page(post=True):
+                return None
         if (self.path not in (('/table','/room','/profile') if host else ('/table','/room')) or self.headers.get('Content-Type') != 'application/json'
                 or not self.trusted(post=True)):
             return self.send_error(403)
@@ -445,6 +491,8 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError('Expected a table command.')
             # Underscored fields are the server's own (the captain a host identified); a client never supplies them.
             data = {k: v for k, v in data.items() if not k.startswith('_')}
+            if self.path=='/profile':
+                data['_origin']=self.address()
             # A linked captain's deck check goes to the host too, which knows what that captain owns.
             personal=host and self.path=='/table' and data.get('profileDevice')
             if self.guest and self.path=='/table' and data.get('op')!='check' and not personal:
@@ -463,6 +511,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(b'{"error":"Local storage or engine unavailable. Please retry."}',status=503)
         except (ValueError, RuntimeError) as error:
             return self.send(json.dumps({'error': str(error)}).encode(), status=400)
+        if host and self.path=='/profile' and isinstance(result,dict) and result.get('checkout'):
+            # A new cash order goes to its payment desk after the lock is released, so a slow provider holds up no table.
+            result=host.checkout(result)
         self.send(json.dumps(result).encode())
 
 

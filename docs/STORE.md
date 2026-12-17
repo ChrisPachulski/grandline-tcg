@@ -1,6 +1,6 @@
 # Store and payments architecture
 
-Status: design agreed as the target for `feat/store`. Payments ship switched off. Nothing here charges a real card until the
+Status: built on `feat/store`. Payments ship switched off. Nothing here charges a real card until the
 owner turns live payments on.
 
 ## The shape
@@ -23,11 +23,12 @@ flowchart TD
 | Part | Where | Job |
 | --- | --- | --- |
 | Catalog | `browser/web/store.json` plus the card catalog | Names every product, its Berries price and, if it may be sold for money, its cash price. New sets add their own packs and starter decks. |
-| Ledger | `ledger` table in the host database | One row per amount of Berries, never edited or deleted. The balance is the sum. Each row has a unique source (a match, a bounty, a purchase), so nothing is paid or charged twice. |
-| Orders | `orders` table in the host database | One row per cash purchase: captain, product, amount, currency, provider, provider reference, state and times. |
+| Ledger | `ledger` table in the host database (`browser/host_profiles.py`) | One row per amount of Berries, never edited. The balance is the sum. Each row has a unique source (`match:`, `claim:`, `buy:`, `convert:`, `order:`, `reverse:`), so nothing is paid or charged twice, and a spend checks the balance in the same transaction. Deleting a captain deletes its rows: the same device could make a captain with the same id again, and it must start at 0. |
+| Orders | `orders` table in the host database | One row per cash purchase: captain, product, amount, currency, mode, provider, provider reference, payment, state, a note for the player, what was given, and times. A deleted captain's orders stay, with no captain. |
 | Delivery | host | Gives the goods once, in the same database transaction that marks the order delivered, and records exactly what was given. |
 | Payment desk | `browser/payments.py` | The interface below. The rest of the store never names a provider. |
-| Reconciler | host background task | Asks the provider about every unfinished order, at start and while running. A closed browser or a lost connection never loses a paid order. |
+| Reconciler | a thread in the host (`Store.reconcile`) | Asks the provider about every unfinished order, at start and every `GRANDLINE_PAYMENTS_POLL` seconds (15 by default), and reads refunds and disputes. Provider calls run outside the table lock. A closed browser or a lost connection never loses a paid order. |
+| Setting | `settings` table in the host database | `off` (the default), `test` or `live`, and the desk test mode uses. Set at the host with `python3 browser/host.py payments --state <state> --mode test --provider practice`, like `drain`; the Mac app's state is `~/Library/Application Support/dev.grandline.client/host`. No page or guest can change it. |
 
 ## The payment desk
 
@@ -38,8 +39,13 @@ Each provider does four things:
 3. `changes(since)`: return refunds and disputes after a point in time.
 4. `cancel(reference)`: close a checkout that is no longer wanted.
 
-`practice` is a local page with Pay, Decline and Expire buttons. It exists for tests and for trying the store. `stripe` uses hosted
-Checkout over HTTPS with Python's standard library.
+`practice` is a local page with Pay, Decline and Expire buttons, and Refund, Dispute, Win and Lose once paid. It exists for tests and
+for trying the store, and answers only while the host is set to `test` with `practice`; in `off` or `live` its pages are not
+found and its open orders expire. `stripe` uses hosted Checkout over HTTPS with Python's standard library: mode `payment`, cards only,
+the price set by the host, the order id as `client_reference_id`, in the metadata and as `Idempotency-Key`, `Stripe-Version`
+pinned to `2026-11-18.endive`, and a 10-second timeout. Refunds and disputes come from the events list
+(`charge.refunded`, `charge.dispute.created`, `charge.dispute.closed`). Tests point it at a stand-in with
+`GRANDLINE_STRIPE_API`, which is honoured only for a loopback address.
 
 ## An order's life
 
@@ -48,6 +54,7 @@ flowchart TD
   created --> waiting["waiting for payment"]
   waiting --> paid
   waiting --> expired["expired or cancelled"]
+  waiting --> review["review: paid the wrong amount or currency"]
   paid --> delivered
   delivered --> refunded["refunded: the goods go back"]
   delivered --> disputed
@@ -56,10 +63,14 @@ flowchart TD
 ```
 
 - The host sets the price from the catalog. A price sent by a browser is ignored.
-- An order is delivered only when the provider reports it paid, in the expected amount and currency.
+- An order is delivered only when the provider reports it paid, in the expected amount and currency. Paid and delivered are
+  one step in the database; a payment in the wrong amount or currency is held as `review` and nothing is given.
 - The order is saved before the provider is called. Its id is the provider's idempotency key, so a retry cannot make a second
-  checkout. Stripe keeps these keys for at least 24 hours; an order with no answer after that is looked up, never sent again.
-- A refund takes back only what that order gave. Cards earned or pulled elsewhere stay.
+  checkout. Stripe keeps these keys for at least 24 hours; an order still unsent after 23 hours is expired, never sent again.
+- A second click, a repeated request or a second device buying the same item gets the order already open.
+- A refund takes back only what that order gave: its copies, its sleeve or playmat (the first one goes back on if it was worn),
+  and its Berries as far as the balance holds, never below 0. Cards earned or pulled elsewhere stay. A dispute leaves the goods in
+  place until it ends.
 
 ## Why the host asks Stripe, and not the other way round
 
@@ -80,12 +91,19 @@ one that talks to a small hosted service holding the key. Nothing else in the st
   test key is refused when it is.
 - Card numbers never reach Grandline. Stripe's page takes them.
 - Guests can buy only for the captain their own device is linked to.
+- The key is read with `security find-generic-password -s dev.grandline.payments -w` on each call and never kept; any error text
+  shaped like a key is removed before it is shown or logged.
 
 ## What money can buy
 
 Starter decks, sleeves and playmats: the player sees exactly what they get, and a refund can take it back. Packs are bought with
 earned Berries only, because paying money for a random result is regulated as gambling or restricted in some countries. The
 catalog can also hold Berries bundles; none is configured, since they would buy packs indirectly.
+
+## Packaging
+
+The Mac app lists its Python files one by one in `app/src-tauri/tauri.conf.json`. Until `browser/payments.py` is added there, the
+packaged app still opens and sells for Berries only: the setting reads as `off`.
 
 ## Before live payments
 
