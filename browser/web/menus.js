@@ -279,11 +279,13 @@ const hub = (() => {
   // The first page of the binder: progress in every set. Any search or filter shows cards instead.
   function overview(){
     $('.pager').innerHTML='<span>'+sets().length+' sets</span>';
+    // A Collect until line only while some set is collected, then on every tile so the rows stay level.
+    const collecting=Object.keys(catalog.collect||{}).length>0;
     $('#binder').className='setShelf';
     $('#binder').innerHTML=sets().map(code=>{
       const [have,total]=tally(code), face=archive().find(c=>c.set===code&&c.rarity==='L')||archive().find(c=>c.set===code);
       const done=have===total;
-      return '<article><button data-set="'+esc(code)+'">'+thumb(face.number)+'<b>'+esc(code)+'</b><small>'+(until(code)||'&nbsp;')+'</small>'+
+      return '<article><button data-set="'+esc(code)+'">'+thumb(face.number)+'<b>'+esc(code)+'</b>'+(collecting?'<small>'+(until(code)||'')+'</small>':'')+
         '<label class="setMeter">'+have+' / '+total+'<progress value="'+have+'" max="'+total+'"></progress></label>'+
         '<span class="setPrize">'+(!harbor.profile?'&nbsp;':claimed(code)?'Reward claimed':done?'Ready · '+reward(code)+' Berries':reward(code)+' Berries to finish')+'</span></button></article>';
     }).join('');
