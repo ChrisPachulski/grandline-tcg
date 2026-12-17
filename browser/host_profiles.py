@@ -497,7 +497,7 @@ class Profiles:
                     return dict(deleted=True)
                 self.db.execute('DELETE FROM devices WHERE captain=? AND proof!=?',(owner,proof))
                 self.db.execute('DELETE FROM recovery WHERE captain=?',(owner,))
-            elif op in ('deck','style','pack','claim','swap'):
+            elif op in ('deck','remove-deck','style','pack','claim','swap'):
                 nonce=body.get('nonce')
                 if not isinstance(nonce,str) or not re.fullmatch('[0-9a-f]{32}',nonce):
                     raise ValueError('Missing change identifier.')
@@ -530,6 +530,16 @@ class Profiles:
             deck['version']=data['revision']+1
             data['decks'][deck['id']]=deck
             return dict(conflict=conflict,saved=deck['id'])
+        if op=='remove-deck':
+            # The version the player saw must still be the saved one, so an edit made on another device is never lost.
+            key=body.get('id')
+            old=data['decks'].get(key) if isinstance(key,str) else None
+            if not old:
+                raise ValueError('That deck is no longer saved.')
+            if type(body.get('version')) is not int or body['version']!=old['version']:
+                raise ValueError('This deck changed on another device. Reload before deleting it.')
+            del data['decks'][key]
+            return dict(removed=key)
         if op=='style':
             if body.get('version')!=data['appearance']:
                 raise ValueError('Captain changed elsewhere. Refresh before editing.')

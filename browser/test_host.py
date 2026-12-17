@@ -158,6 +158,47 @@ class Host(unittest.TestCase):
         self.profile(a,'delete',confirm=linked['owner'])
         self.reject('/profile',op='read',device=a)
 
+    def test_deck_removal_refuses_stale_unknown_and_reused_changes(self):
+        a=self.register('Reef')
+        phone=secrets.token_hex(32)
+        self.profile(phone,'link',code=self.profile(a,'pair')['code'])
+        starter=self.call('/catalog')['formats']['decks'][0]
+        spec=dict(leader=starter['leader'],cards=starter['cards'])
+        key=secrets.token_hex(16)
+        def save(device,name,version):
+            reply=self.profile(device,'deck',entry=dict(id=key,name=name,deck=spec),version=version,nonce=secrets.token_hex(16))
+            return reply['profile']['decks'][key]['version']
+        def remove(device,version,nonce=None,deck=key):
+            return self.profile(device,'remove-deck',id=deck,version=version,nonce=nonce or secrets.token_hex(16))
+        seen=save(a,'Reef deck',0)
+        def play(op='state',**data):
+            return self.call('/table',dict(profileDevice=a,op=op,**data))
+        s=play()
+        s=play('new',token=s['token'],decision=s['ask']['decision'],deck=spec,first='you',seed=5,level='fast')
+        run=play('draft',draft=dict(edition='OP-01',seed=14,picks=[]))['run']
+        latest=save(phone,'Edited on the phone',seen)
+        self.reject('/profile',op='remove-deck',device=a,id=key,version=seen,nonce=secrets.token_hex(16))
+        self.reject('/profile',op='remove-deck',device=a,id=key,version=True,nonce=secrets.token_hex(16))
+        self.reject('/profile',op='remove-deck',device=a,id=secrets.token_hex(16),version=latest,nonce=secrets.token_hex(16))
+        self.reject('/profile',op='remove-deck',device=a,id=key,version=latest)
+        self.assertEqual(self.profile(a)['profile']['decks'][key]['name'],'Edited on the phone')
+        nonce=secrets.token_hex(16)
+        removed=remove(a,latest,nonce)
+        self.assertEqual(removed['removed'],key)
+        self.assertNotIn(key,removed['profile']['decks'])
+        revision=removed['profile']['revision']
+        # A retried delivery returns the first outcome and changes nothing; the same nonce for another change is refused.
+        self.halt()
+        self.start()
+        again=remove(phone,latest,nonce)
+        self.assertEqual(again['removed'],key)
+        self.assertEqual(again['profile']['revision'],revision)
+        self.reject('/profile',op='remove-deck',device=a,id=key,version=latest+1,nonce=nonce)
+        self.reject('/profile',op='remove-deck',device=a,id=key,version=latest,nonce=secrets.token_hex(16))
+        after=play()
+        self.assertEqual((after['view'],after['ask'],after['settings']['deck']),(s['view'],s['ask'],spec))
+        self.assertEqual(self.profile(a)['profile']['drafts']['OP-01'],run)
+
     def test_damage_is_not_bootstrapped_as_a_new_game(self):
         self.call('/room',dict(op='create',deck='ST-01'))
         self.halt()
