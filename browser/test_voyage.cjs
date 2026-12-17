@@ -22,7 +22,8 @@ async function run(){
       const p=await browser.newPage({viewport:{width:844,height:390},reducedMotion:'reduce'});
       pages.push(p);p.setDefaultTimeout(9000);
       p.on('pageerror',e=>errors.push(e.message));
-      p.on('dialog',d=>d.accept());
+      // A native dialog shows nothing in the Mac app; the page must ask in its own question instead.
+      p.on('dialog',d=>{errors.push('native '+d.type()+': '+d.message());d.dismiss().catch(()=>{});});
       await p.goto(url+'#profile');
       await p.fill('#nickname',who);
       await p.click('#rename button');
@@ -37,6 +38,7 @@ async function run(){
       await p.waitForSelector('#leaveRoom');
     }
     await b.click('#leaveRoom');
+    await b.click('dialog#question[open] [value=yes]');
     await b.waitForSelector('.finish');
     await a.click('.roomReturn');
     await a.waitForSelector('.finish');
@@ -52,6 +54,9 @@ async function run(){
       assert.equal(await p.locator('.rivals article').count(),1);
     }
     await a.click('[data-swap-bounty]');
+    assert.equal(await a.textContent('dialog#question[open] p'),'Swap today’s bounty? You can do this once per day.');
+    await a.click('dialog#question[open] [value=yes]');
+    await a.waitForSelector('#question',{state:'detached'});
     await a.reload();
     await a.waitForSelector('.bountyBoard');
     assert.equal(await a.locator('[data-swap-bounty]').count(),0);

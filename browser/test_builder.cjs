@@ -1,8 +1,9 @@
-// The deck builder's breakdown, list order, test hand, list text and deck deletion, kept in the browser and on a host.
+// The deck builder's breakdown, list order, test hand, list text and deck deletion, kept in the browser and on a host,
+// and every question asked in the page, because the Mac app shows no native confirm.
 const {chromium}=require('playwright');
 const {spawn}=require('node:child_process');
 const {once}=require('node:events');
-const {mkdtempSync,rmSync}=require('node:fs');
+const {mkdtempSync,rmSync,readdirSync,readFileSync}=require('node:fs');
 const os=require('node:os');
 const path=require('node:path');
 const assert=require('node:assert/strict');
@@ -12,6 +13,44 @@ async function serve(args,home){
   server.stderr.pipe(process.stderr);
   const url=String((await once(server.stdout,'data'))[0]).match(/http:\/\/\S+/)[0].replace(/\/$/,'');
   return {server,url};
+}
+
+// The Mac app's web view (wry) has no JavaScript confirm panel: window.confirm shows nothing and answers false.
+// These pages do the same, so a question asked natively blocks the action here as it does there.
+async function likeTheMac(context){
+  await context.addInitScript(()=>{
+    window.nativeDialogs=0;
+    for(const name of ['confirm','alert','prompt'])window[name]=()=>{window.nativeDialogs++;return name==='prompt'?null:false;};
+  });
+}
+
+// A native dialog fails the run; every question is the page's own.
+function watch(page,errors){
+  page.setDefaultTimeout(10000);
+  page.on('pageerror',e=>errors.push(e.message));
+  page.on('dialog',d=>{errors.push('native '+d.type()+': '+d.message());d.dismiss().catch(()=>{});});
+}
+
+// Answers the page's question and returns its wording.
+async function reply(page,yes,label=null){
+  const box=page.locator('dialog#question[open]');
+  await box.waitFor();
+  const text=await box.locator('p').textContent();
+  if(label)assert.equal(await box.locator('[value=yes]').textContent(),label);
+  await box.locator(yes?'[value=yes]':'[value=no]').click();
+  await box.waitFor({state:'detached'});
+  return text;
+}
+
+// No script in browser/web may call confirm, alert or prompt: the Mac app would show nothing.
+function noNativeDialogs(){
+  const web=path.join(__dirname,'web'),found=[];
+  for(const name of readdirSync(web).filter(f=>f.endsWith('.js'))){
+    readFileSync(path.join(web,name),'utf8').split('\n').forEach((line,i)=>{
+      if(/(?<![\w$.])(?:(?:window|self|globalThis)\.)?(?:confirm|alert|prompt)\s*\(/.test(line))found.push(name+':'+(i+1));
+    });
+  }
+  assert.deepEqual(found,[],'native dialogs in browser/web');
 }
 
 // What the breakdown must show, counted here from the catalog on its own.
@@ -50,11 +89,9 @@ async function local(browser,errors){
   const {server,url}=await serve([path.join(__dirname,'gui.py'),'--port','0'],home);
   try{
     const context=await browser.newContext({viewport:{width:1280,height:800},reducedMotion:'reduce'});
+    await likeTheMac(context);
     const page=await context.newPage();
-    page.setDefaultTimeout(10000);
-    page.on('pageerror',e=>errors.push(e.message));
-    const prompts=[];let answer=true;
-    page.on('dialog',d=>{prompts.push(d.message());return answer?d.accept():d.dismiss();});
+    watch(page,errors);
     const catalog=await (await fetch(url+'/catalog')).json();
     const starter=catalog.formats.decks.find(d=>d.id==='ST-01');
 
@@ -140,12 +177,12 @@ async function local(browser,errors){
     const good=['','1x'+red.number+'   '+red.name,'4x'+reds[0].number+' '+reds[0].name,'',reds[1].number.toLowerCase()+' x2','3 '+reds[2].number,'1 '+reds[2].number,'  '].join('\r\n');
     await page.fill('#listText',good);
     await page.waitForSelector('#useList:enabled');
-    answer=false;
     await page.click('#useList');
-    assert.equal(prompts.at(-1),'Replace your unsaved deck edits?');
+    assert.equal(await reply(page,false,'Replace'),'Replace your unsaved deck edits?');
     assert.equal(await page.inputValue('#deckName'),'Ordered, edited');
-    answer=true;
+    assert(await page.isVisible('#listText'),'Cancel keeps the pasted text open');
     await page.click('#useList');
+    await reply(page,true);
     await page.waitForSelector('#print',{state:'hidden'});
     assert.equal(await page.textContent('#total'),'10 / 50');
     assert.equal(await page.inputValue('#deckName'),red.name+' crew');
@@ -159,16 +196,25 @@ async function local(browser,errors){
     await page.click('#pasteList');
     await page.fill('#listText','1x'+red.number+'\n3x'+reds[0].number);
     await page.click('#useList');
+    await reply(page,true);
     await page.waitForSelector('.redraw span:text("Only 3 cards in the list")');
     assert.equal(await page.locator('.drawn [data-preview]').count(),3);
     await page.click('#pasteList');
     await page.fill('#listText','1x'+red.number);
     await page.click('#useList');
+    await reply(page,true);
     await page.waitForSelector('#hand p:text("Add cards to draw a test hand.")');
 
     // 5: delete from the builder and from My decks, each after a confirmation naming the deck. An open match keeps its deck.
     assert(await page.isDisabled('#deleteDeck'),'nothing saved, nothing to delete');
+    // Changing the base over unsaved edits asks first; Cancel puts the list back as it was.
     await page.selectOption('#base','ST-02');
+    assert.equal(await reply(page,false),'Replace your unsaved deck edits?');
+    assert.equal(await page.inputValue('#base'),'');
+    assert.equal(await page.textContent('#total'),'0 / 50');
+    await page.selectOption('#base','ST-02');
+    await reply(page,true);
+    await page.waitForSelector('#total:text("50 / 50")');
     assert(await page.isDisabled('#deleteDeck'),'a starter cannot be deleted');
     await page.fill('#deckName','Second');
     await page.click('#saveDeck:enabled');
@@ -182,12 +228,11 @@ async function local(browser,errors){
     await page.waitForSelector('.savedDecks');
     assert.equal(await page.locator('[data-drop]').count(),2);
     assert.equal(await page.locator('.boxes:not(.savedDecks) [data-drop]').count(),0,'templates have no Delete');
-    answer=false;
     await page.click('.savedDecks .box:has-text("Second") [data-drop]');
-    assert.equal(prompts.at(-1),'Delete the deck “Second”?');
+    assert.equal(await reply(page,false,'Delete'),'Delete the deck “Second”?');
     assert.equal(await page.locator('.savedDecks .box').count(),2);
-    answer=true;
     await page.click('.savedDecks .box:has-text("Second") [data-drop]');
+    await reply(page,true);
     await page.waitForFunction(()=>document.querySelectorAll('.savedDecks .box').length===1);
     assert.deepEqual(JSON.parse(await page.evaluate(()=>localStorage.getItem('grandline.decks.v1'))).map(d=>d.name),['Ordered']);
     await page.goto(url+'/#table');
@@ -196,14 +241,26 @@ async function local(browser,errors){
     await page.goto(url+'/#decks');
     await page.click('.savedDecks [data-build]');
     await page.waitForSelector('#saveDeck:enabled');
+    // Escape answers Cancel and closes only the question: the builder stays open and focus returns to Delete.
+    await page.focus('#deleteDeck');
+    await page.keyboard.press('Enter');
+    await page.locator('dialog#question[open]').waitFor();
+    assert.equal(await page.evaluate(()=>document.activeElement.textContent),'Cancel');
+    await page.keyboard.press('Escape');
+    await page.locator('#question').waitFor({state:'detached'});
+    assert(await page.evaluate(()=>dialog.open&&dialog.classList.contains('builder')),'the builder stayed open');
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'deleteDeck');
+    assert.equal(await page.inputValue('#deckName'),'Ordered');
+    assert(await page.isEnabled('#deleteDeck'));
     await page.click('#deleteDeck');
-    assert.equal(prompts.at(-1),'Delete the deck “Ordered”?');
+    assert.equal(await reply(page,true),'Delete the deck “Ordered”?');
     await page.waitForSelector('#deleteDeck:text("Deleted")');
     assert.equal(await page.inputValue('#base'),'');
     assert.deepEqual(JSON.parse(await page.evaluate(()=>localStorage.getItem('grandline.decks.v1'))),[]);
     await page.keyboard.press('Escape');
     await page.waitForSelector('#deckShelves');
     assert.equal(await page.locator('.savedDecks').count(),0);
+    assert.equal(await page.evaluate('nativeDialogs'),0);
     await context.close();
   }finally{server.kill('SIGINT');rmSync(home,{recursive:true,force:true});}
 }
@@ -213,11 +270,9 @@ async function hosted(browser,errors){
   const {server,url}=await serve([path.join(__dirname,'host.py'),'run','--port','0','--state',home],home);
   try{
     const context=await browser.newContext({viewport:{width:390,height:844},reducedMotion:'reduce',hasTouch:true,isMobile:true});
+    await likeTheMac(context);
     const page=await context.newPage();
-    page.setDefaultTimeout(10000);
-    page.on('pageerror',e=>errors.push(e.message));
-    const prompts=[];
-    page.on('dialog',d=>{prompts.push(d.message());return d.accept();});
+    watch(page,errors);
     await page.goto(url+'/#profile');
     await page.fill('#nickname','Reef');await page.click('#rename button');
     await page.click('#hostSync');await page.click('#enableHost');
@@ -251,7 +306,7 @@ async function hosted(browser,errors){
       if(!res.ok)throw Error(await res.text());
     });
     await page.tap('#deleteDeck');
-    assert.match(prompts.at(-1),/^Delete the deck “Changed elsewhere”\? It goes from every linked device\.$/);
+    assert.equal(await reply(page,true,'Delete'),'Delete the deck “Changed elsewhere”? It goes from every linked device.');
     await page.waitForSelector('#validation:text("This deck changed on another device. Reload before deleting it.")');
     assert.equal(await page.inputValue('#deckName'),'Changed elsewhere');
     assert.deepEqual(await names(),['Changed on the phone','Kept']);
@@ -259,18 +314,61 @@ async function hosted(browser,errors){
     await page.reload();
     await page.waitForSelector('.savedDecks');
     await page.tap('.savedDecks .box:has-text("Changed on the phone") [data-drop]');
+    assert.equal(await reply(page,true),'Delete the deck “Changed on the phone”? It goes from every linked device.');
     await page.waitForFunction(()=>document.querySelectorAll('.savedDecks .box').length===1);
-    assert.equal(prompts.at(-1),'Delete the deck “Changed on the phone”? It goes from every linked device.');
     assert.deepEqual(await names(),['Kept']);
     await page.tap('.savedDecks [data-build]');
     await page.waitForSelector('#saveDeck:enabled');
     await page.tap('[data-view=breakdown]');
     assert.equal(await page.locator('.curve li').count(),9);
     await page.tap('#deleteDeck');
+    await reply(page,true);
     await page.waitForSelector('#deleteDeck:text("Deleted")');
     assert.deepEqual(await names(),[]);
     // Nothing was left waiting in the outbox.
     assert.equal(await page.evaluate(()=>Object.keys(localStorage).filter(k=>k.startsWith('grandline.pending.')).length),0);
+    await page.keyboard.press('Escape');
+
+    // Replacing the synced solo game asks in the page; Cancel keeps it, Replace starts a new one.
+    await page.goto(url+'/#play');
+    await page.tap('#startDuel');
+    await page.waitForSelector('main .opening,main [data-move]');
+    const first=await page.evaluate('match.token');
+    await page.goto(url+'/#play');
+    await page.reload();
+    await page.tap('#startDuel');
+    assert.equal(await reply(page,false,'Replace'),'Replace your synced solo game?');
+    assert.equal(await page.evaluate(()=>location.hash),'#play');
+    assert(await page.isEnabled('#startDuel'));
+    await page.tap('#startDuel');
+    await reply(page,true);
+    await page.waitForSelector('main .opening,main [data-move]');
+    assert.notEqual(await page.evaluate('match.token'),first);
+
+    // Conceding a ranked battle against another captain asks in the page as well.
+    const rivalContext=await browser.newContext({viewport:{width:844,height:390},reducedMotion:'reduce',hasTouch:true});
+    await likeTheMac(rivalContext);
+    const rival=await rivalContext.newPage();
+    watch(rival,errors);
+    await rival.goto(url+'/#profile');
+    await rival.fill('#nickname','Dawn');await rival.click('#rename button');
+    await rival.click('#hostSync');await rival.click('#enableHost');
+    await rival.waitForSelector('#hostSync:text("Synced")');
+    for(const p of [page,rival]){
+      await p.goto(url+'/#play');await p.tap('[data-group="ranked"]');await p.tap('#findMatch');
+    }
+    for(const p of [page,rival])await p.waitForSelector('main .opening,main [data-move]');
+    await page.tap('header .brand');
+    await page.tap('#leaveRoom');
+    assert.equal(await reply(page,false,'Concede'),'Concede this battle? Your opponent will win.');
+    assert(await page.isVisible('#leaveRoom'));
+    await page.tap('#leaveRoom');
+    await reply(page,true);
+    await page.waitForSelector('.finish');
+    assert.equal(await page.textContent('.finish h2'),'Defeat');
+    await rival.waitForSelector('.finish');
+    for(const p of [page,rival])assert.equal(await p.evaluate('nativeDialogs'),0);
+    await rivalContext.close();
     await context.close();
   }finally{server.kill('SIGINT');rmSync(home,{recursive:true,force:true});}
 }
@@ -279,10 +377,12 @@ async function run(){
   const browser=await chromium.launch();
   const errors=[];
   try{
+    noNativeDialogs();
     await local(browser,errors);
     await hosted(browser,errors);
     assert.deepEqual(errors,[]);
-    console.log('Breakdown, list order, test hand, list text and deletion passed in browser storage and on the host.');
+    console.log('No native dialogs; the page asks instead, with confirm() answering false as in the Mac app. '+
+      'Breakdown, list order, test hand, list text, deletion, solo replacement and concession passed in browser storage and on the host.');
   }finally{await browser.close();}
 }
 run().catch(e=>{console.error(e);process.exitCode=1;});

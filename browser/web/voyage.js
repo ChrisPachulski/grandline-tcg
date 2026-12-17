@@ -95,12 +95,17 @@ const voyage=(()=>{
     const swap=/** @type {HTMLElement|null} */(/** @type {Element} */(e.target).closest('[data-swap-bounty]'));
     if(swap){
       const [id,,,n,max,allowed]=goals(played())[0];
-      if(id===swap.dataset.swapBounty&&allowed&&n<max&&confirm('Swap today’s bounty? You can do this once per day.')){
+      if(id===swap.dataset.swapBounty&&allowed&&n<max&&await question('Swap today’s bounty? You can do this once per day.','Swap')){
+        // The day can turn or another device can swap while the question is open.
+        const [now,,,done,goal,still]=goals(played())[0];
+        if(location.hash!=='#voyage')return;
+        if(now!==id||!still||done>=goal){page();return;}
         if(harbor.profile){try{await harbor.change('swap',{});page();}catch{}return;}
         const state=read();state.swap=stamp(new Date());
         localRecords.write(key,state);
       }
-      page();return;
+      if(location.hash==='#voyage')page();
+      return;
     }
     const claim=/** @type {HTMLElement|null} */(/** @type {Element} */(e.target).closest('[data-claim]'));
     if(!claim || location.hash!=='#voyage')return;

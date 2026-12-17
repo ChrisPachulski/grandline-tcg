@@ -19,6 +19,8 @@ async function run(){
     async function page(width,height,name){
       const p=await browser.newPage({viewport:{width,height},reducedMotion:'reduce',hasTouch:height<500});
       p.setDefaultTimeout(7000);p.on('pageerror',e=>errors.push(e.message));
+      // A native dialog shows nothing in the Mac app; the page must ask in its own question instead.
+      p.on('dialog',d=>{errors.push('native '+d.type()+': '+d.message());d.dismiss().catch(()=>{});});
       await p.goto(url+'#profile');await p.fill('#nickname',name);await p.click('#rename button');
       await p.click('#hostSync');return p;
     }
@@ -67,7 +69,7 @@ async function run(){
     await phone.goto(url+'#profile');await phone.click('#hostSync');
     await phone.click('#resumeHost');
     await phone.waitForSelector('main .opening,main [data-move]');
-    await rival.click('header .brand');rival.once('dialog',d=>d.accept());await rival.click('#leaveRoom');
+    await rival.click('header .brand');await rival.click('#leaveRoom');await rival.click('dialog#question[open] [value=yes]');
     await phone.waitForSelector('.finish');await mac.waitForSelector('.finish');
     for(const p of [phone,mac]){
       await p.goto(url+'#profile');await p.waitForSelector('.rankBar');

@@ -105,7 +105,10 @@ const hub = (() => {
     button.disabled=true;
     try {
       // The live server checks both fields before it will replace an existing game.
-      if(harbor.solo&&!match&&!confirm('Replace your synced solo game?'))return;
+      if(harbor.solo&&!match){
+        const replace=await question('Replace your synced solo game?','Replace');
+        if(!replace||!button.isConnected||match)return;
+      }
       if(!match || match.players){
         const response=await fetch('/table',{method:'POST',headers:{'Content-Type':'application/json'},
           body:JSON.stringify({op:'state',profileDevice:harbor.device})});
@@ -377,9 +380,10 @@ const hub = (() => {
     if(d.found) decks.open('blank',d.found);
     if(d.build!==undefined) decks.open(d.build || null);
     if(d.drop){
-      b.disabled=true;
+      if(b.dataset.busy)return;
+      b.dataset.busy='1';
       decks.remove(d.drop,d.version?Number(d.version):undefined).then(outcome=>{
-        b.disabled=false;
+        delete b.dataset.busy;
         const status=$('#deckStatus');
         if(outcome.ok) $('#pageBody [data-build="blank"]')?.focus();
         else if(outcome.message&&!outcome.noticed&&status){status.hidden=false;status.textContent=outcome.message;}

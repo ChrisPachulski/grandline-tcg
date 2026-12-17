@@ -65,6 +65,11 @@ dialog.newgame{width:min(670px,95vw)}
 .matchform p{font-size:13px}
 
 /* Collection and deck editor */
+#question{width:min(460px,92vw);padding:24px 24px 22px}
+#question p{margin:0 0 22px;font-size:17px;line-height:1.45;white-space:normal}
+#question div{display:flex;gap:10px;justify-content:flex-end}
+#question button{min-width:120px;font-size:15px}
+@media(max-width:480px){#question div button{flex:1;min-width:0}}
 dialog.builder{width:min(1510px,97vw);height:min(1000px,95dvh);max-height:97dvh;padding:0;overflow:hidden}
 .builder #modal,.workshop{height:100%}
 .workshop{display:flex;flex-direction:column}

@@ -1,4 +1,37 @@
 'use strict';
+// The Mac app's web view shows nothing for window.confirm and answers false, so every question is asked in the page.
+// It opens above any open dialog without touching it, Escape is Cancel, and focus goes back where it was.
+function question(text,action){
+  const back=document.activeElement;
+  const box=document.createElement('dialog');
+  box.id='question';
+  box.setAttribute('role','alertdialog');
+  box.setAttribute('aria-labelledby','questionText');
+  box.innerHTML='<p id="questionText"></p><div><button value="no">Cancel</button><button value="yes" class="gold"></button></div>';
+  box.querySelector('p').textContent=text;
+  box.querySelector('.gold').textContent=action;
+  document.querySelector('#question')?.dispatchEvent(new Event('cancel'));
+  document.body.append(box);
+  box.showModal();
+  /** @type {HTMLElement} */(box.querySelector('[value=no]')).focus();
+  return new Promise(resolve=>{
+    let open=true;
+    const answer=yes=>{
+      if(!open) return;
+      open=false;
+      box.close();box.remove();
+      if(back instanceof HTMLElement && back.isConnected) back.focus();
+      resolve(yes);
+    };
+    box.addEventListener('cancel',e=>{e.preventDefault();answer(false);});
+    // Escape belongs to the question alone: the builder, a sheet or a page behind it must not react as well.
+    box.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();answer(false);}});
+    box.addEventListener('click',e=>{
+      const button=/** @type {Element} */(e.target).closest('button');
+      if(button) answer(button.value==='yes');
+    });
+  });
+}
 const decks = (() => {
   const key='grandline.decks.v1';
   let library, working, timer, revision=0, page=0, view='list', hand=null, dealt='';
@@ -307,10 +340,15 @@ const decks = (() => {
         '<ul>'+reading.problems.map(p=>'<li>'+esc(p)+'</li>').join('')+'</ul>':
         esc(card(reading.deck.leader).name)+' · '+reading.size+' cards. The rules check runs after you use it.';
     };
-    $('#useList').onclick=()=>{
-      if(!reading||reading.problems.length) return;
-      if(working.dirty && !confirm('Replace your unsaved deck edits?')) return;
-      working={name:card(reading.deck.leader).name+' crew',deck:reading.deck,dirty:true};
+    $('#useList').onclick=async()=>{
+      const taken=reading, use=$('#useList');
+      if(!taken||taken.problems.length) return;
+      if(working.dirty){
+        const yes=await question('Replace your unsaved deck edits?','Replace');
+        // The sheet may have been closed or the text changed while the question was open.
+        if(!yes || !use.isConnected || $('#print').hidden || reading!==taken) return;
+      }
+      working={name:card(taken.deck.leader).name+' crew',deck:taken.deck,dirty:true};
       back=null;
       closeSheet();
       reload();
@@ -324,8 +362,10 @@ const decks = (() => {
     const entry=saved().find(d=>d.id===id);
     if(!entry) return {ok:false,message:'That deck is no longer saved.'};
     const losing=working?.id===id && working.dirty;
-    if(!confirm('Delete the deck “'+entry.name+'”?'+(losing?' Your unsaved edits to it are lost too.':'')+
-      (harbor.profile?' It goes from every linked device.':''))) return {ok:false};
+    if(!await question('Delete the deck “'+entry.name+'”?'+(losing?' Your unsaved edits to it are lost too.':'')+
+      (harbor.profile?' It goes from every linked device.':''),'Delete')) return {ok:false};
+    // A sync while the question was open can have removed it already.
+    if(!saved().some(d=>d.id===id)) return {ok:false,message:'That deck is no longer saved.'};
     if(harbor.profile){
       try{await harbor.change('remove-deck',{id,version:version??entry.version});}
       catch(error){
@@ -352,7 +392,7 @@ const decks = (() => {
   }
   async function open(base=null,initial=null){
     if(typeof base!=='string') base=null;
-    if(base && working?.dirty && !confirm('Replace your unsaved deck edits?')) return;
+    if(base && working?.dirty && !await question('Replace your unsaved deck edits?','Replace')) return;
     show('<h2 id="title">Loading collection…</h2>');
     try{crew.init(await load());}catch(e){$('#title').textContent=e.message;return;}
     if(!dialog.open) return;
@@ -394,12 +434,16 @@ const decks = (() => {
     }
     reload=()=>{$('#base').innerHTML=sources();refresh();};
     refresh();
-    $('#base').onchange=e=>{
-      if(!e.target.value) return;
-      if(working.dirty && !confirm('Replace your unsaved deck edits?')){
-        e.target.value=working.id||'';return;
+    $('#base').onchange=async e=>{
+      const select=e.target, chosen=select.value, held=working;
+      if(!chosen) return;
+      if(working.dirty){
+        // The list shows the deck on screen until the player agrees to replace it.
+        select.value=working.id||'';
+        if(!await question('Replace your unsaved deck edits?','Replace')) return;
+        if(!select.isConnected || working!==held) return;
       }
-      selectBase(e.target.value);refresh();
+      selectBase(chosen);refresh();
     };
     $('#duplicate').onclick=()=>{working.id=null;working.name+=' copy';working.dirty=true;refresh();};
     $('#deckName').oninput=e=>{
@@ -412,9 +456,12 @@ const decks = (() => {
     $('#saveDeck').onclick=save;
     $('#copyList').onclick=copy;
     $('#pasteList').onclick=paste;
+    let deleting=false;
     $('#deleteDeck').onclick=async()=>{
-      $('#deleteDeck').disabled=true;
-      const outcome=await remove(working.id,working.version);
+      // The question keeps focus on the button for Escape; a second press while the host answers does nothing.
+      if(deleting) return;
+      deleting=true;
+      const outcome=await remove(working.id,working.version).finally(()=>{deleting=false;});
       const button=$('#deleteDeck');
       if(!button) return;
       if(outcome.ok){
