@@ -24,7 +24,8 @@ from typing import Any
 BROWSER=Path(__file__).resolve().parent
 ROOT=BROWSER.parent
 STORE=json.loads((BROWSER/'web'/'store.json').read_text())
-OLD_MAIN='d99e6b4'  # main just before the store: the build whose saved captains must come through unchanged
+OLD_MAIN='d99e6b4'     # main just before the store: the build whose saved captains must come through unchanged
+FIRST_STORE='c6815fa'  # the first store build, which kept Berries as a counter in the captain record
 
 
 ###############
@@ -453,6 +454,56 @@ class FutureSets(unittest.TestCase):
 ###############
 
 class Migration(unittest.TestCase):
+    def test_berries_kept_as_a_counter_move_into_the_ledger_once(self: 'Migration') -> None:
+        home=Path(self.enterContext(tempfile.TemporaryDirectory()))
+        old=home/'first'
+        shutil.copytree(ROOT/'engine',old/'engine',ignore=shutil.ignore_patterns('__pycache__','.hypothesis'))
+        archive=subprocess.run(['git','-C',str(ROOT),'archive',FIRST_STORE,'browser'],capture_output=True,check=True).stdout
+        subprocess.run(['tar','-x','-C',str(old)],input=archive,check=True)
+        shutil.copyfile(BROWSER/'web'/'formats.json',old/'browser'/'web'/'formats.json')
+        proc,url=start_host(home,old)
+        try:
+            catalog=call(url,'/catalog')
+            a,b=new_captain(url,catalog,'Reef'),new_captain(url,catalog,'Sun')
+            seats=[call(url,'/room',dict(op='find',mode='extra_ranked',deck=d,profileDevice=k)) for d,k in (('ST-01',a),('ST-02',b))]
+            call(url,'/room',dict(op='leave',code=seats[1]['code'],key=seats[1]['key'],profileDevice=b))
+            call(url,'/room',dict(op='poll',code=seats[0]['code'],key=seats[0]['key'],profileDevice=a))
+            profile(url,a,'claim',claim='set:ST-01')
+            profile(url,a,'buy',item='pack:OP-01')
+            before=profile(url,a,'read')['profile']
+        finally:
+            stop_host(proc)
+        counted=before['captain']
+        self.assertEqual(sum(counted['paid'].values()),150,'the first store build paid the win into its counter')
+        db=home/'state'/'grandline.sqlite3'
+        def ledger() -> list[tuple[str, int]]:
+            """Reef's ledger rows, by source."""
+            with sqlite3.connect(db) as conn:
+                rows=conn.execute("SELECT source,amount FROM ledger WHERE source LIKE ? ORDER BY id",('%:'+owner,)).fetchall()
+            conn.close()
+            return rows
+        proc,url=start_host(home)
+        try:
+            reply=profile(url,a,'read')
+            after,owner=reply['profile'],reply['owner']
+            self.assertEqual((after['captain']['berries'],after['captain']['paid']),(counted['berries'],counted['paid']))
+            self.assertEqual(after['captain']['owned'],counted['owned'])
+        finally:
+            stop_host(proc)
+        rows=ledger()
+        self.assertEqual(sum(amount for _,amount in rows),counted['berries'])
+        self.assertEqual([s.split(':')[0] for s,_ in rows],['match','carried'])
+        proc,url=start_host(home)
+        try:
+            self.assertEqual(profile(url,a,'read')['profile']['captain']['berries'],counted['berries'])
+            with sqlite3.connect(db) as conn:
+                record=json.loads(conn.execute('SELECT data FROM captains WHERE data LIKE ?',('%"Reef"%',)).fetchone()[0])
+            conn.close()
+            self.assertNotIn('berries',record['captain'],'the counter is gone from the record')
+        finally:
+            stop_host(proc)
+        self.assertEqual(ledger(),rows,'a second start adds nothing')
+
     def test_a_host_from_main_keeps_every_field(self: 'Migration') -> None:
         home=Path(self.enterContext(tempfile.TemporaryDirectory()))
         old=home/'main'

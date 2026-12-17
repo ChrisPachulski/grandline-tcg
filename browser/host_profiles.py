@@ -124,8 +124,11 @@ class Profiles:
             record=json.loads(body)
             c=record['captain']
             if 'berries' in c or 'paid' in c:
-                self.credit(owner,f'carried:{owner}',c.pop('berries',0))
-                c.pop('paid',None)
+                # What each match paid keeps its own row, so results still show it; the rest is the counter's difference.
+                paid={k:v for k,v in c.pop('paid',{}).items() if isinstance(k,str) and whole(v,0,10**6)}
+                for token,amount in paid.items():
+                    self.credit(owner,f'match:{token}:{owner}',amount)
+                self.credit(owner,f'carried:{owner}',c.pop('berries',0)-sum(paid.values()))
                 self.db.execute('UPDATE captains SET data=? WHERE id=?',(json.dumps(record),owner))
 
     def setting(self: 'Profiles') -> dict[str, str]:
