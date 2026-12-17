@@ -244,6 +244,40 @@ async function posters(browser,errors){
   }finally{server.kill('SIGINT');rmSync(home,{recursive:true,force:true});}
 }
 
+// A captain arriving with half of one set and all of another: the binder shows the reward the host would pay.
+async function rewards(browser,errors){
+  const home=mkdtempSync(path.join(os.tmpdir(),'grandline-arrived-'));
+  const {server,url}=await serve(home);
+  try{
+    const page=await browser.newPage({viewport:{width:1280,height:800}});
+    watch(page,errors);
+    await page.goto(url+'/#profile');
+    await page.waitForSelector('#hostSync');
+    const sizes=await page.evaluate(async()=>{
+      const cards=(await (await fetch('/catalog')).json()).cards, of=code=>Object.keys(cards).filter(n=>cards[n].set===code).sort();
+      const half=of('ST-03').slice(0,Math.floor(of('ST-03').length/2)), whole=of('ST-04');
+      const saved=JSON.parse(localStorage.getItem('grandline.captain.v1')||'{}');
+      saved.owned={...saved.owned,...Object.fromEntries([...half,...whole].map(n=>[n,1]))};
+      localStorage.setItem('grandline.captain.v1',JSON.stringify(saved));
+      return {set:of('ST-03').length,half:half.length};
+    });
+    await page.reload();
+    await page.click('#hostSync');await page.click('#enableHost');
+    await page.waitForSelector('#hostSync:text("Synced")');
+    assert.equal(await page.evaluate(()=>harbor.profile.captain.arrived.filter(n=>n.startsWith('ST03-')).length),sizes.half);
+    await page.goto(url+'/#collection');
+    await page.waitForSelector('.setShelf');
+    assert.equal(await page.textContent('[data-set="ST-03"] .setPrize'),'Reward: '+((sizes.set-sizes.half)*10)+' Berries');
+    assert.equal(await page.textContent('[data-set="ST-04"] .setPrize'),'No reward: these cards came with you');
+    assert.equal(await page.textContent('[data-set="ST-01"] .setPrize'),'Reward ready: 170 Berries','the starter collection is gained here');
+    await page.click('[data-set="ST-04"]');
+    assert.match(await page.textContent('.setHead'),/No reward: these cards came with you. The reward is for cards gained here./);
+    assert.equal(await page.locator('[data-finish]').count(),0);
+    await shoot(page,'arrived-set-1280x800');
+    await page.close();
+  }finally{server.kill('SIGINT');rmSync(home,{recursive:true,force:true});}
+}
+
 async function run(){
   const browser=await chromium.launch();
   const errors=[];
@@ -251,8 +285,9 @@ async function run(){
     await nowhere(browser,errors);
     await practice(browser,errors);
     await posters(browser,errors);
+    await rewards(browser,errors);
     assert.deepEqual(errors,[]);
-    console.log('No Pearl anywhere with payments off; Pearls bought on the practice desk, a pack bought with them, a refund leaving a debt that stops only Pearls, Pearl prices at 4 sizes, and a Wanted poster earned and turned into a card passed.');
+    console.log('No Pearl anywhere with payments off; Pearls bought on the practice desk, a pack bought with them, a refund leaving a debt that stops only Pearls, Pearl prices at 4 sizes, a Wanted poster earned and turned into a card, and set rewards for a captain that arrived with cards passed.');
   }finally{await browser.close();}
 }
 run().catch(e=>{console.error(e);process.exitCode=1;});

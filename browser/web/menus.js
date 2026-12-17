@@ -274,7 +274,10 @@ const hub = (() => {
     return [cards.filter(c=>crew.count(c.number)).length,cards.length];
   }
   const until=code=>catalog.collect?.[code]?'Collect until '+new Date(catalog.collect[code]+'T12:00:00').toLocaleDateString(undefined,{year:'numeric',month:'short',day:'numeric'}):'';
-  const reward=code=>catalog.store.complete*tally(code)[1];
+  // The host pays only for cards gained here, not for those the captain arrived with; the page shows the same number.
+  const reward=code=>{const came=new Set(harbor.profile?.captain.arrived||[]);
+    return catalog.store.complete*archive().filter(c=>c.set===code&&!c.held&&!came.has(c.number)).length;};
+  const nothing='No reward: these cards came with you';
   const claimed=code=>!!harbor.profile?.captain.claimed['set:'+code];
   const named=code=>catalog.shop?.names?.[code]||'';
   const berries=n=>n.toLocaleString()+' Berries';
@@ -290,12 +293,12 @@ const hub = (() => {
       return '<article><button data-set="'+esc(code)+'">'+thumb(face.number)+'<b>'+esc(code)+'</b><span class="setName">'+(esc(named(code))||'&nbsp;')+'</span>'+
         (collecting?'<small>'+(until(code)||'')+'</small>':'')+
         '<label class="setMeter">'+have.toLocaleString()+' / '+total.toLocaleString()+'<progress value="'+have+'" max="'+total+'"></progress></label>'+
-        '<span class="setPrize">'+(!harbor.profile?'&nbsp;':claimed(code)?'Reward claimed':done?'Reward ready: '+berries(reward(code)):'Reward: '+berries(reward(code)))+'</span></button></article>';
+        '<span class="setPrize">'+(!harbor.profile?'&nbsp;':claimed(code)?'Reward claimed':!reward(code)?nothing:done?'Reward ready: '+berries(reward(code)):'Reward: '+berries(reward(code)))+'</span></button></article>';
     }).join('');
   }
   function setHead(code){
     const [have,total]=tally(code), done=have===total, sells=catalog.shop.packs.includes(code);
-    const prize=!harbor.profile?'':claimed(code)?'<small>Reward claimed</small>':
+    const prize=!harbor.profile?'':claimed(code)?'<small>Reward claimed</small>':!reward(code)?'<small>'+nothing+'. The reward is for cards gained here.</small>':
       done?'<button class="gold" data-finish="'+esc(code)+'">Claim '+berries(reward(code))+'</button>':
       '<small>Reward for one of each card: '+berries(reward(code))+'</small>';
     return '<div class="setHead"><button data-set="">'+icon('tiles')+'All sets</button><h2>'+esc(code)+(named(code)?' <span>'+esc(named(code))+'</span>':'')+'</h2>'+

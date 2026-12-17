@@ -461,7 +461,8 @@ declare namespace Wire {
       xp: number; packs: number; started: true; awards: Record<string, number>; claimed: Record<string, true>;
       last?: Opened; berries?: number; paid?: Record<string, number>; bought?: Record<string, true>; styles?: string[];
       pearls?: number;                // below 0 while a refunded Pearl purchase is owed
-      posters?: Record<string, number>; packsOpened?: number };
+      posters?: Record<string, number>; packsOpened?: number;
+      arrived?: CardNumber[] };          // the cards it arrived with beyond the starter collection, written once by the host
     decks: Record<string, { id: string; name: string; deck: DeckSpec; legal: boolean; version: number }>;
     rank: number; draftRank?: number; swap?: string; results: ProfileResult[];
     drafts?: Record<string, { edition: string; seed: number; picks: number[]; chosen: CardNumber[]; leader: CardNumber | null;

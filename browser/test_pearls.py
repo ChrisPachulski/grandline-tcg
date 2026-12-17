@@ -13,13 +13,14 @@ import sys
 import tempfile
 import time
 import unittest
+import urllib.error
 from collections import Counter
 from pathlib import Path
 from typing import Any
 
 from test_payments import (LIVE_KEY, SHIPPED, call, captain, captain_record, database, page, pay, practice_reference, profile,
                            refused, session_of, setting, stand_in, start, stop, wait)
-from test_store import OLD_MAIN, old_build, start_host, stop_host
+from test_store import OLD_MAIN, invented_roster, old_build, select_roster, start_host, stop_host
 
 BROWSER=Path(__file__).resolve().parent
 MAIN_STORE='0b8e3f1'  # the shipped store: one currency, Berries
@@ -479,12 +480,125 @@ def test_redeeming_a_poster() -> None:
             stop(proc)
 
 
+###############
+# Captains brought in: what they arrive with
+###############
+
+def claim(url: str, device: str, code: str, nonce: str | None = None) -> Any:
+    """A finished set's reward: the reply, or the host's refusal."""
+    try:
+        return profile(url,device,'claim',claim='set:'+code,nonce=nonce or secrets.token_hex(16))
+    except urllib.error.HTTPError as error:
+        message=json.loads(error.read())['error']
+        error.close()
+        return message
+
+
+def test_a_brought_in_collection_drops_sets_still_collected_and_claims_nothing() -> None:
+    """A library or an opening collection owning every card starts without the set in its collecting year and claims 0 for every set."""
+    with tempfile.TemporaryDirectory() as folder:
+        home=Path(folder)
+        select_roster(home,invented_roster(home))
+        proc,url=start_host(home)
+        try:
+            catalog=call(url,'/catalog')
+            cards=catalog['cards']
+            assert sorted(catalog['collect'])==['OP-99','ST-99']
+            everything={n:1 if x['category']=='leader' else 4 for n,x in cards.items()}
+            kept={n:q for n,q in everything.items() if cards[n]['set'] not in catalog['collect']}
+            invented=dict(leader='OP99-001',cards=[[f'OP99-{i:03d}',4] for i in range(3,15)]+[['OP99-015',2]])
+            library=secrets.token_hex(32)
+            made=profile(url,library,'enable',library=dict(captain=dict(name='Copy',face='ST01-001',owned=everything,sky=0,mat=0,sleeve=0),
+                                                            decks=[dict(id=secrets.token_hex(16),name='Invented',deck=invented)]))
+            opening=secrets.token_hex(32)
+            begun=profile(url,opening,'enable',captain=dict(name='Copy',face='ST01-001',owned=everything,packs=1,xp=0))
+            for reply in (made,begun):
+                assert reply['profile']['captain']['owned']==kept, 'cards of a set still collected are dropped, the rest kept'
+            deck=next(iter(made['profile']['decks'].values()))
+            assert deck['deck']['leader']=='OP99-001' and deck['legal'] is False, 'a deck that used them stays as a draft'
+            # The two starter decks every captain is given here count as gained here, as for a captain made with nothing.
+            given={'ST-01','ST-02'}
+            sets=sorted({x['set'] for x in cards.values()}-set(catalog['collect'])-given)
+            for device in (library,opening):
+                answers={code:claim(url,device,code) for code in sets}
+                wrong=sorted(k for k,v in answers.items() if not isinstance(v,str) or 'Nothing to claim' not in v)
+                assert not wrong, wrong
+                assert captain_record(url,device)['berries']==0
+                assert sum(claim(url,device,code)['paid'] for code in sorted(given))==SHIPPED['complete']*sum(x['set'] in given for x in cards.values())
+        finally:
+            stop_host(proc)
+
+
+def test_a_set_finished_here_pays_only_for_the_cards_gained_here() -> None:
+    """Half a set brought in, the other half gained from posters here: the reward pays for that half, once."""
+    with tempfile.TemporaryDirectory() as folder:
+        home=Path(folder)
+        proc,url=start(home,store=SHIPPED)
+        try:
+            cards=call(url,'/catalog')['cards']
+            code='ST-03'
+            numbers=sorted(n for n,x in cards.items() if x['set']==code)
+            half=numbers[:len(numbers)//2]
+            device=secrets.token_hex(32)
+            profile(url,device,'enable',library=dict(captain=dict(name='Half',face='ST01-001',owned=dict.fromkeys(half,1),sky=0,mat=0,sleeve=0),
+                                                     decks=[]))
+            owner=profile(url,device,'read')['owner']
+            rest=[n for n in numbers if n not in half]
+            assert 'Collect one copy' in claim(url,device,code)
+        finally:
+            stop(proc)
+        import host_profiles
+        posters(home,owner,dict(Counter(str(host_profiles.poster_for(cards[n])) for n in rest)))
+        proc,url=start(home,store=SHIPPED)
+        try:
+            for n in rest:
+                profile(url,device,'poster',card=n,nonce=secrets.token_hex(16))
+            nonce=secrets.token_hex(16)
+            paid=claim(url,device,code,nonce)
+            assert isinstance(paid,dict) and paid['paid']==SHIPPED['complete']*len(rest), paid
+            again=claim(url,device,code,nonce)
+            assert isinstance(again,dict) and again['paid']==paid['paid'] and captain_record(url,device)['berries']==paid['paid'], 'a replay pays once'
+            assert 'already claimed' in claim(url,device,code)
+            assert captain_record(url,device)['arrived']==half, 'the cards it arrived with are kept, and only those'
+            profile(url,device,'style',version=profile(url,device,'read')['profile']['appearance'],
+                    captain=dict(name='Half',face='ST01-001',sky=0,mat=0,sleeve=0,arrived=[]))
+            assert captain_record(url,device)['arrived']==half, 'never taken from a client afterwards'
+        finally:
+            stop(proc)
+
+
+def test_captains_of_earlier_builds_claim_the_whole_reward() -> None:
+    """A captain made by the shipped store or by decks1 arrived with nothing on record, so a finished set pays in full."""
+    case=unittest.TestCase()
+    for commit in (MAIN_STORE,OLD_MAIN):
+        with tempfile.TemporaryDirectory() as folder:
+            home=Path(folder)
+            old=old_build(case,home,commit)
+            proc,url=start_host(home,old)
+            try:
+                cards=call(url,'/catalog')['cards']
+                numbers=[n for n,x in cards.items() if x['set']=='ST-01']
+                device=secrets.token_hex(32)
+                profile(url,device,'enable',captain=dict(name='Reef',face='ST01-001',owned=dict.fromkeys(numbers,4),packs=1,xp=0))
+            finally:
+                stop_host(proc)
+            proc,url=start_host(home)
+            try:
+                paid=claim(url,device,'ST-01')
+                assert isinstance(paid,dict) and paid['paid']==SHIPPED['complete']*len(numbers), (commit,paid)
+                assert 'arrived' not in captain_record(url,device)
+            finally:
+                stop_host(proc)
+
+
 CASES=(test_a_shipped_database_keeps_every_balance_as_berries,test_a_decks1_database_starts_both_currencies_and_posters_at_zero,
        test_balances_are_never_added_or_converted,test_every_purchase_names_a_currency_and_refusals_change_nothing,
        test_the_packs_switch_takes_only_packs_off_sale_for_pearls,test_the_catalog_prices_are_whole_packs_at_a_flat_rate,
        test_refunds_take_back_every_pearl_and_a_debt_blocks_only_pearls,test_a_dispute_holds_the_pearls_until_it_is_won_or_lost,
        test_payments_off_keeps_live_pearls_usable_and_test_pearls_never_go_live,test_no_path_copies_a_balance_and_deleting_one_names_it,
-       test_poster_odds_and_counter_with_a_fixed_seed,test_the_counter_across_single_five_and_ten_packs,test_redeeming_a_poster)
+       test_poster_odds_and_counter_with_a_fixed_seed,test_the_counter_across_single_five_and_ten_packs,test_redeeming_a_poster,
+       test_a_brought_in_collection_drops_sets_still_collected_and_claims_nothing,test_a_set_finished_here_pays_only_for_the_cards_gained_here,
+       test_captains_of_earlier_builds_claim_the_whole_reward)
 
 
 def load_tests(loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: str | None) -> unittest.TestSuite:

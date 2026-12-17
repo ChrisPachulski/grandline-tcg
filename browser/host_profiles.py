@@ -516,6 +516,7 @@ class Profiles:
         lists=body.get('decks',[])
         if not isinstance(lists,list) or len(lists)>200:
             raise ValueError('Too many decks.')
+        owned,arrived=self.arrival(owned)
         decks={d['id']:dict(d,version=1) for d in (self.deck(e,owned) for e in lists)}
         if len(decks)!=len(lists):
             raise ValueError('Duplicate deck IDs.')
@@ -524,7 +525,20 @@ class Profiles:
         if any(type(x) is not int or not 0<=x<=100000000 for x in (xp,packs)):
             raise ValueError('Invalid opening balance.')
         return dict(revision=1,appearance=1,captain=dict(appearance,owned=owned,xp=xp,packs=packs,
-                     started=True,awards={},claimed={}),decks=decks,rank=0,results=[])
+                     started=True,awards={},claimed={},**({'arrived':arrived} if arrived else {})),decks=decks,rank=0,results=[])
+
+    def arrival(self: 'Profiles', owned: dict[str, int]) -> tuple[dict[str, int], list[str]]:
+        """What a new captain keeps of the cards it brings, and the numbers it arrived with beyond the host's starter collection."""
+        # A set still in its collecting year is collected here only: its cards are dropped, every other card kept.
+        collect=self.collecting()
+        table=self.host.table
+        def where(n: str) -> str | None:
+            """The set a card belongs to, for cards in play and collection-only ones."""
+            card=table.library.get(n) or table.held.get(n) or {}
+            return card.get('set')
+        kept={n:q for n,q in owned.items() if where(n) not in collect}
+        given=starter_collection(table)
+        return kept,sorted(n for n,q in kept.items() if q>0 and n not in given)
 
     def library(self: 'Profiles', body: dict) -> dict:
         """A whole browser library, sent once: captain, decks, results, ranks and drafts."""
@@ -533,6 +547,10 @@ class Profiles:
             raise ValueError('Missing library.')
         voyage=moved('Voyage',self.voyage,lib.get('voyage') or {})
         captain=moved('Captain',self.captain,lib.get('captain'))
+        # Written once, here: what the captain arrived with is never taken from a client afterwards.
+        captain['owned'],arrived=self.arrival(captain['owned'])
+        if arrived:
+            captain['arrived']=arrived
         record=dict(revision=1,appearance=1,captain=captain,
                     decks=moved('Decks',lambda lists:self.decks(lists,captain['owned']),lib.get('decks') or []),
                     rank=voyage['deck'],draftRank=voyage['draft'],
@@ -1112,8 +1130,13 @@ class Profiles:
                 raise ValueError('That set reward is already claimed.')
             if not cards or any(not c['owned'].get(n) for n in cards):
                 raise ValueError('Collect one copy of every card in the set first.')
+            # The reward pays only for cards gained on this host, not for those the captain arrived with.
+            came=set(c.get('arrived',[]))
+            gained=[n for n in cards if n not in came]
+            if not gained:
+                raise ValueError('Nothing to claim: every card of this set came with this captain, and the reward is only for cards gained here.')
             c['claimed'][key]=True
-            paid=STORE['complete']*len(cards)
+            paid=STORE['complete']*len(gained)
         elif not isinstance(key,str) or not goals.get(key) or key in c['claimed']:
             raise ValueError('Bounty is unavailable or already claimed.')
         else:
