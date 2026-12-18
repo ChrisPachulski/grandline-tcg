@@ -2,7 +2,7 @@
 browser/web/formats.json. Each seed plays twice with the same decks, seats, shuffles and first player and the two AIs
 swapped, so deck, seat and luck cancel. Prints wins, a 95% interval and think times. Usage: arena_ai.py [pairs=40]
 [procs=8] [levels=fast|full|real|candidate:baseline] [baseline=ai.py path] [candidate=ai.py path] [weights=JSON overrides
-for the candidate's AI_WEIGHTS].
+for the candidate's AI_WEIGHTS] [first=fixed|roll].
 """
 
 ###############
@@ -34,6 +34,7 @@ CAND_LEVEL, BASE_LEVEL = LEVELS[0], LEVELS[-1]
 BASELINE = Path(sys.argv[4]) if len(sys.argv) > 4 else ENGINE_DIR / "engine2" / "ai.py"
 CANDIDATE = Path(sys.argv[5]) if len(sys.argv) > 5 else ENGINE_DIR / "engine2" / "ai.py"
 WEIGHTS = json.loads(sys.argv[6]) if len(sys.argv) > 6 else {}
+ROLL = len(sys.argv) > 7 and sys.argv[7] == "roll"  # a rolled seat chooses who goes first, so the AIs decide it
 FORMATS = ENGINE_DIR.parent / "browser" / "web" / "formats.json"
 TURN_CAP = 60                                 # turns; a longer game counts as a draw
 SEED_BASE = 9000
@@ -74,7 +75,7 @@ def expand(deck: dict) -> list[str]:
     return [n for n, k in deck["cards"] for _ in range(k)]
 
 
-def play(seed: int, decks: list[dict], first: int, players: dict[int, tuple[ModuleType, dict]]) -> dict:
+def play(seed: int, decks: list[dict], first: int | None, players: dict[int, tuple[ModuleType, dict]]) -> dict:
     """One game; players maps seat to (AI module, limits). Returns winner seat (0: draw), turns and think seconds."""
     state = game.new_game(expand(decks[0]), expand(decks[1]), decks[0]["leader"], decks[1]["leader"], seed, first)
     think, slowest = {1: 0.0, 2: 0.0}, {1: 0.0, 2: 0.0}
@@ -91,7 +92,7 @@ def play(seed: int, decks: list[dict], first: int, players: dict[int, tuple[Modu
     return {"winner": winner, "turns": state["turn"], "think": think, "slowest": slowest, "reason": state.get("reason")}
 
 
-def pair(job: tuple[int, list[dict], int]) -> dict:
+def pair(job: tuple[int, list[dict], int | None]) -> dict:
     """Both games of one seed: the candidate as seat 1, then as seat 2. Points are the candidate's (draw 0.5)."""
     seed, decks, first = job
     cand, base = load_ai(CANDIDATE, "ai_candidate"), load_ai(BASELINE, "ai_baseline")
@@ -114,10 +115,10 @@ def pair(job: tuple[int, list[dict], int]) -> dict:
     return out
 
 
-def jobs(decks: list[dict], n: int) -> list[tuple[int, list[dict], int]]:
+def jobs(decks: list[dict], n: int) -> list[tuple[int, list[dict], int | None]]:
     """n seeded deck pairings, first player alternating."""
     rng = random.Random("arena-ai")
-    return [(SEED_BASE + i, rng.sample(decks, 2), 1 + i % 2) for i in range(n)]
+    return [(SEED_BASE + i, rng.sample(decks, 2), None if ROLL else 1 + i % 2) for i in range(n)]
 
 
 def interval(points: list[float]) -> tuple[float, float, float]:
