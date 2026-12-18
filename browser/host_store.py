@@ -43,6 +43,13 @@ def digest(value):
     return hashlib.sha256(value.encode()).hexdigest()
 
 
+EMPTY_CHAIN = digest('')
+
+
+def move_chain(chain: str, n: int, op: str, args: str, proof: str) -> str:
+    return digest(encode([chain, n, op, args, proof]))
+
+
 def lock_directory(folder):
     import fcntl
     folder.mkdir(parents=True,mode=0o700,exist_ok=True)
@@ -107,16 +114,55 @@ def connect(path, readonly=False):
     return sqlite3.connect(path,check_same_thread=False,timeout=5)
 
 
-def read_snapshot(db):
+def _read_snapshot(db: sqlite3.Connection) -> tuple[dict[str, Any] | None, dict[str, tuple[int, str]]]:
     row=db.execute('SELECT body,proof FROM snapshot WHERE id=1').fetchone()
     if not row:
-        return None
+        return None,{}
     if digest(row[0])!=row[1]:
         raise ValueError('Checkpoint checksum mismatch. Restore a verified backup.')
     state=json.loads(row[0])
-    if state.get('schema')!=SCHEMA:
+    if not isinstance(state,dict) or state.get('schema')!=SCHEMA:
         raise ValueError('Unsupported private host checkpoint')
-    return state
+    games=state.get('games')
+    if games is None:
+        return state,{}
+    if not isinstance(games,dict):
+        raise ValueError('Invalid games in private host checkpoint.')
+    if any(not isinstance(entry,dict) or ('moves' in entry and ('count' in entry or 'chain' in entry)) for entry in games.values()):
+        raise ValueError('Invalid game entry in private host checkpoint.')
+    logged=[k for k,entry in games.items() if 'moves' not in entry]
+    on_disk: dict[str, tuple[int, str]] = {}
+    if logged:
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='game_moves'").fetchone():
+            raise ValueError('Missing game move log.')
+        rows_by_key: dict[str, list[tuple[Any, Any, Any, Any]]] = {}
+        for key,n,op,raw_args,proof in db.execute('SELECT key,n,op,args,proof FROM game_moves ORDER BY key,n'):
+            rows_by_key.setdefault(key,[]).append((n,op,raw_args,proof))
+        for key in logged:
+            entry=games[key]
+            count,expected=entry.get('count'),entry.get('chain')
+            if (type(count) is not int or count<0 or not isinstance(expected,str)
+                    or 'setup' not in entry or 'observed' not in entry):
+                raise ValueError('Invalid game move header.')
+            rows=rows_by_key.get(key,[])
+            if len(rows)!=count:
+                raise ValueError('Game move count mismatch.')
+            chain=EMPTY_CHAIN
+            for idx,(n,op,raw_args,proof) in enumerate(rows):
+                if (type(n) is not int or n!=idx or not isinstance(op,str)
+                        or not isinstance(raw_args,str) or not isinstance(proof,str)):
+                    raise ValueError('Invalid game move row.')
+                chain=move_chain(chain,n,op,raw_args,proof)
+            if chain!=expected:
+                raise ValueError('Game move checksum mismatch.')
+            moves=[[op,json.loads(raw_args),proof] for _,op,raw_args,proof in rows]
+            games[key]=dict(setup=entry['setup'],moves=moves,observed=entry['observed'])
+            on_disk[key]=(count,chain)
+    return state,on_disk
+
+
+def read_snapshot(db: sqlite3.Connection) -> dict[str, Any] | None:
+    return _read_snapshot(db)[0]
 
 
 def verify(path: Path) -> dict | None:
@@ -181,6 +227,7 @@ class Store:
             self.db=connect(folder/DB)
             self.table=table
             self.solos={}
+            self.saved: dict[str, tuple[int, str]] = {}
             self.failed=False
             self.started=time.time()
             self.folder=folder
@@ -233,7 +280,7 @@ class Store:
                 self.guard.close()
             raise
 
-    def setup(self):
+    def setup(self: 'Store') -> None:
         self.db.execute('PRAGMA synchronous=FULL')
         self.db.execute('PRAGMA secure_delete=ON')
         self.db.execute('PRAGMA foreign_keys=ON')
@@ -242,6 +289,9 @@ class Store:
           CREATE TABLE IF NOT EXISTS control (id INTEGER PRIMARY KEY CHECK(id=1), drain INTEGER NOT NULL);
           INSERT OR IGNORE INTO control VALUES(1,0);
           CREATE TABLE IF NOT EXISTS snapshot (id INTEGER PRIMARY KEY CHECK(id=1), body TEXT NOT NULL, proof TEXT NOT NULL);
+          CREATE TABLE IF NOT EXISTS game_moves (
+              key TEXT NOT NULL, n INTEGER NOT NULL, op TEXT NOT NULL, args TEXT NOT NULL, proof TEXT NOT NULL,
+              PRIMARY KEY(key, n));
           CREATE TABLE IF NOT EXISTS results (
               token TEXT PRIMARY KEY, completed INTEGER NOT NULL, mode TEXT NOT NULL, result TEXT NOT NULL);
         """)
@@ -449,8 +499,9 @@ class Store:
                 f'margin:40px auto;padding:0 20px"><h1 style="font:500 29px Georgia">{name}</h1><p>{text}</p>'
                 +(payments.back(self.window(key=key)) if payments else '')+'</body>')
 
-    def restore(self):
-        state=read_snapshot(self.db)
+    def restore(self: 'Store') -> None:
+        state,on_disk=_read_snapshot(self.db)
+        self.saved=on_disk
         if not state:
             return
         manager=self.table.rooms
@@ -460,7 +511,11 @@ class Store:
             if self.strict:
                 raise
             # A saved game must never lock out the captains. Keep the raw record and drop only open games.
-            body=self.db.execute('SELECT body FROM snapshot WHERE id=1').fetchone()[0]
+            raw=json.loads(self.db.execute('SELECT body FROM snapshot WHERE id=1').fetchone()[0])
+            for key,saved in (raw.get('games') or {}).items():
+                if key in (state.get('games') or {}) and isinstance(saved,dict) and 'moves' not in saved:
+                    saved['moves']=state['games'][key]['moves']
+            body=encode(raw)
             target=self.folder/f"unfinished-{time.strftime('%Y%m%d-%H%M%S')}-{time.time_ns()%10**6}.json"
             fd=os.open(target,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)
             with os.fdopen(fd,'w',encoding='utf-8') as out:
@@ -513,19 +568,40 @@ class Store:
         self.table.replay_games(self.table.process)
         self.restored=len(self.table.games)
 
-    def checkpoint(self):
+    def checkpoint(self: 'Store') -> None:
         manager=self.table.rooms
         games={}
+        next_saved: dict[str, tuple[int, str]] = {}
         solos={owner:dict({field:getattr(s,field) for field in SOLO_FIELDS},numbers=list(s.cards))
                for owner,s in self.solos.items() if s.game}
         for key in [r['game'] for r in manager.rooms.values()]+[s['game'] for s in solos.values()]:
-            if key:
-                g=self.table.games[key]
-                games[key]=dict(setup=g['setup'],moves=[[op,a,h.hex()] for op,a,h in g['moves']],
-                                observed=[[op,s,h.hex()] for (op,s),h in g['observed'].items()])
+            if not key or key in games:
+                continue
+            g=self.table.games[key]
+            moves=g['moves']
+            prev=self.saved.get(key)
+            if prev is None or len(moves)<prev[0]:
+                self.db.execute('DELETE FROM game_moves WHERE key=?',(key,))
+                start,chain=0,EMPTY_CHAIN
+            else:
+                start,chain=prev
+            if start<len(moves):
+                rows=[]
+                for n in range(start,len(moves)):
+                    op,args,proof=moves[n]
+                    raw_args,proof_hex=encode(args),proof.hex()
+                    chain=move_chain(chain,n,op,raw_args,proof_hex)
+                    rows.append((key,n,op,raw_args,proof_hex))
+                self.db.executemany('INSERT INTO game_moves VALUES(?,?,?,?,?)',rows)
+            next_saved[key]=(len(moves),chain)
+            games[key]=dict(setup=g['setup'],count=len(moves),chain=chain,
+                            observed=[[op,s,h.hex()] for (op,s),h in g['observed'].items()])
+        for key in self.saved.keys()-games.keys():
+            self.db.execute('DELETE FROM game_moves WHERE key=?',(key,))
         body=encode(dict(schema=SCHEMA,version=self.version,roster=self.roster,season=self.season,saved=time.time(),clock=time.monotonic(),
                          rooms=manager.rooms,games=games,solos=solos,friends=manager.friends.links))
         self.db.execute('INSERT OR REPLACE INTO snapshot VALUES(1,?,?)',(body,digest(body)))
+        self.saved=next_saved
 
     @property
     def draining(self):
