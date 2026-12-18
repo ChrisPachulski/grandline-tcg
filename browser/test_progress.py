@@ -129,10 +129,12 @@ def play(table: gui.Table, **command: Any) -> dict:
 def rewrite(db_path: Path, change: Callable[[dict], None]) -> dict:
     """Change the saved snapshot in place, with a matching checksum, and return it."""
     with contextlib.closing(host_store.connect(db_path)) as db, db:
-        state = json.loads(db.execute('SELECT body FROM snapshot').fetchone()[0])
+        state = host_store.read_snapshot(db)
+        assert state is not None
         change(state)
         body = host_store.encode(state)
         db.execute('UPDATE snapshot SET body=?, proof=?', (body, host_store.digest(body)))
+        db.execute('DELETE FROM game_moves')
     return state
 
 
@@ -338,12 +340,10 @@ def test_changed_card_data_with_an_open_game_keeps_captains() -> None:
         with store.db:
             store.checkpoint()
         store.close()
-        with contextlib.closing(host_store.connect(folder/'host'/host_store.DB)) as db, db:
-            state = json.loads(db.execute('SELECT body FROM snapshot').fetchone()[0])
+        def changed(state: dict) -> None:
             state['version'] = 'an earlier card update'
             next(iter(state['games'].values()))['moves'][-1][2] = '00'*32
-            body = host_store.encode(state)
-            db.execute('UPDATE snapshot SET body=?, proof=?', (body, host_store.digest(body)))
+        state = rewrite(folder/'host'/host_store.DB, changed)
         assert refused(lambda: opened(strict=True), ''), 'the private host stays strict'
         store = opened(strict=False)
         assert profile(store, 'read', device)['owner'] == reply['owner']

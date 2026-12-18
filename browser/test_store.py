@@ -21,6 +21,11 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
+if __package__:
+    from . import host_store
+else:
+    import host_store
+
 BROWSER=Path(__file__).resolve().parent
 ROOT=BROWSER.parent
 STORE=json.loads((BROWSER/'web'/'store.json').read_text())
@@ -668,8 +673,9 @@ class Migration(unittest.TestCase):
                 present={row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
                 rows=[conn.execute(f'SELECT * FROM {name} ORDER BY 1').fetchall() if name in present else []
                       for name in ('captains','devices','results','receipts','recovery','ledger')]
-                body=json.loads(conn.execute('SELECT body FROM snapshot').fetchone()[0])
+                body=host_store.read_snapshot(conn)
             conn.close()
+            assert body is not None
             return [rows,{k:body[k] for k in ('version','roster','season','games','solos','friends')}]
 
         kept=players()
