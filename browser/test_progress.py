@@ -437,7 +437,9 @@ def test_sweep_drops_expired_rooms_and_survives_errors() -> None:
             server.table, server.sweeps = table, True
             server.service_actions()
             assert found['code'] not in table.rooms.rooms
-            assert json.loads(store.db.execute('SELECT body FROM snapshot').fetchone()[0])['rooms'] == {}
+            snap = host_store.read_snapshot(store.db)
+            assert snap is not None and snap['rooms'] == {}
+            assert store.db.execute('SELECT count(*) FROM room_rows').fetchone()[0] == 0
 
             def broken() -> None:
                 raise RuntimeError('sweep failed')

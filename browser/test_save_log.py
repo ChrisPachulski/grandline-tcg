@@ -183,9 +183,10 @@ def test_one_move_inserts_one_row_regardless_of_open_games() -> None:
         step_solo(store, device, s)
         assert inserted == [(solo_key, expected_solo_n)], inserted
 
-        # The snapshot body carries count and chain instead of inline moves.
-        body = json.loads(store.db.execute('SELECT body FROM snapshot WHERE id=1').fetchone()[0])
-        for g_key, entry in body['games'].items():
+        # Each game_rows entry carries count and chain instead of inline moves.
+        game_rows = {k: json.loads(b) for k, b in store.db.execute('SELECT key, body FROM game_rows')}
+        assert set(game_rows) == set(store.table.games), (set(game_rows), set(store.table.games))
+        for g_key, entry in game_rows.items():
             assert 'moves' not in entry, g_key
             assert entry['count'] == len(store.table.games[g_key]['moves']), g_key
             assert isinstance(entry['chain'], str) and len(entry['chain']) == 64, g_key
@@ -302,10 +303,11 @@ def test_old_format_snapshot_restores_and_converts() -> None:
         assert [gui.Table.fingerprint(poll_room(reopened, room['code'], k)) for k in room['keys']] == room_prints
         assert gui.Table.fingerprint(solo(reopened, device)) == solo_print
 
-        raw = json.loads(reopened.db.execute('SELECT body FROM snapshot WHERE id=1').fetchone()[0])
+        game_rows = {k: json.loads(b) for k, b in reopened.db.execute('SELECT key, body FROM game_rows')}
+        assert set(game_rows) == set(expected_counts), (set(game_rows), set(expected_counts))
         for g_key, count in expected_counts.items():
-            assert 'moves' not in raw['games'][g_key]
-            assert raw['games'][g_key]['count'] == count
+            assert 'moves' not in game_rows[g_key]
+            assert game_rows[g_key]['count'] == count
             assert move_rows(reopened.db, g_key) == count
 
         # The next move after conversion appends a single row and survives another restart.
@@ -359,12 +361,21 @@ def test_tampered_or_missing_move_row_makes_read_snapshot_raise() -> None:
         check_rejected('dropped table', lambda db: db.execute('DROP TABLE game_moves'))
 
         def corrupt_chain(db: sqlite3.Connection) -> None:
-            body = json.loads(db.execute('SELECT body FROM snapshot WHERE id=1').fetchone()[0])
-            body['games'][g_key]['chain'] = '00' * 32
-            encoded = host_store.encode(body)
+            body = json.loads(db.execute('SELECT body FROM game_rows WHERE key=?', (g_key,)).fetchone()[0])
+            body['chain'] = '00' * 32
+            db.execute('UPDATE game_rows SET body=? WHERE key=?', (host_store.encode(body), g_key))
+            # Re-sign the row set so the move-chain check itself, not only the row checksum, must reject it.
+            entries = {
+                (table, k): host_store.row_entry(table, k, b)
+                for table, col in host_store.ROW_TABLES
+                for k, b in db.execute(f'SELECT {col}, body FROM {table}')
+            }
+            snap = json.loads(db.execute('SELECT body FROM snapshot WHERE id=1').fetchone()[0])
+            snap['rows'] = host_store.row_checksum(entries)
+            encoded = host_store.encode(snap)
             db.execute('UPDATE snapshot SET body=?, proof=? WHERE id=1', (encoded, host_store.digest(encoded)))
 
-        check_rejected('mismatched chain in snapshot', corrupt_chain)
+        check_rejected('mismatched chain in game_rows', corrupt_chain)
 
         # The untouched database still reads cleanly.
         db_path.write_bytes(clean)
