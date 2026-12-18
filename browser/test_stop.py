@@ -163,8 +163,62 @@ def test_one_sigterm_stops_the_supervisor_and_its_host() -> None:
         assert not left, f'a host was left running: {left}'
 
 
+# A supervisor started on a host that ignores SIGTERM, as one stuck in a C call or an old build would: argv[1] is the
+# folder host.py is imported from, and the host prints its pid once its SIGTERM is ignored.
+DEAF='''import argparse,sys
+sys.path.insert(0,sys.argv[1])
+import host
+host.host_command=lambda args:[sys.executable,'-c','import os,signal,time;signal.signal(signal.SIGTERM,signal.SIG_IGN);print(os.getpid(),flush=True);time.sleep(120)']
+host.supervise(argparse.Namespace(port=1))
+'''
+
+
+def deaf_host_stop(folder: Path, browser: Path, wait: float) -> tuple[float | None, int]:
+    """Seconds a supervisor took to return after one SIGTERM while its host ignores it (None past wait), and the host pid."""
+    (folder/'deaf.py').write_text(DEAF)
+    proc=subprocess.Popen([sys.executable,'-B',str(folder/'deaf.py'),str(browser)],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True)
+    try:
+        pid=int(proc.stdout.readline()) if proc.stdout else 0
+        asked=time.monotonic()
+        proc.send_signal(signal.SIGTERM)
+        try:
+            proc.wait(timeout=wait)
+            return time.monotonic()-asked,pid
+        except subprocess.TimeoutExpired:
+            return None,pid
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        if proc.stdout:
+            proc.stdout.close()
+
+
+def gone(pid: int) -> bool:
+    """True once no process has this pid."""
+    try:
+        os.kill(pid,0)
+    except ProcessLookupError:
+        return True
+    return False
+
+
+def test_a_host_that_ignores_its_stop_is_killed_after_eight_seconds() -> None:
+    """One SIGTERM: the supervisor kills a host still running 8 s later and returns, the host gone with it."""
+    with tempfile.TemporaryDirectory() as folder:
+        took,pid=deaf_host_stop(Path(folder),BROWSER,15)
+        try:
+            assert took is not None, 'the supervisor waited on its host past 15 s'
+            assert 7.5<=took<=10, f'returned after {took:.1f} s, expected about 8'
+            assert gone(pid), f'host {pid} was left running'
+        finally:
+            if not gone(pid):
+                os.kill(pid,signal.SIGKILL)
+
+
 CASES: tuple[Any, ...] = (test_the_handler_only_records_and_the_loop_stops_cleanly,test_one_sigterm_stops_a_busy_host,
-                          test_one_ctrl_c_stops_a_busy_table_server,test_one_sigterm_stops_the_supervisor_and_its_host)
+                          test_one_ctrl_c_stops_a_busy_table_server,test_one_sigterm_stops_the_supervisor_and_its_host,
+                          test_a_host_that_ignores_its_stop_is_killed_after_eight_seconds)
 
 
 def load_tests(loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: str | None) -> unittest.TestSuite:

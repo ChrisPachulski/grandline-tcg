@@ -79,22 +79,28 @@ class PrivateServer(ThreadingHTTPServer):
                 print('Automatic backup failed. Check the local state directory.',file=sys.stderr)
 
 
-def supervise(args):
-    """Local foreground supervisor. No login item or system service is installed."""
-    if not args.port:
-        raise ValueError('A stable port is required for a supervised host')
+def host_command(args: Any) -> list[str]:
+    """The command line of the supervised host; a test puts its own child here."""
     command=[sys.executable,'-Bu',str(Path(__file__).resolve()),'run','--port',str(args.port),
              '--state',str(args.state),'--backup-hours',str(args.backup_hours)]
     if args.origin:
         command.extend(['--origin',args.origin])
     if args.roster_dir:
         command.extend(['--roster-dir',str(args.roster_dir)])
+    return command
+
+
+def supervise(args: Any) -> None:
+    """Local foreground supervisor. No login item or system service is installed."""
+    if not args.port:
+        raise ValueError('A stable port is required for a supervised host')
+    command=host_command(args)
     failures=[]
-    stopping: list[int] = []
+    stopping: list[float] = []  # when each stop was asked, by the monotonic clock
     child: subprocess.Popen | None = None
     def stop(signum: int, frame: Any) -> None:
         """Record the stop and pass it to the running host; raising here could land inside Popen and lose the child."""
-        stopping.append(signum)
+        stopping.append(time.monotonic())
         if child is not None:
             child.send_signal(signal.SIGTERM)
     signal.signal(signal.SIGTERM,stop)
@@ -103,14 +109,16 @@ def supervise(args):
         child=subprocess.Popen(command,start_new_session=True)
         if stopping:
             child.send_signal(signal.SIGTERM)  # asked between the start and the line above
-        status=child.wait()
-        if stopping:
-            # The host stops itself within a second; one that does not is killed.
+        status=None
+        while status is None:
             try:
-                child.wait(timeout=8)
+                status=child.wait(timeout=.2)
             except subprocess.TimeoutExpired:
-                child.kill()
-                child.wait()
+                # The host stops itself within a second; one still running 8 s after the stop is killed.
+                if stopping and time.monotonic()-stopping[0]>=8:
+                    child.kill()
+                    status=child.wait()
+        if stopping:
             return
         if not status:
             return
