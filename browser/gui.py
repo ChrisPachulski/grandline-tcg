@@ -151,7 +151,11 @@ class Table:
         if ask['kind'] != 'waiting' or ask['decision'] != data.get('decision'):
             return None
         return ai_worker.Snapshot(key=key, setup=dict(game['setup']), moves=list(game['moves']),
-                                  decision=ask['decision'], level=self.settings['level'])
+                                  decision=ask['decision'], level=self.ai_level())
+
+    def ai_level(self) -> str:
+        """The engine AI level: the Guided First Game keeps the opponent its scripted moves were recorded against."""
+        return 'lesson' if self.settings.get('mode') == 'guided' else self.settings['level']
 
     def think(self: 'Table', data: dict[str, Any], host: 'host_store.Store | None' = None) -> dict[str, Any] | None:
         """An advance's computer move, chosen by a worker while the lock is free; None leaves the choice to step."""
@@ -328,7 +332,7 @@ class Table:
             if recorded is None:
                 recorded = data.get('_ai')  # chosen by a worker outside the lock; checked like a saved move
             if recorded is None:
-                made=self.call('ai',game=self.game,repeat=False,level=self.settings['level'],capture=True)['trace']
+                made=self.call('ai',game=self.game,repeat=False,level=self.ai_level(),capture=True)['trace']
             elif (not isinstance(recorded,dict) or set(recorded)!={'seat','decision','answer'}
                   or recorded['seat']!=2):
                 raise ValueError('Invalid AI seat')
