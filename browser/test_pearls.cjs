@@ -121,7 +121,7 @@ async function nowhere(browser,errors){
     seen.push(await reply(page,false));
     for(const text of seen) assert.doesNotMatch(text,/pearl/i,'Pearls showed with payments off: '+text.slice(0,200));
     await page.close();
-  }finally{server.kill('SIGINT');rmSync(home,{recursive:true,force:true});}
+  }finally{await new Promise(done=>{if(server.exitCode!==null||server.signalCode!==null)return done();server.once('exit',done);server.kill('SIGINT');setTimeout(done,5000);});rmSync(home,{recursive:true,force:true});}
 }
 
 // Every size: the whole window above the fold at 1280x800, the buying controls on the first screen at 390x844,
@@ -233,7 +233,7 @@ async function practice(browser,errors){
     assert.equal(await page.locator('.windowBuy .countRow:not(.pearlRow) [data-count="1"]:not([disabled])').count(),1,'Berries still buy');
     await shoot(page,'pearls-debt-1280x800');
     await page.close();
-  }finally{server.kill('SIGINT');rmSync(home,{recursive:true,force:true});}
+  }finally{await new Promise(done=>{if(server.exitCode!==null||server.signalCode!==null)return done();server.once('exit',done);server.kill('SIGINT');setTimeout(done,5000);});rmSync(home,{recursive:true,force:true});}
 }
 
 // Six set packs give an Uncommon and a Rare poster; the Rare one becomes a card from its close-up in the collection.
@@ -281,7 +281,7 @@ async function posters(browser,errors){
     assert.equal(await page.evaluate(()=>harbor.profile.captain.posters.R),held-1);
     if(held===1) assert.equal(await page.locator('#modal .posterUse').count(),0,'no poster left, no offer');
     await page.close();
-  }finally{server.kill('SIGINT');rmSync(home,{recursive:true,force:true});}
+  }finally{await new Promise(done=>{if(server.exitCode!==null||server.signalCode!==null)return done();server.once('exit',done);server.kill('SIGINT');setTimeout(done,5000);});rmSync(home,{recursive:true,force:true});}
 }
 
 // A captain arriving with half of one set and all of another: the binder shows the reward the host would pay.
@@ -315,7 +315,7 @@ async function rewards(browser,errors){
     assert.equal(await page.locator('[data-finish]').count(),0);
     await shoot(page,'arrived-set-1280x800');
     await page.close();
-  }finally{server.kill('SIGINT');rmSync(home,{recursive:true,force:true});}
+  }finally{await new Promise(done=>{if(server.exitCode!==null||server.signalCode!==null)return done();server.once('exit',done);server.kill('SIGINT');setTimeout(done,5000);});rmSync(home,{recursive:true,force:true});}
 }
 
 async function run(){

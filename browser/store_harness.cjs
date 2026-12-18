@@ -125,7 +125,7 @@ async function menu(browser,errors,widths=[1211,1220,1230,1240,1250,1260,1280,14
       }
       await page.close();
     }
-  }finally{server.kill('SIGINT');rmSync(home,{recursive:true,force:true});}
+  }finally{await new Promise(done=>{if(server.exitCode!==null||server.signalCode!==null)return done();server.once('exit',done);server.kill('SIGINT');setTimeout(done,5000);});rmSync(home,{recursive:true,force:true});}
   if(!check) return found;
   const small=Math.min(...found.filter(m=>m.w===1210).map(m=>m.font));
   const bad=found.filter(m=>m.w>1210&&(m.lines>1||m.overlaps.length||m.wide>0||m.font<small));
@@ -315,7 +315,7 @@ async function buying(browser,errors){
     await fits(phone,'reduced motion 390x844');
     await still.close();
     await context.close();
-  }finally{server.kill('SIGINT');rmSync(home,{recursive:true,force:true});}
+  }finally{await new Promise(done=>{if(server.exitCode!==null||server.signalCode!==null)return done();server.once('exit',done);server.kill('SIGINT');setTimeout(done,5000);});rmSync(home,{recursive:true,force:true});}
 }
 
 
@@ -391,7 +391,7 @@ async function shelves(browser,errors){
       if(w===390) assert((await page.$eval('.windowBuy',e=>e.getBoundingClientRect().bottom))<=h,'buying controls below the fold at 390x844');
     }
     await context.close();
-  }finally{server.kill('SIGINT');rmSync(home,{recursive:true,force:true});}
+  }finally{await new Promise(done=>{if(server.exitCode!==null||server.signalCode!==null)return done();server.once('exit',done);server.kill('SIGINT');setTimeout(done,5000);});rmSync(home,{recursive:true,force:true});}
 }
 
 
@@ -484,7 +484,7 @@ async function collected(browser,errors){
     await page.waitForSelector('#playDeck:enabled');
     assert.equal(await page.locator('#lineup .owns.lacking').count(),0);
     await page.close();
-  }finally{server.kill('SIGINT');rmSync(home,{recursive:true,force:true});}
+  }finally{await new Promise(done=>{if(server.exitCode!==null||server.signalCode!==null)return done();server.once('exit',done);server.kill('SIGINT');setTimeout(done,5000);});rmSync(home,{recursive:true,force:true});}
 }
 
 // Today's code in the test's own folder with a test catalog: the shipped one has no direct money price for a starter deck,
@@ -538,7 +538,7 @@ async function paying(browser,errors){
       assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),s+' overflows at 390x844');
     }
     await page.close();
-  }finally{server.kill('SIGINT');rmSync(home,{recursive:true,force:true});}
+  }finally{await new Promise(done=>{if(server.exitCode!==null||server.signalCode!==null)return done();server.once('exit',done);server.kill('SIGINT');setTimeout(done,5000);});rmSync(home,{recursive:true,force:true});}
 }
 
 async function browserOnly(browser,errors){
@@ -553,7 +553,7 @@ async function browserOnly(browser,errors){
     assert.match(await page.textContent('.packIntro'),/No store in this browser: every card is open to play/);
     assert.equal(await page.locator('.packShelf').count(),0);
     await page.close();
-  }finally{server.kill('SIGINT');rmSync(home,{recursive:true,force:true});}
+  }finally{await new Promise(done=>{if(server.exitCode!==null||server.signalCode!==null)return done();server.once('exit',done);server.kill('SIGINT');setTimeout(done,5000);});rmSync(home,{recursive:true,force:true});}
 }
 
 // One browser for the given scenarios, no page error or native dialog in any of them, then the file's summary line.
