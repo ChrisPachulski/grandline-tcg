@@ -270,12 +270,13 @@ def test_refunds_take_back_every_pearl_and_a_debt_blocks_only_pearls() -> None:
             assert page(url,path,'refund')[0]==200
             wait(home,key,'refunded')
             berries,pearls=wallet(url,device)
-            assert (berries,pearls)==(300,-spent), 'refunded after part spending: the balance owes what was spent'
+            assert (berries,pearls)==(300,-spent), f'refunded after part spending: the balance owes what was spent: {(berries,pearls)}, spent {spent}'
             assert 'already spent' in profile(url,device,'orders')['orders'][0]['note']
             assert 'sleeve:3' in captain_record(url,device)['styles'], 'goods bought with Pearls stay'
             assert 'made good' in refused(url,device,'buy',item='pack:OP-01',currency='pearls')
-            buy(url,device,'pack:OP-01')
-            assert wallet(url,device)==(200,-spent), 'Berries, cards and play are untouched; no Berries pay a Pearl debt'
+            bought=buy(url,device,'pack:OP-01')
+            now=wallet(url,device)
+            assert now==(200,-spent), f'Berries, cards and play are untouched; no Berries pay a Pearl debt: {now} after {bought}, spent {spent}'
             key,path=pearls_bought(url,home,device)
             assert wallet(url,device)==(200,500-spent), 'a new bundle makes it good'
             buy(url,device,'pack:OP-01',currency='pearls',count=1)
