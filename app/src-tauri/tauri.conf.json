@@ -38,6 +38,7 @@
       "../../browser/payments.py": "browser/payments.py",
       "../../browser/host_rehearsal.py": "browser/host_rehearsal.py",
       "../../browser/gui.py": "browser/gui.py",
+      "../../browser/ai_worker.py": "browser/ai_worker.py",
       "../../browser/desktop.py": "browser/desktop.py",
       "../../browser/play.py": "browser/play.py",
       "../../browser/operations.py": "browser/operations.py",
