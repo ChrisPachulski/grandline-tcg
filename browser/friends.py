@@ -99,6 +99,8 @@ class Book:
                 if not invitation or invitation['sender']!=other or other not in self.seen:
                     raise ValueError('Challenge expired or friend offline.')
                 if len(self.rooms.rooms)>=self.rooms.max_rooms:
+                    self.rooms.sweep(now,force=True)
+                if len(self.rooms.rooms)>=self.rooms.max_rooms:
                     raise ValueError('This server is full.')
                 players=[invitation['player'].copy(),self.rooms.player(data)]
                 for player,owner in zip(players,[other,me]):
@@ -107,9 +109,10 @@ class Book:
                     raise ValueError('Finish the previous challenge first.')
                 game=self.rooms.table.call('start',seats=['human','human'],first=None,
                                            decks=[p['deck'] for p in players],check_decks=False)
+                self.rooms.mutations+=1
                 code=secrets.token_hex(16).upper()
                 self.rooms.rooms[code]=dict(game=game['game'],players=players,first='roll',
-                                             direct=True,token=secrets.token_hex(12))
+                                             direct=True,token=secrets.token_hex(12),decision=0,complete=False)
                 self.pending.pop(key)
             else:
                 raise ValueError('Unknown friend action.')

@@ -19,6 +19,8 @@ class Rooms:
         self.friends = friends.Book(self,friend_file)
         self.table = table
         self.rooms: dict[str, dict[str, Any]] = {}
+        self._last_sweep: float | None = None
+        self.mutations = 0
 
     @property
     def max_rooms(self: 'Rooms') -> int:
@@ -41,15 +43,29 @@ class Rooms:
 
     def drop(self, code):
         room = self.rooms.pop(code)
+        self.mutations += 1
         if room.get('game'):
             self.table.call('end', game=room['game'])
 
+    def is_expired(self: 'Rooms', room: dict[str, Any], now: float) -> bool:
+        ttl = QUEUE_TTL if room.get('queue') and not room['game'] else 7200
+        return (now-max(p['seen'] for p in room['players'])>=ttl
+                or now-room.get('finished_at',now)>300)
+
     def expired(self, now):
         for code, room in self.rooms.items():
-            ttl = QUEUE_TTL if room.get('queue') and not room['game'] else 7200
-            if (now-max(p['seen'] for p in room['players'])>=ttl
-                    or now-room.get('finished_at',now)>300):
+            if self.is_expired(room, now):
                 yield code
+
+    def sweep(self: 'Rooms', now: float | None = None, force: bool = False) -> list[str]:
+        now = time.monotonic() if now is None else now
+        if not force and self._last_sweep is not None and now-self._last_sweep<1:
+            return []
+        self._last_sweep = now
+        dropped = list(self.expired(now))
+        for code in dropped:
+            self.drop(code)
+        return dropped
 
     def active_count(self):
         return len(self.rooms)-len(list(self.expired(time.monotonic())))
@@ -58,11 +74,12 @@ class Rooms:
         now = time.monotonic()
         op = data.get('op')
         code = str(data.get('code', '')).upper()
-        for expired in list(self.expired(now)):
-            self.drop(expired)
-        waiting = {r['queue']:k for k,r in self.rooms.items() if r.get('queue') and not r['game']}
+        self.sweep(now)
         if op=='friends':
             return self.friends.update(data)
+        if op in ('available','find'):
+            waiting = {r['queue']:k for k,r in self.rooms.items()
+                       if r.get('queue') and not r['game'] and not self.is_expired(r, now)}
         if op=='available':
             return dict(waiting={mode:int(mode in waiting) for mode in QUEUES})
         if op=='find':
@@ -76,17 +93,23 @@ class Rooms:
                 # Commit the pair only once the engine has accepted both decks.
                 game=self.table.call('start',seats=['human','human'],first=None,check_decks=False,
                                      decks=[room['players'][0]['deck'],player['deck']])
+                self.mutations+=1
                 room['players'].append(player)
-                room.update(game=game['game'],token=secrets.token_hex(12))
+                room.update(game=game['game'],token=secrets.token_hex(12),decision=0,complete=False)
                 seat=2
             else:
+                if len(self.rooms)>=MAX_ROOMS:
+                    self.sweep(now,force=True)
                 if len(self.rooms)>=MAX_ROOMS:
                     raise ValueError('This server is full.')
                 code=secrets.token_hex(16).upper()
                 room: dict[str, Any] | None=dict(players=[player],first='roll',game=None,queue=mode)
                 self.rooms[code]=room
+                self.mutations+=1
                 seat=1
         elif op == 'create':
+            if len(self.rooms) >= MAX_ROOMS:
+                self.sweep(now, force=True)
             if len(self.rooms) >= MAX_ROOMS:
                 raise ValueError('This server is full.')
             code = ''
@@ -97,10 +120,14 @@ class Rooms:
                 raise ValueError('Choose who goes first.')
             room = dict(players=[self.player(data)], first=first, game=None)
             self.rooms[code] = room
+            self.mutations += 1
             seat = 1
         else:
             room = self.rooms.get(code)
             if not room:
+                raise ValueError('Room closed or code not found.')
+            if self.is_expired(room, now):
+                self.drop(code)
                 raise ValueError('Room closed or code not found.')
             if op == 'join':
                 if room.get('queue') or room.get('direct'):
@@ -136,6 +163,7 @@ class Rooms:
         if op=='leave' and room.get('queue') and room['game'] and 'finished_at' not in room:
             # Concession is a table result independent of whose decision is pending.
             room['conceded']=seat
+            room.pop('decision',None)
             op='poll'
         if op == 'leave':
             if 'finished_at' in room:
@@ -158,10 +186,11 @@ class Rooms:
                 and all(p.get('ready') and not p.get('offline') and now-p['seen']<15 for p in players)):
             next_game=self.table.call('start',seats=['human','human'],decks=[p['deck'] for p in players],
                                       check_decks=False,first={'host':1,'guest':2,'roll':None}[room['first']])
+            self.mutations+=1
             self.table.call('end',game=room['game'])
             room.pop('finished_at',None)
             room.pop('conceded',None)
-            room.update(game=next_game['game'],token=secrets.token_hex(12),complete=False)
+            room.update(game=next_game['game'],token=secrets.token_hex(12),complete=False,decision=0)
             for player in players:
                 player.pop('ready',None)
         if op == 'start':
@@ -169,7 +198,8 @@ class Rooms:
                 raise ValueError('The host needs two connected players to start.')
             game = self.table.call('start', seats=['human','human'], decks=[p['deck'] for p in players],
                                    check_decks=False, first={'host':1,'guest':2,'roll':None}[room['first']])
-            room.update(game=game['game'], token=secrets.token_hex(12))
+            self.mutations += 1
+            room.update(game=game['game'], token=secrets.token_hex(12), decision=0, complete=False)
         if op not in ('create','join','start','poll','move','find'):
             raise ValueError('Unknown room action.')
         out: dict[str, Any] = dict(code=code, seat=seat, first=room['first'], started=bool(room['game']),
@@ -185,13 +215,26 @@ class Rooms:
             if op=='move':
                 raise ValueError('The game has not started.')
             return out
+        if (op=='poll' and data.get('token')==room.get('token')
+                and type(data.get('decision')) is int and data.get('decision')==room.get('decision')
+                and 'complete' in room and not (room.get('conceded') and not room['complete'])):
+            out['finished'] = bool(room['complete'])
+            if out['finished'] and not room.get('queue'):
+                out['rematch']=[bool(p.get('ready')) for p in players]
+                out['departed']=any(p.get('released') for p in players)
+            if out['finished']:
+                room.setdefault('finished_at',now)
+            return out
         args = dict(game=room['game'],seat=seat)
         if op=='move' and room.get('conceded'):
             raise ValueError('The battle has ended.')
         if op=='move':
             if data.get('token')!=room['token'] or type(data.get('decision')) is not int:
                 raise ValueError('Refresh the match before choosing.')
-            self.table.call('act', **args, decision=data['decision'], **play.move_args(data))
+            acted = self.table.call('act', **args, decision=data['decision'], **play.move_args(data))
+            self.mutations += 1
+            room['decision'] = acted['decision']
+            room.pop('complete', None)
         ask = self.table.call('decision', **args)
         if room.get('conceded'):
             result=dict(winner=3-room['conceded'],reason='concession',draw=False)
@@ -199,6 +242,7 @@ class Rooms:
                      yours=False,deciding_seat=0,result=result)
         out['finished'] = ask['kind']=='game_over'
         room['complete']=out['finished']
+        room['decision']=ask['decision']
         if out['finished'] and not room.get('queue'):
             out['rematch']=[bool(p.get('ready')) for p in players]
             out['departed']=any(p.get('released') for p in players)

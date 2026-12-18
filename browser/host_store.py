@@ -732,10 +732,12 @@ class Store:
     def draining(self):
         return bool(self.db.execute('SELECT drain FROM control').fetchone()[0])
 
-    def maintain(self):
+    def maintain(self: 'Store') -> None:
         """Called with the table lock held. Expiry must work even on an idle server."""
         manager=self.table.rooms
-        expired=list(manager.expired(time.monotonic()))
+        now=time.monotonic()
+        manager._last_sweep=now
+        expired=list(manager.expired(now))
         if expired:
             try:
                 for code in expired:
@@ -929,45 +931,60 @@ class Store:
         if admission and self.draining:
             raise ValueError('Host is draining. Finish existing matches before new ones start.')
         manager=self.table.rooms
-        before_rooms={code:room.get('game') for code,room in manager.rooms.items()}
         now=time.monotonic()
-        expired=list(manager.expired(now))
-        for code in expired:
-            manager.drop(code)
+        expired=manager.sweep(now)
+        body_code=str(body.get('code','')).upper()
+        if body_code in manager.rooms and manager.is_expired(manager.rooms[body_code],now):
+            manager.drop(body_code)
+            expired.append(body_code)
         data,existing=self.profiles.identify(body)
-        if self.draining and op=='poll':
+        req_code=str(data.get('code','')).upper()
+        req_room=manager.rooms.get(req_code)
+        if op=='poll' and req_room and req_room.get('complete') and not req_room.get('queue') and self.draining:
             data=dict(data,_draining=True)
         before=len(manager.rooms)
-        lengths={k:len(g['moves']) for k,g in self.table.games.items()}
+        before_games=len(self.table.games)
+        before_mutations=manager.mutations
+        before_game=req_room.get('game') if req_room else None
+        before_moves=len(self.table.games[before_game]['moves']) if before_game and before_game in self.table.games else None
         try:
             reply=manager.update(data)
             if existing:
                 reply['key']=existing
         except ValueError:
+            if expired or manager.mutations!=before_mutations:
+                try:
+                    with self.db:
+                        self.checkpoint(dict(rooms=set(),games=set()))
+                    self.writes+=1
+                    self.last_write=time.monotonic()
+                except Exception as exc:
+                    self.failed=True
+                    raise OSError('Checkpoint failed. Restart required.') from exc
             raise
         except (RuntimeError,OSError):
-            if lengths!={k:len(g['moves']) for k,g in self.table.games.items()}:
+            after_moves=len(self.table.games[before_game]['moves']) if before_game and before_game in self.table.games else None
+            if (manager.mutations!=before_mutations or len(self.table.games)!=before_games
+                    or after_moves!=before_moves):
                 self.failed=True
             raise
         # Pure presence updates are coalesced. Polls can also start rematches or finish games.
         heartbeat=op=='available' or (op=='friends' and body.get('action')=='list') or (
             op=='poll' and not reply.get('finished') and not reply.get('state'))
-        if heartbeat and not expired and before==len(manager.rooms) and time.monotonic()-self.last_write<10:
+        if (heartbeat and not expired and before==len(manager.rooms)
+                and manager.mutations==before_mutations and time.monotonic()-self.last_write<10):
             return reply
         changed_rooms: set[str] = set()
-        req_code=str(data.get('code','')).upper()
         if req_code in manager.rooms:
             changed_rooms.add(req_code)
         reply_code=reply.get('code')
         if isinstance(reply_code,str) and reply_code in manager.rooms:
             changed_rooms.add(reply_code)
-        for code,room in manager.rooms.items():
-            if code not in before_rooms or room.get('game')!=before_rooms[code]:
-                changed_rooms.add(code)
+        if op=='friends' and body.get('action')=='play':
+            seat=reply.get('seat')
+            if isinstance(seat,dict) and isinstance(seat.get('code'),str) and seat['code'] in manager.rooms:
+                changed_rooms.add(seat['code'])
         changed_games={manager.rooms[code]['game'] for code in changed_rooms if manager.rooms[code].get('game')}
-        for key,g in self.table.games.items():
-            if lengths.get(key)!=len(g['moves']):
-                changed_games.add(key)
         try:
             with self.db:
                 self.record_result(reply)
