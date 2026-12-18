@@ -74,16 +74,18 @@ def expand(deck: dict) -> list[str]:
 def play(seed: int, decks: list[dict], first: int, players: dict[int, tuple[object, dict]]) -> dict:
     """One game; players maps seat to (AI module, limits). Returns winner seat (0: draw), turns and think seconds."""
     state = game.new_game(expand(decks[0]), expand(decks[1]), decks[0]["leader"], decks[1]["leader"], seed, first)
-    think = {1: 0.0, 2: 0.0}
+    think, slowest = {1: 0.0, 2: 0.0}, {1: 0.0, 2: 0.0}
     while state["phase"] != "game_over" and state["turn"] <= TURN_CAP:
         seat = game.pending(state)["seat"]
         module, lim = players[seat]
         began = time.perf_counter()
         act = module.ai_choose(state, seat, lim)
-        think[seat] += time.perf_counter() - began
+        took = time.perf_counter() - began
+        think[seat] += took
+        slowest[seat] = max(slowest[seat], took)
         game.apply(state, seat, act)
     winner = state["winner"] if state["phase"] == "game_over" and not state["draw"] else 0
-    return {"winner": winner, "turns": state["turn"], "think": think, "reason": state.get("reason")}
+    return {"winner": winner, "turns": state["turn"], "think": think, "slowest": slowest, "reason": state.get("reason")}
 
 
 def pair(job: tuple[int, list[dict], int]) -> dict:
@@ -103,7 +105,9 @@ def pair(job: tuple[int, list[dict], int]) -> dict:
         points = 0.5 if res["winner"] == 0 else float(res["winner"] == cand_seat)
         out["games"].append({"cand_seat": cand_seat, "points": points, "turns": res["turns"],
                              "cand_think": res["think"][cand_seat],
-                             "base_think": res["think"][core.other(cand_seat)], "reason": res["reason"]})
+                             "base_think": res["think"][core.other(cand_seat)], "reason": res["reason"],
+                             "cand_slowest": res["slowest"][cand_seat],
+                             "base_slowest": res["slowest"][core.other(cand_seat)]})
     return out
 
 
@@ -146,6 +150,7 @@ print(f"candidate score {MEAN:.3f} (95% {LOW:.3f}-{HIGH:.3f}), Elo {elo(MEAN):+.
       f"{sum(0.5 <= p <= 1.5 for p in PAIR_POINTS)}, lost both {PAIR_POINTS.count(0.0)}; "
       f"draws {sum(g['points'] == 0.5 for g in SCORED)}")
 print(f"think per game: candidate {statistics.fmean(g['cand_think'] for g in SCORED):.1f} s, baseline "
-      f"{statistics.fmean(g['base_think'] for g in SCORED):.1f} s; turns avg "
+      f"{statistics.fmean(g['base_think'] for g in SCORED):.1f} s; slowest decision: candidate "
+      f"{max(g['cand_slowest'] for g in SCORED):.2f} s, baseline {max(g['base_slowest'] for g in SCORED):.2f} s; turns avg "
       f"{statistics.fmean(g['turns'] for g in SCORED):.1f}; errors {len(ERRORS)} {ERRORS[:3]}; "
       f"{time.perf_counter() - STARTED:.0f} s")
