@@ -13,9 +13,9 @@ const motion = (() => {
   const distance=(from,to)=>center(from).map((v,i)=>v-center(to)[i]);
   const translate=(x,y)=>'translate3d('+x+'px,'+y+'px,0)';
   const ease='cubic-bezier(.22,.72,.24,1)';
-  function animate(node, frames, ms, wait=0) {
+  function animate(node, frames, ms, wait=0, easing=ease) {
     if (!node || !speed()) return Promise.resolve();
-    return node.animate(frames,{duration:ms*speed(),delay:wait*speed(),fill:'backwards',easing:ease})
+    return node.animate(frames,{duration:ms*speed(),delay:wait*speed(),fill:'backwards',easing})
       .finished.catch(()=>{ /* resizing or another render can cancel a flight */ });
   }
   function floating(node,r) {
@@ -28,12 +28,51 @@ const motion = (() => {
     document.body.append(copy);
     return copy;
   }
+  // Cards that sat in the hand at the last snapshot: one that lands on the board was played.
+  let inHand=new Set();
   function snapshot() {
     const positions=new Map();
     for(const node of /** @type {NodeListOf<HTMLElement>} */(document.querySelectorAll('.mat [data-card],.fan [data-card]'))){
       positions.set(+node.dataset.card,rect(node));
     }
+    inHand=new Set([...document.querySelectorAll('.hand [data-card]')].map(n=>+(/** @type {HTMLElement} */(n)).dataset.card));
     return positions;
+  }
+  // Sound follows the motion it belongs to; with motion off, audioDeck.events cues once per reply instead.
+  const cue=kind=>{if(speed()) window.audioDeck?.cue(kind);};
+  function shake(node,s=7) {
+    return animate(node,[{transform:'none'},{transform:translate(-s,2)},{transform:translate(s*.8,-2)},
+      {transform:translate(-s*.45,1)},{transform:translate(s*.2,0)},{transform:'none'}],270);
+  }
+  function flash(node) {
+    if(!node || !speed()) return;
+    const r=rect(node), veil=document.createElement('i');
+    veil.className='veil';
+    Object.assign(veil.style,{left:r.x+'px',top:r.y+'px',width:r.width+'px',height:r.height+'px'});
+    document.body.append(veil);
+    animate(veil,[{opacity:0},{opacity:1,offset:.18},{opacity:0}],520).then(()=>veil.remove());
+  }
+  function ring(r) {
+    if(!speed()) return;
+    const [x,y]=center(r), size=Math.max(r.width,r.height)*1.15, wave=document.createElement('i');
+    wave.className='ring';
+    Object.assign(wave.style,{left:x-size/2+'px',top:y-size/2+'px',width:size+'px',height:size+'px'});
+    document.body.append(wave);
+    animate(wave,[{opacity:.9,transform:'scale(.45)'},{opacity:0,transform:'scale(1.25)'}],380).then(()=>wave.remove());
+  }
+  function banner(text) {
+    if(!speed()) return;
+    const label=document.createElement('strong');
+    label.className='turnBanner';
+    label.textContent=text;
+    const [x,y]=center(rect($('.divide')) || {x:innerWidth/2,y:innerHeight/2,width:0,height:0});
+    Object.assign(label.style,{left:x+'px',top:y+'px'});
+    animate($('.divide span'),[{opacity:0},{opacity:0,offset:.85},{opacity:1}],1100,0,'linear');
+    document.body.append(label);
+    animate(label,[{opacity:0,transform:'translate(-50%,-50%) scaleX(.55)',letterSpacing:'.45em'},
+      {opacity:1,transform:'translate(-50%,-50%)',letterSpacing:'.06em',offset:.28},
+      {opacity:1,transform:'translate(-50%,-50%)',offset:.72},
+      {opacity:0,transform:'translate(-50%,-75%)'}],1100,0,'linear').then(()=>label.remove());
   }
   function burst(r, color) {
     if(!speed()) return;
@@ -82,6 +121,7 @@ const motion = (() => {
       {transform:translate(x*.68,y*.68)+' rotate('+tilt+'deg)',offset:.66},{transform:'none'}],520);
     await delay(118);
     burst(rect(b),'#ffe7a1');
+    cue(result?'strike':'block');
     if(result) callout(result.attacker_power+' vs '+result.target_power,rect(b));
     else callout('Block',rect(b));
     await Promise.all([flight,animate(b,[{filter:'brightness(2.1)',transform:translate(x*.08,y*.08)+' rotate(6deg)'},
@@ -101,12 +141,17 @@ const motion = (() => {
         await strike(element(e.attacker),element(e.target),e);
         declared=null;
       }
+      if(e.kind==='turn_started'){
+        banner(e.seat===match.view.seat?'Your turn':'Opponent’s turn');
+        cue('turn');
+      }
       if(e.kind==='knocked_out'){
         const card=element(e.card.id);
         if(card){
           const target=card.closest('.side').querySelector('[data-trash]');
           const [x,y]=distance(rect(target),rect(card));
           callout('K.O.',rect(card));
+          cue('ko');
           await animate(card,[{transform:'none'},{transform:'rotate(-18deg) scale(1.13)',offset:.32},
             {transform:translate(x,y)+' rotate(-110deg) scale(.2)',opacity:0}],330);
           card.style.visibility='hidden';
@@ -115,11 +160,15 @@ const motion = (() => {
       if(e.kind==='counter_used'){
         const target=element(e.target);
         if(target) callout(e.power?'+'+e.power:'Counter',rect(target));
+        cue('counter');
       }
       if(e.kind==='life_lost'){
-        const life=$(e.seat===match.view.seat?'.you .life':'.opponent .life');
+        const own=e.seat===match.view.seat, life=$(own?'.you .life':'.opponent .life'), board=$(own?'.you .board':'.opponent .board');
         if(life) callout('−1 Life',rect(life));
+        cue('life');
+        flash(board);
         animate(life,[{transform:'scale(1.35)',color:'white'},{transform:'none'}],310);
+        await shake(board,own?9:6);
       }
     }
     if(declared) {
@@ -144,6 +193,7 @@ const motion = (() => {
       {transform:'rotate(-9deg) scale(.92)'}],390);
     copy.remove();
     burst(dest,'#5fffe1');
+    cue('don');
     await animate(carrier,[{transform:'scale(.95)'},{transform:'scale(1.09)'},{transform:'none'}],220);
   }
   async function settle(positions,previous,origin) {
@@ -173,7 +223,7 @@ const motion = (() => {
       return;
     }
     if (!previous || !$('.mat')) return;
-    let dealt=0;
+    let dealt=0, played=0, drawn=0;
     const jobs=[];
     for (const node of /** @type {NodeListOf<HTMLElement>} */(document.querySelectorAll('.mat [data-card]'))){
       const id=+node.dataset.card, dest=rect(node);
@@ -181,10 +231,16 @@ const motion = (() => {
       if(start){
         const [x,y]=distance(start,dest);
         if(Math.abs(x)+Math.abs(y)<3 && start.width===dest.width) continue;
+        const landed=inHand.has(id) && !node.closest('.hand');
         jobs.push(animate(node,[{transform:translate(x,y)+' scale('+start.width/dest.width+') rotate(-5deg)'},
-          {transform:'translateY(-5px) scale(1.05)',offset:.73},{transform:'none'}],390));
+          {transform:'translateY(-5px) scale(1.05)',offset:.73},{transform:'none'}],390).then(()=>{
+          if(!landed) return;
+          ring(dest);
+          if(!played++) cue('play');
+        }));
       } else {
         const side=node.closest('.opponent')?'opponent':'you';
+        if(node.closest('.hand') && !drawn++) cue('draw');
         const [x,y]=distance(rect($('.'+side+' .stats')),dest);
         jobs.push(animate(node,[{opacity:0,transform:translate(x,y)+' rotateY(90deg) scale(.6)'},
           {opacity:1,transform:'translateY(-10px) scale(1.12)',offset:.7},{transform:'none'}],430,55*dealt++));
@@ -318,6 +374,6 @@ const motion = (() => {
       if(move){e.stopImmediatePropagation();update({op:'move',choice:move.n});}
     }
   },true);
-  return {snapshot,combat,settle,pause:delay};
+  return {snapshot,combat,settle,pause:delay,active:()=>speed()>0};
 })();
 window.motion=motion;
