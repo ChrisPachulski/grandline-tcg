@@ -251,10 +251,12 @@ const shop=(()=>{
     try{
       const reply=await harbor.orders();
       if(mine!==watching) return;
-      const before=JSON.stringify(history);
+      const before=JSON.stringify(history), revision=harbor.profile?.revision;
       history=reply.orders;
-      if(history.some(o=>o.state==='delivered'||o.state==='refunded')) harbor.refresh();
-      if(location.hash==='#store'&&before!==JSON.stringify(history)) render();
+      // A delivery or refund changes the balances, so the page is drawn again once the captain is read in.
+      if(history.some(o=>o.state==='delivered'||o.state==='refunded')) await harbor.refresh();
+      if(mine!==watching) return;
+      if(location.hash==='#store'&&(before!==JSON.stringify(history)||harbor.profile?.revision!==revision)) render();
       if(history.some(o=>o.state==='waiting'||o.state==='created')&&location.hash==='#store') setTimeout(()=>{if(mine===watching)follow();},3000);
     }catch{}
   }
