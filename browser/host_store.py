@@ -31,8 +31,10 @@ SOLO_FIELDS=('game','token','settings','lesson_step','history','seq','finished',
 ORDER_FIELDS=('id','captain','item','name','amount','currency','mode','provider','origin','reference','payment','url','state','created')
 CREATED_LIMIT=23*3600  # an order never sent to the provider is begun again only inside Stripe's 24 hours of idempotency
 DISPUTED_FIRST='The payment is disputed. Nothing is given until the bank decides.'
-SCHEMA = 1
+SCHEMA = 2
 DB = 'grandline.sqlite3'
+FULL_CHECKPOINT_INTERVAL = 60
+ROW_TABLES = (('room_rows', 'code'), ('game_rows', 'key'), ('solo_rows', 'owner'))
 
 
 def encode(value):
@@ -48,6 +50,14 @@ EMPTY_CHAIN = digest('')
 
 def move_chain(chain: str, n: int, op: str, args: str, proof: str) -> str:
     return digest(encode([chain, n, op, args, proof]))
+
+
+def row_entry(table: str, key: str, body: str) -> str:
+    return encode([table, key, digest(body)])
+
+
+def row_checksum(entries: dict[tuple[str, str], str]) -> str:
+    return digest('\n'.join(entries[k] for k in sorted(entries)))
 
 
 def lock_directory(folder):
@@ -114,18 +124,53 @@ def connect(path, readonly=False):
     return sqlite3.connect(path,check_same_thread=False,timeout=5)
 
 
-def _read_snapshot(db: sqlite3.Connection) -> tuple[dict[str, Any] | None, dict[str, tuple[int, str]]]:
+def _read_snapshot(db: sqlite3.Connection) -> tuple[dict[str, Any] | None, dict[str, tuple[int, str]], dict[tuple[str, str], str]]:
     row=db.execute('SELECT body,proof FROM snapshot WHERE id=1').fetchone()
     if not row:
-        return None,{}
+        return None,{},{}
     if digest(row[0])!=row[1]:
         raise ValueError('Checkpoint checksum mismatch. Restore a verified backup.')
     state=json.loads(row[0])
-    if not isinstance(state,dict) or state.get('schema')!=SCHEMA:
+    if not isinstance(state,dict) or state.get('schema') not in (1,SCHEMA):
         raise ValueError('Unsupported private host checkpoint')
+    entries: dict[tuple[str, str], str] = {}
+    has_rows='rows' in state
+    present: set[str] = set()
+    if has_rows:
+        if state.get('schema')!=SCHEMA:
+            raise ValueError('Unsupported private host checkpoint')
+        expected_rows=state.pop('rows')
+        if not isinstance(expected_rows,str) or any(k in state for k in ('rooms','games','solos')):
+            raise ValueError('Invalid row checkpoint.')
+        present={r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if any(table not in present for table,_ in ROW_TABLES) or 'game_moves' not in present:
+            raise ValueError('Missing checkpoint row table.')
+        raw_tables: dict[str, list[tuple[Any, Any]]] = {}
+        for table,col in ROW_TABLES:
+            rows=db.execute(f'SELECT {col}, body FROM {table} ORDER BY {col}').fetchall()
+            for key,raw_body in rows:
+                if not isinstance(key,str) or not isinstance(raw_body,str):
+                    raise ValueError('Invalid checkpoint row.')
+                entries[table,key]=row_entry(table,key,raw_body)
+            raw_tables[table]=rows
+        if row_checksum(entries)!=expected_rows:
+            raise ValueError('Checkpoint row checksum mismatch. Restore a verified backup.')
+        for field,(table,_) in zip(('rooms','games','solos'),ROW_TABLES):
+            bucket: dict[str, Any] = {}
+            for key,raw_body in raw_tables[table]:
+                try:
+                    parsed=json.loads(raw_body)
+                except ValueError as exc:
+                    raise ValueError('Invalid checkpoint row.') from exc
+                if not isinstance(parsed,dict) or (table=='game_rows' and 'moves' in parsed):
+                    raise ValueError('Invalid checkpoint row.')
+                bucket[key]=parsed
+            state[field]=bucket
+    elif state.get('schema')==SCHEMA and 'rooms' not in state:
+        raise ValueError('Missing row checksum in private host checkpoint.')
     games=state.get('games')
     if games is None:
-        return state,{}
+        return state,{},entries
     if not isinstance(games,dict):
         raise ValueError('Invalid games in private host checkpoint.')
     if any(not isinstance(entry,dict) or ('moves' in entry and ('count' in entry or 'chain' in entry)) for entry in games.values()):
@@ -138,6 +183,8 @@ def _read_snapshot(db: sqlite3.Connection) -> tuple[dict[str, Any] | None, dict[
         rows_by_key: dict[str, list[tuple[Any, Any, Any, Any]]] = {}
         for key,n,op,raw_args,proof in db.execute('SELECT key,n,op,args,proof FROM game_moves ORDER BY key,n'):
             rows_by_key.setdefault(key,[]).append((n,op,raw_args,proof))
+        if rows_by_key.keys()-set(logged):
+            raise ValueError('Unexpected game move row.')
         for key in logged:
             entry=games[key]
             count,expected=entry.get('count'),entry.get('chain')
@@ -158,7 +205,9 @@ def _read_snapshot(db: sqlite3.Connection) -> tuple[dict[str, Any] | None, dict[
             moves=[[op,json.loads(raw_args),proof] for _,op,raw_args,proof in rows]
             games[key]=dict(setup=entry['setup'],moves=moves,observed=entry['observed'])
             on_disk[key]=(count,chain)
-    return state,on_disk
+    elif has_rows and db.execute('SELECT 1 FROM game_moves LIMIT 1').fetchone():
+        raise ValueError('Unexpected game move row.')
+    return state,on_disk,entries
 
 
 def read_snapshot(db: sqlite3.Connection) -> dict[str, Any] | None:
@@ -183,7 +232,7 @@ def content(path: Path) -> str:
         tables=[db.execute(f'SELECT * FROM {name} ORDER BY 1').fetchall()
                 for name in ('captains','devices','results','receipts','recovery','ledger','orders','settings') if name in present]
     kept={k:state.get(k) for k in ('version','games','solos','friends')}
-    return digest(encode([kept,sorted(state.get('rooms',{})),tables]))
+    return digest(json.dumps([kept,sorted(state.get('rooms',{})),tables],separators=(',',':'),ensure_ascii=False,allow_nan=False,sort_keys=True))
 
 
 def inspect(db):
@@ -228,6 +277,10 @@ class Store:
             self.table=table
             self.solos={}
             self.saved: dict[str, tuple[int, str]] = {}
+            self.saved_rooms: set[str] = set()
+            self.saved_solos: set[str] = set()
+            self.row_entries: dict[tuple[str, str], str] = {}
+            self.last_full=0.0
             self.failed=False
             self.started=time.time()
             self.folder=folder
@@ -292,6 +345,9 @@ class Store:
           CREATE TABLE IF NOT EXISTS game_moves (
               key TEXT NOT NULL, n INTEGER NOT NULL, op TEXT NOT NULL, args TEXT NOT NULL, proof TEXT NOT NULL,
               PRIMARY KEY(key, n));
+          CREATE TABLE IF NOT EXISTS room_rows (code TEXT PRIMARY KEY, body TEXT NOT NULL);
+          CREATE TABLE IF NOT EXISTS game_rows (key TEXT PRIMARY KEY, body TEXT NOT NULL);
+          CREATE TABLE IF NOT EXISTS solo_rows (owner TEXT PRIMARY KEY, body TEXT NOT NULL);
           CREATE TABLE IF NOT EXISTS results (
               token TEXT PRIMARY KEY, completed INTEGER NOT NULL, mode TEXT NOT NULL, result TEXT NOT NULL);
         """)
@@ -299,10 +355,15 @@ class Store:
     def close(self: 'Store') -> None:
         """Stop the reconciler and close the database, under the table lock: a pass never meets a database closing under it."""
         with self.table.lock:
-            self.failed=True
-            self.closing.set()
-            self.wake.set()
-            self.db.close()
+            try:
+                if not self.failed:
+                    with self.db:
+                        self.checkpoint()
+            finally:
+                self.failed=True
+                self.closing.set()
+                self.wake.set()
+                self.db.close()
         self.guard.close()
 
     def order_row(self: 'Store', key: str) -> dict[str, Any]:
@@ -500,8 +561,11 @@ class Store:
                 +(payments.back(self.window(key=key)) if payments else '')+'</body>')
 
     def restore(self: 'Store') -> None:
-        state,on_disk=_read_snapshot(self.db)
+        state,on_disk,entries=_read_snapshot(self.db)
         self.saved=on_disk
+        self.row_entries=entries
+        self.saved_rooms={k for t,k in entries if t=='room_rows'}
+        self.saved_solos={k for t,k in entries if t=='solo_rows'}
         if not state:
             return
         manager=self.table.rooms
@@ -511,10 +575,7 @@ class Store:
             if self.strict:
                 raise
             # A saved game must never lock out the captains. Keep the raw record and drop only open games.
-            raw=json.loads(self.db.execute('SELECT body FROM snapshot WHERE id=1').fetchone()[0])
-            for key,saved in (raw.get('games') or {}).items():
-                if key in (state.get('games') or {}) and isinstance(saved,dict) and 'moves' not in saved:
-                    saved['moves']=state['games'][key]['moves']
+            raw=_read_snapshot(self.db)[0]
             body=encode(raw)
             target=self.folder/f"unfinished-{time.strftime('%Y%m%d-%H%M%S')}-{time.time_ns()%10**6}.json"
             fd=os.open(target,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)
@@ -568,40 +629,104 @@ class Store:
         self.table.replay_games(self.table.process)
         self.restored=len(self.table.games)
 
-    def checkpoint(self: 'Store') -> None:
+    def checkpoint(self: 'Store', changed: dict[str, set[str]] | None = None) -> None:
+        now=time.monotonic()
+        full=changed is None or now-self.last_full>=FULL_CHECKPOINT_INTERVAL
         manager=self.table.rooms
-        games={}
-        next_saved: dict[str, tuple[int, str]] = {}
-        solos={owner:dict({field:getattr(s,field) for field in SOLO_FIELDS},numbers=list(s.cards))
-               for owner,s in self.solos.items() if s.game}
-        for key in [r['game'] for r in manager.rooms.values()]+[s['game'] for s in solos.values()]:
-            if not key or key in games:
-                continue
-            g=self.table.games[key]
-            moves=g['moves']
-            prev=self.saved.get(key)
-            if prev is None or len(moves)<prev[0]:
+        rooms=manager.rooms
+        live_solos={owner:s for owner,s in self.solos.items() if s.game}
+        live_games={r['game'] for r in rooms.values() if r.get('game')}|{s.game for s in live_solos.values()}
+        next_saved=dict(self.saved)
+        next_rooms=set(self.saved_rooms)
+        next_solos=set(self.saved_solos)
+        next_entries=dict(self.row_entries)
+        if full:
+            self.db.execute('DELETE FROM room_rows')
+            self.db.execute('DELETE FROM game_rows')
+            self.db.execute('DELETE FROM solo_rows')
+            next_rooms.clear()
+            next_solos.clear()
+            next_entries.clear()
+            for key in next_saved.keys()-live_games:
                 self.db.execute('DELETE FROM game_moves WHERE key=?',(key,))
-                start,chain=0,EMPTY_CHAIN
+                next_saved.pop(key,None)
+            if not live_games:
+                self.db.execute('DELETE FROM game_moves')
             else:
-                start,chain=prev
-            if start<len(moves):
-                rows=[]
-                for n in range(start,len(moves)):
-                    op,args,proof=moves[n]
-                    raw_args,proof_hex=encode(args),proof.hex()
-                    chain=move_chain(chain,n,op,raw_args,proof_hex)
-                    rows.append((key,n,op,raw_args,proof_hex))
-                self.db.executemany('INSERT INTO game_moves VALUES(?,?,?,?,?)',rows)
-            next_saved[key]=(len(moves),chain)
-            games[key]=dict(setup=g['setup'],count=len(moves),chain=chain,
-                            observed=[[op,s,h.hex()] for (op,s),h in g['observed'].items()])
-        for key in self.saved.keys()-games.keys():
-            self.db.execute('DELETE FROM game_moves WHERE key=?',(key,))
-        body=encode(dict(schema=SCHEMA,version=self.version,roster=self.roster,season=self.season,saved=time.time(),clock=time.monotonic(),
-                         rooms=manager.rooms,games=games,solos=solos,friends=manager.friends.links))
+                on_disk_moves={k for (k,) in self.db.execute('SELECT DISTINCT key FROM game_moves')}
+                for key in on_disk_moves-live_games:
+                    self.db.execute('DELETE FROM game_moves WHERE key=?',(key,))
+            write_rooms=set(rooms)
+            write_solos=set(live_solos)
+            write_games=set(live_games)
+        else:
+            for code in next_rooms-rooms.keys():
+                self.db.execute('DELETE FROM room_rows WHERE code=?',(code,))
+                next_rooms.discard(code)
+                next_entries.pop(('room_rows',code),None)
+            for owner in next_solos-live_solos.keys():
+                self.db.execute('DELETE FROM solo_rows WHERE owner=?',(owner,))
+                next_solos.discard(owner)
+                next_entries.pop(('solo_rows',owner),None)
+            for key in next_saved.keys()-live_games:
+                self.db.execute('DELETE FROM game_rows WHERE key=?',(key,))
+                self.db.execute('DELETE FROM game_moves WHERE key=?',(key,))
+                next_saved.pop(key,None)
+                next_entries.pop(('game_rows',key),None)
+            write_rooms=(set(changed.get('rooms',())) & rooms.keys()) | (rooms.keys()-next_rooms)
+            write_solos=(set(changed.get('solos',())) & live_solos.keys()) | (live_solos.keys()-next_solos)
+            write_games=(set(changed.get('games',())) & live_games) | (live_games-next_saved.keys())
+        if write_rooms:
+            room_batch=[]
+            for code in write_rooms:
+                room_body=encode(rooms[code])
+                room_batch.append((code,room_body))
+                next_rooms.add(code)
+                next_entries['room_rows',code]=row_entry('room_rows',code,room_body)
+            self.db.executemany('INSERT OR REPLACE INTO room_rows VALUES(?,?)',room_batch)
+        if write_solos:
+            solo_batch=[]
+            for owner in write_solos:
+                s=live_solos[owner]
+                solo_body=encode(dict({field:getattr(s,field) for field in SOLO_FIELDS},numbers=list(s.cards)))
+                solo_batch.append((owner,solo_body))
+                next_solos.add(owner)
+                next_entries['solo_rows',owner]=row_entry('solo_rows',owner,solo_body)
+            self.db.executemany('INSERT OR REPLACE INTO solo_rows VALUES(?,?)',solo_batch)
+        if write_games:
+            game_batch=[]
+            for key in write_games:
+                g=self.table.games[key]
+                moves=g['moves']
+                prev=next_saved.get(key)
+                if prev is None or len(moves)<prev[0]:
+                    self.db.execute('DELETE FROM game_moves WHERE key=?',(key,))
+                    start,chain=0,EMPTY_CHAIN
+                else:
+                    start,chain=prev
+                if start<len(moves):
+                    rows=[]
+                    for n in range(start,len(moves)):
+                        op,args,proof=moves[n]
+                        raw_args,proof_hex=encode(args),proof.hex()
+                        chain=move_chain(chain,n,op,raw_args,proof_hex)
+                        rows.append((key,n,op,raw_args,proof_hex))
+                    self.db.executemany('INSERT INTO game_moves VALUES(?,?,?,?,?)',rows)
+                next_saved[key]=(len(moves),chain)
+                game_body=encode(dict(setup=g['setup'],count=len(moves),chain=chain,
+                                      observed=[[op,s,h.hex()] for (op,s),h in g['observed'].items()]))
+                game_batch.append((key,game_body))
+                next_entries['game_rows',key]=row_entry('game_rows',key,game_body)
+            self.db.executemany('INSERT OR REPLACE INTO game_rows VALUES(?,?)',game_batch)
+        body=encode(dict(schema=SCHEMA,version=self.version,roster=self.roster,season=self.season,saved=time.time(),clock=now,
+                         friends=manager.friends.links,rows=row_checksum(next_entries)))
         self.db.execute('INSERT OR REPLACE INTO snapshot VALUES(1,?,?)',(body,digest(body)))
         self.saved=next_saved
+        self.saved_rooms=next_rooms
+        self.saved_solos=next_solos
+        self.row_entries=next_entries
+        if full:
+            self.last_full=now
 
     @property
     def draining(self):
@@ -746,6 +871,7 @@ class Store:
             solo.finished=bool(reply['view']['result'])
             solo.summary=dict(token=solo.token,turn=reply['view']['turn'],you=reply['view']['you']['leader']['number'])
             result=reply
+        changed=dict(solos={owner},games=set() if op=='discard' or not solo.game else {solo.game})
         try:
             with self.db:
                 if op!='discard' and solo.finished and solo.settings['mode']!='guided':
@@ -753,7 +879,7 @@ class Store:
                             dict(name='Computer',leader=result['view']['opponent']['leader']['number'],
                                  face=result['view']['opponent']['leader']['number'])]
                     self.record_result(dict(state=result),dict(players=actors))
-                self.checkpoint()
+                self.checkpoint(changed)
             self.writes+=1
             self.last_write=time.monotonic()
         except Exception as error:
@@ -803,6 +929,7 @@ class Store:
         if admission and self.draining:
             raise ValueError('Host is draining. Finish existing matches before new ones start.')
         manager=self.table.rooms
+        before_rooms={code:room.get('game') for code,room in manager.rooms.items()}
         now=time.monotonic()
         expired=list(manager.expired(now))
         for code in expired:
@@ -827,10 +954,24 @@ class Store:
             op=='poll' and not reply.get('finished') and not reply.get('state'))
         if heartbeat and not expired and before==len(manager.rooms) and time.monotonic()-self.last_write<10:
             return reply
+        changed_rooms: set[str] = set()
+        req_code=str(data.get('code','')).upper()
+        if req_code in manager.rooms:
+            changed_rooms.add(req_code)
+        reply_code=reply.get('code')
+        if isinstance(reply_code,str) and reply_code in manager.rooms:
+            changed_rooms.add(reply_code)
+        for code,room in manager.rooms.items():
+            if code not in before_rooms or room.get('game')!=before_rooms[code]:
+                changed_rooms.add(code)
+        changed_games={manager.rooms[code]['game'] for code in changed_rooms if manager.rooms[code].get('game')}
+        for key,g in self.table.games.items():
+            if lengths.get(key)!=len(g['moves']):
+                changed_games.add(key)
         try:
             with self.db:
                 self.record_result(reply)
-                self.checkpoint()
+                self.checkpoint(dict(rooms=changed_rooms,games=changed_games))
             self.writes+=1
             self.last_write=time.monotonic()
         except Exception as exc:

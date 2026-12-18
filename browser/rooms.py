@@ -11,6 +11,7 @@ else:
 
 QUEUES = ('standard', 'extra', 'standard_ranked', 'extra_ranked')
 QUEUE_TTL = 15
+MAX_ROOMS = 512
 
 
 class Rooms:
@@ -18,6 +19,10 @@ class Rooms:
         self.friends = friends.Book(self,friend_file)
         self.table = table
         self.rooms: dict[str, dict[str, Any]] = {}
+
+    @property
+    def max_rooms(self: 'Rooms') -> int:
+        return MAX_ROOMS
 
     def player(self: 'Rooms', data: dict[str, Any], mode: str = 'extra') -> dict[str, Any]:
         """A seat for every door into a two-player table: queue, private room, friend challenge and its answer."""
@@ -75,14 +80,14 @@ class Rooms:
                 room.update(game=game['game'],token=secrets.token_hex(12))
                 seat=2
             else:
-                if len(self.rooms)>=32:
+                if len(self.rooms)>=MAX_ROOMS:
                     raise ValueError('This server is full.')
                 code=secrets.token_hex(16).upper()
                 room: dict[str, Any] | None=dict(players=[player],first='roll',game=None,queue=mode)
                 self.rooms[code]=room
                 seat=1
         elif op == 'create':
-            if len(self.rooms) >= 32:
+            if len(self.rooms) >= MAX_ROOMS:
                 raise ValueError('This server is full.')
             code = ''
             while not code or code in self.rooms:

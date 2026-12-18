@@ -98,7 +98,7 @@ class Book:
                 invitation=self.pending.get(key)
                 if not invitation or invitation['sender']!=other or other not in self.seen:
                     raise ValueError('Challenge expired or friend offline.')
-                if len(self.rooms.rooms)>=32:
+                if len(self.rooms.rooms)>=self.rooms.max_rooms:
                     raise ValueError('This server is full.')
                 players=[invitation['player'].copy(),self.rooms.player(data)]
                 for player,owner in zip(players,[other,me]):
