@@ -3,9 +3,11 @@
 // is sufficient to join an empty seat, never to read an occupied one.
 const lobby=(()=>{
   const key='grandline.room';
-  let sharedAddress=null, fallbackAddress=null, remembered;
-  // The Bonjour name stays the same when the Mac's number address changes. The number is shown too.
-  const also=hash=>fallbackAddress&&fallbackAddress!==sharedAddress?' (or '+fallbackAddress.replace('#lobby',hash)+')':'';
+  let sharedAddress=null, fallbackAddress=null, awayAddress=null, remembered;
+  // The Bonjour name stays the same when the Mac's number address changes. The number is shown too, and the
+  // Tailscale address for friends away from home when this Mac is on a tailnet.
+  const also=hash=>(fallbackAddress&&fallbackAddress!==sharedAddress?' (or '+fallbackAddress.replace('#lobby',hash)+')':'')+
+    (awayAddress&&awayAddress!==sharedAddress?' · Away from home: '+awayAddress.replace('#lobby',hash):'');
   let seat=null,room=null,clock,version=0,changing=false,library;
   try{seat=JSON.parse(sessionStorage.getItem(key));}catch{}
   function store(value){
@@ -82,7 +84,7 @@ const lobby=(()=>{
     choose(true);
     if(library.desktop){
       const connect=document.createElement('button');
-      connect.type='button';connect.textContent='Share on Wi-Fi';
+      connect.type='button';connect.textContent='Share this table';
       connect.onclick=async()=>{
         try{
           await share();
@@ -205,7 +207,8 @@ const lobby=(()=>{
     if(!response.ok)throw Error(result.error);
     sharedAddress=result.url;
     fallbackAddress=result.fallback||null;
-    try{sessionStorage.setItem('grandline.share',JSON.stringify([sharedAddress,fallbackAddress]));}catch{}
+    awayAddress=result.away||null;
+    try{sessionStorage.setItem('grandline.share',JSON.stringify([sharedAddress,fallbackAddress,awayAddress]));}catch{}
   }
   async function find(catalog,mode,deck,selection){
     if(seat){
@@ -244,10 +247,10 @@ const lobby=(()=>{
     room=data;
     const who=room.players[room.seat-1];
     const title=(selection.modes[seat.selection?.mode]||selection.modes[room.queue])[0];
-    if(!sharedAddress && library.desktop)try{[sharedAddress,fallbackAddress]=JSON.parse(sessionStorage.getItem('grandline.share'))||[];}catch{}
+    if(!sharedAddress && library.desktop)try{[sharedAddress,fallbackAddress,awayAddress]=JSON.parse(sessionStorage.getItem('grandline.share'))||[];}catch{}
     const format=room.queue==='extra'?'#lobby':'?format='+room.queue+'#lobby';
     const address=sharedAddress?.replace('#lobby',format);
-    const host=address && library.desktop?'<span class="queueAddress">Same Wi-Fi · '+esc(address+also(format))+'</span>':'';
+    const host=address && library.desktop?'<span class="queueAddress">'+(sharedAddress===awayAddress?'Away from home · ':'Same Wi-Fi · ')+esc(address+also(format))+'</span>':'';
     $('#app').innerHTML='<main class="searchSea"><div class="seats searchCrew"><div class="stackFace"><img src="/art/'+who.leader+'" alt=""></div>'+
       '<div><small>'+esc(title)+' · Best of one</small><h1>Finding a player</h1><p>'+esc(library.cards[who.leader].name)+'</p>'+
       '<div class="tideLine"></div><p id="roomStatus" role="status">Waiting for another player in this format.</p>'+host+
@@ -295,9 +298,9 @@ const lobby=(()=>{
       const invite=document.createElement('div');
       invite.className='roomFoot';
       const button=document.createElement('button');
-      button.textContent='Share on Wi-Fi';
+      button.textContent='Share this table';
       const note=document.createElement('span');
-      note.textContent='For trusted networks. Sharing ends when you quit Grandline.';
+      note.textContent='For your Wi-Fi and your Tailscale network. Sharing ends when you quit Grandline.';
       function showAddress(url){
         button.hidden=true;
         note.textContent='Open '+url.replace('#lobby','#friends')+also('#friends')+' and enter '+room.code+'.';

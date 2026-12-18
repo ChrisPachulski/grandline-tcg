@@ -30,6 +30,9 @@ else:
 import sqlite3
 import time
 
+TAILSCALE = Path('/Applications/Tailscale.app/Contents/MacOS/Tailscale')
+TAILNET = ipaddress.ip_network('100.64.0.0/10')  # Tailscale hands each device one address in this range
+
 
 def local_address():
     if os.environ.get('GRANDLINE_SHARE_ADDRESS'):  # tests share on loopback instead of Wi-Fi
@@ -42,6 +45,26 @@ def local_address():
         if any(ip in ipaddress.ip_network(address) for address in ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16')):
             return str(ip)
     raise ValueError('Connect to a private network first.')
+
+
+def tailnet() -> tuple[str, str | None] | None:
+    """This Mac's Tailscale IPv4 address and name, as Tailscale itself reports them; None when it is off or missing.
+    Only devices the owner let into the tailnet reach that address, so a phone hotspot's 100.x address never counts."""
+    if 'GRANDLINE_TAILNET_ADDRESS' in os.environ:  # tests stand in for Tailscale on loopback
+        ip = os.environ['GRANDLINE_TAILNET_ADDRESS']
+        return (ip, os.environ.get('GRANDLINE_TAILNET_NAME', '').lower() or None) if ip else None
+    if os.environ.get('GRANDLINE_SHARE_ADDRESS'):  # a test sharing on loopback never opens the real tailnet
+        return None
+    try:
+        read = subprocess.run([str(TAILSCALE), 'status', '--json'], capture_output=True, text=True, timeout=10)
+        status = json.loads(read.stdout)
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return None
+    me = status.get('Self') or {}
+    ips = [ip for ip in me.get('TailscaleIPs') or [] if '.' in ip and ipaddress.IPv4Address(ip) in TAILNET]
+    if status.get('BackendState') != 'Running' or not ips:
+        return None
+    return ips[0], (me.get('DNSName') or '').rstrip('.').lower() or None
 
 
 VERSION = '0.4.0'  # the app version in app/src-tauri/tauri.conf.json
@@ -104,6 +127,7 @@ class DesktopServer(ThreadingHTTPServer):
     share_lock: threading.Lock
     check_lock: threading.Lock
     guest: 'DesktopServer | None' = None
+    away: 'DesktopServer | None' = None    # the listener on this Mac's Tailscale address, for friends away from home
     catalog: Callable[[], bytes]
     permanent: str
     authorities: set[str]
@@ -279,6 +303,7 @@ class DesktopHandler(gui.Handler):
             print(f'Grandline.app {VERSION}: main menu rendered', file=sys.stderr, flush=True)
             return self.send(b'{}')
         with server.share_lock:
+            problem=None
             try:
                 if not server.guest:
                     guest=server_for(local_address(), server.server_port, gui.GuestHandler)
@@ -293,11 +318,29 @@ class DesktopHandler(gui.Handler):
                             permanent='http://'+guest.permanent)).encode()
                     threading.Thread(target=guest.serve_forever, daemon=True).start()
                     server.guest=guest
-                guest=server.guest
-                self.send(json.dumps({'url':'http://'+guest.permanent+'/#lobby',
-                                      'fallback':'http://'+guest.authority+'/#lobby'}).encode())
             except (OSError, ValueError) as error:
-                self.send(json.dumps({'error':str(error)}).encode(),status=400)
+                problem=error
+            tail=None if server.away else tailnet()
+            if tail:
+                try:
+                    away=server_for(tail[0], server.server_port, gui.GuestHandler)
+                    # The link is the number address: Tailscale keeps it for this Mac, and it works on a friend's device
+                    # whose Tailscale names are off. The tailnet name for this Mac is accepted too, and nothing else.
+                    away.permanent=away.authority
+                    away.authorities={away.authority.lower()}|({f'{tail[1]}:{away.server_port}'} if tail[1] else set())
+                    away.table=server.table
+                    threading.Thread(target=away.serve_forever, daemon=True).start()
+                    server.away=away
+                except OSError as error:
+                    problem=problem or error
+            guest,away=server.guest,server.away
+            if not guest and not away:
+                return self.send(json.dumps({'error':str(problem or 'Connect to a private network first.')}).encode(),
+                                 status=400)
+            away_url='http://'+away.permanent+'/#lobby' if away else None
+            self.send(json.dumps({'url':'http://'+guest.permanent+'/#lobby' if guest else away_url,
+                                  'fallback':'http://'+guest.authority+'/#lobby' if guest else None,
+                                  'away':away_url}).encode())
 
 
 def serve_window():
@@ -307,6 +350,7 @@ def serve_window():
         server.share_lock=threading.Lock()
         server.check_lock=threading.Lock()
         server.guest=None
+        server.away=None
         try:
             guard=host_store.lock_directory(HOST)
         except (RuntimeError, OSError) as error:
@@ -348,9 +392,10 @@ def serve_window():
             try:
                 server.serve_forever(poll_interval=0.1)
             finally:
-                if server.guest:
-                    server.guest.shutdown()
-                    server.guest.server_close()
+                for listener in (server.guest, server.away):
+                    if listener:
+                        listener.shutdown()
+                        listener.server_close()
                 if store:
                     store.close()
                 elif guard:

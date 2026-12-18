@@ -207,6 +207,8 @@ For two devices on a trusted private network, the host can optionally start the 
 python3 browser/gui.py --lan-address 192.168.1.25 --port 8787
 ```
 
+In the Mac app, sharing a table also opens it on this Mac's Tailscale address when Tailscale is on: **Away from home** shows a `100.x` link that works for friends you let into your tailnet, from anywhere, encrypted by Tailscale. Only that address and this Mac's Tailscale name are accepted there, nothing is opened to the public internet, and sharing ends when you quit Grandline.
+
 Both players open the exact printed address. The default launch stays on loopback. The optional LAN server uses plain HTTP and exposes the shared solo table as well. Keep it off the public internet. Browser data at a LAN address is separate from data at 127.0.0.1. There is no public matchmaking or cloud profile.
 
 </details>
