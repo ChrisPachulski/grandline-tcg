@@ -13,6 +13,7 @@ import itertools
 import json
 import math
 import os
+import pickle
 import random
 import statistics
 import sys
@@ -29,7 +30,7 @@ AI_WEIGHTS = {"terminal": 1_000_000, "life_base": 3000, "life_step": 1500, "hand
               "face_up_life": 200}            # rules_gap 6.3; tuned by self-play (research/build/ai-2.md)
 LIMITS = {"width": 3, "depth": 12, "samples": 3, "children": 400, "plans": 4, "main_beam": 0.8, "main_total": 1.2,
           "sub_samples": 2, "options": 24, "counter_sets": 4, "sim_options": 6,
-          "sub_total": 0.15}                  # D9: 1.5 s main, 0.2 s sub-decision, less one simulation
+          "macros": 1, "sub_total": 0.15}     # D9: 1.5 s main, 0.2 s sub-decision, less one simulation
 FAST = {**LIMITS, "width": 2, "depth": 4, "samples": 1, "children": 24, "plans": 2, "sub_samples": 1, "options": 6,
         "counter_sets": 2, "sim_options": 3}  # self-check games and callers that only need legal play
 NO_RUSH = {"main_beam": 40.0, "main_total": 60.0, "sub_total": 30.0}  # the self-check's clocks: every search is
@@ -46,8 +47,8 @@ SELF_CHECK_SEED = 3
 
 
 def copy_state(state: dict) -> dict:
-    """Deep copy by JSON round trip."""
-    return json.loads(json.dumps(state))  # ponytail: copy-on-write zones if profiling says so
+    """Deep copy by pickle round trip (2.4x faster than JSON on a turn-10 state)."""
+    return pickle.loads(pickle.dumps(state, pickle.HIGHEST_PROTOCOL))
 
 
 def sim_apply(state: dict, seat: int, action: dict) -> None:
@@ -451,6 +452,29 @@ def replay(sample: dict, seat: int, path: list[dict], lim: dict) -> float:
     return evaluate(st, seat)
 
 
+def don_attacks(state: dict, seat: int) -> list[dict]:
+    """Attacks as one step with k DON!! given to the attacker first: enough to reach the target's power, one and two
+    Counter steps above it (single give_don steps add nothing to the evaluator until the attack, so the beam drops
+    them)."""
+    active = core.zone_count(state, seat, "don_active")
+    out = []
+    for act in game.attack_actions(state, seat) if active else []:
+        gap = core.power_at(state, *core.find(state, act["target"])) - core.power_at(state, *core.find(state, act["iid"]))
+        need = max(0, -(-gap // 1000))
+        out += [{"kind": "macro", "steps": [{"kind": "give_don", "target": act["iid"]}] * k + [act]}
+                for k in sorted({need, need + 1, need + 2}) if 0 < k <= active]
+    return out
+
+
+def beam_actions(state: dict, seat: int, lim: dict) -> list[dict]:
+    """The beam's moves: attacks first (a children cap cuts the tail), DON!!-backed attacks when lim asks, the rest."""
+    acts = game.legal_actions(state, seat)
+    if not lim.get("macros"):
+        return acts
+    attacks = [a for a in acts if a["kind"] == "attack"]
+    return attacks + don_attacks(state, seat) + [a for a in acts if a["kind"] != "attack"]
+
+
 def beam(base: dict, seat: int, lim: dict, until: float) -> list[tuple[float, int, list[dict]]]:
     """Every distinct plan the beam reached on one sample as (value if the turn ended there, -length, actions)."""
     done = [(evaluate(base, seat), 0, [])]
@@ -458,23 +482,26 @@ def beam(base: dict, seat: int, lim: dict, until: float) -> list[tuple[float, in
     for _ in range(lim["depth"]):
         kids = []
         for _, path, st in frontier:
-            for act in game.legal_actions(st, seat):
+            for act in beam_actions(st, seat, lim):
                 if tried >= lim["children"] or time.perf_counter() > until:
                     break
                 if act["kind"] == "end_turn":
                     continue
-                child = copy_state(st)
-                sim_apply(child, seat, act)
-                settle(child, seat, lim)
+                child, steps = copy_state(st), act.get("steps", [act])
+                for step in steps:
+                    if not my_main(child, seat) or not game.is_legal(child, seat, step):
+                        break
+                    sim_apply(child, seat, step)
+                    settle(child, seat, lim)
                 tried += 1
                 key = position_key(child)
                 if key in seen:
                     continue
                 seen.add(key)
                 value = evaluate(child, seat)
-                done.append((value, -len(path) - 1, path + [act]))
+                done.append((value, -len(path) - len(steps), path + steps))
                 if my_main(child, seat):
-                    kids.append((value + potential(child, seat), path + [act], child))
+                    kids.append((value + potential(child, seat), path + steps, child))
         frontier = sorted(kids, key=lambda t: -t[0])[:lim["width"]]
         if not frontier:
             break
