@@ -45,7 +45,15 @@ jobs:
 
       - name: Install app dependencies
         working-directory: app
-        run: npm ci --no-audit --no-fund
+        run: |
+          npm ci --no-audit --no-fund
+          # tsc-rs and biome ship as optional per-platform packages, which npm can skip without failing.
+          ready() { node_modules/.bin/tsc-rs --version && node_modules/.bin/biome --version; }
+          if ! ready; then
+            echo "tsc-rs or biome cannot start: installing once more"
+            npm ci --no-audit --no-fund
+            ready || { echo "::error::tsc-rs or biome still cannot start after a second npm ci; its platform package is missing."; exit 1; }
+          fi
 
       - name: Run fast gate, properties, and mutation checks
         run: |
