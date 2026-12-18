@@ -80,6 +80,12 @@ const audioDeck=(()=>{
       case 'don':tone(659,.3,.16);tone(988,.45,.16,.06);break;
       case 'pack':case 'victory': [293.66,369.99,440,587.33,880].forEach((f,i)=>{tone(f,1,.19,i*.12);});break;
       case 'defeat':tone(293.66,.75,.18);tone(220,1.2,.17,.24);break;
+      case 'block':note('effects',520,.2,.2,0,500,'square');note('effects',784,.16,.11,0,760,'triangle');wash('effects',3200,.12,.25);break;
+      case 'ko':wash('effects',420,.5,.6);tone(110,.5,.5,0,45);tone(330,.24,.17,.05,90);break;
+      case 'life':tone(880,.12,.2,0,660);tone(587.33,.36,.22,.08,293.66);wash('effects',2600,.22,.3,.02);break;
+      case 'counter':[523.25,659.25,783.99].forEach((f,i)=>{tone(f,.28,.13,i*.05);});break;
+      case 'draw':wash('effects',3000,.09,.22);break;
+      case 'turn':tone(392,.36,.15);tone(523.25,.55,.15,.16);break;
       default:tone(580,.085,.085,0,380);
     }
   }
@@ -116,6 +122,7 @@ const audioDeck=(()=>{
   function events(state){
     if(state.view.result){if(state.earned)cue(state.view.result.winner===state.view.seat?'victory':'defeat');return;}
     if(state.ask.kind==='mulligan')return cue('deal');
+    if(window.motion?.active?.())return; // motion.js cues each hit, K.O., Life, draw and play as it animates
     const kinds=new Set(state.events.map(e=>e.kind));
     if(kinds.has('attack_declared')||kinds.has('battle_result')) cue('strike');
     else if(kinds.has('don_given')) cue('don');

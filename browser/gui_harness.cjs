@@ -7,8 +7,8 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 
 // Recorded from engine2 fast self-play, seed 11, seat one.
-const winningLine = [0,0,1,0,6,7,2,0,0,3,2,4,0,0,0,2,2,3,4,2,4,1,9,13,2,11,0,6,0,
-  5,4,3,9,9,9,6,9,8,8,0,4,4,0,0,14,8,2,8,1,5,8,1,0,0,0,0,6,6];
+const winningLine = [0,0,1,0,6,7,2,0,0,3,2,4,0,0,0,2,2,3,4,2,4,9,7,7,14,1,8,2,10,
+  0,15,7,7,15,8,14,5,5,5,11,4,2,1,10,10,0,10,5,12,6,12,9,9,2,9,6,1,0,4,9,8,6,8];
 
 // The matches each file plays: deck, who goes first, seed, and the window size.
 const MATCHES = {

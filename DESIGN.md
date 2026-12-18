@@ -314,6 +314,11 @@ Buttons ease fill and edge in 150ms and sink 1px on press. Menu doors slide 5px 
 `motion.js` (roughly 330 to 610ms per step, 1.1s for the opening deal), halved by the Quick setting. Motion off stops
 the duel motion and the setup entrances; `prefers-reduced-motion` stops everything.
 
+Each turn opens with a gold Georgia banner on the centre line ("Your turn", "Opponent’s turn", 1.1s, it never holds
+up play). A Life hit flashes the losing side's board in the Life colour and shakes it (your side harder), a played
+card lands with a gold ring, and each hit, block, K.O., counter, Life loss, draw, play, DON!! and turn start has its
+own sound, cued by `motion.js` as its motion lands; with motion off, `sound.js` cues once per reply instead.
+
 ## Do and don't
 
 - **Do** take every colour, radius, panel and button from the tokens in `table.css`.
