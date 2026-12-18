@@ -244,7 +244,7 @@ const hub = (() => {
       '</small><h2 id="title">'+name(n)+'</h2><strong>'+esc(c.category)+' · '+esc(c.types.join(' / '))+
       '</strong><div class="printed"><div><small>Owned</small><b>'+crew.count(n)+'</b></div>'+stats+'</div><p>'+esc(c.effect||'')+'</p><p>'+esc(c.trigger||'')+
       '</p><p>'+(c.held?'Collection only · Effect verification pending':c.banned?'Banned':c.category==='leader'?'Leader':c.copy_limit?'Up to '+c.copy_limit+' copies':'Unlimited copies')+
-      '</p><div class="pair">'+star(n)+(!c.banned&&!c.held?'<button class="gold" data-found="'+n+'">Start a deck</button>':'')+'</div></div></section>');
+      '</p>'+(route==='collection'?shop.posterOffer(n):'')+'<div class="pair">'+star(n)+(!c.banned&&!c.held?'<button class="gold" data-found="'+n+'">Start a deck</button>':'')+'</div></div></section>');
   }
   function collection(){
     const choose=(key,title,field)=>'<select aria-label="'+title+'" data-filter="'+key+'">'+option('',title)+
@@ -274,7 +274,10 @@ const hub = (() => {
     return [cards.filter(c=>crew.count(c.number)).length,cards.length];
   }
   const until=code=>catalog.collect?.[code]?'Collect until '+new Date(catalog.collect[code]+'T12:00:00').toLocaleDateString(undefined,{year:'numeric',month:'short',day:'numeric'}):'';
-  const reward=code=>catalog.store.complete*tally(code)[1];
+  // The host pays only for cards gained here, not for those the captain arrived with; the page shows the same number.
+  const reward=code=>{const came=new Set(harbor.profile?.captain.arrived||[]);
+    return catalog.store.complete*archive().filter(c=>c.set===code&&!c.held&&!came.has(c.number)).length;};
+  const nothing='No reward: these cards came with you';
   const claimed=code=>!!harbor.profile?.captain.claimed['set:'+code];
   const named=code=>catalog.shop?.names?.[code]||'';
   const berries=n=>n.toLocaleString()+' Berries';
@@ -290,12 +293,12 @@ const hub = (() => {
       return '<article><button data-set="'+esc(code)+'">'+thumb(face.number)+'<b>'+esc(code)+'</b><span class="setName">'+(esc(named(code))||'&nbsp;')+'</span>'+
         (collecting?'<small>'+(until(code)||'')+'</small>':'')+
         '<label class="setMeter">'+have.toLocaleString()+' / '+total.toLocaleString()+'<progress value="'+have+'" max="'+total+'"></progress></label>'+
-        '<span class="setPrize">'+(!harbor.profile?'&nbsp;':claimed(code)?'Reward claimed':done?'Reward ready: '+berries(reward(code)):'Reward: '+berries(reward(code)))+'</span></button></article>';
+        '<span class="setPrize">'+(!harbor.profile?'&nbsp;':claimed(code)?'Reward claimed':!reward(code)?nothing:done?'Reward ready: '+berries(reward(code)):'Reward: '+berries(reward(code)))+'</span></button></article>';
     }).join('');
   }
   function setHead(code){
     const [have,total]=tally(code), done=have===total, sells=catalog.shop.packs.includes(code);
-    const prize=!harbor.profile?'':claimed(code)?'<small>Reward claimed</small>':
+    const prize=!harbor.profile?'':claimed(code)?'<small>Reward claimed</small>':!reward(code)?'<small>'+nothing+'. The reward is for cards gained here.</small>':
       done?'<button class="gold" data-finish="'+esc(code)+'">Claim '+berries(reward(code))+'</button>':
       '<small>Reward for one of each card: '+berries(reward(code))+'</small>';
     return '<div class="setHead"><button data-set="">'+icon('tiles')+'All sets</button><h2>'+esc(code)+(named(code)?' <span>'+esc(named(code))+'</span>':'')+'</h2>'+
@@ -430,6 +433,11 @@ const hub = (() => {
         .catch(error=>{const s=$('#setStatus');if(s)s.textContent=error.message;b.disabled=false;});
     }
     if(d.inspect) inspectCard(d.inspect);
+    if(d.poster){
+      b.disabled=true;
+      shop.usePoster(d.poster).then(used=>{if(used&&dialog.open)inspectCard(d.poster);else b.disabled=false;})
+        .catch(error=>{b.disabled=false;b.insertAdjacentText('afterend',' '+error.message);});
+    }
     if(d.star){
       if(favorites.has(d.star)) favorites.delete(d.star); else favorites.add(d.star);
       write('favorites',[...favorites]);

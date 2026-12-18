@@ -43,19 +43,20 @@ ACTIONS={'open':('pay','decline','expire'),'paid':('refund','dispute'),'disputed
 ###############
 
 def product(store: dict[str, Any], starters: dict[str, str], item: Any) -> dict[str, Any]:
-    """What an item costs in money, from store.json. Packs are sold for Berries only; anything else unlisted is refused."""
+    """What an item costs in money, from store.json: a Pearl bundle, or a starter deck or style with a direct price. Packs never."""
     cash=store['cash']
     kind,_,key=item.partition(':') if isinstance(item,str) else ('','','')
-    if kind=='starter' and key in starters and 'starter' in cash:
+    # A direct price of null, as the shipped catalog has, sells nothing; a number brings the item back with no new code.
+    if kind=='starter' and key in starters and cash.get('starter') is not None:
         return dict(item=item,name=f'{key} {starters[key]}',amount=cash['starter'],currency=cash['currency'])
     styles=store['styles']
-    if (kind in ('sleeve','mat') and key.isdigit() and styles['free']<=int(key)<len(styles[kind]) and 'style' in cash):
+    if (kind in ('sleeve','mat') and key.isdigit() and styles['free']<=int(key)<len(styles[kind]) and cash.get('style') is not None):
         return dict(item=item,name=styles[kind][int(key)]+(' sleeve' if kind=='sleeve' else ' playmat'),
                     amount=cash['style'],currency=cash['currency'])
     bundle=next((b for b in cash.get('bundles',[]) if kind=='bundle' and b['id']==key),None)
     if bundle:
-        return dict(item=item,name=f"{bundle['berries']} Berries",amount=bundle['amount'],currency=cash['currency'],
-                    berries=bundle['berries'])
+        return dict(item=item,name=f"{bundle['pearls']:,} {store['pearls']['name']}",amount=bundle['amount'],
+                    currency=cash['currency'],pearls=bundle['pearls'])
     raise ValueError('That is not sold for money.')
 
 

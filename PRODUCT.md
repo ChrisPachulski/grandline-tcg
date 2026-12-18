@@ -36,11 +36,16 @@ Players collect cards from set packs, starter decks and quests (daily, weekly an
 captain XP. Collection counts track the copies a player owns. In Draft, players build from their own picks.
 
 A captain kept on the Mac earns Berries, a currency that comes only from playing: completed matches, wins, bounties,
-finished sets and copies beyond what a deck can hold. Berries buy set packs (one, five or ten at a time, at the same
-price each), starter decks, sleeves and playmats in the Store. When the owner turns payments on at the host (they are off by default), starter decks, sleeves and
-playmats can also be bought with money through Stripe Checkout; packs are always Berries only, and there is no battle
-pass or crafting. (The owner withdrew the earlier "no store, no currency" rule on 2026-12-17.) Every number lives in
-`browser/web/store.json`; how payments work is in `docs/STORE.md`.
+finished sets and copies beyond what a deck can hold. A finished set pays only for the cards gained on this Mac, not for
+those a captain arrived with, and a captain never arrives with a card of a set still being collected. Berries are never sold. Berries buy set packs (one, five or ten at
+a time, at the same price each), starter decks, sleeves and playmats in the Store. A second currency, Pearls, is bought
+with money and buys the same things; it exists only once the owner turns payments on at the host (they are off by
+default), and with payments off and none held it appears nowhere. Money buys only Pearls, in bundles of whole packs at a
+flat rate. Single cards are not sold: set packs sometimes hold a Wanted poster, every six set packs opened give two, and a
+poster turns into any one card of its rarity. Posters are never sold, and there is no battle pass or batch crafting.
+(The owner withdrew the earlier "no store, no currency" rule on 2026-12-17, and chose the two currencies and posters the
+same day; the Pearl architecture is built and switched off.) Every number lives in `browser/web/store.json`; how the
+currencies and payments work is in `docs/STORE.md`.
 
 Every card in the 64 sets listed in `browser/web/store.json` stays playable by everyone in constructed play, always,
 whatever their collection, XP or rank. A set that is not on that list is collected: a constructed deck may use only

@@ -152,7 +152,7 @@ const harbor=(()=>{
     const receipts=Object.fromEntries(current.results.map(r=>[r.token,{
       mode:r.mode,won:r.result.winner===r.seat,draw:r.result.draw,kind:r.mode==='draft'?'draft':r.mode.endsWith('_ranked')?'deck':null,
       before:r.before,after:r.after,completed:r.finished,opponent:r.human?r.name:null,face:r.face,you:r.you,turn:r.turn,
-      conceded:r.result.reason==='concession'}]));
+      conceded:r.result.reason==='concession',brought:!!r.brought}]));
     return {receipts,deck:current.rank,draft:current.draftRank||0,swap:current.swap};
   }
   function recoverSeat(){
@@ -275,7 +275,10 @@ const harbor=(()=>{
       try{await request('revoke');open(state);}catch(error){notice(error.message);}
     };
     $('#deleteProfile').onclick=async()=>{
-      if(!await sure($('#deleteProfile'),'Delete this captain, synced decks, results and friendships from the host? Local copies and existing backups remain.','Delete'))return;
+      // Pearls were bought with money: the question names what is lost with them.
+      const held=current?.captain?.pearls||0, name=catalog?.store?.pearls?.name||'Pearls';
+      if(!await sure($('#deleteProfile'),'Delete this captain, synced decks, results and friendships from the host?'+
+        (held>0?' Its '+held.toLocaleString()+' '+name+' are lost too, and are not refunded.':'')+' Local copies and existing backups remain.','Delete'))return;
       try{
         await request('delete',{confirm:owner});
         localStorage.removeItem(linked);

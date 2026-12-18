@@ -1,9 +1,10 @@
-// The store: Berries, set packs opened face down, starter decks, the binder, owned cards in the deck builder,
-// sleeves and playmats. A host for a captain kept on the Mac, and a browser-only table for everyone else.
+// Shared by the test_store_*.cjs files: the store, Berries, set packs opened face down, starter decks, the binder,
+// owned cards in the deck builder, sleeves and playmats. Each scenario starts its own host in a temporary folder and
+// removes it after.
 const {chromium}=require('playwright');
 const {spawn,spawnSync}=require('node:child_process');
 const {once}=require('node:events');
-const {mkdtempSync,rmSync}=require('node:fs');
+const {cpSync,mkdtempSync,readFileSync,rmSync,writeFileSync}=require('node:fs');
 const os=require('node:os');
 const path=require('node:path');
 const assert=require('node:assert/strict');
@@ -132,7 +133,9 @@ async function menu(browser,errors,widths=[1211,1220,1230,1240,1250,1260,1280,14
   return found;
 }
 
-async function hosted(browser,errors){
+// A captain with 1,340 Berries and a free pack: the shop window, the odds, the shelf, wrapper crops, buying with a
+// question first, face-down opening at four sizes, a reload, the free pack, five packs with a summary, reduced motion.
+async function buying(browser,errors){
   const home=mkdtempSync(path.join(os.tmpdir(),'grandline-store-'));
   const {server,url}=await serve([path.join(__dirname,'host.py'),'run','--port','0','--state',path.join(home,'state')],home);
   try{
@@ -295,6 +298,52 @@ async function hosted(browser,errors){
     await page.waitForSelector('.summaryGrid');
     await page.click('#doneOpening');
     await page.waitForSelector('#shopWindow');
+    await page.setViewportSize({width:1280,height:800});
+    // With reduced motion every card shows at once.
+    const still=await browser.newContext({viewport:{width:390,height:844},reducedMotion:'reduce',hasTouch:true,isMobile:true});
+    const phone=await still.newPage();
+    watch(phone,errors);
+    await phone.goto(url+'/#profile');
+    await phone.click('#hostSync');
+    await phone.fill('#pairInput',await page.evaluate(async()=>(await fetch('/profile',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({op:'pair',device:localStorage.getItem('grandline.private.link.v1')})})).json()).then(r=>r.code));
+    await phone.click('#pairDevice button');
+    await phone.waitForSelector('#hostSync:text("Synced")');
+    await phone.goto(url+'/#opening');
+    await phone.waitForSelector('.pullGrid');
+    assert.equal(await phone.locator('.pull.turned').count(),12);
+    await fits(phone,'reduced motion 390x844');
+    await still.close();
+    await context.close();
+  }finally{server.kill('SIGINT');rmSync(home,{recursive:true,force:true});}
+}
+
+
+// The same captain once its free pack is spent, as when every pack had been opened in one file: starter decks and
+// their lists, sleeves and playmats, and every tab at eight sizes.
+async function shelves(browser,errors){
+  const home=mkdtempSync(path.join(os.tmpdir(),'grandline-store-'));
+  const {server,url}=await serve([path.join(__dirname,'host.py'),'run','--port','0','--state',path.join(home,'state')],home);
+  try{
+    const catalog=await (await fetch(url+'/catalog')).json();
+    const context=await browser.newContext({viewport:{width:1280,height:800}});
+    const page=await context.newPage();
+    watch(page,errors);
+    await page.goto(url+'/#profile');
+    await page.click('#hostSync');await page.click('#enableHost');
+    await page.waitForSelector('#hostSync:text("Synced")');
+    give(home,1000);
+    await page.evaluate(async()=>{for(const s of ['ST-01','ST-02'])await harbor.change('claim',{claim:'set:'+s});});
+    const balance=()=>page.evaluate(()=>harbor.profile.captain.berries||0);
+    const start=await balance();
+    assert.equal(start,1340);
+    await page.goto(url+'/#store');
+    await page.waitForSelector('#shopWindow');
+    const third=catalog.shop.packs[2];
+    await page.evaluate(async set=>{await harbor.change('buy',{item:'pack:'+set,free:true});},third);
+    assert.equal(await page.evaluate(()=>harbor.profile.captain.packs),0);
+    await page.goto(url+'/#store');
+    await page.waitForSelector('#shopWindow');
     // Starter decks as products: decks for sale first, owned ones after, quieter.
     await page.click('[data-section=starters]');
     assert.equal(await page.locator('.starterBox').count(),catalog.shop.starters.length);
@@ -341,25 +390,10 @@ async function hosted(browser,errors){
       if(w===1280||w===390){await storeNames(page,w+'x'+h);await page.click('.packTile[data-window="'+catalog.shop.packs[0]+'"]');await page.evaluate(()=>scrollTo(0,0));}
       if(w===390) assert((await page.$eval('.windowBuy',e=>e.getBoundingClientRect().bottom))<=h,'buying controls below the fold at 390x844');
     }
-    await page.setViewportSize({width:1280,height:800});
-    // With reduced motion every card shows at once.
-    const still=await browser.newContext({viewport:{width:390,height:844},reducedMotion:'reduce',hasTouch:true,isMobile:true});
-    const phone=await still.newPage();
-    watch(phone,errors);
-    await phone.goto(url+'/#profile');
-    await phone.click('#hostSync');
-    await phone.fill('#pairInput',await page.evaluate(async()=>(await fetch('/profile',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({op:'pair',device:localStorage.getItem('grandline.private.link.v1')})})).json()).then(r=>r.code));
-    await phone.click('#pairDevice button');
-    await phone.waitForSelector('#hostSync:text("Synced")');
-    await phone.goto(url+'/#opening');
-    await phone.waitForSelector('.pullGrid');
-    assert.equal(await phone.locator('.pull.turned').count(),12);
-    await fits(phone,'reduced motion 390x844');
-    await still.close();
     await context.close();
   }finally{server.kill('SIGINT');rmSync(home,{recursive:true,force:true});}
 }
+
 
 // A set that is not in today's list, made in a temp folder exactly as a reviewed roster would bring it.
 async function collected(browser,errors){
@@ -453,11 +487,23 @@ async function collected(browser,errors){
   }finally{server.kill('SIGINT');rmSync(home,{recursive:true,force:true});}
 }
 
+// Today's code in the test's own folder with a test catalog: the shipped one has no direct money price for a starter deck,
+// and the order path must keep working the day one is set again.
+function catalogBuild(home,change){
+  const root=path.dirname(__dirname), build=path.join(home,'build');
+  cpSync(path.join(root,'engine'),path.join(build,'engine'),{recursive:true,filter:f=>!/__pycache__|\.hypothesis/.test(f)});
+  cpSync(__dirname,path.join(build,'browser'),{recursive:true,filter:f=>!/__pycache__/.test(f)});
+  const file=path.join(build,'browser','web','store.json'), store=JSON.parse(readFileSync(file,'utf8'));
+  writeFileSync(file,JSON.stringify(change(store),null,1));
+  return path.join(build,'browser');
+}
+
 // Money appears only when the host is set to test or live, and a payment goes through the practice desk in the same tab.
 async function paying(browser,errors){
   const home=mkdtempSync(path.join(os.tmpdir(),'grandline-store-pay-'));
   const state=path.join(home,'state');
-  const {server,url}=await serve([path.join(__dirname,'host.py'),'run','--port','0','--state',state],home,{GRANDLINE_PAYMENTS_POLL:'0.5'});
+  const code=catalogBuild(home,s=>({...s,cash:{...s.cash,starter:499,style:199}}));
+  const {server,url}=await serve([path.join(code,'host.py'),'run','--port','0','--state',state],home,{GRANDLINE_PAYMENTS_POLL:'0.5'});
   try{
     const page=await browser.newPage({viewport:{width:1280,height:800}});
     watch(page,errors);
@@ -510,17 +556,15 @@ async function browserOnly(browser,errors){
   }finally{server.kill('SIGINT');rmSync(home,{recursive:true,force:true});}
 }
 
-async function run(){
+// One browser for the given scenarios, no page error or native dialog in any of them, then the file's summary line.
+async function suite(steps,summary){
   const browser=await chromium.launch();
   const errors=[];
   try{
-    await menu(browser,errors);
-    await hosted(browser,errors);
-    await collected(browser,errors);
-    await paying(browser,errors);
-    await browserOnly(browser,errors);
+    for(const step of steps) await step(browser,errors);
     assert.deepEqual(errors,[]);
-    console.log('Store window and shelf, wrapper crops, Berries, face-down opening at 4 sizes, reload, free pack, five packs with a summary, starter lists, sleeves and playmats, binder sets and claims, owned cards in the builder, payments off and in test, and the browser-only store passed.');
+    console.log(summary);
   }finally{await browser.close();}
 }
-run().catch(e=>{console.error(e);process.exitCode=1;});
+
+module.exports={menu,buying,shelves,collected,paying,browserOnly,suite};

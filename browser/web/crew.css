@@ -412,8 +412,8 @@ body[data-sleeve="2"] .hand .card img{box-shadow:0 0 0 2px #aa8fff}
 .purse span{color:var(--muted);font-size:14px}
 .storeNote{color:#c7d9e0;margin:0 0 18px;line-height:1.5}
 .storeNote a{color:var(--gold);white-space:nowrap}
-.storeTabs{width:max-content;max-width:100%;margin-bottom:20px}
-.storeTabs button{background:none;border:0;font-size:14px;padding:9px 16px;border-radius:6px}
+.storeTabs{width:max-content;max-width:100%;margin-bottom:20px;overflow-x:auto;scrollbar-width:none}
+.storeTabs button{background:none;border:0;font-size:14px;padding:9px 16px;border-radius:6px;white-space:nowrap;flex:none}
 .storeTabs button[aria-pressed=true]{background:#254659;color:var(--gold);box-shadow:inset 0 0 0 1px #ebc781}
 .purse+.packLink,.sections .purse,.destinations .purse{font:700 12px var(--body)}
 .sections .purse,.destinations .purse{background:#f2cb83;color:#342411;border-radius:4px;padding:1px 6px;line-height:16px;margin-left:6px;text-shadow:none;font-variant-numeric:tabular-nums}
@@ -513,6 +513,34 @@ body[data-sleeve="2"] .hand .card img{box-shadow:0 0 0 2px #aa8fff}
 .starterList.paying{grid-template-columns:repeat(auto-fill,minmax(440px,1fr))}
 .testPay{display:flex;align-items:center;gap:8px;width:max-content;max-width:100%;margin:-8px 0 18px;padding:6px 12px;border:1px dashed var(--gold);border-radius:var(--radius);color:var(--gold);font-size:13px;font-weight:600}
 .testPay svg{width:16px;height:16px;flex:none}
+/* Pearls: the bought currency, shown only while the host sells it or the captain holds or owes some */
+.unseen{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.purse.two{gap:7px;flex-wrap:wrap}
+.purse.two>span:not(.pearlPurse){margin-right:13px}
+.pearlPurse{display:flex;align-items:baseline;gap:7px}
+.purse svg{width:18px;height:18px;color:var(--gold);align-self:center;flex:none}
+.windowBuy button svg,.buyRow button svg{width:15px;height:15px;margin-right:3px;vertical-align:-2px;color:var(--gold)}
+#app .windowBuy button:disabled svg,#app .buyRow button:disabled svg{color:inherit}
+.storeShort.pearlDebt{color:var(--warn)}
+.storeNote+.pearlDebt{margin:-10px 0 18px}
+.posterLine,.posterNews,.posterUse{display:flex;align-items:center;gap:8px;margin:0;color:#c7d9e0;font-size:14px}
+.posterLine svg,.posterNews svg,.posterUse svg{width:17px;height:17px;flex:none;color:var(--gold)}
+.posterNews{flex:none;justify-content:center;color:var(--gold);font-weight:600;visibility:hidden}
+.posterNews.shown{visibility:visible}
+.posterUse{margin:0 0 10px}
+.pearlRate{display:flex;align-items:center;gap:8px;margin:0 0 14px;color:#c7d9e0}
+.pearlRate svg{width:17px;height:17px;color:var(--gold)}
+.bundleList{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px;margin-bottom:30px}
+.bundleRow{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:14px 16px}
+.bundleRow h3{display:flex;align-items:center;gap:8px;margin:0;font:600 18px var(--head);white-space:nowrap}
+/* Each currency's line of counts starts with its mark and its word: a gold ringed coin for Berries, a solid frost pearl for Pearls */
+.rowCoin{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;flex:none;width:54px}
+.rowCoin b{font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;line-height:12px}
+.rowCoin.berries b{color:var(--gold)}.rowCoin.pearls b{color:var(--frost)}
+#app .berryMark{color:var(--gold)}
+#app .pearlMark{color:var(--frost)}
+.rowCoin svg{width:18px;height:18px}
+.bundleRow h3 svg{width:20px;height:20px;color:var(--gold)}
 .orderList{list-style:none;padding:0;margin:0 0 30px;display:grid;gap:12px}
 .orderList li{display:flex;align-items:center;gap:16px;padding:14px 18px}
 .orderList li>div{flex:1;min-width:0}
@@ -549,6 +577,7 @@ details.odds[open] summary{border-bottom:1px solid var(--line)}
 .windowCards{display:flex;gap:12px}
 .windowCards button{width:clamp(88px,12.6vw,206px);padding:0;border:0;background:none;border-radius:5%}
 .windowCards img{display:block;width:100%;aspect-ratio:.716;border-radius:5%;box-shadow:0 8px 18px #000a}
+.shopWindow:has(.pearlRow) .windowCards button{width:clamp(88px,12.6vw,184px)}
 .windowInfo{display:grid;gap:10px;align-content:center;min-width:0}
 .windowInfo>small{color:var(--gold);font-size:11px;font-weight:700;letter-spacing:.13em;text-transform:uppercase}
 #pageBody .windowInfo h2{margin:0;font:500 29px/1.12 var(--head);color:#fff3d9}
@@ -559,6 +588,7 @@ details.odds[open] summary{border-bottom:1px solid var(--line)}
 .countRow button{flex:none;padding:0 13px;font-size:14px}
 .windowInfo .setMeter progress{width:100%}
 .storeShort{margin:0;color:#c7d9e0;font-size:14px}
+.windowNotes{display:grid;gap:8px;min-width:0}
 .shopWindow details.odds{grid-column:1/-1;margin:0;background:none;border:0;border-top:1px solid var(--line);border-radius:0;box-shadow:none}
 .shopWindow details.odds summary{padding:12px 0 0}
 .shopWindow details.odds[open] summary{border:0;padding-bottom:4px}
@@ -661,7 +691,7 @@ dialog:has(.lookSheet){width:min(760px,95vw)}
  #pageBody .windowInfo h2{grid-column:2;grid-row:2}
  .windowInfo .setMeter{grid-column:2;grid-row:3;align-self:start}
  .windowBuy{grid-column:1/-1;grid-row:4}
- .shopWindow .storeShort{grid-column:1/-1;grid-row:5}
+ .shopWindow .windowNotes{grid-column:1/-1;grid-row:5}
  .windowCards{grid-column:1/-1;grid-row:6;justify-content:center}
  .shopWindow details.odds{grid-row:7}
  .windowCards button{width:calc((100% - 24px)/3)}
@@ -685,3 +715,7 @@ dialog:has(.lookSheet){width:min(760px,95vw)}
  .windowBuy button{min-height:44px;padding:0 12px;font-size:14px}
 }
 @media(max-width:380px){.countRow{gap:6px}.countRow button{padding:0 8px;font-size:13px}}
+@media(max-width:730px){
+ .countRow:has(.rowCoin){flex-wrap:wrap;row-gap:4px}
+ .countRow .rowCoin{flex-direction:row;justify-content:flex-start;gap:6px;width:100%}
+}

@@ -34,7 +34,9 @@ const voyage=(()=>{
   }
   const pad=n=>String(n).padStart(2,'0');
   const stamp=d=>[d.getFullYear(),pad(d.getMonth()+1),pad(d.getDate())].join('-');
-  const played=()=>Object.values(read().receipts||{}).filter(r=>r.mode!=='guided');
+  // Bounties count games this host or browser recorded; results brought in with a library stay in history only.
+  const played=()=>Object.values(read().receipts||{}).filter(r=>r.mode!=='guided'&&!r.brought);
+  const shown=()=>Object.values(read().receipts||{}).filter(r=>r.mode!=='guided');
   function goals(games,now=new Date()){
     const day=stamp(now),month=day.slice(0,7);
     const monday=new Date(now);
@@ -92,9 +94,10 @@ const voyage=(()=>{
       ['New waters','Play three formats',new Set(games.map(r=>r.mode)).size,3],
       ['Draft crew','Finish a draft match',games.filter(r=>r.kind==='draft').length,1],['Captain','Play five Leaders',new Set(games.map(r=>r.you)).size,5]]);
     $('#pageBody').innerHTML='<div class="pageTitle"><h1>Voyage</h1>'+crew.packLink()+'<a href="#play" class="setSail">Set sail</a></div>'+
-      board(games)+'<p class="subtle bountyNote">Local resets at midnight, Monday and the first of each month. Lessons and concessions don’t count toward these rewards.</p>'+
+      board(games)+'<p class="subtle bountyNote">Local resets at midnight, Monday and the first of each month. Lessons and concessions don’t count toward these rewards'+
+        (shown().some(r=>r.brought)?', nor games brought from another device':'')+'.</p>'+
       '<div class="rankPair">'+progress('deck')+progress('draft')+'</div>'+
-      rivals(games)+'<h2>Captain’s log</h2><p class="subtle">Complete each bounty to claim '+(harbor.profile?prize('once'):'a pack')+'.</p><div class="milestones">'+achievements.map(([title,desc,n,max])=>
+      rivals(shown())+'<h2>Captain’s log</h2><p class="subtle">Complete each bounty to claim '+(harbor.profile?prize('once'):'a pack')+'.</p><div class="milestones">'+achievements.map(([title,desc,n,max])=>
         '<article>'+icon(n>=max?'check':'sail')+'<div><strong>'+title+'</strong><p>'+desc+'</p></div><b>'+Math.min(max,n)+' / '+max+'</b>'+(n>=max?(crew.claimed(title)?'<small>Claimed</small>':'<button class="gold" data-claim="'+title+'">Claim '+(harbor.profile?prize(title):'pack')+'</button>'):'')+'</article>').join('')+
       '</div><p class="subtle">Local ranks track ranked and draft games. Six wins advance a tier. A loss costs one step, down to your current tier’s floor.</p>';
   }

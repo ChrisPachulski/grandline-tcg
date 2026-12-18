@@ -11,7 +11,7 @@ import subprocess
 import sys
 import time
 from http.server import ThreadingHTTPServer
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
 if __package__:
@@ -22,17 +22,46 @@ if TYPE_CHECKING:
     import gui
 
 
+class Stopped(Exception):
+    """Raised by the serving loop itself, never by a signal handler, to leave serve_forever."""
+
+
+def stop_on_signal(server: 'PrivateServer') -> None:
+    """From now on SIGINT and SIGTERM only mark the server stopping; its loop's next pass ends serve_forever."""
+    # A handler that raises lands wherever the main thread is: inside a lock, a weakref callback or Thread.start,
+    # where Python drops it or turns it into another error, and the host serves on. A flag cannot be lost.
+    def asked(signum: int, frame: Any) -> None:
+        """Record the stop. Nothing else happens inside a signal handler."""
+        server.stopping=True
+    signal.signal(signal.SIGINT,asked)
+    signal.signal(signal.SIGTERM,asked)
+
+
+def serve_until_stopped(server: 'PrivateServer', store: Any) -> None:
+    """Serve until a stop is asked for, then close the store, whichever way the loop ended."""
+    try:
+        server.serve_forever(poll_interval=.2)
+    except (Stopped,KeyboardInterrupt):
+        pass
+    finally:
+        store.close()
+
+
 class PrivateServer(ThreadingHTTPServer):
     request_queue_size=64
     next_backup=0
     next_sweep=0
+    stopping=False
     # Set by serve() once the server is listening (gui is imported only after host_store.prepare).
     table: 'gui.Table'
     authority: str
     origin: str
     backup_interval: float
 
-    def service_actions(self):
+    def service_actions(self: 'PrivateServer') -> None:
+        """Called by serve_forever on every pass, in the main thread: stop when asked, sweep expired rooms, back up."""
+        if self.stopping:
+            raise Stopped
         store=self.table.host
         now=time.monotonic()
         if store.failed:
@@ -50,41 +79,58 @@ class PrivateServer(ThreadingHTTPServer):
                 print('Automatic backup failed. Check the local state directory.',file=sys.stderr)
 
 
-def supervise(args):
-    """Local foreground supervisor. No login item or system service is installed."""
-    if not args.port:
-        raise ValueError('A stable port is required for a supervised host')
+def host_command(args: Any) -> list[str]:
+    """The command line of the supervised host; a test puts its own child here."""
     command=[sys.executable,'-Bu',str(Path(__file__).resolve()),'run','--port',str(args.port),
              '--state',str(args.state),'--backup-hours',str(args.backup_hours)]
     if args.origin:
         command.extend(['--origin',args.origin])
     if args.roster_dir:
         command.extend(['--roster-dir',str(args.roster_dir)])
+    return command
+
+
+def supervise(args: Any) -> None:
+    """Local foreground supervisor. No login item or system service is installed."""
+    if not args.port:
+        raise ValueError('A stable port is required for a supervised host')
+    command=host_command(args)
     failures=[]
-    def stop(*unused):
-        raise KeyboardInterrupt
+    stopping: list[float] = []  # when each stop was asked, by the monotonic clock
+    child: subprocess.Popen | None = None
+    def stop(signum: int, frame: Any) -> None:
+        """Record the stop and pass it to the running host; raising here could land inside Popen and lose the child."""
+        stopping.append(time.monotonic())
+        if child is not None:
+            child.send_signal(signal.SIGTERM)
     signal.signal(signal.SIGTERM,stop)
     signal.signal(signal.SIGINT,stop)
-    while True:
+    while not stopping:
         child=subprocess.Popen(command,start_new_session=True)
-        try:
-            status=child.wait()
-            if not status:
-                return
-        except KeyboardInterrupt:
-            child.terminate()
+        if stopping:
+            child.send_signal(signal.SIGTERM)  # asked between the start and the line above
+        status=None
+        while status is None:
             try:
-                child.wait(timeout=8)
+                status=child.wait(timeout=.2)
             except subprocess.TimeoutExpired:
-                child.kill()
-                child.wait()
+                # The host stops itself within a second; one still running 8 s after the stop is killed.
+                if stopping and time.monotonic()-stopping[0]>=8:
+                    child.kill()
+                    status=child.wait()
+        if stopping:
+            return
+        if not status:
             return
         now=time.monotonic()
         failures=[t for t in failures if now-t<120]+[now]
         if len(failures)>3:
             raise RuntimeError('Host stopped repeatedly. Inspect its state before restarting.')
         print('Host exited. Restarting from the last committed checkpoint.',file=sys.stderr)
-        time.sleep(2**(len(failures)-1))
+        # Short naps, so a stop asked during the wait is seen within a fifth of a second.
+        until=time.monotonic()+2**(len(failures)-1)
+        while not stopping and time.monotonic()<until:
+            time.sleep(.2)
 
 
 def serve(args,guard):
@@ -109,13 +155,10 @@ def serve(args,guard):
                 return workers.enter_context(play.open_server(log))
             server.table=gui.Table(launch(),restart=launch)
             store=host_store.Store(args.state,server.table,guard)
-            try:
-                print(f'Grandline private host  {server.origin}/',flush=True)
-                server.serve_forever(poll_interval=.2)
-            except KeyboardInterrupt:
-                pass
-            finally:
-                store.close()
+            # Until here a signal ends the process as before; from here it is only recorded and the loop ends cleanly.
+            stop_on_signal(server)
+            print(f'Grandline private host  {server.origin}/',flush=True)
+            serve_until_stopped(server,store)
 
 
 def set_payments(db: Path, mode: str, provider: str) -> dict[str, str]:

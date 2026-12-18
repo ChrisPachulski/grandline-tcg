@@ -8,6 +8,7 @@ import json
 import random
 import re
 import secrets
+import signal
 import urllib.parse
 import subprocess
 import tempfile
@@ -357,6 +358,22 @@ class TableServer(ThreadingHTTPServer):
     table: Table
     authority: str
     origin: str
+    stopping = False
+
+    def service_actions(self: 'TableServer') -> None:
+        """Called by serve_forever on every pass, in the main thread: leave the loop once a stop was asked for."""
+        if self.stopping:
+            raise KeyboardInterrupt
+
+
+def stop_on_signal(server: TableServer) -> None:
+    """Ctrl+C and SIGTERM only mark the server stopping; the loop's next pass ends serve_forever."""
+    # Raised from the handler, KeyboardInterrupt could land inside Thread.start or a lock and be lost.
+    def asked(signum: int, frame: Any) -> None:
+        """Record the stop and nothing else."""
+        server.stopping = True
+    signal.signal(signal.SIGINT, asked)
+    signal.signal(signal.SIGTERM, asked)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -554,9 +571,10 @@ def main():
             def launch():
                 return workers.enter_context(play.open_server(log))
             server.table = Table(launch(),restart=launch,friend_file=args.friend_file)
+            stop_on_signal(server)
             print(f'Grandline  {server.origin}/  (Ctrl+C to stop)', flush=True)
             try:
-                server.serve_forever()
+                server.serve_forever(poll_interval=.2)
             except KeyboardInterrupt:
                 pass
 

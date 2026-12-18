@@ -5,10 +5,12 @@ on this machine that checks every request it gets. No account, key or connection
 # Imports and constants
 ###############
 
+import atexit
 import concurrent.futures
 import json
 import os
 import secrets
+import shutil
 import signal
 import sqlite3
 import subprocess
@@ -26,7 +28,9 @@ from pathlib import Path
 from typing import Any
 
 BROWSER=Path(__file__).resolve().parent
-STORE=json.loads((BROWSER/'web'/'store.json').read_text())
+SHIPPED=json.loads((BROWSER/'web'/'store.json').read_text())
+# The shipped catalog sells only Pearls for money; these tests keep the direct price path working from a test catalog.
+STORE=dict(SHIPPED,cash=dict(SHIPPED['cash'],starter=499,style=199))
 VERSION='2026-11-18.endive'
 TEST_KEY='sk_test_'+'4eC39HqLyjWDarjtT1zdp7dc'           # an invented key; never a real one
 LIVE_KEY='sk_live_'+'9fQ20WqLyjWDarjtT1zdp7dc'
@@ -47,12 +51,33 @@ def keychain(home: Path, key: str) -> Path:
     return folder
 
 
-def start(home: Path, poll: float = .3, api: str = '', key: str = TEST_KEY) -> tuple[subprocess.Popen, str]:
+BUILDS: dict[str, Path] = {}
+
+
+def build(store: dict[str, Any]) -> Path:
+    """Today's code in a temporary folder with this catalog as its store.json, made once per catalog and test run."""
+    # Only the copy changes: the repository's own store.json is never written.
+    name=json.dumps(store,sort_keys=True)
+    if name not in BUILDS:
+        folder=Path(tempfile.mkdtemp(prefix='grandline-catalog-'))
+        atexit.register(shutil.rmtree,folder,True)
+        root=BROWSER.parent
+        shutil.copytree(root/'engine',folder/'engine',ignore=shutil.ignore_patterns('__pycache__','.hypothesis'))
+        shutil.copytree(BROWSER,folder/'browser',ignore=shutil.ignore_patterns('__pycache__'))
+        (folder/'browser'/'web'/'store.json').write_text(json.dumps(store,indent=1))
+        BUILDS[name]=folder
+    return BUILDS[name]
+
+
+def start(home: Path, poll: float = .3, api: str = '', key: str = TEST_KEY,
+          store: dict[str, Any] | None = None) -> tuple[subprocess.Popen, str]:
     """A private host on a free port with its reconciler every poll seconds, its output kept in home/host.log."""
+    # Unless told otherwise, the host runs the test catalog, whose starter decks and styles have direct prices.
     env=dict(os.environ,HOME=str(home),GRANDLINE_PAYMENTS_POLL=str(poll),GRANDLINE_STRIPE_API=api,
              PATH=f"{keychain(home,key)}:{os.environ.get('PATH','')}")
     log=(home/'host.log').open('a')
-    proc=subprocess.Popen([sys.executable,'-Bu',str(BROWSER/'host.py'),'run','--state',str(home/'state'),'--port','0'],
+    code=BROWSER if store==SHIPPED else build(store or STORE)/'browser'
+    proc=subprocess.Popen([sys.executable,'-Bu',str(code/'host.py'),'run','--state',str(home/'state'),'--port','0'],
                           env=env,stdout=subprocess.PIPE,stderr=log,text=True)
     log.close()
     line=proc.stdout.readline() if proc.stdout else ''
@@ -67,9 +92,16 @@ def stop(proc: subprocess.Popen, kill: bool = False) -> None:
         proc.send_signal(signal.SIGKILL)
     else:
         proc.terminate()
-    proc.wait(timeout=15)
-    if proc.stdout:
-        proc.stdout.close()
+    try:
+        proc.wait(timeout=15)
+    except subprocess.TimeoutExpired:
+        # Never leave a host behind: kill it, then fail, since one SIGTERM must always stop it.
+        proc.kill()
+        proc.wait()
+        raise AssertionError(f'host {proc.pid} ignored its stop: still running 15 s after SIGTERM, killed') from None
+    finally:
+        if proc.stdout:
+            proc.stdout.close()
 
 
 def setting(home: Path, mode: str, provider: str = 'practice') -> dict[str, str]:
@@ -802,7 +834,7 @@ def test_pages_opened_from_the_mac_window_point_back_to_the_app() -> None:
 ###############
 
 def test_only_starters_styles_and_configured_bundles_are_sold_for_money() -> None:
-    """Packs never; a Berries bundle only once the catalog lists one, and none is listed."""
+    """The shipped catalog sells only Pearl bundles for money; a direct price for a starter deck or a style comes back from the catalog alone."""
     sys.path.insert(0,str(BROWSER))
     import payments
     starters={'ST-03':'The Seven Warlords of the Sea'}
@@ -814,9 +846,16 @@ def test_only_starters_styles_and_configured_bundles_are_sold_for_money() -> Non
         except ValueError:
             continue
         raise AssertionError(f'{item} was sold for money')
-    assert STORE['cash']['bundles']==[]
-    chest=dict(STORE,cash=dict(STORE['cash'],bundles=[dict(id='chest',berries=500,amount=299)]))
-    assert payments.product(chest,starters,'bundle:chest')==dict(item='bundle:chest',name='500 Berries',amount=299,currency='usd',berries=500)
+    for item in ('starter:ST-03','mat:5','sleeve:3'):
+        try:
+            payments.product(SHIPPED,starters,item)
+        except ValueError:
+            continue
+        raise AssertionError(f'{item} has a direct price in the shipped catalog')
+    bundles=[payments.product(SHIPPED,starters,'bundle:'+b['id']) for b in SHIPPED['cash']['bundles']]
+    assert [(b['pearls'],b['amount'],b['name']) for b in bundles]==[(500,499,'500 Pearls'),(1000,999,'1,000 Pearls'),
+                                                                  (2000,1999,'2,000 Pearls'),(5000,4999,'5,000 Pearls')]
+    assert all('berries' not in b for b in bundles), 'money never buys Berries'
 
 
 CASES=(test_practice_order_double_click_paid_with_the_browser_closed_then_refunded,
