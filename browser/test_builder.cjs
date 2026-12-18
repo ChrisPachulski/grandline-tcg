@@ -276,7 +276,7 @@ async function local(browser,errors){
     assert.equal(await page.locator('.savedDecks').count(),0);
     assert.equal(await page.evaluate('nativeDialogs'),0);
     await context.close();
-  }finally{server.kill('SIGINT');rmSync(home,{recursive:true,force:true});}
+  }finally{await new Promise(done=>{if(server.exitCode!==null||server.signalCode!==null)return done();server.once('exit',done);server.kill('SIGINT');setTimeout(done,5000);});rmSync(home,{recursive:true,force:true});}
 }
 
 async function hosted(browser,errors){
@@ -384,7 +384,7 @@ async function hosted(browser,errors){
     for(const p of [page,rival])assert.equal(await p.evaluate('nativeDialogs'),0);
     await rivalContext.close();
     await context.close();
-  }finally{server.kill('SIGINT');rmSync(home,{recursive:true,force:true});}
+  }finally{await new Promise(done=>{if(server.exitCode!==null||server.signalCode!==null)return done();server.once('exit',done);server.kill('SIGINT');setTimeout(done,5000);});rmSync(home,{recursive:true,force:true});}
 }
 
 async function run(){
