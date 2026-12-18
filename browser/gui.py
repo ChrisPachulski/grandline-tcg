@@ -19,9 +19,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if __package__:
-    from . import play, rooms, formats, operations, illustrations
+    from . import ai_worker, play, rooms, formats, operations, illustrations
 else:
-    import play, rooms, formats, operations, illustrations
+    import ai_worker, play, rooms, formats, operations, illustrations
 if TYPE_CHECKING:
     import host_store
 
@@ -47,6 +47,8 @@ class Table:
         self.process = process
         self.ids = itertools.count()
         self.lock = threading.Lock()
+        # A server sets this so a computer move is chosen outside the lock. Without it step thinks under the lock.
+        self.ai: list[ai_worker.Worker] | None = None
         self.rooms = rooms.Rooms(self,friend_file)
         self.game = None
         self.token = None
@@ -137,6 +139,30 @@ class Table:
         if key and 'game' in result:
             result['game']=key
         return result
+
+    def ai_snapshot(self: 'Table', data: dict[str, Any]) -> 'ai_worker.Snapshot | None':
+        """Under the lock: the solo game this advance would move, when a worker can choose for it."""
+        key = self.game
+        if (self.ai is None or not isinstance(key, str) or key not in self.games or data.get('op') != 'advance'
+                or data.get('token') != self.token):
+            return None
+        game = self.games[key]
+        ask = self.call('decision', game=key, seat=1)
+        if ask['kind'] != 'waiting' or ask['decision'] != data.get('decision'):
+            return None
+        return ai_worker.Snapshot(key=key, setup=dict(game['setup']), moves=list(game['moves']),
+                                  decision=ask['decision'], level=self.settings['level'])
+
+    def think(self: 'Table', data: dict[str, Any], host: 'host_store.Store | None' = None) -> dict[str, Any] | None:
+        """An advance's computer move, chosen by a worker while the lock is free; None leaves the choice to step."""
+        if self.ai is None or data.get('op') != 'advance':
+            return None
+        try:
+            with self.lock:
+                snap = host.ai_snapshot(data) if host else self.ai_snapshot(data)
+        except (RuntimeError, ValueError, KeyError, OSError):
+            return None  # the request itself reports the problem when it runs
+        return ai_worker.think(self.ai, snap) if snap else None
 
     def deck_spec(self: 'Table', deck: Any) -> str | dict[str, Any]:
         """Bound client input before the engine expands copy counts."""
@@ -299,6 +325,8 @@ class Table:
         if op == 'advance':
             if self.call('decision', game=self.game, seat=1)['kind'] != 'waiting':
                 raise ValueError('It is your turn. Refresh to resume.')
+            if recorded is None:
+                recorded = data.get('_ai')  # chosen by a worker outside the lock; checked like a saved move
             if recorded is None:
                 made=self.call('ai',game=self.game,repeat=False,level=self.settings['level'],capture=True)['trace']
             elif (not isinstance(recorded,dict) or set(recorded)!={'seat','decision','answer'}
@@ -520,6 +548,8 @@ class Handler(BaseHTTPRequestHandler):
             personal=host and self.path=='/table' and data.get('profileDevice')
             if self.guest and self.path=='/table' and data.get('op')!='check' and not personal:
                 return self.send(b'{"error":"Solo play is available in the host app."}',status=403)
+            if self.path=='/table' and (move:=self.server.table.think(data, host if personal else None)):
+                data['_ai']=move
             if personal or self.path in ('/room','/profile'):
                 with self.server.table.lock:
                     if host:
@@ -571,6 +601,7 @@ def main():
             def launch():
                 return workers.enter_context(play.open_server(log))
             server.table = Table(launch(),restart=launch,friend_file=args.friend_file)
+            server.table.ai = ai_worker.pool(launch)
             stop_on_signal(server)
             print(f'Grandline  {server.origin}/  (Ctrl+C to stop)', flush=True)
             try:

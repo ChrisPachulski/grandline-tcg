@@ -14,8 +14,10 @@ import threading
 import shutil
 import zlib
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
+if TYPE_CHECKING:
+    import ai_worker
 if __package__:
     from . import roster_store
 else:
@@ -622,6 +624,13 @@ class Store:
             solo.ai_turns={}
             self.solos[owner]=solo
         return self.solos[owner]
+
+    def ai_snapshot(self: 'Store', data: dict[str, Any]) -> 'ai_worker.Snapshot | None':
+        """Under the lock: a linked captain's solo advance, for a worker to choose while the lock is free."""
+        if self.failed:
+            return None
+        solo=self.solos.get(self.profiles.owner(data.get('profileDevice')))
+        return solo.ai_snapshot(data) if solo else None
 
     def solo_summary(self,owner):
         game=self.solos.get(owner)
