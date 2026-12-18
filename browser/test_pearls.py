@@ -705,6 +705,25 @@ def test_captains_of_earlier_builds_keep_their_bounties() -> None:
                 stop_host(proc)
 
 
+
+def test_a_new_captain_brings_at_most_ten_free_packs() -> None:
+    """A library or a bare enable declaring 100,000 free packs starts with 10; one declaring 5 keeps 5."""
+    with tempfile.TemporaryDirectory() as folder:
+        home=Path(folder)
+        proc,url=start(home,store=SHIPPED)
+        try:
+            for packs,kept in ((100000,10),(5,5)):
+                lib=secrets.token_hex(32)
+                profile(url,lib,'enable',library=dict(captain=dict(name='Copy',face='ST01-001',owned={},sky=0,mat=0,sleeve=0,packs=packs),
+                                                     decks=[],matches=[]))
+                bare=secrets.token_hex(32)
+                profile(url,bare,'enable',captain=dict(name='Reef',face='ST01-001',packs=packs,xp=0))
+                for device in (lib,bare):
+                    assert profile(url,device,'read')['profile']['captain']['packs']==kept, (packs,device==lib)
+        finally:
+            stop(proc)
+
+
 CASES=(test_a_shipped_database_keeps_every_balance_as_berries,test_a_decks1_database_starts_both_currencies_and_posters_at_zero,
        test_balances_are_never_added_or_converted,test_every_purchase_names_a_currency_and_refusals_change_nothing,
        test_the_packs_switch_takes_only_packs_off_sale_for_pearls,test_the_catalog_prices_are_whole_packs_at_a_flat_rate,
@@ -713,7 +732,8 @@ CASES=(test_a_shipped_database_keeps_every_balance_as_berries,test_a_decks1_data
        test_poster_odds_and_counter_with_a_fixed_seed,test_the_counter_across_single_five_and_ten_packs,test_redeeming_a_poster,
        test_a_brought_in_collection_drops_sets_still_collected_and_claims_nothing,test_a_set_finished_here_pays_only_for_the_cards_gained_here,
        test_captains_of_earlier_builds_claim_the_whole_reward,test_brought_in_history_is_kept_but_earns_no_bounty,
-       test_history_dated_after_it_arrives_is_refused,test_captains_of_earlier_builds_keep_their_bounties)
+       test_history_dated_after_it_arrives_is_refused,test_captains_of_earlier_builds_keep_their_bounties,
+       test_a_new_captain_brings_at_most_ten_free_packs)
 
 
 def load_tests(loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: str | None) -> unittest.TestSuite:

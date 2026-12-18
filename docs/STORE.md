@@ -152,7 +152,7 @@ of the host for restoring it, not a second host: never run two hosts from copies
 ## Captains brought in
 
 A new captain can arrive with a collection: a browser library brought to the host, or the opening collection a page
-sends when it links. The host checks what it can and keeps two rules.
+sends when it links. The host checks what it can and keeps these rules.
 
 1. **No card of a set still in its collecting year.** Those cards are dropped as the captain is made; the library is not
    refused, every other card comes across, and a saved deck that used them stays a draft until they are collected here.
@@ -168,6 +168,8 @@ sends when it links. The host checks what it can and keeps two rules.
    count toward a bounty: not the one-time ones, nor the daily, weekly or monthly ones. A brought-in result or receipt
    dated more than a day after it arrives makes the history unreadable, and no captain is made. Games recorded before
    this rule carry no mark and count as before.
+4. **At most 10 free packs come along.** A library or an opening collection declaring more starts with 10; the rest are
+   dropped, not refused. Captains that already exist keep what they have.
 
 ## Wanted posters
 

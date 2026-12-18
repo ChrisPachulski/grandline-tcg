@@ -23,6 +23,7 @@ PACKS=(('Sunrise','Red','Yellow'),('Deep sea','Blue','Purple'),('Wild tide','Gre
 DAY=re.compile('[0-9]{4}-[0-9]{2}-[0-9]{2}')
 STORE=formats.STORE
 CURRENCIES=('berries','pearls')  # Berries are earned by playing, Pearls bought with money; the ledger never mixes them
+BROUGHT_PACKS=10                 # free packs a new captain may bring; more are dropped, not refused
 
 
 def device_hash(value):
@@ -524,7 +525,7 @@ class Profiles:
         xp,packs=c.get('xp',0),c.get('packs',1)
         if any(type(x) is not int or not 0<=x<=100000000 for x in (xp,packs)):
             raise ValueError('Invalid opening balance.')
-        return dict(revision=1,appearance=1,captain=dict(appearance,owned=owned,xp=xp,packs=packs,
+        return dict(revision=1,appearance=1,captain=dict(appearance,owned=owned,xp=xp,packs=min(packs,BROUGHT_PACKS),
                      started=True,awards={},claimed={},**({'arrived':arrived} if arrived else {})),decks=decks,rank=0,results=[])
 
     def arrival(self: 'Profiles', owned: dict[str, int]) -> tuple[dict[str, int], list[str]]:
@@ -587,7 +588,7 @@ class Profiles:
         xp,packs=c.get('xp',0),c.get('packs',1)
         if not whole(xp,0,100000000) or not whole(packs,0,100000):
             raise ValueError('unreadable balance')
-        captain=dict(appearance,owned=owned,xp=xp,packs=packs,started=True,awards=awards,claimed=claimed)
+        captain=dict(appearance,owned=owned,xp=xp,packs=min(packs,BROUGHT_PACKS),started=True,awards=awards,claimed=claimed)
         if last:
             captain['last']=dict(name=last['name'],picks=last['picks'])
         return captain
