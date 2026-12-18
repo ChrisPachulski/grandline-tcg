@@ -19,6 +19,7 @@ import statistics
 import sys
 import time
 from pathlib import Path
+from types import ModuleType
 
 os.environ["GRANDLINE_SKIP_CHECKS"] = "1"
 ENGINE_DIR = Path(__file__).resolve().parent
@@ -44,15 +45,17 @@ Z95 = 1.96
 ###############
 
 
-def load_ai(path: Path, name: str) -> object:
+def load_ai(path: Path, name: str) -> ModuleType:
     """An ai.py as its own module (it imports the same engine2 core and game)."""
     spec = importlib.util.spec_from_file_location(name, path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"cannot load an AI from {path}")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
 
 
-def limits_of(module: object, level: str) -> dict:
+def limits_of(module: ModuleType, level: str) -> dict:
     """fast and full: count-bound (NO_RUSH clocks), so a busy machine cannot change an answer; real: the shipped clocks
     (run it on a quiet machine with spare cores)."""
     if level == "real":
@@ -71,7 +74,7 @@ def expand(deck: dict) -> list[str]:
     return [n for n, k in deck["cards"] for _ in range(k)]
 
 
-def play(seed: int, decks: list[dict], first: int, players: dict[int, tuple[object, dict]]) -> dict:
+def play(seed: int, decks: list[dict], first: int, players: dict[int, tuple[ModuleType, dict]]) -> dict:
     """One game; players maps seat to (AI module, limits). Returns winner seat (0: draw), turns and think seconds."""
     state = game.new_game(expand(decks[0]), expand(decks[1]), decks[0]["leader"], decks[1]["leader"], seed, first)
     think, slowest = {1: 0.0, 2: 0.0}, {1: 0.0, 2: 0.0}
@@ -141,7 +144,7 @@ with multiprocessing.get_context("fork").Pool(PROCS) as POOL:
 GAMES = [g for r in RESULTS for g in r["games"]]
 SCORED = [g for g in GAMES if "points" in g]
 ERRORS = [(r["seed"], g["error"]) for r in RESULTS for g in r["games"] if "error" in g]
-PAIR_POINTS = [sum(g["points"] for g in r["games"]) for r in RESULTS if all("points" in g for g in r["games"])]
+PAIR_POINTS: list[float] = [sum(g["points"] for g in r["games"]) for r in RESULTS if all("points" in g for g in r["games"])]
 MEAN, LOW, HIGH = interval([p / 2 for p in PAIR_POINTS])
 print(f"arena_ai: {CAND_LEVEL} vs {BASE_LEVEL}, {len(DECKS)} decks, {len(SCORED)} games in {len(PAIR_POINTS)} full pairs, "
       f"weights {WEIGHTS or 'as shipped'}, candidate {CANDIDATE.name}, baseline {BASELINE.name}")
