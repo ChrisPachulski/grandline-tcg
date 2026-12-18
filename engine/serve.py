@@ -31,7 +31,8 @@ with contextlib.redirect_stdout(sys.stderr):  # engine2 prints its self-checks o
 
 PROTOCOL_VERSION = 1
 SEAT_KINDS = ("human", "ai")
-AI_LEVELS = {"full": ai.LIMITS, "fast": {**ai.FAST, **ai.NO_RUSH}}  # fast: bounded by counts only, so repeatable
+AI_LEVELS = {"full": ai.LIMITS, "fast": {**ai.FAST, **ai.NO_RUSH},   # fast: bounded by counts only, so repeatable
+             "lesson": {**ai.FAST, **ai.NO_RUSH, "macros": 0}}       # the opponent the Guided First Game was recorded against
 ID_BASE = 101                                                       # the first public card id
 ZONE_OUT = {"deck": "deck", "hand": "hand", "trash": "trash", "leader": "leader_area",
             "characters": "character_area", "stage": "stage_area", "don_deck": "don_deck", "cost_area": "cost_area",
