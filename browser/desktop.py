@@ -129,8 +129,18 @@ class DesktopServer(ThreadingHTTPServer):
     guest: 'DesktopServer | None' = None
     away: 'DesktopServer | None' = None    # the listener on this Mac's Tailscale address, for friends away from home
     catalog: Callable[[], bytes]
+    guest_catalog: bytes
     permanent: str
     authorities: set[str]
+
+    def share_table(self, table: gui.Table) -> None:
+        """The two listeners share games, but each advertises its own reachable origin."""
+        self.table=table
+        self.guest_catalog=table.guest_catalog
+        if table.host:
+            self.guest_catalog=json.dumps(dict(json.loads(table.guest_catalog),
+                autoLink=True, permanent='http://'+self.permanent)).encode()
+        threading.Thread(target=self.serve_forever, daemon=True).start()
 
     def service_actions(self: 'DesktopServer') -> None:
         """Every ten seconds, drop rooms whose players left, as the private host does."""
@@ -311,12 +321,7 @@ class DesktopHandler(gui.Handler):
                     # Phones may use the Bonjour name or the number address, and nothing else.
                     guest.permanent=f'{name}:{guest.server_port}' if name else guest.authority
                     guest.authorities={guest.authority.lower(),guest.permanent}
-                    guest.table=server.table
-                    if server.table.host:
-                        catalog=json.loads(server.table.guest_catalog)
-                        server.table.guest_catalog=json.dumps(dict(catalog,autoLink=True,
-                            permanent='http://'+guest.permanent)).encode()
-                    threading.Thread(target=guest.serve_forever, daemon=True).start()
+                    guest.share_table(server.table)
                     server.guest=guest
             except (OSError, ValueError) as error:
                 problem=error
@@ -328,8 +333,7 @@ class DesktopHandler(gui.Handler):
                     # whose Tailscale names are off. The tailnet name for this Mac is accepted too, and nothing else.
                     away.permanent=away.authority
                     away.authorities={away.authority.lower()}|({f'{tail[1]}:{away.server_port}'} if tail[1] else set())
-                    away.table=server.table
-                    threading.Thread(target=away.serve_forever, daemon=True).start()
+                    away.share_table(server.table)
                     server.away=away
                 except OSError as error:
                     problem=problem or error

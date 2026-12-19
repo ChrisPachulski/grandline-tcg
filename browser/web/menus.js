@@ -290,9 +290,9 @@ const hub = (() => {
     $('#binder').innerHTML=sets().map(code=>{
       const [have,total]=tally(code), face=archive().find(c=>c.set===code&&c.rarity==='L')||archive().find(c=>c.set===code);
       const done=have===total;
-      return '<article><button data-set="'+esc(code)+'">'+thumb(face.number)+'<b>'+esc(code)+'</b><span class="setName">'+(esc(named(code))||'&nbsp;')+'</span>'+
+      return '<article'+(done?' class="setComplete"':'')+'><button data-set="'+esc(code)+'">'+thumb(face.number)+'<b>'+esc(code)+'</b><span class="setName">'+(esc(named(code))||'&nbsp;')+'</span>'+
         (collecting?'<small>'+(until(code)||'')+'</small>':'')+
-        '<label class="setMeter">'+have.toLocaleString()+' / '+total.toLocaleString()+'<progress value="'+have+'" max="'+total+'"></progress></label>'+
+        '<label class="setMeter">'+(done?'Complete · ':'')+have.toLocaleString()+' / '+total.toLocaleString()+'<progress value="'+have+'" max="'+total+'"></progress></label>'+
         '<span class="setPrize">'+(!harbor.profile?'&nbsp;':claimed(code)?'Reward claimed':!reward(code)?nothing:done?'Reward ready: '+berries(reward(code)):'Reward: '+berries(reward(code)))+'</span></button></article>';
     }).join('');
   }
@@ -429,7 +429,16 @@ const hub = (() => {
     if(d.set!==undefined&&route==='collection'){Object.assign(filters,{set:d.set,page:0});collection();scrollTo(0,0);}
     if(d.finish){
       b.disabled=true;
-      harbor.change('claim',{claim:'set:'+d.finish}).then(()=>{if(route==='collection')collection();})
+      harbor.change('claim',{claim:'set:'+d.finish}).then(({paid})=>{
+        if(route!=='collection'||filters.set!==d.finish)return;
+        collection();
+        const status=$('#setStatus');
+        if(status){
+          status.classList.add('rewardPaid');
+          status.textContent=d.finish+' complete · +'+berries(paid);
+          audioDeck.cue('pack');
+        }
+      })
         .catch(error=>{const s=$('#setStatus');if(s)s.textContent=error.message;b.disabled=false;});
     }
     if(d.inspect) inspectCard(d.inspect);

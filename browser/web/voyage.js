@@ -72,10 +72,13 @@ const voyage=(()=>{
     return (rules?rules.bounty[['day','week','month'].includes(kind)?kind:'once']:0).toLocaleString()+' Berries';
   };
   const catalogRules=()=>shop.rules();
-  function board(games){
+  function claimedLabel(id,receipt){
+    return receipt?.id===id?'<small role="status" class="rewardPaid">Claimed · +'+esc(receipt.reward)+'</small>':'<small>Claimed</small>';
+  }
+  function board(games,receipt){
     return '<section class="bountyBoard">'+goals(games).map(([id,title,text,n,max,swap])=>{
       const complete=n>=max, claimed=crew.claimed(id);
-      const action=claimed?'<small>Claimed</small>':complete?'<button class="gold" data-claim="'+id+'">Claim '+(harbor.profile?prize(id):'pack')+'</button>':
+      const action=claimed?claimedLabel(id,receipt):complete?'<button class="gold" data-claim="'+id+'">Claim '+(harbor.profile?prize(id):'pack')+'</button>':
         swap?'<button data-swap-bounty="'+id+'">Swap</button>':'';
       return '<article class="'+(complete?'complete':'')+'"><div><small>'+title+'</small><b>'+Math.min(n,max)+' / '+max+'</b></div>'+
         '<strong>'+text+'</strong><progress value="'+Math.min(n,max)+'" max="'+max+'"></progress><div><span>'+icon(harbor.profile?'chest':'stack')+' '+prize(id)+'</span>'+action+'</div></article>';
@@ -88,17 +91,17 @@ const voyage=(()=>{
       '<img src="/thumb/'+encodeURIComponent(r.face)+'" alt=""><div><strong>'+esc(r.opponent)+'</strong><small>'+
       esc(selection.modes[r.mode]?.[0]||'Friendly Battle')+' · '+(r.draw?'Draw':r.won?'Victory':'Defeat')+'</small></div></article>').join('')+'</div>';
   }
-  function page(){
+  function page(paid=null){
     const games=played();
     const achievements=/** @type {[string,string,number,number][]} */([['First voyage','Finish a match',games.length,1],['Helmsman','Win three duels',games.filter(r=>r.won).length,3],
       ['New waters','Play three formats',new Set(games.map(r=>r.mode)).size,3],
       ['Draft crew','Finish a draft match',games.filter(r=>r.kind==='draft').length,1],['Captain','Play five Leaders',new Set(games.map(r=>r.you)).size,5]]);
     $('#pageBody').innerHTML='<div class="pageTitle"><h1>Voyage</h1>'+crew.packLink()+'<a href="#play" class="setSail">Set sail</a></div>'+
-      board(games)+'<p class="subtle bountyNote">Local resets at midnight, Monday and the first of each month. Lessons and concessions don’t count toward these rewards'+
+      board(games,paid)+'<p class="subtle bountyNote">Local resets at midnight, Monday and the first of each month. Lessons and concessions don’t count toward these rewards'+
         (shown().some(r=>r.brought)?', nor games brought from another device':'')+'.</p>'+
       '<div class="rankPair">'+progress('deck')+progress('draft')+'</div>'+
       rivals(shown())+'<h2>Captain’s log</h2><p class="subtle">Complete each bounty to claim '+(harbor.profile?prize('once'):'a pack')+'.</p><div class="milestones">'+achievements.map(([title,desc,n,max])=>
-        '<article>'+icon(n>=max?'check':'sail')+'<div><strong>'+title+'</strong><p>'+desc+'</p></div><b>'+Math.min(max,n)+' / '+max+'</b>'+(n>=max?(crew.claimed(title)?'<small>Claimed</small>':'<button class="gold" data-claim="'+title+'">Claim '+(harbor.profile?prize(title):'pack')+'</button>'):'')+'</article>').join('')+
+        '<article>'+icon(n>=max?'check':'sail')+'<div><strong>'+title+'</strong><p>'+desc+'</p></div><b>'+Math.min(max,n)+' / '+max+'</b>'+(n>=max?(crew.claimed(title)?claimedLabel(title,paid):'<button class="gold" data-claim="'+title+'">Claim '+(harbor.profile?prize(title):'pack')+'</button>'):'')+'</article>').join('')+
       '</div><p class="subtle">Local ranks track ranked and draft games. Six wins advance a tier. A loss costs one step, down to your current tier’s floor.</p>';
   }
   document.addEventListener('click',async e=>{
@@ -123,16 +126,25 @@ const voyage=(()=>{
     if(/^(day|week|month)-/.test(claim.dataset.claim)&&!goals(played()).some(([id,,,n,max])=>id===claim.dataset.claim&&n>=max)){
       page();return;
     }
-    if(harbor.profile){try{await harbor.change('claim',{claim:claim.dataset.claim});}catch{return;}}
-    else crew.claim(claim.dataset.claim);
-    page();
+    const id=claim.dataset.claim;
+    if(claim.hasAttribute('disabled')||crew.claimed(id))return;
+    claim.setAttribute('disabled','');
+    let reward='1 pack';
+    if(harbor.profile){
+      try{reward=(await harbor.change('claim',{claim:id})).paid.toLocaleString()+' Berries';}
+      catch{claim.removeAttribute('disabled');return;}
+    }else crew.claim(id);
+    if(location.hash!=='#voyage')return;
+    page({id,reward});
     audioDeck.cue('pack');
   });
   function receipt(){
     const r=match.receipt;
     if(!r)return '';
-    if(r.mode==='draft')return '<a class="earned" href="#events">Return to draft →</a>'+progress('draft');
-    if(r.kind)return '<a class="earned" href="#voyage">'+tier(r.after)+' · '+(r.after===96?'Max rank':(r.after%6)+' / 6')+' →</a>';
+    const promoted=r.kind&&r.after>r.before&&tier(r.after)!==tier(r.before);
+    const earned=promoted?'earned promotion':'earned';
+    if(r.mode==='draft')return '<a class="'+earned+'" href="#events">'+(promoted?'Rank up · ':'')+'Return to draft →</a>'+progress('draft');
+    if(r.kind)return '<a class="'+earned+'" href="#voyage">'+(promoted?'Rank up · ':'')+tier(r.after)+' · '+(r.after===96?'Max rank':(r.after%6)+' / 6')+' →</a>';
     return r.mode==='guided'?'<a class="earned" href="#play">Choose your next match →</a>':'<a class="earned" href="#voyage">View voyage →</a>';
   }
   return {rank,record,recent,page,receipt,badge};

@@ -341,3 +341,13 @@
  .bountyNote{font-size:12px}.duePack{font-size:11px}
 }
 @media(max-width:620px){.bountyBoard,.rivals{grid-template-columns:1fr}}
+
+/* Keep the deck selector discoverable even with both phone toolbars visible. */
+@media (orientation:landscape) and (min-width:600px) and (max-height:500px){
+ .sailPage .changeSide{display:inline-block;background:var(--control);border:1px solid var(--control-edge);border-radius:var(--radius);padding:4px 12px;color:var(--gold);font-weight:600}
+ .sailPage .stackFace{width:min(62%,clamp(62px,calc(40dvh - 42px),140px))}
+ .sailPage #courses button{min-height:32px}
+}
+@media (orientation:landscape) and (min-height:370px) and (max-height:500px){
+ .finish:has(.victory):not(:has(.ladder)) .laurel{display:grid;place-items:center}
+}

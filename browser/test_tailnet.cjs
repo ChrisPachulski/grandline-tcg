@@ -40,6 +40,30 @@ async function share(page){
   return page.evaluate(async()=>(await fetch('/desktop/share',{method:'POST',headers:{'Content-Type':'application/json'}})).json());
 }
 
+async function guestCatalog(page,link,expected){
+  const response=await page.request.get(new URL('/catalog',link).href);
+  assert.equal(response.status(),200);
+  const catalog=await response.json();
+  assert.equal(catalog.permanent,new URL(expected).origin,'permanent address stays on the serving network');
+  assert.equal(catalog.autoLink,true);
+  assert.equal(catalog.guest,true);
+  assert.equal(catalog.windowKey,undefined);
+}
+
+async function linkedGuest(page,url){
+  await page.goto(new URL('/#profile',url).href);
+  await page.waitForSelector('#hostSync:text("Synced")');
+  await page.fill('#nickname','Offshore');
+  await page.click('#rename button');
+  await page.waitForFunction(()=>harbor.profile?.captain.name==='Offshore');
+  await page.reload();
+  await page.waitForSelector('#hostSync:text("Synced")');
+  assert.equal(await page.inputValue('#nickname'),'Offshore');
+  await page.click('#hostSync');
+  await page.waitForSelector('#linkCode');
+  assert.equal(await page.locator('#permanentHost').count(),0,'no Wi-Fi redirect on the away origin');
+}
+
 async function run(){
   const browser=await chromium.launch();
   const errors=[];
@@ -60,8 +84,10 @@ async function run(){
       assert.deepEqual(await share(window),first,'a second share reuses both listeners');
       const port=+new URL(first.away).port;
       assert.notEqual(port,+new URL(first.url).port);
+      await guestCatalog(window,first.away,first.away);
+      await guestCatalog(window,first.fallback,first.url);
       const friend=await page();
-      await friend.goto('http://127.0.0.1:'+port+'/');await friend.waitForSelector('.destinations');
+      await linkedGuest(friend,first.away);
       assert.equal(await asking(port,NAME+':'+port),200,'the tailnet name is accepted');
       assert.equal(await asking(port,'127.0.0.1:'+port),200,'the number address is accepted');
       assert.equal(await asking(port,'evil.example:'+port),403,'any other name is refused');
@@ -90,6 +116,8 @@ async function run(){
       await window.goto(mac.url);await window.waitForSelector('.destinations');
       const result=await share(window);
       assert.equal(result.url,result.away);
+      await guestCatalog(window,result.away,result.away);
+      await linkedGuest(await page(),result.away);
       assert.equal(result.fallback,null);
       console.log('No usable Wi-Fi: the away link is offered alone.');
     }

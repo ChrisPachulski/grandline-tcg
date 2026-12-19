@@ -294,7 +294,7 @@ function actions() {
   const {ask,view} = match;
   if (view.result) {
     const r = view.result;
-    return '<h2>'+(r.draw?'Draw':r.winner===view.seat?'Victory':'Defeat')+'</h2><p>Turn '+view.turn+' · '+
+    return '<h2'+(!r.draw&&r.winner===view.seat?' class="victory"':'')+'>'+(r.draw?'Draw':r.winner===view.seat?'Victory':'Defeat')+'</h2><p>Turn '+view.turn+' · '+
       esc(r.reason.replaceAll('_',' '))+'</p>'+(match.earned?'<a class="earned" href="#store">+'+match.earned+' XP · '+(harbor.profile?(harbor.profile.captain.paid?.[match.token]||0).toLocaleString()+' Berries':'1 pack')+' →</a>':'')+voyage.receipt()+(match.players?'<a class="roomReturn" href="#lobby">'+(match.settings.mode?'Play again':'Back to friends')+'</a>':match.settings.mode==='draft'?'':'<button class="gold" id="rematch">Play again</button>');
   }
   if(ask.kind==='waiting') return '<h2>Waiting</h2><p role="status">'+latest()+'</p>';

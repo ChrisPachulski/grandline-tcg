@@ -509,7 +509,10 @@ class Handler(BaseHTTPRequestHandler):
         if self.payment_page(post=False):
             return None
         if self.path == '/catalog':
-            self.send(self.server.table.guest_catalog if self.guest else self.server.table.catalog)
+            if self.guest:
+                self.send(getattr(self.server, 'guest_catalog', self.server.table.guest_catalog))
+            else:
+                self.send(self.server.table.catalog)
         elif self.path in files:
             file, mime = files[self.path]
             self.send((WEB / file).read_bytes(), mime)

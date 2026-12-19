@@ -489,3 +489,28 @@ body[data-screen=home] #app{background:linear-gradient(180deg,#02182942,transpar
 #pageBody .crewSearch{display:grid;grid-template-columns:minmax(100px,1fr) auto auto}
 #pageBody .crewSearch>*{width:auto;min-width:0}
 @media(max-width:540px){#pageBody .crewSearch{grid-template-columns:1fr 1fr}#crewQuery{grid-column:1/-1}}
+
+/* Reward feedback stays outside the printed card and never intercepts a tap. */
+.pull[data-foil]{--foil:#81e5ed}
+.pull[data-foil=SEC]{--foil:var(--gold)}
+.pull[data-foil] .front{box-shadow:0 0 0 2px var(--foil),0 0 15px color-mix(in srgb,var(--foil) 34%,transparent)}
+#binder .setComplete .setMeter,.finish .promotion,#pageBody .rewardPaid{color:var(--mint);font-weight:700}
+#binder.setShelf .setComplete button{border-color:var(--mint)}
+.finish .victory{color:var(--gold);text-shadow:0 2px 6px #041722}
+.finish:has(.victory){background:radial-gradient(ellipse at 50% 26%,#af783a42,transparent 70%),#071e2bd9}
+@keyframes cardLight{from{transform:translateX(-110%)}to{transform:translateX(110%)}}
+@keyframes prizeRise{from{opacity:.45;transform:translateY(5px)}to{opacity:1;transform:none}}
+@keyframes wheelTurn{from{transform:rotate(-42deg) scale(.72)}70%{transform:rotate(4deg) scale(1.06)}to{transform:none}}
+@media(prefers-reduced-motion:no-preference){
+ body{--prize-time:600ms;--reveal-step:28ms}
+ body[data-motion=quick]{--prize-time:300ms;--reveal-step:14ms}
+ body:not([data-motion=off]) .unpack:not(.still) .pull.turned>span{transition-delay:calc(var(--deal,0) * var(--reveal-step))}
+ body[data-motion=quick] .pull>span{transition-duration:180ms}
+ body:not([data-motion=off]) .unpack:not(.still) .pull[data-foil] .front::after{
+   content:"";position:absolute;inset:0;pointer-events:none;
+   background:linear-gradient(112deg,transparent 30%,#fff2 43%,#fffa 50%,#fff2 57%,transparent 70%);
+   animation:cardLight var(--prize-time) ease-out calc(var(--prize-time) * .42 + var(--deal,0) * var(--reveal-step)) both
+ }
+ body:not([data-motion=off]) .finish:has(.victory) .laurel svg{animation:wheelTurn var(--prize-time) ease-out}
+ body:not([data-motion=off]) :is(.victory,.promotion,.rewardPaid){animation:prizeRise var(--prize-time) ease-out}
+}

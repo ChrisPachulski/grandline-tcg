@@ -217,6 +217,7 @@ async function buying(browser,errors){
     assert.equal(await balance(),start-100);
     assert.equal(await page.locator('.pull').count(),12);
     assert.equal(await page.locator('.pull.turned').count(),0);
+    assert.equal(await page.locator('[data-foil]').count(),0,'face-down cards never reveal their rarity');
     // Face down until turned: a card can be read up close only once it shows.
     assert.equal(await page.locator('.pull[data-inspect]').count(),0);
     await page.click('.pull >> nth=0');
@@ -227,6 +228,29 @@ async function buying(browser,errors){
     assert.equal(await page.locator('.pull.turned').count(),3);
     const picks=await page.evaluate(()=>harbor.profile.captain.last.picks);
     assert.deepEqual(await page.$$eval('.pull.turned',b=>b.map(e=>e.dataset.inspect)),picks.slice(0,3));
+    // A deterministic private preview covers the two rarest finishes without depending on a lucky purchase.
+    // Mutate only a disposable page's in-memory last pack. Reload must still restore the real purchase.
+    const preview=await context.newPage();
+    watch(preview,errors);
+    await preview.goto(url+'/#opening');
+    await preview.waitForSelector('.pullGrid');
+    const rare=['SR','SEC'].map(r=>Object.keys(catalog.cards).find(n=>catalog.cards[n].rarity===r));
+    assert(rare.every(Boolean));
+    await preview.evaluate(picks=>{
+      harbor.profile.captain.last={set:'OP-01',picks};
+      shop.opening();
+    },rare);
+    assert.equal(await preview.locator('[data-foil]').count(),0);
+    await preview.click('[data-pull="0"]');
+    assert.match(await preview.getAttribute('[data-foil=SR]','aria-label'),/Super Rare/);
+    assert.equal(await preview.locator('[data-foil=SEC]').count(),0);
+    await preview.click('#showAll');
+    assert.match(await preview.getAttribute('[data-foil=SEC]','aria-label'),/Secret Rare/);
+    await preview.emulateMedia({reducedMotion:'reduce'});
+    await preview.evaluate(()=>shop.opening());
+    assert.equal(await preview.locator('.still [data-foil]').count(),2);
+    assert.equal(await preview.locator('[data-foil=SEC] .front').evaluate(el=>getComputedStyle(el,'::after').animationName),'none');
+    await preview.close();
     // A reload keeps what was bought.
     await page.reload();
     await page.waitForSelector('.pullGrid');
@@ -237,6 +261,9 @@ async function buying(browser,errors){
     assert.equal(await page.$eval('#doneOpening',e=>getComputedStyle(e).color),'rgb(40, 25, 8)','dark ink on the gold Done');
     assert.deepEqual(await page.$$eval('.pull',b=>b.map(e=>e.dataset.inspect)),picks);
     assert.match(await page.textContent('#openTotal'),/^12 new cards$/);
+    assert.deepEqual(await page.$$eval('.pull',nodes=>nodes.map(n=>n.dataset.foil||null)),
+      picks.map(n=>['SR','SEC'].includes(catalog.cards[n].rarity)?catalog.cards[n].rarity:null));
+    assert.equal(await page.locator('.pull').last().evaluate(e=>e.style.getPropertyValue('--deal')),'11');
     assert.equal(await page.locator('.pullCell .new').count(),12);
     for(const [w,h] of [[1280,800],[844,390],[750,292],[390,844]]){
       await page.setViewportSize({width:w,height:h});
@@ -444,11 +471,12 @@ async function collected(browser,errors){
     assert.match(await page.textContent('.setShelf [data-set="OP-99"]'),/Collect until .*2027|Collect until/);
     assert.match(await page.textContent('.setShelf [data-set="OP-01"]'),/^OP-01\s*Romance Dawn\s*0 \/ 121[\s\S]*Reward: 1,210 Berries$/);
     // A finished set pays once, from its own page.
-    await page.click('.setShelf [data-set="ST-01"]');
+    await page.click('.setShelf .setComplete [data-set="ST-01"]');
     await page.waitForSelector('.setHead [data-finish="ST-01"]');
     const before=await balance(), size=Object.values(catalog.cards).filter(c=>c.set==='ST-01').length;
     await page.click('[data-finish="ST-01"]');
     await page.waitForSelector('.setHead:has-text("Reward claimed")');
+    assert.equal(await page.textContent('#setStatus'),'ST-01 complete · +'+(10*size).toLocaleString()+' Berries');
     assert.equal(await balance(),before+10*size);
     // Missing cards are dimmed, and nothing sits on a card's printed cost or power.
     await page.click('.setHead [data-set=""]');

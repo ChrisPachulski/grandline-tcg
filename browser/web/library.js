@@ -443,6 +443,19 @@ const decks = (() => {
       '<button id="saveDeck">Save</button><button id="playDeck" class="gold">Play deck</button></div></section></div>'+
       '<div id="print" hidden></div></div>');
     dialog.className='builder';
+    // Short labels keep landscape filters legible, including after rotating an open builder.
+    const narrow=matchMedia('(orientation:landscape) and (min-width:600px) and (max-height:500px)');
+    const labels=()=>{
+      for(const [id,short,long] of [['type','Type','All types'],['color','Color','All colors'],['set','Set','All sets'],['sort','No.','Number']]){
+        const option=dialog.querySelector('#'+id+' option');
+        if(option)option.textContent=narrow.matches?short:long;
+      }
+      const field=dialog.querySelector('#search');
+      if(field)field.setAttribute('placeholder',narrow.matches?'Search':'Name, number, type or effect');
+    };
+    labels();
+    narrow.addEventListener('change',labels);
+    dialog.addEventListener('close',()=>narrow.removeEventListener('change',labels),{once:true});
     function refresh(){
       $('#deckName').value=working.name;
       $('#base').value=working.id||'';

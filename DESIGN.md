@@ -227,7 +227,9 @@ Packs open on a shop window, one panel holding one set large: its wrapper, its t
 reads them up close), the code with the gold Collect until line where it applies, the set's name in Georgia, a mint
 progress bar up to 320px wide and the buying controls. The controls are Open free pack on a line of its own when the
 captain has one, then Buy 1, Buy 5 and Buy 10 together on one line at the same price each with the total on the button.
-Up to 1100px wide the three cards go under the name and controls; on a phone the controls span the whole window. The window's one main action is the page's one gold
+On phones in portrait the controls span the window. Up to 1100px wide the three cards normally sit under the controls.
+On landscape screens at least 600px wide and at most 500px high, fan the three cards beside the wrapper and keep the
+controls in a second column. Keep the tabs beside the balance, with the practice payment warning visible when applicable. The window's one main action is the page's one gold
 button: the free pack if there is one, else Buy 1 while it is affordable; nothing else in the Store is gold. A button
 the balance cannot pay is disabled, and one line under the controls says how many Berries short of one pack the captain
 is and what a finished match pays. While Pearls show, each currency has its own line of Buy 1, 5 and 10, Berries first, led by
@@ -318,6 +320,12 @@ Each turn opens with a gold Georgia banner on the centre line ("Your turn", "Opp
 up play). A Life hit flashes the losing side's board in the Life colour and shakes it (your side harder), a played
 card lands with a gold ring, and each hit, block, K.O., counter, Life loss, draw, play, DON!! and turn start has its
 own sound, cued by `motion.js` as its motion lands; with motion off, `sound.js` cues once per reply instead.
+
+On **Show all**, the remaining cards turn in order with a 28ms stagger. Super Rares catch a blue glint and Secret
+Rares a gold one only after turning. Quick halves the timing. With motion off or reduced, show the faces immediately
+and keep the static rarity edge. A victory turns the helm once. Rank promotions are labelled on the result.
+Show the awarded amount after a successful bounty or set claim. A completed set keeps its completion label in the
+binder even after the reward is claimed.
 
 ## Do and don't
 

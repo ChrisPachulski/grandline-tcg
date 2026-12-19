@@ -420,12 +420,20 @@ const shop=(()=>{
       }).join('')+'</div>'+posterNews([one])+'</div>';
     fit();
     window.addEventListener('resize',fit);
-    const turn=b=>{
+    const turn=(b,individual=false)=>{
       if(b.classList.contains('turned')) return;
       b.classList.add('turned');
       // Only a turned card can be read up close; before that its face stays hidden.
       b.dataset.inspect=shown[Number(b.dataset.pull)];
-      b.setAttribute('aria-label',(b.querySelector('.sr')?.textContent||'')+' · '+(b.nextElementSibling?.textContent||'already in your collection'));
+      // Do not signal rarity while a card is face down, even to a screen reader.
+      const rarity=catalog.cards[b.dataset.inspect]?.rarity;
+      const foil=rarity==='SR'||rarity==='SEC';
+      if(foil){
+        b.dataset.foil=rarity;
+        if(individual)audioDeck.cue('foil');
+      }
+      b.setAttribute('aria-label',[(b.querySelector('.sr')?.textContent||''),rarityName[rarity],
+        b.nextElementSibling?.textContent||'already in your collection'].filter(Boolean).join(' · '));
       const left=[...document.querySelectorAll('.pull:not(.turned)')];
       if(!left.length) done();
       return left[0];
@@ -444,10 +452,18 @@ const shop=(()=>{
       if(!b) return;
       if(b.classList.contains('turned')) return;
       e.stopPropagation();
-      const next=/** @type {HTMLElement|undefined} */(turn(b));
+      const next=/** @type {HTMLElement|undefined} */(turn(b,true));
       if(next&&document.activeElement===b) next.focus();
     };
-    $('#showAll').onclick=()=>{for(const b of document.querySelectorAll('.pull'))turn(b);/** @type {HTMLElement} */($('.openTools .gold')).focus();};
+    $('#showAll').onclick=()=>{
+      const rest=/** @type {HTMLElement[]} */([...grid.querySelectorAll('.pull:not(.turned)')]);
+      for(const [i,b] of rest.entries()){
+        if(!still)b.style.setProperty('--deal',String(i));
+        turn(b);
+      }
+      if(!still&&rest.some(b=>b.dataset.foil))audioDeck.cue('foil');
+      /** @type {HTMLElement} */($('.openTools .gold')).focus();
+    };
     if(several){
       $('#nextPack').onclick=()=>{showPack(pack,list,at+1);focusFirst();};
       $('#allPacks').onclick=()=>{summary(pack,list);$('#doneOpening').focus();};

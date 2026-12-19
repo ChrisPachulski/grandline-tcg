@@ -44,6 +44,18 @@ async function run(){
     await a.waitForSelector('.finish');
     for(const [i,p] of pages.entries()){
       assert.equal(await p.textContent('.finish h2'),i?'Defeat':'Victory');
+      assert.equal(await p.locator('.finish .victory').count(),i?0:1);
+      assert.equal(await p.locator('.promotion').count(),0);
+      if(!i){
+        const promotion=await p.evaluate(()=>{
+          const saved=match.receipt;
+          try{
+            match.receipt={mode:'standard_ranked',kind:'deck',before:5,after:6};
+            return voyage.receipt();
+          }finally{match.receipt=saved;}
+        });
+        assert.match(promotion,/Rank up · Pirate 3/);
+      }
       await p.reload();
       await p.waitForSelector('.finish');
       await p.goto(url+'#voyage');
@@ -75,6 +87,8 @@ async function run(){
     await shot(a,'voyage-desktop');
     const before=Number(await a.textContent('.packLink b'));
     await a.click('.bountyBoard [data-claim^=week-]');
+    assert.equal(await a.textContent('.bountyBoard .rewardPaid'),'Claimed · +1 pack');
+    assert.equal(await a.locator('.rewardPaid').evaluate(e=>getComputedStyle(e).animationName),'none');
     await a.reload();
     await a.waitForSelector('.bountyBoard');
     assert.equal(await a.locator('[data-claim^=week-]').count(),0);

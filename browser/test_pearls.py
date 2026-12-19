@@ -4,6 +4,7 @@
 # Imports and constants
 ###############
 
+import concurrent.futures
 import json
 import random
 import re
@@ -11,6 +12,7 @@ import secrets
 import sqlite3
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import urllib.error
@@ -274,11 +276,12 @@ def test_refunds_take_back_every_pearl_and_a_debt_blocks_only_pearls() -> None:
             assert 'already spent' in profile(url,device,'orders')['orders'][0]['note']
             assert 'sleeve:3' in captain_record(url,device)['styles'], 'goods bought with Pearls stay'
             assert 'made good' in refused(url,device,'buy',item='pack:OP-01',currency='pearls')
+            # A second pack can repeat a Leader from the first. It converts into Berries even while Pearls are owed.
             bought=buy(url,device,'pack:OP-01')
-            now=wallet(url,device)
-            assert now==(200,-spent), f'Berries, cards and play are untouched; no Berries pay a Pearl debt: {now} after {bought}, spent {spent}'
+            expected=300-SHIPPED['pack']['price']+sum(bought['opened']['berries'])
+            assert wallet(url,device)==(expected,-spent), 'Berries pay for the pack only, never a Pearl debt'
             key,path=pearls_bought(url,home,device)
-            assert wallet(url,device)==(200,500-spent), 'a new bundle makes it good'
+            assert wallet(url,device)==(expected,500-spent), 'a new bundle makes it good'
             buy(url,device,'pack:OP-01',currency='pearls',count=1)
             left=wallet(url,device)[1]
             for _ in range(left//100):
@@ -286,6 +289,62 @@ def test_refunds_take_back_every_pearl_and_a_debt_blocks_only_pearls() -> None:
             assert page(url,path,'refund')[0]==200
             wait(home,key,'refunded')
             assert wallet(url,device)[1]<=-(500-100), 'refunded after full spending'
+        finally:
+            stop(proc)
+
+
+def test_concurrent_pack_refund_and_reward() -> None:
+    """Two devices retry a purchase, refund a Pearl order and claim a set together. Each pays once, even after restart."""
+    with tempfile.TemporaryDirectory() as folder:
+        home=Path(folder)
+        proc,url=start(home,store=SHIPPED)
+        try:
+            setting(home,'test')
+            cards=call(url,'/catalog')['cards']
+            # Every pick converts, including any repeated Leader. Price the return independently of the response.
+            owned={n:1 if x['category']=='leader' else 4 for n,x in cards.items() if x['set']=='OP-01'}
+            owned.update({n:1 for n,x in cards.items() if x['set']=='ST-01'})
+            device=captain(url,owned)
+            tablet=secrets.token_hex(32)
+            profile(url,tablet,'link',code=profile(url,device,'pair')['code'])
+            gift(home,300)
+            key,path=pearls_bought(url,home,device)
+            buy(url,device,'sleeve:3',currency='pearls')
+            nonce=secrets.token_hex(16)
+            barrier=threading.Barrier(6,timeout=10)
+
+            def attempt(job: tuple[str,str]) -> Any:
+                action,client=job
+                barrier.wait()
+                if action=='refund':
+                    return page(url,path,'refund')[0]
+                if action=='claim':
+                    return claim(url,client,'ST-01')
+                return buy(url,client,'pack:OP-01',nonce=nonce)['opened']
+
+            jobs=[(action,client) for action in ('refund','claim','buy') for client in (device,tablet)]
+            with concurrent.futures.ThreadPoolExecutor(6) as pool:
+                a,b,c,d,opened,retry=pool.map(attempt,jobs)
+            wait(home,key,'refunded')
+            assert a==b==200
+            reward=SHIPPED['complete']*sum(x['set']=='ST-01' for x in cards.values())
+            assert sum(isinstance(r,dict) and r['paid']==reward for r in (c,d))==1
+            assert sum(isinstance(r,str) and 'already claimed' in r for r in (c,d))==1
+            assert opened==retry
+            converted=[SHIPPED['convert'][cards[n]['rarity']] for n in opened['picks']]
+            assert opened['berries']==converted
+            expected=(300+reward-SHIPPED['pack']['price']+sum(converted),-SHIPPED['pearls']['style'])
+            assert wallet(url,device)==wallet(url,tablet)==expected
+            ledger=rows(home,'source','amount','currency')
+            assert Counter(source.split(':')[0] for source,_,_ in ledger)==Counter(
+                {'test-gift':1,'order':1,'buy':2,'convert':1,'reverse':1,'claim':1})
+        finally:
+            stop(proc)
+        proc,url=start(home,store=SHIPPED)
+        try:
+            assert buy(url,tablet,'pack:OP-01',nonce=nonce)['opened']==opened
+            assert wallet(url,tablet)==expected
+            assert rows(home,'source','amount','currency')==ledger
         finally:
             stop(proc)
 
@@ -341,8 +400,8 @@ def test_payments_off_keeps_live_pearls_usable_and_test_pearls_never_go_live() -
             assert {(c,t) for c,t in rows(home,'currency','test') if c=='pearls'}=={('pearls',0),('pearls',1)}
             setting(home,'off')
             assert wallet(url,device)[1]==1000, 'live Pearls stay when payments go off'
-            buy(url,device,'pack:OP-01',currency='pearls',count=1)
-            assert wallet(url,device)[1]==900
+            bought=buy(url,device,'pack:OP-01',currency='pearls',count=1)
+            assert wallet(url,device)[1]==900+sum(bought['opened']['pearls'])
             assert 'Payments are off' in refused(url,device,'order',item='bundle:pearls-500')
             setting(home,'test')
             assert wallet(url,device)[1]==400, 'test Pearls are kept apart, never added to live ones'
@@ -725,7 +784,7 @@ def test_a_new_captain_brings_at_most_ten_free_packs() -> None:
             stop(proc)
 
 
-CASES=(test_a_shipped_database_keeps_every_balance_as_berries,test_a_decks1_database_starts_both_currencies_and_posters_at_zero,
+CASES=(test_concurrent_pack_refund_and_reward,test_a_shipped_database_keeps_every_balance_as_berries,test_a_decks1_database_starts_both_currencies_and_posters_at_zero,
        test_balances_are_never_added_or_converted,test_every_purchase_names_a_currency_and_refusals_change_nothing,
        test_the_packs_switch_takes_only_packs_off_sale_for_pearls,test_the_catalog_prices_are_whole_packs_at_a_flat_rate,
        test_refunds_take_back_every_pearl_and_a_debt_blocks_only_pearls,test_a_dispute_holds_the_pearls_until_it_is_won_or_lost,

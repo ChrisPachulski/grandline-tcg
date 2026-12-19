@@ -78,6 +78,7 @@ const audioDeck=(()=>{
       case 'play':wash('effects',1600,.16,.35);tone(212,.17,.32,.04,77);break;
       case 'strike':wash('effects',780,.36,.58);tone(167,.36,.51,.04,40);break;
       case 'don':tone(659,.3,.16);tone(988,.45,.16,.06);break;
+      case 'foil':tone(880,.32,.09);tone(1318.5,.45,.09,.08);tone(1760,.5,.06,.18);break;
       case 'pack':case 'victory': [293.66,369.99,440,587.33,880].forEach((f,i)=>{tone(f,1,.19,i*.12);});break;
       case 'defeat':tone(293.66,.75,.18);tone(220,1.2,.17,.24);break;
       case 'block':note('effects',520,.2,.2,0,500,'square');note('effects',784,.16,.11,0,760,'triangle');wash('effects',3200,.12,.25);break;
