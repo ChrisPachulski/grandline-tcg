@@ -36,6 +36,13 @@ async function run(){
     await page.evaluate(()=>{
       const {you,opponent}=match.view;
       match.view.battle={attacker:you.leader.id,target:opponent.leader.id,step:'counter'};
+      render();
+    });
+    const namesFit=()=>page.evaluate(()=>[...document.querySelectorAll('.duelScore .fighter')].every(el=>el.scrollWidth<=el.clientWidth+1));
+    assert(await namesFit(),'both starter names fit on desktop');
+    await shot('battle');
+    await page.evaluate(()=>{
+      const {you,opponent}=match.view;
       match.cards[you.leader.number].name='An exceptionally long public leader name <test>';
       opponent.life_count=0;
       render();
@@ -49,6 +56,7 @@ async function run(){
           !$('.duelScore test')&&!!$('.opponent .life.empty')&&!!$('.attackValue.edge');
       });
       assert(result,'both totals visible at '+width);
+      if(width>=1280)assert(await namesFit(),'long names should use available desktop space');
       await shot('clash-'+width);
     }
     await page.evaluate(()=>{

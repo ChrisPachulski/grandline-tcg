@@ -523,7 +523,7 @@ body[data-screen=home] #app{background:linear-gradient(180deg,#02182942,transpar
 .course small{font:650 .72em var(--body);letter-spacing:.08em;color:var(--muted)}
 .course b{font-weight:600;overflow:hidden;text-overflow:ellipsis}
 .course.ours b{color:var(--mint)}
-.divide .duelScore{display:inline-flex;justify-content:center;align-items:center;gap:.6em;max-width:91%;vertical-align:middle}
+.divide .duelScore{display:inline-flex;justify-content:center;align-items:center;gap:.6em;max-width:100%;vertical-align:middle}
 .duelScore .fighter{overflow:hidden;text-overflow:ellipsis;font-weight:500;color:var(--frost)}
 .duelScore b{font:750 1em var(--body);font-variant-numeric:tabular-nums}
 .duelScore .attackValue{color:#ffab97}
