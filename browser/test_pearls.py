@@ -18,7 +18,10 @@ import unittest
 import urllib.error
 from collections import Counter
 from pathlib import Path
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
+
+import host_profiles
 
 from test_payments import (LIVE_KEY, SHIPPED, call, captain, captain_record, database, page, pay, practice_reference, profile,
                            refused, session_of, setting, stand_in, start, stop, wait)
@@ -161,6 +164,35 @@ def test_a_decks1_database_starts_both_currencies_and_posters_at_zero() -> None:
         assert tables(home)==first, 'a second start changes nothing'
 
 
+def full_stack(card: dict[str, Any]) -> int:
+    # Independent of grant(): a Leader takes its own slot, an unrestricted card can fill the entire deck.
+    if card['category']=='leader':
+        return 1
+    return 50 if card['copy_limit'] is None else int(card['copy_limit'])
+
+
+def test_duplicate_boundary_for_every_printing() -> None:
+    """A fifth unlimited card stays in the collection. Only the copy beyond a full stack converts."""
+    with tempfile.TemporaryDirectory() as folder:
+        proc,url=start(Path(folder),store=SHIPPED)
+        try:
+            cards=call(url,'/catalog')['cards']
+        finally:
+            stop(proc)
+    profiles=cast(Any,SimpleNamespace(host=SimpleNamespace(table=SimpleNamespace(library=cards))))
+    owned={n:full_stack(card)-1 for n,card in cards.items()}
+    assert owned['OP01-075']==49
+    captain={'owned':owned}
+    numbers=list(cards)
+    _,kept=host_profiles.Profiles.grant(profiles,captain,numbers)
+    assert not any(kept)
+    assert owned=={n:full_stack(card) for n,card in cards.items()}
+    before=dict(owned)
+    _,converted=host_profiles.Profiles.grant(profiles,captain,numbers)
+    assert owned==before
+    assert converted==[SHIPPED['convert'].get(card['rarity'],SHIPPED['convert']['C']) for card in cards.values()]
+
+
 def test_balances_are_never_added_or_converted() -> None:
     """Each balance sums one currency; a Pearl purchase spends only Pearls and its extra copies pay in Pearls, never Berries."""
     with tempfile.TemporaryDirectory() as folder:
@@ -169,7 +201,7 @@ def test_balances_are_never_added_or_converted() -> None:
         try:
             cards=call(url,'/catalog')['cards']
             # Every card of OP-01 at its limit already, so each one a pack brings is an extra copy.
-            device=captain(url,{n:1 if x['category']=='leader' else 4 for n,x in cards.items() if x['set']=='OP-01'})
+            device=captain(url,{n:full_stack(x) for n,x in cards.items() if x['set']=='OP-01'})
             gift(home,700)
             gift(home,300,'pearls')
             assert wallet(url,device)==(700,300)
@@ -302,7 +334,7 @@ def test_concurrent_pack_refund_and_reward() -> None:
             setting(home,'test')
             cards=call(url,'/catalog')['cards']
             # Every pick converts, including any repeated Leader. Price the return independently of the response.
-            owned={n:1 if x['category']=='leader' else 4 for n,x in cards.items() if x['set']=='OP-01'}
+            owned={n:full_stack(x) for n,x in cards.items() if x['set']=='OP-01'}
             owned.update({n:1 for n,x in cards.items() if x['set']=='ST-01'})
             device=captain(url,owned)
             tablet=secrets.token_hex(32)
@@ -564,7 +596,7 @@ def test_a_brought_in_collection_drops_sets_still_collected_and_claims_nothing()
             catalog=call(url,'/catalog')
             cards=catalog['cards']
             assert sorted(catalog['collect'])==['OP-99','ST-99']
-            everything={n:1 if x['category']=='leader' else 4 for n,x in cards.items()}
+            everything={n:full_stack(x) for n,x in cards.items()}
             kept={n:q for n,q in everything.items() if cards[n]['set'] not in catalog['collect']}
             invented=dict(leader='OP99-001',cards=[[f'OP99-{i:03d}',4] for i in range(3,15)]+[['OP99-015',2]])
             library=secrets.token_hex(32)
@@ -784,7 +816,7 @@ def test_a_new_captain_brings_at_most_ten_free_packs() -> None:
             stop(proc)
 
 
-CASES=(test_concurrent_pack_refund_and_reward,test_a_shipped_database_keeps_every_balance_as_berries,test_a_decks1_database_starts_both_currencies_and_posters_at_zero,
+CASES=(test_duplicate_boundary_for_every_printing,test_concurrent_pack_refund_and_reward,test_a_shipped_database_keeps_every_balance_as_berries,test_a_decks1_database_starts_both_currencies_and_posters_at_zero,
        test_balances_are_never_added_or_converted,test_every_purchase_names_a_currency_and_refusals_change_nothing,
        test_the_packs_switch_takes_only_packs_off_sale_for_pearls,test_the_catalog_prices_are_whole_packs_at_a_flat_rate,
        test_refunds_take_back_every_pearl_and_a_debt_blocks_only_pearls,test_a_dispute_holds_the_pearls_until_it_is_won_or_lost,
