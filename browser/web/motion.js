@@ -61,18 +61,25 @@ const motion = (() => {
     animate(wave,[{opacity:.9,transform:'scale(.45)'},{opacity:0,transform:'scale(1.25)'}],380).then(()=>wave.remove());
   }
   function banner(text) {
-    if(!speed()) return;
-    const label=document.createElement('strong');
+    const divider=$('.divide');
+    if(!speed() || !divider) return;
+    $('.turnBanner')?.remove();
+    const label=document.createElement('strong'), r=rect(divider);
     label.className='turnBanner';
     label.textContent=text;
-    const [x,y]=center(rect($('.divide')) || {x:innerWidth/2,y:innerHeight/2,width:0,height:0});
-    Object.assign(label.style,{left:x+'px',top:y+'px'});
-    animate($('.divide span'),[{opacity:0},{opacity:0,offset:.85},{opacity:1}],1100,0,'linear');
+    const [x,y]=center(r), width=Math.min(r.width,innerWidth);
+    // Size against the actual play area. The action panel can take half a phone's width.
+    Object.assign(label.style,{left:x+'px',top:y+'px',width:width+'px',textAlign:'center',
+      fontSize:Math.min(width*.072,innerHeight*.057,48)+'px',lineHeight:'1.32',letterSpacing:'.04em',
+      background:'linear-gradient(90deg,transparent,var(--ink) 10% 90%,transparent)',
+      borderBlock:'1px solid var(--line)'});
+    animate(divider,[{opacity:0},{opacity:0,offset:.84},{opacity:1}],1100,0,'linear');
+    // Keep the backdrop full width even during the entrance.
     document.body.append(label);
-    animate(label,[{opacity:0,transform:'translate(-50%,-50%) scaleX(.55)',letterSpacing:'.45em'},
-      {opacity:1,transform:'translate(-50%,-50%)',letterSpacing:'.06em',offset:.28},
+    animate(label,[{opacity:0,transform:'translate(-50%,-50%) scaleY(.35)'},
+      {opacity:1,transform:'translate(-50%,-50%)',offset:.19},
       {opacity:1,transform:'translate(-50%,-50%)',offset:.72},
-      {opacity:0,transform:'translate(-50%,-75%)'}],1100,0,'linear').then(()=>label.remove());
+      {opacity:0,transform:'translate(-50%,-50%) scaleY(.7)'}],1100,0,'linear').then(()=>label.remove());
   }
   function burst(r, color) {
     if(!speed()) return;
@@ -101,33 +108,82 @@ const motion = (() => {
       {opacity:1,transform:'translate(-50%,-125%)',offset:.75},
       {opacity:0,transform:'translate(-50%,-170%)'}],710).then(()=>label.remove());
   }
-  async function strike(a,b,result) {
-    if(!a || !b) return;
-    const [x,y]=distance(rect(b),rect(a));
-    const tilt=x>0?8:-8;
-    const actor=floating(a,rect(a));
-    a.classList.add('lifted');
-    const trail=document.createElement('div');
-    const [left,top]=center(rect(a));
+  // Trace only the public board. The same reply can include a play, attack and KO of a
+  // card that has no visible source in the old frame; never fly a card out of a hidden zone.
+  const fighter=id=>$('.mat .board [data-card="'+id+'"]');
+  function wake(start,x,y,windup,run,color){
+    const trail=document.createElement('i');
+    const [left,top]=center(start);
     trail.className='trail';
-    Object.assign(trail.style,{left:left+'px',top:top+'px',width:Math.hypot(x,y)+'px',
-      rotate:Math.atan2(y,x)+'rad'});
+    Object.assign(trail.style,{left:left+'px',top:(top-4)+'px',width:Math.hypot(x,y)+'px',
+      rotate:Math.atan2(y,x)+'rad',background:'linear-gradient(90deg, transparent,'+color+' 70%,var(--frost))'});
     document.body.append(trail);
-    animate(trail,[{opacity:0,transform:'scaleX(0)'},{opacity:1,transform:'scaleX(1)',offset:.48},
-      {opacity:0,transform:'scaleX(1) scaleY(.1)'}],315,65).then(()=>trail.remove());
-    const flight=animate(actor,[
-      {transform:'none'}, {transform:translate(-x*.13,-y*.13)+' rotate('+tilt+'deg) scale(1.16)',offset:.26},
-      {transform:translate(x*.82,y*.82)+' rotate('+(-tilt)+'deg) scale(1.1)',offset:.54},
-      {transform:translate(x*.68,y*.68)+' rotate('+tilt+'deg)',offset:.66},{transform:'none'}],520);
-    await delay(118);
-    burst(rect(b),'#ffe7a1');
-    cue(result?'strike':'block');
-    if(result) callout(result.attacker_power+' vs '+result.target_power,rect(b));
-    else callout('Block',rect(b));
-    await Promise.all([flight,animate(b,[{filter:'brightness(2.1)',transform:translate(x*.08,y*.08)+' rotate(6deg)'},
-      {transform:'rotate(-4deg)'},{transform:'none',filter:'none'}],350)]);
-    a.classList.remove('lifted');
-    actor.remove();
+    animate(trail,[{opacity:0,transform:'scale(0,.1)'},{opacity:.9,transform:'scale(1,1)',offset:run/(run+140)},
+      {opacity:0,transform:'scale(1,.08)'}],run+140,windup,'linear').then(()=>trail.remove());
+  }
+  async function strike(a,b,result) {
+    if(!a || !b || !speed()) return;
+    const start=rect(a), end=rect(b), [x,y]=distance(end,start);
+    const span=Math.hypot(x,y);
+    if(!span) return;
+    const win=result?.attacker_won;
+    const tilt=x>0?8:-8, pull=Math.min(.12,start.width*.35/span);
+    const contact=1-Math.min(.45,start.width*.75/span);
+    const color=!result||!win?'#85dcff':'var(--gold)';
+    const actor=floating(a,start);
+    a.classList.add('lifted');
+    const hit=translate(x*contact,y*contact)+' rotate('+(-tilt)+'deg) scale(1.08)';
+    try{
+      // A drawn-back card accelerates towards the near edge of its target. Split the
+      // flight at contact so the sound and recoil stay aligned even on a slow display.
+      wake(start,x,y,88,112,color);
+      await animate(actor,[
+        {transform:'none',easing:ease},
+        {transform:translate(-x*pull,-y*pull)+' rotate('+tilt+'deg) scale(1.16)',offset:.44,easing:'ease-in'},
+        {transform:hit}],200,0,'linear');
+      if(!a.isConnected || !b.isConnected || !speed()) return;
+      const recoil=Math.min(.11,end.width*(win ? .25 : .055)/span);
+      burst(end,color);
+      cue(result?'strike':'block');
+      callout(result?result.attacker_power+' vs '+result.target_power:'Block',end);
+      const bounce=win ? .14 : .32;
+      await Promise.all([
+        animate(actor,[{transform:hit},{transform:hit,offset:.12},
+          {transform:translate(x*(contact-bounce),y*(contact-bounce))+' rotate('+tilt+'deg)',offset:.4,easing:ease},
+          {transform:'none'}],255,0,'linear'),
+        animate(b,[{filter:'brightness(1.8)',transform:'none'},
+          {transform:translate(x*recoil,y*recoil)+' rotate('+(win?tilt:-tilt/2)+'deg)',offset:.2},
+          {transform:translate(-x*recoil*.22,-y*recoil*.22),offset:.63},
+          {transform:'none',filter:'none'}],255,0,'ease-out')
+      ]);
+    }finally{
+      a.classList.remove('lifted');
+      actor.remove();
+    }
+  }
+  async function knockOut(card){
+    if(!card || !speed()) return;
+    const trash=card.closest('.side')?.querySelector('[data-trash]');
+    if(!trash) return;
+    const start=rect(card), [x,y]=distance(rect(trash),start);
+    const actor=floating(card,start);
+    card.classList.add('lifted');
+    try{
+      callout('K.O.',start);
+      cue('ko');
+      const lift=Math.min(start.height*.58,Math.max(0,start.top-12));
+      const turn=x>0?1:-1;
+      await animate(actor,[{transform:'none',easing:ease},
+        {transform:translate(0,-lift*.36)+' rotate('+(-15*turn)+'deg) scale(1.1)',offset:.25,easing:'ease-in'},
+        {transform:translate(x*.43,y*.43-lift)+' rotate('+(32*turn)+'deg) scale(.76)',offset:.63},
+        {transform:translate(x,y)+' rotate('+(100*turn)+'deg) scale(.16)',opacity:0}],330,0,'linear');
+      card.style.visibility='hidden';
+      // The new count is rendered from the reply. Its acknowledgement needn't hold the next input.
+      animate(trash,[{color:'var(--gold)',transform:'scale(1.16)'},{transform:'none'}],190);
+    }finally{
+      card.classList.remove('lifted');
+      actor.remove();
+    }
   }
   async function combat(events) {
     if(!speed()) return;
@@ -136,27 +192,15 @@ const motion = (() => {
     let declared;
     for(const e of events){
       if(e.kind==='attack_declared') declared=e;
-      if(e.kind==='block_declared') await strike(element(e.blocker),element(e.attacker));
+      if(e.kind==='block_declared'){
+        declared=null;
+        await strike(fighter(e.blocker),fighter(e.attacker));
+      }
       if(e.kind==='battle_result'){
-        await strike(element(e.attacker),element(e.target),e);
+        await strike(fighter(e.attacker),fighter(e.target),e);
         declared=null;
       }
-      if(e.kind==='turn_started'){
-        banner(e.seat===match.view.seat?'Your turn':'Opponent’s turn');
-        cue('turn');
-      }
-      if(e.kind==='knocked_out'){
-        const card=element(e.card.id);
-        if(card){
-          const target=card.closest('.side').querySelector('[data-trash]');
-          const [x,y]=distance(rect(target),rect(card));
-          callout('K.O.',rect(card));
-          cue('ko');
-          await animate(card,[{transform:'none'},{transform:'rotate(-18deg) scale(1.13)',offset:.32},
-            {transform:translate(x,y)+' rotate(-110deg) scale(.2)',opacity:0}],330);
-          card.style.visibility='hidden';
-        }
-      }
+      if(e.kind==='knocked_out') await knockOut(fighter(e.card.id));
       if(e.kind==='counter_used'){
         const target=element(e.target);
         if(target) callout(e.power?'+'+e.power:'Counter',rect(target));
@@ -164,18 +208,20 @@ const motion = (() => {
       }
       if(e.kind==='life_lost'){
         const own=e.seat===match.view.seat, life=$(own?'.you .life':'.opponent .life'), board=$(own?'.you .board':'.opponent .board');
-        if(life) callout('−1 Life',rect(life));
+        duelFX.life(own,life,board);
         cue('life');
         flash(board);
         animate(life,[{transform:'scale(1.35)',color:'white'},{transform:'none'}],310);
         await shake(board,own?9:6);
       }
     }
-    if(declared) {
-      const a=element(declared.attacker),b=element(declared.target);
+    if(declared && speed()){
+      const a=fighter(declared.attacker),b=fighter(declared.target);
       if(a && b){
-        const [x,y]=distance(rect(b),rect(a));
-        await animate(a,[{transform:'none'},{transform:translate(.23*x,.23*y)+' scale(1.12)'},{transform:'none'}],360);
+        const start=rect(a),[x,y]=distance(rect(b),start);
+        wake(start,x,y,60,125,'#ff897c');
+        await animate(a,[{transform:'none'},{transform:translate(.18*x,.18*y)+' scale(1.1)',offset:.55},
+          {transform:'none'}],330,0,'ease-in-out');
       }
     }
   }
@@ -223,6 +269,12 @@ const motion = (() => {
       return;
     }
     if (!previous || !$('.mat')) return;
+    // Announce on the new divider so the previous text never shows through.
+    const turn=match.events?.find(e=>e.kind==='turn_started');
+    if(turn){
+      banner(turn.seat===match.view.seat?'Your turn':'Opponent’s turn');
+      cue('turn');
+    }
     let dealt=0, played=0, drawn=0;
     const jobs=[];
     for (const node of /** @type {NodeListOf<HTMLElement>} */(document.querySelectorAll('.mat [data-card]'))){
@@ -236,6 +288,7 @@ const motion = (() => {
           {transform:'translateY(-5px) scale(1.05)',offset:.73},{transform:'none'}],390).then(()=>{
           if(!landed) return;
           ring(dest);
+          duelFX.arrival(node);
           if(!played++) cue('play');
         }));
       } else {
@@ -243,7 +296,12 @@ const motion = (() => {
         if(node.closest('.hand') && !drawn++) cue('draw');
         const [x,y]=distance(rect($('.'+side+' .stats')),dest);
         jobs.push(animate(node,[{opacity:0,transform:translate(x,y)+' rotateY(90deg) scale(.6)'},
-          {opacity:1,transform:'translateY(-10px) scale(1.12)',offset:.7},{transform:'none'}],430,55*dealt++));
+          {opacity:1,transform:'translateY(-10px) scale(1.12)',offset:.7},{transform:'none'}],430,55*dealt++).then(()=>{
+            if(previous.ask.kind!=='mulligan' && node.closest('.board') && match.events?.some(e=>e.kind==='card_played' && e.card.id===id)){
+              duelFX.arrival(node);
+              if(!played++)cue('play');
+            }
+          }));
       }
     }
     const gifts=new Map();

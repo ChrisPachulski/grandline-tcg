@@ -111,6 +111,7 @@ async function update(data, origin) {
     window.audioDeck?.events(match);
     if(window.hub && location.hash!=='#table') return;
     render();
+    if(previous && (advance || data.op==='move'))duelFX.resolve(match.events);
     await window.motion?.settle(positions,previous,origin);
     notice.hidden = !result.saveWarning;
     if(result.saveWarning)notice.textContent=result.saveWarning==='incompatible'
@@ -202,8 +203,12 @@ function side(key) {
   const s = match.view[key], leader = s.leader;
   const slots = s.character_area.map(c=>card(c)).join('') +
     '<div class="slot"></div>'.repeat(Math.max(0,5-s.character_area.length));
-  return '<section class="side '+key+'"><div class="stats"><strong>'+
-    playerLabel(key==='you')+'</strong><span class="life"><svg aria-hidden="true" style="width:1em;height:1em;fill:currentColor;align-self:center" viewBox="0 0 24 24"><path d="M12 21 3 12C-3 4 7 0 12 6C17 0 27 4 21 12Z"/></svg> '+s.life_count+' Life</span>'+
+  const active=!match.view.result && match.view.active_seat===(key==='you'?match.view.seat:3-match.view.seat);
+  const capacity=Math.max(s.life_count,info(leader)?.life||0);
+  const track='<i class="lifeTrack" aria-hidden="true">'+Array.from({length:capacity},(_,i)=>
+    '<i'+(i>=s.life_count?' class="spent"':'')+'></i>').join('')+'</i>';
+  return '<section class="side '+key+(active?' inTurn':'')+'"><div class="stats"><strong>'+
+    playerLabel(key==='you')+'</strong><span class="life'+(!s.life_count?' empty':'')+'"><svg aria-hidden="true" style="width:1em;height:1em;fill:currentColor;align-self:center" viewBox="0 0 24 24"><path d="M12 21 3 12C-3 4 7 0 12 6C17 0 27 4 21 12Z"/></svg>'+track+' '+s.life_count+' Life</span>'+
     '<span>Hand <b>'+s.hand_count+'</b></span><span>Deck <b>'+s.deck_count+'</b></span>'+
     '<button data-trash="'+key+'">Trash <b>'+s.trash.length+'</b></button></div>'+
     '<div class="board">'+card(leader,'leader')+slots+
@@ -326,12 +331,78 @@ function choiceGallery(ask) {
   return '<div class="choices">'+options.map(c=>card(c,'option')).join('')+'</div>';
 }
 
+// The mat only illustrates public engine events. No lookup in either hand or Life pile.
+const duelFX=(()=>{
+  function ornament(parent,style){
+    const node=document.createElement('i');
+    node.className=style;
+    node.setAttribute('aria-hidden','true');
+    parent.append(node);
+    const done=()=>node.remove();
+    node.addEventListener('animationend',done,{once:true});
+    node.addEventListener('animationcancel',done,{once:true});
+    setTimeout(done,1500);
+    return node;
+  }
+  function life(own,life,board){
+    if(!life || !board || !window.motion?.active())return;
+    const r=life.getBoundingClientRect(), mat=board.getBoundingClientRect();
+    const loss=ornament(document.body,'lifeBreak');
+    loss.innerHTML=icon('helm')+'<b>−1 Life</b>';
+    // Always a sleeve. A Life trigger or an opponent's draw must never show its face here.
+    const x=Math.max(55,Math.min(innerWidth-55,r.left+r.width/2));
+    const y=Math.max(62,Math.min(innerHeight-56,r.top+r.height/2));
+    Object.assign(loss.style,{left:x+'px',top:y+'px'});
+    loss.style.setProperty('--drift',Math.min(70,mat.width*.13)+'px');
+    loss.style.setProperty('--rise',(own?-34:34)+'px');
+  }
+  function arrival(node){
+    if(!node?.isConnected || !window.motion?.active() || !node.closest('.board'))return;
+    ornament(node,'landfall');
+  }
+  function resolve(events){
+    if(!events?.length || !window.motion?.active() || !$('.mat') || match.view.result)return;
+    const seen=new Set();
+    for(const e of events){
+      const trigger=e.kind==='trigger_activated';
+      if(!trigger && e.kind!=='effect_started' && e.kind!=='event_activated')continue;
+      if(!e.card?.number || !Number.isInteger(e.card.id) || seen.has(e.card.id))continue;
+      const face=match.cards[e.card.number];
+      if(!face)continue;
+      seen.add(e.card.id);
+      const source=$('.board [data-card="'+e.card.id+'"]');
+      if(source)ornament(source,'abilityWave');
+      if(seen.size>1)continue;
+      const label=ornament($('.mat'),'abilityCue');
+      const timing=/^\[(On Play|When Attacking|On K.O.|On Block|Activate: Main|Trigger)\]/i.exec(e.text||'')?.[1];
+      const kind=trigger?'Life trigger':e.kind==='event_activated'?'Event':timing||'Effect';
+      label.innerHTML=icon('helm')+'<span><small>'+esc(kind)+'</small><b>'+esc(face.name)+'</b></span>';
+      label.classList.toggle('fromRival',!!(source?.closest('.opponent') || e.seat && e.seat!==match.view.seat));
+      const divider=$('.divide');
+      if(divider&&matchMedia('(orientation:portrait) and (max-width:800px)').matches)
+        label.style.top=divider.offsetTop+divider.offsetHeight/2+'px';
+      window.audioDeck?.cue('ability');
+    }
+    for(const id of new Set(events.filter(e=>e.kind==='power_changed').map(e=>e.card))){
+      if(!Number.isInteger(id))continue;
+      $('.board [data-card="'+id+'"] .power')?.classList.add('powerSurge');
+    }
+  }
+  return {life,arrival,resolve};
+})();
+
 function battleText() {
   const {battle,active_seat} = match.view;
-  if (!battle) return active_seat===match.view.seat?'Your turn':playerLabel(false)+'’s turn';
+  const ours=active_seat===match.view.seat;
+  if(!battle)return '<span class="course'+(ours?' ours':'')+'"><small>Turn '+match.view.turn+'</small><b>'+
+    (ours?'Your turn':playerLabel(false)+'’s turn')+'</b></span>';
   const a=lookup(battle.attacker), b=lookup(battle.target);
-  if (!a || !b) return 'Battle';
-  return title(a)+' · '+a.power+' &nbsp; vs &nbsp; '+title(b)+' · '+b.power;
+  if(!a || !b || a.power==null || b.power==null)return 'Battle';
+  // Keep the public attack and defense totals readable even when both names are long.
+  return '<span class="duelScore"><span class="fighter">'+title(a)+'</span>'+
+    '<b class="attackValue'+(a.power>=b.power?' edge':'')+'">'+a.power+'</b><i>vs</i>'+
+    '<b class="defenseValue'+(b.power>a.power?' edge':'')+'">'+b.power+'</b>'+
+    '<span class="fighter">'+title(b)+'</span></span>';
 }
 
 function handPaging(){
@@ -356,8 +427,8 @@ function render() {
   $('#status').textContent = setup ? 'Match setup' : 'Turn '+view.turn+'  /  '+(prompts[ask.kind] || 'Game over');
   const waiting=ask.kind==='waiting' && !view.turn;
   $('#log').hidden=setup||waiting;
-  $('#game').innerHTML = waiting?'<section class="opening waiting"><div class="duel">'+portrait('you')+'<i>VS</i>'+portrait('opponent')+'</div><div class="intro"><h1>Waiting for '+playerLabel(false)+'</h1><p>'+(match.players?'Your table is connected.':latest())+'</p></div></section>':setup ? opening() :
-    '<div class="table"><div class="mat">'+side('opponent')+'<div class="divide"><span>'+
+  $('#game').innerHTML = waiting?'<section class="opening waiting"><div class="duel">'+portrait('you')+'<i>VS</i>'+portrait('opponent')+'</div><div class="intro"><h1>Waiting for '+playerLabel(false)+'</h1><p>'+(match.players?'Waiting for the other player.':latest())+'</p></div></section>':setup ? opening() :
+    '<div class="table"><div class="mat">'+side('opponent')+'<div class="divide" role="status"><span>'+
     (view.result?'Match complete':battleText())+'</span></div>'+side('you')+
     '<section class="hand"><button class="scrollHand back" aria-label="Previous cards" hidden>‹</button>'+
     '<button class="scrollHand forward" aria-label="Next cards" hidden>›</button><small>Your hand · '+view.you.hand_count+'</small><div>'+

@@ -514,3 +514,75 @@ body[data-screen=home] #app{background:linear-gradient(180deg,#02182942,transpar
  body:not([data-motion=off]) .finish:has(.victory) .laurel svg{animation:wheelTurn var(--prize-time) ease-out}
  body:not([data-motion=off]) :is(.victory,.promotion,.rewardPaid){animation:prizeRise var(--prize-time) ease-out}
 }
+
+/* A single combat line: identities flex away before the power totals do. */
+.mat{position:relative;grid-template-columns:minmax(0,1fr)}
+.mat .divide{min-width:0}
+.divide>span{min-width:0;max-width:94%;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.divide .course{display:inline-flex;align-items:center;gap:.65em;vertical-align:middle}
+.course small{font:650 .72em var(--body);letter-spacing:.08em;color:var(--muted)}
+.course b{font-weight:600;overflow:hidden;text-overflow:ellipsis}
+.course.ours b{color:var(--mint)}
+.divide .duelScore{display:inline-flex;justify-content:center;align-items:center;gap:.6em;max-width:91%;vertical-align:middle}
+.duelScore .fighter{overflow:hidden;text-overflow:ellipsis;font-weight:500;color:var(--frost)}
+.duelScore b{font:750 1em var(--body);font-variant-numeric:tabular-nums}
+.duelScore .attackValue{color:#ffab97}
+.duelScore .defenseValue{color:#9cdeff}
+.duelScore i{font:700 .8em var(--head)}
+.duelScore .edge{text-decoration:underline;text-underline-offset:.14em}
+.mat .side.inTurn{background:linear-gradient(90deg,transparent,#6ee6d012,transparent)}
+.mat .side.inTurn .stats strong{color:var(--mint)}
+.stats .lifeTrack{display:flex;flex:1;gap:3px;align-items:center;margin:0 .55em;max-width:84px}
+.lifeTrack i{height:.72em;flex:1;min-width:2px;max-width:9px;transform:skewX(-12deg);background:var(--warn);box-shadow:0 0 6px #ff827652;border-radius:1px}
+.lifeTrack i.spent{background:#90afc530;box-shadow:none}
+.stats strong{min-width:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.stats .life.empty{color:#ffad99;text-decoration:underline;text-underline-offset:3px}
+@media(orientation:portrait),(max-width:1099px){.stats .lifeTrack{display:none}}
+@media(orientation:landscape) and (max-height:630px){
+ .divide .duelScore,.divide .course{line-height:1;max-height:100%;overflow:visible}
+ .duelScore .edge{text-decoration:none}
+}
+.lifeBreak,.abilityCue,.landfall,.abilityWave{pointer-events:none;position:absolute;font-style:normal;user-select:none}
+.lifeBreak{position:fixed;z-index:54;display:grid;place-items:center;width:40px;height:55px;margin:-27px -20px;
+ color:#ffb0a3;border:1px solid currentColor;border-radius:4px;background:repeating-radial-gradient(circle at center,#081a2d 0 4px,#462936 5px 6px);
+ box-shadow:0 0 20px #ff716280,inset 0 0 0 3px #081b30}
+.lifeBreak svg{width:26px;height:26px}
+.lifeBreak b{position:absolute;top:83%;width:max-content;font:700 15px var(--head);padding:3px 7px;background:#351822;border-radius:4px}
+.landfall,.abilityWave{display:block;inset:-5%;z-index:3;border-radius:7%;border:2px solid var(--gold);box-shadow:0 0 22px #ffc56b85}
+.abilityWave{color:var(--mint);border-color:currentColor;box-shadow:0 0 19px #69e5c977}
+.landfall:before,.abilityWave:before{content:"";position:absolute;inset:0;clip-path:polygon(50% 0,54% 44%,100% 50%,54% 55%,50% 100%,46% 55%,0 50%,46% 44%);background:#fff5cb}
+.abilityCue{z-index:16;left:50%;top:66%;transform:translate(-50%,-50%);display:flex;gap:.65em;align-items:center;
+ max-width:85%;padding:6px 20px;color:var(--mint);background:linear-gradient(100deg,#04182bee,#0d3342,#04182bee);
+ border-block:1px solid currentColor;box-shadow:0 8px 18px #0004}
+.abilityCue.fromRival{top:2%;transform:translate(-50%,0);color:var(--gold)}
+@media(orientation:portrait) and (max-width:800px){
+ .mat .abilityCue,.mat .abilityCue.fromRival{top:50%;transform:translate(-50%,-50%)}
+ body:not([data-motion=off]) .mat:has(.abilityCue) .divide>span{visibility:hidden}
+}
+.abilityCue svg{flex:none;width:1.7em;height:1.7em}
+.abilityCue span{min-width:0;white-space:nowrap}
+.abilityCue b{display:block;overflow:hidden;text-overflow:ellipsis;color:var(--frost);font:600 clamp(14px,1.35vw,22px) var(--head)}
+.abilityCue small{display:block;font:700 10px var(--body);letter-spacing:.12em;text-transform:uppercase}
+@media(max-height:540px),(max-width:620px){
+ .abilityCue{padding:3px 10px;gap:5px}
+ .abilityCue span{display:flex;align-items:center;gap:7px}
+ .abilityCue svg{width:15px;height:15px}
+ .abilityCue small{font-size:9px}
+}
+@keyframes breakLife{0%{opacity:0;translate:0 0;rotate:-18deg;scale:.5}32%{opacity:1;scale:1.1}70%{opacity:1}100%{opacity:0;translate:var(--drift) var(--rise);rotate:9deg;scale:.84}}
+@keyframes moor{0%{opacity:0;scale:.76}32%{opacity:1}100%{scale:1.32;opacity:0}}
+@keyframes signalEffect{0%{opacity:0;clip-path:inset(0 50%)}17%{opacity:1;clip-path:inset(0)}80%{opacity:1}100%{opacity:0}}
+@keyframes newPower{30%{scale:1.18;color:var(--gold);box-shadow:0 0 12px var(--gold)}}
+@media(prefers-reduced-motion:no-preference){
+ body:not([data-motion=off]) .lifeBreak{animation:breakLife .72s ease-out both}
+ body:not([data-motion=off]) :is(.abilityWave,.landfall){animation:moor .48s ease-out both}
+ body:not([data-motion=off]) .abilityCue{animation:signalEffect 1.08s ease-in-out both}
+ body:not([data-motion=off]) .powerSurge{animation:newPower .42s ease-out}
+ body[data-motion=quick] :is(.lifeBreak,.abilityWave,.landfall,.powerSurge){animation-duration:.26s}
+ body[data-motion=quick] .abilityCue{animation-duration:.58s}
+}
+@media(prefers-reduced-motion:reduce){.lifeBreak,.abilityWave,.landfall,.abilityCue{display:none}}
+body[data-motion=off] :is(.lifeBreak,.abilityWave,.landfall,.abilityCue){display:none}
+@media(prefers-reduced-motion:reduce){
+ body:not([data-motion=off]) .mat:has(.abilityCue) .divide>span{visibility:visible}
+}

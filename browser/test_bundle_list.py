@@ -6,6 +6,7 @@
 
 import ast
 import json
+import tomllib
 import unittest
 from pathlib import Path
 
@@ -79,7 +80,25 @@ def test_named_imports_are_seen() -> None:
     assert 'payments' in imported(BROWSER / 'host_store.py')
 
 
-CASES = [test_every_imported_module_is_bundled, test_a_dropped_module_is_caught, test_named_imports_are_seen]
+def test_release_versions_match() -> None:
+    """The app, executable, Python project, desktop host and locked manifests must agree."""
+    version = json.loads(CONFIG.read_text())['version']
+    app = CONFIG.parent.parent
+    assert json.loads((app / 'package.json').read_text())['version'] == version
+    npm = json.loads((app / 'package-lock.json').read_text())
+    assert npm['version'] == npm['packages']['']['version'] == version
+    assert tomllib.loads((CONFIG.parent / 'Cargo.toml').read_text())['package']['version'] == version
+    assert tomllib.loads((ROOT / 'pyproject.toml').read_text())['project']['version'] == version
+    for lock in (CONFIG.parent / 'Cargo.lock', ROOT / 'uv.lock'):
+        versions = [p['version'] for p in tomllib.loads(lock.read_text())['package'] if p['name'] == 'grandline']
+        assert versions == [version], lock
+    code = ast.parse((BROWSER / 'desktop.py').read_text())
+    hosts = [ast.literal_eval(node.value) for node in code.body if isinstance(node, ast.Assign)
+             and any(isinstance(t, ast.Name) and t.id == 'VERSION' for t in node.targets)]
+    assert hosts == [version]
+
+
+CASES = [test_release_versions_match, test_every_imported_module_is_bundled, test_a_dropped_module_is_caught, test_named_imports_are_seen]
 
 
 def load_tests(loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: str | None) -> unittest.TestSuite:

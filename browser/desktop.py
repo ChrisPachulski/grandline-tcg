@@ -67,7 +67,7 @@ def tailnet() -> tuple[str, str | None] | None:
     return ips[0], (me.get('DNSName') or '').rstrip('.').lower() or None
 
 
-VERSION = '0.4.0'  # the app version in app/src-tauri/tauri.conf.json
+VERSION = '0.4.1'  # the app version in app/src-tauri/tauri.conf.json
 PRIMARY_PORT = int(os.environ.get('GRANDLINE_PORT', '48787'))
 STATE = Path.home()/'Library/Application Support/dev.grandline.client'
 HOST = STATE/'host'

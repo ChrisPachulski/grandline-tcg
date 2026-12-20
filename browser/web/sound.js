@@ -76,10 +76,15 @@ const audioDeck=(()=>{
     switch(kind){
       case 'deal':for(let i=0;i<5;i++)wash('effects',2300,.12,.25,i*.095);break;
       case 'play':wash('effects',1600,.16,.35);tone(212,.17,.32,.04,77);break;
+      case 'ability':wash('effects',1800,.26,.12);tone(587,.34,.085,.03);tone(880,.45,.07,.12);break;
       case 'strike':wash('effects',780,.36,.58);tone(167,.36,.51,.04,40);break;
       case 'don':tone(659,.3,.16);tone(988,.45,.16,.06);break;
       case 'foil':tone(880,.32,.09);tone(1318.5,.45,.09,.08);tone(1760,.5,.06,.18);break;
-      case 'pack':case 'victory': [293.66,369.99,440,587.33,880].forEach((f,i)=>{tone(f,1,.19,i*.12);});break;
+      case 'victory':
+        wash('effects',950,1.4,.16);
+        [293.66,440,587.33,739.99,880,1174.66].forEach((f,i)=>{tone(f,1.28,.14,i*.106);});
+        tone(146.83,1.52,.23,.31);break;
+      case 'pack': [293.66,369.99,440,587.33,880].forEach((f,i)=>{tone(f,1,.19,i*.12);});break;
       case 'defeat':tone(293.66,.75,.18);tone(220,1.2,.17,.24);break;
       case 'block':note('effects',520,.2,.2,0,500,'square');note('effects',784,.16,.11,0,760,'triangle');wash('effects',3200,.12,.25);break;
       case 'ko':wash('effects',420,.5,.6);tone(110,.5,.5,0,45);tone(330,.24,.17,.05,90);break;

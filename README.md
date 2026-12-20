@@ -122,7 +122,7 @@ a phone linked through the number can choose **Use the permanent address**. If a
 missing, preserve both profiles: the [offline WebKit recovery guide](docs/WEBKIT_RECOVERY.md)
 explains how to compare and stage a complete historical profile on a disposable copy.
 
-Grandline.app 0.4.0 opens the ocean menu inside the Mac window. The bundle contains the web UI, local service and rules engine. The normal build uses your existing Python 3.11+ interpreter. The private portable build, made for one Mac architecture (arm64 or x86_64), includes a relocatable runtime. Both accept your existing local art folder. No terminal or separately started web server is needed.
+Grandline.app 0.4.1 opens the ocean menu inside the Mac window. The bundle contains the web UI, local service and rules engine. The normal build uses your existing Python 3.11+ interpreter. The private portable build, made for one Mac architecture (arm64 or x86_64), includes a relocatable runtime. Both accept your existing local art folder. No terminal or separately started web server is needed.
 
 Choose **Multiplayer**, a deck, then **Find match**. On a trusted Wi-Fi network the desktop search opens a guest listener and displays the address for a second device. Open that link on the phone, choose a deck and press **Find match**. Only private friend invitations use codes. Sharing stops when the app quits. The app uses its own local storage, separate from external browsers. See the [Mac build and launch notes](app/README.md).
 

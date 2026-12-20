@@ -327,6 +327,15 @@ and keep the static rarity edge. A victory turns the helm once. Rank promotions 
 Show the awarded amount after a successful bounty or set claim. A completed set keeps its completion label in the
 binder even after the reward is claimed.
 
+## Combat and public information
+
+The centre line carries the turn number and active captain. In combat the two power totals stay visible while
+long names shorten. The higher total is underlined on larger screens, with ties going to the attacker.
+The attacker draws back before contact. A block intercepts the attack and a repelled attacker bounces farther.
+A K.O. carries the visible character toward its own Trash. Public abilities light the source and briefly show
+its name. Life loss uses a sealed back, never a hidden card image. The effect and Life cues take no input.
+Off and reduced motion keep the static turn and power information.
+
 ## Do and don't
 
 - **Do** take every colour, radius, panel and button from the tokens in `table.css`.

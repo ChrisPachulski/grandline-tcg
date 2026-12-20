@@ -344,6 +344,7 @@ const lobby=(()=>{
     match=state;
     hub.record(state);
     render();audioDeck.events(state);
+    if(previous)duelFX.resolve(state.events);
     if(previous||state.ask.kind==='mulligan')await motion.settle(positions,previous);
   }
   async function poll(){

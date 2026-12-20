@@ -1,6 +1,6 @@
 [project]
 name = "grandline"
-version = "0.1.0"
+version = "0.4.1"
 description = "Grandline One Piece Card Game rules engine and desktop client"
 requires-python = ">=3.11"
 dependencies = []
