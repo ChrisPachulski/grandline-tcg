@@ -754,7 +754,8 @@ dialog:has(.lookSheet){width:min(760px,95vw)}
  #shopWindow details.odds{grid-row:2}
  #binder.setShelf{grid-template-columns:repeat(auto-fill,minmax(136px,1fr))}
  #binder.setShelf button{gap:4px;padding-bottom:8px}
- #binder.setShelf img{height:clamp(50px,19dvh,92px);margin-bottom:2px}
+ .pager:has(#closeSets){margin-block:4px;gap:6px}
+ #binder.setShelf img{height:clamp(48px,calc(30dvh - 48px),92px);margin-bottom:2px}
  #binder.setShelf :is(b,.setName,.setMeter,.setPrize){margin-inline:8px}
  #binder.setShelf .setPrize{font-size:11px}
  .builder .worktop h2{font-size:17px;white-space:nowrap}
