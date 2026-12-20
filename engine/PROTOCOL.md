@@ -363,7 +363,11 @@ responses. It can describe cards in a hidden hand. Without capture, the reply is
 
 Lets the engine's AI answer for AI seats: one decision, or with `"repeat": true` every decision until a human seat
 decides or the game ends. `level`: `"full"` (default: the AI's normal think time, up to about 1.5 s for a Main Phase
-decision) or `"fast"` (smaller searches bounded by counts only, so repeatable; for tests). The reply says how many
+decision) or `"fast"` (bounded search) or `"rookie"` (one step without multi-action attack plans).
+An optional suffix selects a preference for Leader damage, board control or preserving Life and Blockers.
+For example, `"fast:pressure"`, `"full:control"` and `"rookie:guard"` use the same legal moves and visibility
+as the plain levels. All three suffixes work with all three levels. `"lesson"` is reserved for the scripted tutorial.
+Read the complete supported list from `hello.ai_levels`. The reply says how many
 decisions were played and nothing about them: read them as events, filtered for your seat.
 ```json
 {"id":11,"op":"ai","game":"g1"}

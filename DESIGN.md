@@ -203,6 +203,10 @@ with a light edge; cards, links, menu doors, event choices, recent plays and the
 Tabs: the current one is gold with a gold underline, hover is frost with a faint underline. A player waiting is a mint
 dot with "Player ready"; it never changes the item's fill or edge.
 
+## Bot Match rivals
+
+The rival picker uses three captain emblems. Each opponent can pilot the selected deck. The three stars follow the difficulty order from Rookie to Veteran to Captain. Keep all levels selectable and separate the rival choice from the deck picker. The captain’s line appears on the opening hand and at the result when space permits. A victory can offer a higher challenge alongside the existing rematch.
+
 ## Deck builder
 
 The deck column keeps one height for its middle: the tabs List, Breakdown and Test hand swap what fills it, with the
@@ -267,6 +271,8 @@ New (mint) and +N Berries (gold) sit on dark tags under each card, never on its 
 +N Pearls. Posters found or earned are named on one gold line with the poster icon below the cards, never as a card,
 once every card is face up: "Wanted poster found: Rare." or "Wanted posters found: 2 Common, Super Rare · For every 6
 packs: Uncommon, Rare.", then "Use it" or "Use them from a card's close-up."
+
+On a newly purchased set pack the wrapper tears along a shared seam and the sleeved backs fan out to fixed targets. A tap, key or resize skips the deal immediately. The reveal controls remain available throughout. Highlights appears once all cards are turned. Its gallery puts rare pulls first, shows each printing once and keeps the art, name and copy count together. The full multi-pack summary preserves the purchased order and all conversion tags.
 
 The binder opens on a grid of set tiles: a cropped picture from the set, the code in Georgia over the set's name, the
 gold Collect until line where it applies, a mint bar and the set reward ("Reward: 1,190 Berries"). A set page has All sets, the code, the progress, the reward (its

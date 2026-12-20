@@ -36,6 +36,12 @@ FAST = {**LIMITS, "width": 2, "depth": 4, "samples": 1, "children": 24, "plans":
 NO_RUSH = {"main_beam": 40.0, "main_total": 60.0, "sub_total": 30.0}  # the self-check's clocks: every search is
 # bounded by its counts and ends as soon on a quiet machine, but a deadline a busy machine overruns cuts it to its
 # first branch, a different answer: the check then failed at import and a server did not start (seen at load 15+)
+# Rookie looks only at the immediate exchange. Other levels can plan through DON!! attachments.
+ROOKIE = {**FAST, **NO_RUSH, "width": 1, "depth": 1, "children": 10, "plans": 1,
+          "options": 3, "counter_sets": 1, "sim_options": 2, "macros": 0}
+# Veterans bridge power gaps. Captains also budget for enemy counters when planning a DON!! attack.
+VETERAN = {**FAST, **NO_RUSH, "margin": 0}
+STYLES = ("pressure", "control", "guard")
 ROLLOUT_CAP = 120                             # answers per rollout
 STOP_KINDS = ("game_over", "main", "mulligan", "first_player")
 SELF_CHECK_SEED = 3
@@ -171,7 +177,7 @@ def threat(attack: list[dict], guard: list[dict], walls: int) -> int:
     return max(0, sum(r["power"] >= guard[0]["power"] for r in attack) - walls)
 
 
-def evaluate(state: dict, seat: int) -> float:
+def evaluate(state: dict, seat: int, style: str = "") -> float:
     """seat's view: terminal +/- AI_WEIGHTS terminal, else own terms minus the opponent's, plus the threats."""
     w = AI_WEIGHTS
     if state["phase"] == "game_over":
@@ -186,7 +192,21 @@ def evaluate(state: dict, seat: int) -> float:
     later = threat(rows[act], rows[idle], walls_idle) * (2 if lives[idle] <= 2 else 1)  # then the active seat again
     edge = (side_value(state, act, rows[act]) - side_value(state, idle, rows[idle])
             + w["pressure"] * (w["later"] * later - soon))
-    return edge if seat == act else -edge
+    value = edge if seat == act else -edge
+    # Evaluate from this captain's perspective, including when deciding a block or counter.
+    # Only public board state and the captain's own hand count are used for the preferences.
+    if style:
+        rival = core.other(seat)
+        if style == "pressure":
+            value -= 4100 * lives[rival]
+            value += 900 * sum(r["power"] >= rows[rival][0]["power"] for r in rows[seat][1:])
+        elif style == "control":
+            value -= 1.35 * sum(r["value"] for r in rows[rival][1:])
+            value += 600 * len(rows[seat])
+        elif style == "guard":
+            value += 2600 * lives[seat] + 500 * len(core.player(state, seat)["hand"])
+            value += 2100 * sum("Blocker" in r["kws"] and not r["obj"]["rested"] for r in rows[seat][1:])
+    return value
 
 
 def potential(state: dict, seat: int) -> float:
@@ -306,11 +326,11 @@ def played(sample: dict, seat: int, plan: list[dict]) -> dict:
     return st
 
 
-def trial(sample: dict, seat: int, plan: list[dict]) -> float:
+def trial(sample: dict, seat: int, plan: list[dict], lim: dict) -> float:
     """seat's value after a copy of the sample plays the plan (while it stays legal) and a rollout."""
     st = played(sample, seat, plan)
     rollout(st, sample["turn"])
-    return evaluate(st, seat)
+    return evaluate(st, seat, lim.get("style", ""))
 
 
 def best_plan(state: dict, seat: int, plans: list[list[dict]], lim: dict, deadline: float) -> list[dict]:
@@ -320,7 +340,7 @@ def best_plan(state: dict, seat: int, plans: list[list[dict]], lim: dict, deadli
     for i, plan in enumerate(plans):
         if i and time.perf_counter() > deadline:
             break
-        best = max(best, (statistics.fmean(trial(s, seat, plan) for s in samples), -i, plan), key=lambda t: t[:2])
+        best = max(best, (statistics.fmean(trial(s, seat, plan, lim) for s in samples), -i, plan), key=lambda t: t[:2])
     return best[2]
 
 
@@ -360,12 +380,12 @@ def defend(state: dict, seat: int, lim: dict, deadline: float, floor: str) -> fl
         pend = game.pending(state)
         if pend["kind"] in STOP_KINDS or not countering(state, seat):
             rollout(state, state["turn"])
-            return evaluate(state, seat)
+            return evaluate(state, seat, lim.get("style", ""))
         if pend["seat"] == seat:
             break
         sim_apply(state, pend["seat"], fast_answer(state, pend))
     else:
-        return evaluate(state, seat)
+        return evaluate(state, seat, lim.get("style", ""))
     # every counter branch, then every answer inside the Events it casts, recursively
     branches = (counter_branches(state, seat, lim, floor) if pend["kind"] == "counter"
                 else [([a], floor) for a in game.legal_actions(state, seat)[:lim["sim_options"]]])
@@ -413,7 +433,7 @@ def greedy(state: dict, seat: int, lim: dict) -> dict:
     for i, act in enumerate(acts):
         st = copy_state(state)
         sim_apply(st, seat, act)
-        scored.append((evaluate(st, seat), -i, act))
+        scored.append((evaluate(st, seat, lim.get("style", "")), -i, act))
     return max(scored, key=lambda t: t[:2])[2]
 
 
@@ -449,10 +469,10 @@ def replay(sample: dict, seat: int, path: list[dict], lim: dict) -> float:
             break
         sim_apply(st, seat, act)
         settle(st, seat, lim)
-    return evaluate(st, seat)
+    return evaluate(st, seat, lim.get("style", ""))
 
 
-def don_attacks(state: dict, seat: int) -> list[dict]:
+def don_attacks(state: dict, seat: int, margin: int = 2) -> list[dict]:
     """Attacks as one step with k DON!! given to the attacker first: enough to reach the target's power, one and two
     Counter steps above it (single give_don steps add nothing to the evaluator until the attack, so the beam drops
     them)."""
@@ -462,7 +482,7 @@ def don_attacks(state: dict, seat: int) -> list[dict]:
         gap = core.power_at(state, *core.find(state, act["target"])) - core.power_at(state, *core.find(state, act["iid"]))
         need = max(0, -(-gap // 1000))
         out += [{"kind": "macro", "steps": [{"kind": "give_don", "target": act["iid"]}] * k + [act]}
-                for k in sorted({need, need + 1, need + 2}) if 0 < k <= active]
+                for k in range(need, need + margin + 1) if 0 < k <= active]
     return out
 
 
@@ -472,12 +492,12 @@ def beam_actions(state: dict, seat: int, lim: dict) -> list[dict]:
     if not lim.get("macros"):
         return acts
     attacks = [a for a in acts if a["kind"] == "attack"]
-    return attacks + don_attacks(state, seat) + [a for a in acts if a["kind"] != "attack"]
+    return attacks + don_attacks(state, seat, lim.get("margin", 2)) + [a for a in acts if a["kind"] != "attack"]
 
 
 def beam(base: dict, seat: int, lim: dict, until: float) -> list[tuple[float, int, list[dict]]]:
     """Every distinct plan the beam reached on one sample as (value if the turn ended there, -length, actions)."""
-    done = [(evaluate(base, seat), 0, [])]
+    done = [(evaluate(base, seat, lim.get("style", "")), 0, [])]
     frontier, seen, tried = [(0.0, [], base)], {position_key(base)}, 0
     for _ in range(lim["depth"]):
         kids = []
@@ -498,7 +518,7 @@ def beam(base: dict, seat: int, lim: dict, until: float) -> list[tuple[float, in
                 if key in seen:
                     continue
                 seen.add(key)
-                value = evaluate(child, seat)
+                value = evaluate(child, seat, lim.get("style", ""))
                 done.append((value, -len(path) - len(steps), path + steps))
                 if my_main(child, seat):
                     kids.append((value + potential(child, seat), path + steps, child))

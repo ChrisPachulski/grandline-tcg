@@ -1,4 +1,67 @@
 'use strict';
+// Only Bot Match uses named rivals. Each retains the selected deck and all normal rules.
+const rivals=(()=>{
+  const profiles={
+    pressure:{name:'Rin',role:'Raider',icon:'sail',line:'I’m going straight for your Leader.',plan:'Pushes for Life early, even if that leaves your crew standing.',won:'You beat me to the last hit.',lost:'One opening was all I needed.'},
+    control:{name:'Mako',role:'Hunter',icon:'star',line:'Rest a Character and I’ll come for it.',plan:'Hunts rested Characters and builds a wider board before closing in.',won:'I left one threat too many.',lost:'You gave me the board.'},
+    guard:{name:'Nori',role:'Guardian',icon:'helm',line:'Let’s see what you have left after the first wave.',plan:'Keeps Blockers active and values Life and cards held in reserve.',won:'You found a way through.',lost:'You ran out of attacks before I ran out of answers.'}
+  };
+  const levels={rookie:'Rookie',fast:'Veteran',full:'Captain'};
+  const keys=Object.keys(levels);
+  const profile=s=>s?.mode==='bot'&&Object.hasOwn(profiles,s.style)?profiles[s.style]:null;
+  function description(s){
+    const p=profile(s);
+    return p?p.name+' · '+levels[s.level]:'';
+  }
+  // A win can outlive the 100-row history page. Read the original settlement records.
+  function wins(style){
+    const rows=harbor.profile?harbor.profile.results:Object.values(localRecords.read('grandline.voyage.v1',{}).receipts||{});
+    return new Set(rows.filter(r=>r.mode==='bot'&&r.style===style&&!r.brought&&
+      (r.result?!r.result.draw&&r.result.winner===r.seat:r.won&&!r.draw)).map(r=>r.level));
+  }
+  function nextLevel(s){
+    const cleared=wins(s.style);
+    return keys.find(k=>!cleared.has(k));
+  }
+  function challenge(selected,level,apply){
+    const rows=Object.entries(profiles).map(([key,p])=>{
+      const won=wins(key);
+      return '<button type="button" data-rival="'+key+'" aria-pressed="'+(selected===key)+'">'+icon(p.icon)+
+        '<b>'+p.name+'</b><small>'+p.role+'</small><span>'+p.plan+'</span><span class="rivalMarks">'+
+        keys.map(k=>'<i class="'+(won.has(k)?'cleared':'')+'" aria-label="'+levels[k]+(won.has(k)?' beaten':' unbeaten')+'">'+icon('star')+'</i>').join('')+
+        '</span></button>';
+    }).join('');
+    show('<section class="rivalSheet"><h2 id="title">Choose your rival</h2><p>Win a star at each difficulty. Your opponent uses the deck you choose.</p>'+
+      '<div class="rivalGrid">'+rows+'</div><div class="rivalLevels">'+
+      keys.map(k=>'<button data-skill="'+k+'" aria-pressed="'+(level===k)+'">'+levels[k]+'</button>').join('')+
+      '</div><p class="rivalHint" role="status"></p><footer><button id="plainAI">Classic AI</button><button class="gold" id="acceptRival">Choose rival</button></footer></section>');
+    const hint=()=>{
+      const earned=wins(selected);
+      const next=keys.find(k=>!earned.has(k));
+      const details={rookie:'Looks one move ahead.',fast:'Plans combinations with DON!!.',full:'Tests longer plans against several possible hands.'};
+      $('.rivalHint').textContent=details[level]+(selected?' '+(next?'Next star · '+levels[next]:'All three stars earned.'):'');
+      $('#acceptRival').disabled=!selected;
+    };
+    hint();
+    $('.rivalSheet').onclick=e=>{
+      const button=e.target.closest('button');
+      if(!button)return;
+      const {rival,skill}=button.dataset;
+      if(rival){
+        selected=rival;
+        level=keys.find(k=>!wins(selected).has(k))||'full';
+      }else if(skill)level=skill;
+      else if(button.id==='acceptRival'||button.id==='plainAI'){
+        dialog.close();apply(button.id==='plainAI'?'':selected,level);return;
+      }
+      for(const el of document.querySelectorAll('[data-rival]'))el.setAttribute('aria-pressed',String(el.getAttribute('data-rival')===selected));
+      for(const el of document.querySelectorAll('[data-skill]'))el.setAttribute('aria-pressed',String(el.getAttribute('data-skill')===level));
+      hint();
+    };
+  }
+  return {challenge,profile,levels,description,nextLevel,wins};
+})();
+
 const selection=(()=>{
   const modes={
     bot:['Bot Match','Practice with any legal deck. Choose both crews and the AI strength.','ST01-001'],
@@ -81,7 +144,12 @@ const selection=(()=>{
     }catch{}
     if(draft)selected.you=typeof draft.deck==='string'?draft.deck:'working';
     if(selected.you==='ST-02')selected.ai='ST-01';
-    settings={...hub.defaults(),seed:''};
+    settings={...hub.defaults(),seed:'',style:''};
+    try{
+      const pref=JSON.parse(localStorage.getItem('grandline.rival'));
+      if(rivals.profile(pref)&&Object.hasOwn(rivals.levels,pref.level))
+        settings={...settings,style:pref.style,level:rivals.wins(pref.style).has(pref.level)?rivals.nextLevel(pref)||pref.level:pref.level};
+    }catch{}
     focus='you';mode=friendly?'friendly':catalog.guest?'extra':'bot';tab='play';
     computer=false;
     if(friendly){
@@ -137,6 +205,7 @@ const selection=(()=>{
   }
   function paint(){
     $('.sailPage').classList.remove('choosing');
+    $('#rivalButton')?.remove();
     if(human())focus='you';
     $('#playTabs').innerHTML=Object.entries({play:'Play',ranked:'Ranked',...(catalog.guest?{}:{events:'Events'}),recent:'Recent'}).map(([id,name])=>
       '<button data-group="'+id+'" aria-pressed="'+(id===tab)+'">'+name+'</button>').join('');
@@ -165,10 +234,20 @@ const selection=(()=>{
     versus();picker();footer();
   }
   function versus(){
+    $('#rivalButton')?.remove();
+    const captain=rivals.profile({mode,style:settings.style});
+    if(mode==='bot'){
+      $('#playTabs').insertAdjacentHTML('afterend','<button id="rivalButton" aria-haspopup="dialog">'+icon(captain?.icon||'helm')+(captain?'Rival · '+captain.name:'Choose rival')+'</button>');
+      $('#rivalButton').onclick=()=>rivals.challenge(settings.style,settings.level,(style,level)=>{
+        settings.style=style;settings.level=level;
+        try{localStorage.removeItem('grandline.rival');}catch{}
+        versus();footer();$('#rivalButton').focus();
+      });
+    }
     function seat(side){
       const d=deck(selected[side]), c=catalog.cards[d.leader];
       if(human()&&side==='ai')return '<div class="seatCard guestSeat"><span class="flag">Opponent</span><div class="stackFace unknownCrew">'+icon('helm')+'</div><strong>Next player</strong><small aria-live="polite" data-pool="'+pool()+'"></small></div>';
-      return '<button class="seatCard" data-side="'+side+'" '+(active()?'disabled':'')+'><span class="flag">'+(side==='you'?'Your crew':'Computer')+'</span>'+
+      return '<button class="seatCard" data-side="'+side+'" '+(active()?'disabled':'')+'><span class="flag">'+(side==='you'?'Your crew':captain?captain.name+' · '+captain.role:'Computer')+'</span>'+
         '<div class="stackFace">'+art(d.leader)+'</div><strong>'+esc(c.name)+'</strong><small>'+decks.colors(c)+esc(d.name)+'</small>'+
         (!active()?'<span class="changeSide">Change deck</span>':'')+'</button>';
     }
@@ -202,6 +281,7 @@ const selection=(()=>{
     $('#pickList').scrollTop=scroll;
   }
   function footer(){
+    if(mode!=='bot'&&settings.level==='rookie')settings.level='fast';
     const label=lobby.active()?'Resume battle':'Find match';
     const friendLink='<a href="#friends" id="friendChallenge">Play a friend</a>';
     if(human()){
@@ -217,7 +297,7 @@ const selection=(()=>{
     const switches=(field,title,values)=>'<fieldset><legend>'+title+'</legend>'+Object.entries(values).map(([k,text])=>
       '<label><input type="radio" name="'+field+'" value="'+k+'" '+(settings[field]===k?'checked':'')+'><span>'+text+'</span></label>').join('')+'</fieldset>';
     $('#playFoot').innerHTML='<form class="matchform">'+(mode==='guided'?'<p>Follow the marked moves · No rewards</p>':
-      switches('first','First turn',{you:'You',ai:'Computer',roll:'Roll'})+switches('level','AI',{fast:'Fast',full:'Full'})+
+      switches('first','First turn',{you:'You',ai:'Computer',roll:'Roll'})+switches('level','AI',mode==='bot'?rivals.levels:{fast:'Fast',full:'Full'})+
       '<label class="seedField">Seed<input type="number" name="seed" placeholder="Random" min="0" max="2147483647" value="'+esc(settings.seed)+'"></label>')+
       (canQueue()?'<button type="button" data-opponent="human">Find a player</button>':'')+
       '<button id="startDuel" class="setSail">'+(mode==='guided'?'Start lesson':canQueue()?'Play AI':'Set sail')+' '+icon('sail')+'</button></form>';
@@ -234,7 +314,9 @@ const selection=(()=>{
       const a=deck(selected.you),b=deck(selected.ai);
       if(problems(a)||problems(b))return;
       if(mode!=='guided')try{localStorage.setItem('grandline.matchup',JSON.stringify(selected));}catch{}
-      hub.start({op:'new',mode,deck:a.spec,opponent:b.spec,level:settings.level,first:settings.first,seed:settings.seed===''?null:Number(settings.seed)});
+      const style=mode==='bot'?settings.style:'';
+      if(style)try{localStorage.setItem('grandline.rival',JSON.stringify({mode,style,level:settings.level}));}catch{}
+      hub.start({op:'new',mode,style,deck:a.spec,opponent:b.spec,level:settings.level,first:settings.first,seed:settings.seed===''?null:Number(settings.seed)});
     };
   }
   window.addEventListener('keydown',e=>{

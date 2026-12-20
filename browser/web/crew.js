@@ -160,29 +160,31 @@ const crew=(()=>{
     if(harbor.profile) return;
     const [name,,a,b]=packs[index];
     const pool=Object.values(catalog.cards).filter(c=>!c.banned && c.colors.some(color=>color===a||color===b));
-    const picks=[];
+    const picks=[],firstCopies=[];
     for(let i=0;i<5;i++){
       const fresh=pool.filter(c=>!count(c.number));
       const choices=fresh.length?fresh:pool;
       const c=choices[Math.floor(Math.random()*choices.length)];
       pool.splice(pool.indexOf(c),1);
+      firstCopies.push(!count(c.number));
       picks.push(c.number);
       state.owned[c.number]=count(c.number)+1;
     }
-    state.last={name,picks};state.packs--;save();
+    state.last={name,picks,fresh:firstCopies};state.packs--;save();
     shop.page();reveal(true);
   }
   function reveal(animate){
     const {name,picks}=state.last;
     show('<small>Added to collection</small><h2 id="title">'+name+'</h2><div class="pulls">'+picks.map((n,i)=>
-      '<button data-inspect="'+n+'" style="--order:'+i+'"><img src="/thumb/'+n+'" alt="'+esc(catalog.cards[n].name)+'"><small>'+n+' · '+catalog.cards[n].rarity+'</small></button>').join('')+
-      '</div><button class="gold" id="keepPack">Done</button>');
+      '<button data-rarity="'+esc(catalog.cards[n].rarity)+'" data-inspect="'+n+'" style="--order:'+i+'"><img src="/thumb/'+n+'" alt="'+esc(catalog.cards[n].name)+'"><small>'+n+' · '+catalog.cards[n].rarity+'</small></button>').join('')+
+      '</div><button id="fiveHighlights">Highlights</button> <button class="gold" id="keepPack">Done</button>');
     dialog.className='packDialog'+(animate?' revealing':'');
+    $('#fiveHighlights').onclick=()=>shop.showcase([state.last]);
     $('#keepPack').onclick=()=>dialog.close();
     if(animate) window.audioDeck?.cue('pack');
   }
   window.addEventListener('storage',e=>{if(e.key===key&&!harbor.profile){state=read();apply();}});
-  return {init,badge,packLink,claim,claimed:key=>!!state.claimed?.[key],finish,page,count,packs:()=>state.packs,
+  return {init,badge,packLink,last:()=>state.last,claim,claimed:key=>!!state.claimed?.[key],finish,page,count,packs:()=>state.packs,
     identity:()=>({name:state.name,face:state.face}),back:()=>['helm','sail','star','wave','lamp','rose'][state.sleeve]};
 })();
 window.crew=crew;

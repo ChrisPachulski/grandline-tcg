@@ -135,7 +135,7 @@ async function update(data, origin) {
 }
 
 function playerLabel(you){
-  if(!match.players)return you?'You':'Computer';
+  if(!match.players)return you?'You':rivals.profile(match.settings)?.name||'Computer';
   if(match.players[0].name===match.players[1].name) return you?'You':'Opponent';
   const player=match.players[(you?match.view.seat:3-match.view.seat)-1];
   return esc(player.name);
@@ -188,6 +188,7 @@ function opening() {
   const {ask,view} = match;
   const hand = ask.kind === 'mulligan';
   const first = view.first_seat === view.seat;
+  const rival=rivals.profile(match.settings);
   return '<section class="opening"><div class="duel">'+portrait('you')+
     '<i>VS</i>'+portrait('opponent')+'</div><div class="intro"><h1>'+
     (hand?'Opening hand':'Turn order')+'</h1><p>'+
@@ -196,7 +197,7 @@ function opening() {
     (hand?'<div class="fan">'+view.you.hand.map(c=>card(c)).join('')+'</div>':'')+
     '<div class="openingActions">'+ask.choices.map((m,i)=> move(m,
       hand ? (m.do==='redraw_hand'?icon('again')+'Redraw hand':icon('check')+'Keep hand') : esc(m.label),i?'':'gold')).join('')+
-    '</div>'+(hand?'<p class="hint">Select a card to inspect it</p>':'')+'</section>';
+    '</div>'+(rival?'<p class="rivalLine"><b>'+rivals.description(match.settings)+'</b> “'+rival.line+'”</p>':hand?'<p class="hint">Select a card to inspect it</p>':'')+'</section>';
 }
 
 function side(key) {
@@ -299,8 +300,14 @@ function actions() {
   const {ask,view} = match;
   if (view.result) {
     const r = view.result;
+    const rival=rivals.profile(match.settings);
+    const next=rival&&r.winner===view.seat?rivals.nextLevel(match.settings):null;
+    const earnedStar=rival&&r.winner===view.seat&&rivals.wins(match.settings.style).has(match.settings.level);
+    const medal=earnedStar?'<div class="rivalMedal">'+icon('star')+
+      (next?rivals.levels[match.settings.level]+' cleared':'All three stars')+'</div>':'';
+    const verdict=rival&&!r.draw?'<p class="rivalLine"><b>'+rival.name+'</b> “'+(r.winner===view.seat?rival.won:rival.lost)+'”</p>':'';
     return '<h2'+(!r.draw&&r.winner===view.seat?' class="victory"':'')+'>'+(r.draw?'Draw':r.winner===view.seat?'Victory':'Defeat')+'</h2><p>Turn '+view.turn+' · '+
-      esc(r.reason.replaceAll('_',' '))+'</p>'+(match.earned?'<a class="earned" href="#store">+'+match.earned+' XP · '+(harbor.profile?(harbor.profile.captain.paid?.[match.token]||0).toLocaleString()+' Berries':'1 pack')+' →</a>':'')+voyage.receipt()+(match.players?'<a class="roomReturn" href="#lobby">'+(match.settings.mode?'Play again':'Back to friends')+'</a>':match.settings.mode==='draft'?'':'<button class="gold" id="rematch">Play again</button>');
+      esc(r.reason.replaceAll('_',' '))+'</p>'+verdict+medal+(match.earned?'<a class="earned" href="#store">+'+match.earned+' XP · '+(harbor.profile?(harbor.profile.captain.paid?.[match.token]||0).toLocaleString()+' Berries':'1 pack')+' →</a>':'')+voyage.receipt()+(match.players?'<a class="roomReturn" href="#lobby">'+(match.settings.mode?'Play again':'Back to friends')+'</a>':match.settings.mode==='draft'?'':(medal&&next?'<button class="gold" id="nextRival">Play '+rivals.levels[next]+'</button><button id="rematch">Rematch</button>':'<button class="gold" id="rematch">Play again</button>'));
   }
   if(ask.kind==='waiting') return '<h2>Waiting</h2><p role="status">'+latest()+'</p>';
   const source = ask.source?.number && info(ask.source) ? card(ask.source,'source') : '';
@@ -563,6 +570,10 @@ document.addEventListener('click', e=>{
   if (d.card) inspect(Number(d.card));
   if (d.trash) show('<h2 id="title">'+(d.trash==='you'?'Your':'Computer')+' trash</h2><div class="pile">'+
     (match.view[d.trash].trash.map(c=>card(c)).join('')||'No cards here yet.')+'</div>');
+  if (b.id==='nextRival'&&rivals.profile(match.settings)&&match.view.result?.winner===match.view.seat){
+    const level=rivals.nextLevel(match.settings);
+    if(level)update({op:'new',...match.settings,seed:null,level});
+  }
   if (b.id==='rematch') update({op:'new',...match.settings,seed:null});
 });
 document.addEventListener('DOMContentLoaded',()=>window.hub ? hub.init() : update({op:'state'}));

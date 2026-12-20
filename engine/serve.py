@@ -31,8 +31,10 @@ with contextlib.redirect_stdout(sys.stderr):  # engine2 prints its self-checks o
 
 PROTOCOL_VERSION = 1
 SEAT_KINDS = ("human", "ai")
-AI_LEVELS = {"full": ai.LIMITS, "fast": {**ai.FAST, **ai.NO_RUSH},   # fast: bounded by counts only, so repeatable
+AI_LEVELS = {"rookie": ai.ROOKIE, "full": ai.LIMITS, "fast": {**ai.FAST, **ai.NO_RUSH},   # fast: bounded by counts only, so repeatable
              "lesson": {**ai.FAST, **ai.NO_RUSH, "macros": 0}}       # the opponent the Guided First Game was recorded against
+AI_LEVELS.update({f"{level}:{style}": {**(ai.VETERAN if level == "fast" else AI_LEVELS[level]), "style": style}
+                  for level in ("rookie", "fast", "full") for style in ai.STYLES})
 ID_BASE = 101                                                       # the first public card id
 ZONE_OUT = {"deck": "deck", "hand": "hand", "trash": "trash", "leader": "leader_area",
             "characters": "character_area", "stage": "stage_area", "don_deck": "don_deck", "cost_area": "cost_area",
@@ -682,7 +684,7 @@ def try_choice(g: dict, req: dict) -> dict:
 def ai_play(g: dict, req: dict) -> dict:
     """Let AI seats play: one decision, or every decision while an AI seat decides (repeat)."""
     level = req.get("level", "full")
-    if level not in AI_LEVELS:
+    if not isinstance(level, str) or level not in AI_LEVELS:
         fail("bad_request", f"level is one of {sorted(AI_LEVELS)}")
     trace: list[dict] = []
     played, started = 0, time.perf_counter()

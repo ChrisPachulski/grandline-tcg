@@ -152,6 +152,10 @@ This is the same client the [Mac app](app/README.md) opens, and it uses the same
 
 The app opens on the main menu. **Set sail** (**New match** while a game is open) opens match setup. **My decks** lists starter decks, drafts and playable decks. Browse **Card collection** to inspect, favorite or start a deck from any eligible card. **Store** sells packs, starter decks, sleeves and playmats for Berries earned by playing. **Settings** controls motion, water and new match defaults. **How to play** has seven illustrated lessons.
 
+**Bot Match → Choose rival** pairs a captain with whichever opponent deck you select. Rin races for Leader damage, Mako tries to remove rested Characters and Nori protects Life and keeps Blockers ready. You can also play Classic AI. The guided lesson and human matchmaking have their own opponents.
+
+Earn one star per rival per difficulty. Rookie considers the immediate move. Veteran plans combinations and attaches enough DON!! to meet a target’s power. Captain searches more lines and considers extra DON!! against possible counters. Winning offers the next uncleared challenge alongside a rematch. You can pick any level from the start. Stars come from completed Bot Match wins, without altering the XP, currency or ranked reward rules.
+
 Select the helm in a match to return to the menu. **Resume match** requests the server’s current table. In the primary desktop window a solo match is saved after each accepted decision. The rules engine replays the seed and decisions on demand after a restart. It verifies the board and legal choices before resuming. Unreadable saves are kept beside the original path. Standalone browser sessions and live multiplayer require the original server. **Match history** stores the most recent 100 completed results locally. **Replay setup** reuses the decks and seed, not the move sequence. It appears for solo results kept in the browser. Drafts, multiplayer games and captains kept on the Mac show the result only.
 
 </details>
@@ -172,7 +176,9 @@ Both starter decks are included in your inventory. In the Mac app, **Store** (in
 
 A bought pack lies face down: turn cards one at a time with a tap, click or Enter, or choose **Show all**. New cards are marked and extra copies show the Berries they paid. With reduced motion every card shows at once, and a reload keeps the pack on screen; **Your last pack** in the Store opens it again.
 
-**Card collection** opens on every set with your progress. A set's page dims the cards you lack and, once you hold one of each, pays 10 Berries per card in the set, once. Search and the filters still reach every card; choose **Owned** or **Missing** to track copies.
+After the last card turns over, **Highlights** displays the pulls by rarity at full size. Swipe, use the arrow buttons or press the left and right arrow keys to browse. **View last pull** opens those card numbers in the binder. Browsing a pack again never buys it a second time.
+
+**Card collection** opens on every set with your progress. **Closest first** puts available rewards first, followed by sets in progress with the fewest gaps. Open a set and choose its missing count to see what to look for. The link to that set in the Store only selects the pack, leaving purchase confirmation to you. A set's page dims the cards you lack and, once you hold one of each, pays 10 Berries per card in the set, once. Search and the filters still reach every card; choose **Owned** or **Missing** to track copies.
 
 Every card in the 64 sets listed in `browser/web/store.json` is playable by everyone. A set that arrives later with a roster update is collected on that Mac: a constructed deck may hold only the copies you own until a year after the host first had the set, then it opens to everyone. The deck builder shows owned counts on those cards and links to the Store, and such a deck saves as a draft. The host checks every door a deck goes through; Draft, the guided game and the computer's deck never check ownership.
 

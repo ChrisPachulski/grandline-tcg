@@ -100,3 +100,42 @@ assert MEAN_FULL <= MAX_MEAN_FULL_SECONDS, f"full AI mean latency regressed: {ME
 print(f"eval_ai: fast vs random = {BASE_WINS['fast']}/{RANDOM_MATCHES} ({FAST_RATE * 100:.0f}%, wins={dict(BASE_WINS)}); "
       f"full vs fast = {dict(TIER_WINS)}; full latency mean={MEAN_FULL * 1000:.1f}ms p95={P95_FULL * 1000:.1f}ms, "
       f"fast mean={MEAN_FAST * 1000:.1f}ms; elapsed {time.perf_counter() - STARTED:.1f}s")
+
+def check_rivals() -> None:
+    """Compare captains on identical public positions. No policy may inspect the other hand or mutate the position."""
+    cards, leader = core.deck_list("ST-01")
+    other, rival = core.deck_list("ST-02")
+    state = game.new_game(cards, other, leader, rival, 11, 1)
+    seen: set[int] = set()
+    differences = dict.fromkeys((("pressure", "control"), ("pressure", "guard"), ("control", "guard")), 0)
+    for _ in range(400):
+        if state["phase"] == "game_over":
+            break
+        pending = game.pending(state)
+        seat = pending["seat"]
+        level = ai.VETERAN if seat == 1 else ai.ROOKIE
+        if pending["kind"] == "main" and state["turn"] >= 3 and state["turn"] not in seen:
+            seen.add(state["turn"])
+            snapshot = ai.copy_state(state)
+            shuffled = ai.copy_state(state)
+            hidden = [c for z in ("hand", "deck", "life") for c in core.player(shuffled, core.other(seat))[z]
+                      if not c["face_up"]]
+            for c, number in zip(hidden, reversed([c["num"] for c in hidden]), strict=True):
+                c["num"] = number
+            chosen = {}
+            for style in ai.STYLES:
+                limits = {**ai.VETERAN, "style": style}
+                chosen[style] = ai.ai_choose(state, seat, limits)
+                assert game.is_legal(state, seat, chosen[style])
+                assert chosen[style] == ai.ai_choose(shuffled, seat, limits), f"{style} read a hidden card"
+            assert snapshot == state
+            for pair in differences:
+                differences[pair] += int(chosen[pair[0]] != chosen[pair[1]])
+        action = ai.ai_choose(state, seat, {**level, "style": "pressure"})
+        assert game.is_legal(state, seat, action)
+        game.apply(state, seat, action)
+    assert state["phase"] == "game_over" and all(differences.values()), differences
+    print(f"Rivals: {len(seen)} shared positions, distinct choices {differences}, hidden-card shuffle invariant")
+
+
+check_rivals()

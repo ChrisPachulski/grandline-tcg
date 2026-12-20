@@ -147,7 +147,7 @@ const harbor=(()=>{
     catch{notice('Unable to save the change on this device. Check browser storage.');throw Error('Storage unavailable');}
     return deliver(id,command);
   }
-  const matches=()=>current.results.filter(r=>!r.unlisted).slice(-100).reverse().map(r=>({...r,settings:{mode:r.mode,level:r.human?'human':'fast'}}));
+  const matches=()=>current.results.filter(r=>!r.unlisted).slice(-100).reverse().map(r=>({...r,settings:{mode:r.mode,level:r.human?'human':r.level||'fast',style:r.style}}));
   function voyage(){
     const receipts=Object.fromEntries(current.results.map(r=>[r.token,{
       mode:r.mode,won:r.result.winner===r.seat,draw:r.result.draw,kind:r.mode==='draft'?'draft':r.mode.endsWith('_ranked')?'deck':null,

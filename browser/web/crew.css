@@ -772,3 +772,73 @@ dialog:has(.lookSheet){width:min(760px,95vw)}
  #shopWindow .windowInfo{width:314px}
  .storeTabs button{padding-inline:7px}
 }
+
+/* Two halves of the same foil wrapper peel away as the sleeved cards fan out. */
+.pullGrid{position:relative}
+.sealedPack{position:absolute;z-index:6;pointer-events:none;left:50%;top:50%;height:min(78%,390px);aspect-ratio:.69;translate:-50% -50%;filter:drop-shadow(0 12px 22px #000b)}
+.sealedPack>div{position:absolute;inset:0;animation:tearFoil .78s cubic-bezier(.32,.06,.26,1) both;--side:-1;clip-path:polygon(0 0,51% 0,45% 16%,53% 28%,47% 44%,55% 59%,46% 78%,53% 100%,0 100%)}
+.sealedPack>div+div{--side:1;clip-path:polygon(50% 0,100% 0,100% 100%,52% 100%,45% 78%,54% 59%,46% 44%,52% 28%,44% 16%)}
+.sealedPack .wrapper{height:100%;width:100%}
+.sealedPack .wrapper b{font-size:clamp(16px,4dvh,36px)}
+@keyframes tearFoil{
+ 0%{transform:perspective(800px) rotateY(48deg) rotateZ(-8deg) scale(.7);opacity:0}
+ 19%{transform:perspective(800px) rotateY(-9deg) rotateZ(3deg) scale(1.04);opacity:1}
+ 37%{transform:perspective(800px) rotateY(0deg) scale(.98);filter:brightness(1.35);opacity:1}
+ 100%{transform:perspective(800px) translateX(calc(130% * var(--side))) rotateZ(calc(33deg * var(--side))) rotateY(calc(57deg * var(--side))) scale(.82);opacity:0}
+}
+body[data-motion=quick] .sealedPack>div{animation-duration:.39s}
+body[data-motion=off] .sealedPack{display:none}
+@media(prefers-reduced-motion:reduce){.sealedPack{display:none}}
+.pull[data-foil] .front{box-shadow:0 0 0 2px var(--foil),0 0 19px color-mix(in srgb,var(--foil) 43%,transparent)}
+.pull[data-rarity=R] .front{box-shadow:0 0 0 1px #d3e8ff,0 2px 12px #71b3ff66}
+.pull[data-foil]+b:before{content:"SR";color:#9defff;font:700 10px var(--body);margin-right:5px}
+.pull[data-foil=SEC]+b:before{content:"SEC";color:var(--gold)}
+.pulls [data-rarity=SEC],.pulls [data-rarity=SR]{box-shadow:0 0 0 2px var(--gold),0 0 20px #f3cc8670}
+dialog:has(.showcase){width:min(94vw,800px);padding:0;overflow:auto}
+.showcase{display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:5%;padding:clamp(16px,4vw,48px);background:radial-gradient(ellipse at 24% 42%,#276079,#06213533 60%),url(/chart.svg) center/cover}
+#showPrint{position:relative;justify-self:center;max-width:100%;width:min(39vw,47dvh);aspect-ratio:.716;border-radius:6%;box-shadow:0 0 0 2px #9dddea,0 0 38px #90e8ff42,0 18px 22px #020e1e94}
+#showPrint[data-rarity=SEC]{box-shadow:0 0 0 3px var(--gold),0 0 48px #f3cc8680,0 20px 30px #020e1edd}
+#showPrint img{display:block;width:100%;height:100%;border-radius:inherit}
+.showInfo{min-width:0;overflow-wrap:anywhere}
+.showInfo h2{font:600 clamp(22px,3.5vw,38px) var(--head);margin:10px 0}
+.showInfo small,#showRarity{color:var(--gold)}
+#showOwned{color:var(--muted)}
+.showSelect{display:flex;gap:14px;align-items:center;margin:20px 0}
+.showSelect button{font:600 24px var(--head);width:44px;height:44px;padding:0}
+#inBinder{color:var(--mint);font-weight:600}
+#recentPull{color:var(--gold)}
+@media(prefers-reduced-motion:no-preference){
+ body:not([data-motion=off]) #showPrint img{animation:takeCard .32s ease-out}
+}
+@keyframes takeCard{from{transform:perspective(760px) translateY(6%) rotateY(-25deg) scale(.88);opacity:.4}to{transform:none;opacity:1}}
+@media(orientation:portrait) and (max-width:620px){
+ .showcase{grid-template-columns:1fr;gap:16px;text-align:center;padding-top:36px}
+ #showPrint{width:min(60vw,33dvh)}
+ .showSelect{justify-content:center;margin:10px auto}
+ .showInfo p,.showInfo h2{margin:4px auto}
+}
+@media(max-height:500px) and (orientation:landscape){
+ .openHead{gap:8px}
+ .openHead h1{font-size:16px!important;min-width:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+ .openHead p{font-size:12px;min-width:70px}
+ .openTools{gap:5px}
+ .openTools button,.openTools a{min-width:0;padding-inline:9px;font-size:13px}
+ .showcase{padding:13px 6vw}
+ .showInfo p,.showSelect{margin:7px 0}
+ .showInfo h2{font-size:22px;margin:5px 0}
+ .pull[data-foil]+b:before{font-size:9px;margin-right:3px}
+}
+/* The card button stays anchored while its sleeve moves. */
+.pull>span{pointer-events:none}
+#showPrint{touch-action:pan-y}
+#showPrint img{-webkit-user-drag:none;user-select:none}
+@media(prefers-reduced-motion:no-preference){
+ body:not([data-motion=off]) #showPrint{transition:transform .15s ease-out}
+ body:not([data-motion=off]) #showPrint:is([data-rarity=SEC],[data-rarity=SR])::after{
+   position:absolute;inset:0;content:"";border-radius:inherit;pointer-events:none;
+   background:linear-gradient(114deg,transparent 30%,#57deed38 40%,#fff9 49%,#ffdc7048 55%,transparent 65%);
+   background-size:300% 100%;background-position:var(--shine,0%) 50%;mix-blend-mode:screen
+ }
+}
+#closeSets[aria-pressed=true]{background:var(--selected);border-color:var(--gold);color:var(--gold)}
+#findMissing{color:var(--mint)}

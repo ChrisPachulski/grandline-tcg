@@ -79,6 +79,9 @@ const audioDeck=(()=>{
       case 'ability':wash('effects',1800,.26,.12);tone(587,.34,.085,.03);tone(880,.45,.07,.12);break;
       case 'strike':wash('effects',780,.36,.58);tone(167,.36,.51,.04,40);break;
       case 'don':tone(659,.3,.16);tone(988,.45,.16,.06);break;
+      case 'unwrap':wash('effects',3100,.21,.25);wash('effects',5200,.22,.2,.17);
+        for(let i=0;i<6;i++)wash('effects',2100,.09,.14,.28+i*.05);break;
+      case 'flip':wash('effects',2800,.12,.16);tone(440,.095,.055,.035,660);break;
       case 'foil':tone(880,.32,.09);tone(1318.5,.45,.09,.08);tone(1760,.5,.06,.18);break;
       case 'victory':
         wash('effects',950,1.4,.16);

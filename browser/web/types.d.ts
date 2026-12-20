@@ -12,7 +12,9 @@ declare namespace Wire {
   type OpenString = string & { readonly __open?: never };
   type Seat = 1 | 2;
   type SeatKind = "human" | "ai";
-  type AiLevel = "fast" | "full";
+  type Difficulty = "rookie" | "fast" | "full";
+  type RivalStyle = "pressure" | "control" | "guard";
+  type AiLevel = Difficulty | "lesson" | `${Difficulty}:${RivalStyle}`;
   type CardId = number;
   type CardNumber = string;
 
@@ -360,7 +362,8 @@ declare namespace Wire {
     deck: DeckRef;
     opponent: DeckRef;
     first: "you" | "ai" | "roll";
-    level: AiLevel;
+    level: Difficulty;
+    style?: RivalStyle;
     seed: number;
     mode: OpenString;      // a key of formats.MODES
     draft?: unknown;       // the draft record a draft match started from

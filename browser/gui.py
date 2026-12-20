@@ -155,7 +155,11 @@ class Table:
 
     def ai_level(self) -> str:
         """The engine AI level: the Guided First Game keeps the opponent its scripted moves were recorded against."""
-        return 'lesson' if self.settings.get('mode') == 'guided' else self.settings['level']
+        if self.settings.get('mode') == 'guided':
+            return 'lesson'
+        level = self.settings['level']
+        style = self.settings.get('style')
+        return f'{level}:{style}' if style else level
 
     def think(self: 'Table', data: dict[str, Any], host: 'host_store.Store | None' = None) -> dict[str, Any] | None:
         """An advance's computer move, chosen by a worker while the lock is free; None leaves the choice to step."""
@@ -200,11 +204,14 @@ class Table:
         deck = self.deck_spec(data.get('deck', 'ST-01'))
         first = data.get('first', 'you')
         level = data.get('level', 'fast')
+        style = data.get('style', '')
+        if style not in ('', 'pressure', 'control', 'guard') or (style and mode!='bot') or (level=='rookie' and mode!='bot'):
+            raise ValueError('Choose a valid Bot Match rival and difficulty.')
         seed = data.get('seed')
         if seed is None:
             seed = random.SystemRandom().randrange(1, 2**31)
         if (first not in ('you', 'ai', 'roll')
-                or level not in ('fast', 'full') or type(seed) is not int or not 0 <= seed < 2**31):
+                or level not in ('rookie', 'fast', 'full') or type(seed) is not int or not 0 <= seed < 2**31):
             raise ValueError('Invalid match settings.')
         opponent = self.deck_spec(data.get('opponent', 'ST-01' if deck == 'ST-02' else 'ST-02'))
         if mode=='draft':
@@ -230,6 +237,8 @@ class Table:
         self.game = game
         self.token = secrets.token_hex(12)
         self.settings: dict[str, Any] = dict(deck=deck, opponent=opponent, first=first, level=level, seed=seed, mode=mode)
+        if style:
+            self.settings['style']=style
         if mode=='draft':
             self.settings['draft']=data['draft']
         self.moves=[]

@@ -4,6 +4,7 @@
 // or the captain holds some. A captain who lives in one browser has no store: every card is open, as before.
 const shop=(()=>{
   let catalog=/** @type {any} */(null), section='packs', recent=/** @type {any} */(null);
+  let newlyBought=false;
   let history=/** @type {any[]|null} */(null), watching=0;
   const rules=()=>catalog.store;
   const captain=()=>harbor.profile?.captain;
@@ -318,7 +319,7 @@ const shop=(()=>{
       // A Berries purchase sends no currency, as pages did before Pearls.
       const reply=await harbor.change('buy',{item,...(kind==='pack'&&!free?{count}:{free}),...(pearl?{currency:'pearls'}:{})});
       if(dialog.open) dialog.close();
-      if(reply.opened){recent=reply.opened;location.hash='opening';return;}
+      if(reply.opened){recent=reply.opened;newlyBought=true;location.hash='opening';return;}
       if(location.hash==='#store'){page();status('Added to your table. Choose it in Customize.');}
     }catch(error){
       if(dialog.open) dialog.close();
@@ -369,7 +370,8 @@ const shop=(()=>{
     const list=pack?.packs?.length?pack.packs:pack?.picks?.length?[pack]:[];
     const root=$('#pageBody');
     if(!list.length){root.innerHTML='<div class="quiet"><h2>No pack to open</h2><a href="#store">Back to the store</a></div>';return;}
-    showPack(pack,list,Math.min(resume(pack),list.length));
+    showPack(pack,list,Math.max(0,Math.min(resume(pack),list.length)),newlyBought);
+    newlyBought=false;
   }
   function title(pack,several){
     // A pack opened before the store has a name and no set.
@@ -398,7 +400,85 @@ const shop=(()=>{
       ' from a card’s close-up.</span></p>':'';
   }
   // One pack face down, turned one card at a time. Several packs go one after another, then a summary.
-  function showPack(pack,list,at){
+  // The purchase is already settled. This sequence only handles the printed backs and wrapper.
+  function unwrap(grid,pack){
+    if(pack.kind==='starter'||!pack.set)return;
+    const quick=document.body.dataset.motion==='quick';
+    const packet=document.createElement('div');
+    packet.className='sealedPack';
+    packet.setAttribute('aria-hidden','true');
+    packet.innerHTML='<div>'+wrapper(pack.set,true)+'</div><div>'+wrapper(pack.set,true)+'</div>';
+    grid.append(packet);
+    const origin=packet.getBoundingClientRect();
+    const flights=[...grid.querySelectorAll('.pull')].map(card=>[card,card.getBoundingClientRect()]);
+    const anim=[];
+    for(const [i,[card,box]] of flights.entries()){
+      const x=origin.left+origin.width/2-box.left-box.width/2,y=origin.top+origin.height/2-box.top-box.height/2;
+      anim.push(card.querySelector('.back').animate([
+        {transform:'translate('+x+'px,'+y+'px) scale(.6) rotate(-9deg)',opacity:0},
+        {opacity:1,offset:.24},
+        {transform:'translateY(-4px) rotate(1deg)',offset:.83},
+        {transform:'none',opacity:1}
+      ],{duration:quick?185:370,delay:(quick ? .5 : 1)*(310+i*28),fill:'backwards',easing:'cubic-bezier(.22,.72,.24,1)'}));
+    }
+    audioDeck.cue('unwrap');
+    const root=grid.closest('.unpack');
+    function clear(){
+      for(const a of anim)a.cancel();
+      packet.remove();
+      for(const e of ['pointerdown','keydown','focusin'])root.removeEventListener(e,clear,true);
+      window.removeEventListener('resize',clear);
+    }
+    // No reveal waits on the animation. Keyboard, touch and pointer can interrupt the deal.
+    for(const e of ['pointerdown','keydown','focusin'])root.addEventListener(e,clear,true);
+    window.addEventListener('resize',clear);
+    Promise.allSettled(anim.map(a=>a.finished)).then(clear);
+  }
+  // One copy per number in the gallery. Keep the underlying purchase and its order untouched.
+  function showcase(list){
+    const hits=[...new Set(list.flatMap(p=>p.picks))].map(n=>catalog.cards[n]).filter(Boolean).sort(rank);
+    if(!hits.length)return;
+    let current=0;
+    show('<section class="showcase"><div id="showPrint"></div><div class="showInfo"><small>Pack highlights</small>'+
+      '<h2 id="title"></h2><p id="showRarity"></p><p id="showOwned"></p><div class="showSelect">'+
+      '<button id="showPrev" aria-label="Previous pull">‹</button><output id="showIndex"></output><button id="showNext" aria-label="Next pull">›</button></div>'+
+      '<a id="inBinder" href="#collection">View last pull →</a></div></section>');
+    function paint(){
+      const c=hits[current];
+      $('#showPrint').innerHTML='<img alt="" src="/art/'+esc(c.number)+'">';
+      $('#showPrint').dataset.rarity=c.rarity;
+      $('#title').textContent=c.name;
+      $('#showRarity').textContent=(rarityName[c.rarity]||c.rarity)+' · '+c.number;
+      const fresh=list.some(p=>p.picks.some((n,i)=>n===c.number&&p.fresh?.[i]));
+      $('#showOwned').textContent=(fresh?'New to your collection · ':'')+crew.count(c.number)+' owned';
+      $('#showIndex').textContent=(current+1)+' / '+hits.length;
+    }
+    const art=$('#showPrint');
+    art.onpointermove=e=>{
+      if(e.pointerType==='touch'||!motion.active())return;
+      const r=art.getBoundingClientRect();
+      const x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height;
+      art.style.setProperty('--shine',Math.round(x*100)+'%');
+      art.style.transform='perspective(900px) rotateY('+((x-.5)*14)+'deg) rotateX('+((.5-y)*10)+'deg)';
+    };
+    art.onpointerleave=()=>{art.style.transform='';art.style.removeProperty('--shine');};
+    const step=delta=>{current=(current+delta+hits.length)%hits.length;paint();};
+    let startX=null;
+    art.onpointerdown=e=>{if(e.isPrimary){startX=e.clientX;art.setPointerCapture(e.pointerId);}};
+    art.onpointerup=e=>{
+      if(e.isPrimary&&startX!==null&&Math.abs(e.clientX-startX)>42)step(e.clientX<startX?1:-1);
+      startX=null;
+    };
+    art.onpointercancel=()=>{startX=null;};
+    $('#showPrev').onclick=()=>step(-1);
+    $('#showNext').onclick=()=>step(1);
+    $('#inBinder').onclick=()=>{dialog.close();hub.lastPull();};
+    $('.showcase').onkeydown=e=>{
+      if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();step(e.key==='ArrowRight'?1:-1);}
+    };
+    paint();$('#showNext').focus();
+  }
+  function showPack(pack,list,at,deal=false){
     if(at>=list.length) return summary(pack,list);
     remember(pack,at);
     const one=list[at], several=list.length>1;
@@ -427,7 +507,9 @@ const shop=(()=>{
       b.dataset.inspect=shown[Number(b.dataset.pull)];
       // Do not signal rarity while a card is face down, even to a screen reader.
       const rarity=catalog.cards[b.dataset.inspect]?.rarity;
+      if(rarity)b.dataset.rarity=rarity;
       const foil=rarity==='SR'||rarity==='SEC';
+      if(individual&&!foil)audioDeck.cue('flip');
       if(foil){
         b.dataset.foil=rarity;
         if(individual)audioDeck.cue('foil');
@@ -443,6 +525,10 @@ const shop=(()=>{
       $('#openTotal').textContent=(several?'Pack '+(at+1)+' of '+list.length+' · ':'')+tally([one]);
       document.querySelector('.posterNews')?.classList.add('shown');
       $('#showAll').hidden=true;
+      if(pack.kind!=='starter'){
+        $('#showAll').insertAdjacentHTML('afterend','<button id="highlights">Highlights</button>');
+        $('#highlights').onclick=()=>showcase([one]);
+      }
       $('#showAll').classList.remove('gold');
       $(several?'#nextPack':'#doneOpening').classList.add('gold');
     }
@@ -465,21 +551,25 @@ const shop=(()=>{
       /** @type {HTMLElement} */($('.openTools .gold')).focus();
     };
     if(several){
-      $('#nextPack').onclick=()=>{showPack(pack,list,at+1);focusFirst();};
+      $('#nextPack').onclick=()=>{showPack(pack,list,at+1,true);focusFirst();};
       $('#allPacks').onclick=()=>{summary(pack,list);$('#doneOpening').focus();};
     }
     if(still) $('#showAll').click();
-    else /** @type {HTMLElement} */(grid.querySelector('.pull')).focus();
+    else {
+      grid.querySelector('.pull').focus({preventScroll:true});
+      if(deal)unwrap(grid,pack);
+    }
   }
   const focusFirst=()=>/** @type {HTMLElement|null} */(document.querySelector('.pull:not(.turned)')||document.querySelector('.openTools .gold'))?.focus();
   // Every pack of the purchase at once: what is new, and the Berries extra copies paid.
   function summary(pack,list){
     remember(pack,list.length);
     $('#pageBody').innerHTML='<div class="unpack summary"><div class="openHead"><h1>'+esc(title(pack,list.length))+'</h1>'+
-      '<p id="openTotal" role="status">'+tally(list)+'</p><div class="openTools"><a id="doneOpening" class="button gold" href="#store">Done</a></div></div>'+
+      '<p id="openTotal" role="status">'+tally(list)+'</p><div class="openTools"><button id="highlights">Highlights</button><a id="doneOpening" class="button gold" href="#store">Done</a></div></div>'+
       '<div class="summaryGrid">'+list.map((one,p)=>one.picks.map((n,i)=>'<div class="sumCell"><button data-inspect="'+n+'" aria-label="'+
         esc((catalog.cards[n]?.name||n)+', pack '+(p+1))+'">'+thumb(n)+'</button>'+note(one,i)+'</div>').join('')).join('')+'</div>'+
       posterNews(list).replace('class="posterNews"','class="posterNews shown"')+'</div>';
+    $('#highlights').onclick=()=>showcase(list);
     fit();
     window.addEventListener('resize',fit);
   }
@@ -506,7 +596,10 @@ const shop=(()=>{
   function init(data){catalog=data;}
   const link=()=>harbor.profile?'<a class="packLink" href="#store">'+icon('chest')+' Store <b>'+balance().toLocaleString()+'</b></a>':
     '<a class="packLink" href="#store">'+icon('stack')+' Packs <b>'+crew.packs()+'</b></a>';
-  return {init,page,opening,link,balance,posterOffer,usePoster,pearling:()=>!!catalog&&!!harbor.profile&&pearling(),pearls,
+  function forSet(code){
+    if(packs().includes(code)){current=code;section='packs';}
+  }
+  return {init,page,opening,showcase,link,balance,forSet,posterOffer,usePoster,pearling:()=>!!catalog&&!!harbor.profile&&pearling(),pearls,
     rules:()=>catalog?.store,show:s=>{section=s;}};
 })();
 window.shop=shop;

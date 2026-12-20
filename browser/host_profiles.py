@@ -770,6 +770,8 @@ class Profiles:
             entry['results'].append(dict(token=token,mode=mode,seat=seat,result=result,
                 turn=state['view']['turn'],finished=stamp,you=player['leader'],opponent=other['leader'],
                 name=other['name'],face=other['face'],before=before,after=entry[track],human='players' in state))
+            if mode=='bot' and 'players' not in state and state['settings'].get('style'):
+                entry['results'][-1].update(style=state['settings']['style'],level=state['settings']['level'])
             self.save(owner,entry)
 
     @overload

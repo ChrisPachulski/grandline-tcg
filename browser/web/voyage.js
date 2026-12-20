@@ -18,6 +18,7 @@ const voyage=(()=>{
       const rival=match.players?.[2-match.view.seat];
       state.receipts[id]={mode,won,kind,after,before,you:match.view.you.leader.number,turn:match.view.turn,
         completed:Date.now(),draw:result.draw,opponent:rival?.name,face:rival?.face,conceded:result.reason==='concession'};
+      if(mode==='bot'&&match.settings.style)Object.assign(state.receipts[id],{style:match.settings.style,level:match.settings.level});
       try{localRecords.write(key,state);}catch{}
     }
     match.receipt=state.receipts[id];

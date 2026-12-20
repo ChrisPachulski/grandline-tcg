@@ -246,13 +246,20 @@ const hub = (() => {
       '</p><p>'+(c.held?'Collection only · Effect verification pending':c.banned?'Banned':c.category==='leader'?'Leader':c.copy_limit?'Up to '+c.copy_limit+' copies':'Unlimited copies')+
       '</p>'+(route==='collection'?shop.posterOffer(n):'')+'<div class="pair">'+star(n)+(!c.banned&&!c.held?'<button class="gold" data-found="'+n+'">Start a deck</button>':'')+'</div></div></section>');
   }
+  function latestPull(){
+    const pack=crew.last();
+    return new Set((pack?.packs||[pack]).flatMap(p=>p?.picks||[]));
+  }
+  function lastPull(){
+    Object.assign(filters,{owned:'last',search:'',type:'',color:'',set:'',rarity:'',favorites:false,page:0});
+  }
   function collection(){
     const choose=(key,title,field)=>'<select aria-label="'+title+'" data-filter="'+key+'">'+option('',title)+
       [...new Set(archive().flatMap(c=>c[field]))].filter(Boolean).sort().map(v=>option(v,v)).join('')+'</select>';
     $('#pageBody').innerHTML=heading('Card collection','<div class="collectionTools">'+crew.packLink()+'<button id="stars" aria-pressed="'+filters.favorites+'">'+
       icon('star')+'Favorites</button></div>')+'<div class="refine"><input type="search" data-filter="search" placeholder="Search cards…" aria-label="Search collection">'+
       choose('type','Type','category')+choose('color','Color','colors')+choose('set','Set','set')+choose('rarity','Rarity','rarity')+
-      '<select data-filter="owned" aria-label="Ownership"><option value="">All cards</option><option value="owned">Owned</option><option value="missing">Missing</option>'+(Object.keys(catalog.held||{}).length?'<option value="held">Collection only</option>':'')+'</select><button id="clear">Reset</button></div><div id="setTop"></div><div class="pager"></div><div id="binder"></div>';
+      '<select data-filter="owned" aria-label="Ownership"><option value="">All cards</option><option value="owned">Owned</option><option value="missing">Missing</option>'+(latestPull().size?'<option value="last">Last pull</option>':'')+(Object.keys(catalog.held||{}).length?'<option value="held">Collection only</option>':'')+'</select><button id="clear">Reset</button></div><div id="setTop"></div><div class="pager"></div><div id="binder"></div>';
     for(const el of app.querySelectorAll('[data-filter]')){
       el.value=filters[el.dataset.filter];
       el.oninput=()=>{filters[el.dataset.filter]=el.value;filters.page=0;results();};
@@ -282,13 +289,37 @@ const hub = (() => {
   const named=code=>catalog.shop?.names?.[code]||'';
   const berries=n=>n.toLocaleString()+' Berries';
   // The first page of the binder: progress in every set. Any search or filter shows cards instead.
+  let closestFirst=false;
   function overview(){
-    $('.pager').innerHTML='<span>'+sets().length+' sets</span>';
+    const playable=archive().filter(c=>!c.held);
+    const held=playable.filter(c=>crew.count(c.number)).length;
+    // Count each printing once. Keep the original set order for ties.
+    const progress=new Map();
+    for(const c of playable){
+      const row=progress.get(c.set)||{have:0,total:0,face:c};
+      row.total++;
+      if(crew.count(c.number))row.have++;
+      if(c.rarity==='L'&&row.face.rarity!=='L')row.face=c;
+      progress.set(c.set,row);
+    }
+    const codes=sets();
+    const complete=codes.filter(code=>progress.get(code).have===progress.get(code).total).length;
+    const left=code=>{
+      const {have,total}=progress.get(code);
+      if(have===total)return harbor.profile&&!claimed(code)&&reward(code)?-1:Infinity;
+      return have?total-have:100000+total;
+    };
+    if(closestFirst)codes.sort((a,b)=>left(a)-left(b));
+    $('.pager').innerHTML='<span>'+complete+' / '+codes.length+' sets complete · '+held.toLocaleString()+' / '+playable.length.toLocaleString()+' collected</span>'+
+      '<button id="closeSets" aria-pressed="'+closestFirst+'">Closest first</button>'+
+      (latestPull().size?'<button id="recentPull">Last pull</button>':'');
+    $('#closeSets').onclick=()=>{closestFirst=!closestFirst;overview();$('#closeSets').focus();};
+    if($('#recentPull'))$('#recentPull').onclick=()=>{lastPull();collection();};
     // A Collect until line only while some set is collected, then on every tile so the rows stay level.
     const collecting=Object.keys(catalog.collect||{}).length>0;
     $('#binder').className='setShelf';
-    $('#binder').innerHTML=sets().map(code=>{
-      const [have,total]=tally(code), face=archive().find(c=>c.set===code&&c.rarity==='L')||archive().find(c=>c.set===code);
+    $('#binder').innerHTML=codes.map(code=>{
+      const {have,total,face}=progress.get(code);
       const done=have===total;
       return '<article'+(done?' class="setComplete"':'')+'><button data-set="'+esc(code)+'">'+thumb(face.number)+'<b>'+esc(code)+'</b><span class="setName">'+(esc(named(code))||'&nbsp;')+'</span>'+
         (collecting?'<small>'+(until(code)||'')+'</small>':'')+
@@ -303,16 +334,20 @@ const hub = (() => {
       '<small>Reward for one of each card: '+berries(reward(code))+'</small>';
     return '<div class="setHead"><button data-set="">'+icon('tiles')+'All sets</button><h2>'+esc(code)+(named(code)?' <span>'+esc(named(code))+'</span>':'')+'</h2>'+
       (until(code)?'<small>'+until(code)+'</small>':'')+'<label class="setMeter">'+have.toLocaleString()+' / '+total.toLocaleString()+' collected<progress value="'+have+'" max="'+total+'"></progress></label>'+
-      prize+(harbor.profile&&sells?'<a href="#store">Buy '+esc(code)+' packs →</a>':'')+'<p id="setStatus" role="status"></p></div>';
+      (!done?'<button id="findMissing">'+(total-have)+' missing</button>':'')+
+      prize+(harbor.profile&&sells?'<a id="setPacks" href="#store">Buy '+esc(code)+' packs →</a>':'')+'<p id="setStatus" role="status"></p></div>';
   }
   function results(){
     const {search,type,color,set,rarity}=filters;
     $('#setTop').innerHTML=set&&!search&&!type&&!color&&!rarity&&!filters.owned&&!filters.favorites?setHead(set):'';
+    if($('#findMissing'))$('#findMissing').onclick=()=>{filters.owned='missing';filters.page=0;collection();};
+    if($('#setPacks'))$('#setPacks').onclick=()=>shop.forSet(set);
     if(!search&&!type&&!color&&!set&&!rarity&&!filters.owned&&!filters.favorites) return overview();
     $('#binder').className=set?'binderSet':'';
     const words=search.toLowerCase().trim().split(/\s+/);
+    const last=latestPull();
     const cards=archive().filter(c=>{
-      if(filters.owned==='held' ? !c.held : filters.owned && (filters.owned==='owned')!==!!crew.count(c.number)) return false;
+      if(filters.owned==='last' ? !last.has(c.number) : filters.owned==='held' ? !c.held : filters.owned && (filters.owned==='owned')!==!!crew.count(c.number)) return false;
       if(filters.favorites && !favorites.has(c.number)) return false;
       if(type && c.category!==type || color && !c.colors.includes(color) || set && c.set!==set || rarity && c.rarity!==rarity) return false;
       const text=[c.number,c.name,...c.types,c.effect,c.trigger].join(' ').toLowerCase();
@@ -338,7 +373,7 @@ const hub = (() => {
     $('#pageBody').innerHTML=heading('Match history')+
       '<p class="subtle">Completed matches · '+wins+(wins===1?' win':' wins')+' in '+entries.length+(entries.length===1?' match':' matches')+'</p>'+
       (entries.length?entries.map(r=>'<article class="record">'+thumb(r.you)+'<div><small>'+new Date(r.finished).toLocaleDateString()+
-        ' · '+r.turn+' turns · '+(r.settings.level==='human'?'Multiplayer':esc(selection.modes[r.settings.mode]?.[0]|| (r.settings.mode==='draft'?'Draft':r.settings.level+' AI')))+'</small><h3>'+name(r.you)+' vs '+name(r.opponent)+'</h3></div>'+
+        ' · '+r.turn+' turns · '+(r.settings.level==='human'?'Multiplayer':esc(rivals.description(r.settings)||selection.modes[r.settings.mode]?.[0]|| (r.settings.mode==='draft'?'Draft':r.settings.level+' AI')))+'</small><h3>'+name(r.you)+' vs '+name(r.opponent)+'</h3></div>'+
         '<strong>'+(r.result.draw?'Draw':r.result.winner===(r.seat||1)?'Victory':'Defeat')+'</strong><button data-revisit="'+esc(r.token)+'">Match details</button></article>').join(''):
         '<div class="quiet">'+icon('time')+'<h2>No completed matches yet</h2><p>Finish a match to see the leaders, result and seed here.</p><button class="gold" data-solo>Play solo</button></div>');
   }
@@ -486,6 +521,6 @@ const hub = (() => {
     dialog.addEventListener('click',action);
     navigate();
   }
-  return {init,start,record,defaults,refreshDecks:()=>{if(route==='decks') deckPage();}};
+  return {init,start,record,defaults,lastPull,refreshDecks:()=>{if(route==='decks') deckPage();}};
 })();
 window.hub=hub;

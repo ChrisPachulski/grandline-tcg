@@ -96,6 +96,31 @@ def tables() -> Iterator[tuple[Path, Callable[[], gui.Table]]]:
 ###############
 
 
+def test_rival_resume_and_limits() -> None:
+    """Rival identity survives a mid-turn save. The lesson and ranked queues retain their original policies."""
+    with tables() as (_, opened):
+        table=opened()
+        for style in ('pressure','guard','control'):
+            for level in ('rookie','fast','full'):
+                state=begin(table,mode='bot',style=style,level=level,seed=11,first='ai')
+                assert table.ai_level()==level+':'+style
+                assert state['settings']['style']==style
+                assert table.ai_snapshot(dict(op='advance',token=state['token'],decision=state['ask']['decision'])) is None
+                assert advance(table,state)['ask']['decision']>state['ask']['decision']
+        state=begin(table,mode='bot',style='control',level='fast',seed=21,first='ai')
+        state=advance(table,state)
+        other=opened()
+        assert other.fingerprint(other.update(dict(op='state')))==table.fingerprint(state)
+        assert other.recovery=='restored' and other.ai_level()=='fast:control'
+        for extra in (dict(mode='bot',style='unknown'),dict(mode='bot',style=[]),
+                      dict(mode='extra_ranked',style='pressure'),dict(mode='extra',level='rookie')):
+            assert refused(table,dict(op='new',token=state['token'],decision=state['ask']['decision'],**extra))
+        begin(table,mode='guided',style='pressure',level='full')
+        assert table.ai_level()=='lesson'
+        begin(table,mode='bot',level='fast')
+        assert table.ai_level()=='fast'
+
+
 def test_each_advance_makes_one_decision() -> None:
     """Every advance adds exactly one decision to the game, the record and the save."""
     with tables() as (save, opened):
@@ -191,7 +216,7 @@ def test_schema_one_saves_load_and_continue() -> None:
 # Discovery (python3 -m unittest discover -s browser)
 ###############
 
-CASES = (test_each_advance_makes_one_decision, test_stale_or_player_advance_is_refused,
+CASES = (test_rival_resume_and_limits, test_each_advance_makes_one_decision, test_stale_or_player_advance_is_refused,
          test_save_in_the_middle_of_a_computer_turn, test_schema_one_saves_load_and_continue)
 
 

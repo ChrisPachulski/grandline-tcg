@@ -54,7 +54,12 @@ async function run(){
   await p.reload();
   await click('#latest');
   assert.equal(await p.locator('.pulls button').count(),5);
-  await click('#keepPack');
+  await click('#fiveHighlights');
+  assert.equal(await p.textContent('#showIndex'),'1 / 5');
+  await click('#inBinder');
+  await p.waitForSelector('#binder [data-inspect]');
+  assert.equal(await p.locator('#binder [data-inspect]').count(),5);
+  await click('#clear');
   await go('collection');
   await p.selectOption('[data-filter=owned]','owned');
   assert.equal(await p.textContent('.pager span'),'39 cards');
