@@ -20,7 +20,7 @@ Exit code 1 on any difference. The summary lists the decision kinds and event ki
 ###############
 
 import contextlib
-import copy
+import importlib
 import io
 import itertools
 import json
@@ -30,6 +30,7 @@ import sys
 import time
 import types
 from collections import Counter
+from collections.abc import Callable
 from pathlib import Path
 
 ENGINE_DIR = Path(__file__).resolve().parent
@@ -177,8 +178,9 @@ def seen_now(state: dict, raw: list[dict]) -> dict[int, set[int]]:
 ###############
 
 
-def observe(server: dict, gid: str, seat: int, since: int, step: int) -> tuple[list[tuple[str, str]], int]:
+def observe(ctx: dict, seat: int, since: int, step: int) -> tuple[list[tuple[str, str]], int]:
     """Every line seat can get before the next answer: decision, view, new events and the errors of ill-timed requests."""
+    server, gid = ctx["server"], ctx["g"]["id"]
     asked = wire(server, "decision", game=gid, seat=seat)
     news = wire(server, "events", game=gid, seat=seat, since=since)
     out = [("decision", asked), ("view", wire(server, "view", game=gid, seat=seat)), ("events", news)]
@@ -216,16 +218,31 @@ def pick(rng: random.Random, legal: list[dict]) -> dict:
     return rng.choice(loud or legal)
 
 
-def first_game(seed: int, decks: list[dict]) -> dict:
+def engine_start(decks: list[dict], seed: int, hook: Callable[[dict], None] | None = None) -> dict:
+    """A game started on serve.py itself; hook rearranges its hidden cards before anyone is told anything."""
+    server = serve.new_server()
+    started = wire(server, "start", **start_args(decks, seed))
+    g = server["games"][result(started)["game"]]
+    if hook:
+        hook(g)
+    return {"server": server, "g": g, "started": started, "observe": observe, "act": engine_act}
+
+
+def engine_act(ctx: dict, seat: int, index: int) -> str:
+    """Seat's answer by its number in the listed choices: the reply line."""
+    return wire(ctx["server"], "act", game=ctx["g"]["id"], seat=seat, choice=index, decision=ctx["g"]["step"])
+
+
+def first_game(seed: int, decks: list[dict], begin: Callable[..., dict] = engine_start) -> dict:
     """Play a seed's game to its end (or the step cap) and keep each seat's lines, sightings and the answers given."""
-    server, raw = serve.new_server(), []
+    raw: list[dict] = []
     tee_events(raw)
     rng = random.Random(f"check-leaks-play:{seed}")
-    started = wire(server, "start", **start_args(decks, seed))
-    gid = result(started)["game"]
-    g = server["games"][gid]
+    ctx = begin(decks, seed)
+    started, g = ctx["started"], ctx["g"]
     state = g["state"]
     rec = {"seed": seed, "decks": decks, "started": started, "lines": {1: [], 2: []}, "sights": [], "answers": [],
+           "id_faults": [],
            "pending": [], "acts": {1: {}, 2: {}}, "shuffles": {}, "origin": {c["iid"]: p["seat"] for p in state["players"]
                                                                               for z in core.ZONES for c in p[z]}}
     since = {1: 0, 2: 0}
@@ -237,21 +254,41 @@ def first_game(seed: int, decks: list[dict]) -> dict:
         raw.clear()
         pend = game.pending(state)
         rec["pending"].append((pend["seat"], pend["kind"]))
+        if step % 9 == 0:
+            rec["id_faults"] += id_faults(g)
         for seat in (1, 2):
-            lines, since[seat] = observe(server, gid, seat, since[seat], step)
+            lines, since[seat] = ctx["observe"](ctx, seat, since[seat], step)
             rec["lines"][seat].append(lines)
         if pend["kind"] == "game_over" or step >= STEP_CAP:
             break
         legal = game.legal_actions(state, pend["seat"])
         action = pick(rng, legal)
         rec["answers"].append((pend["seat"], action, (state["choice"] or {}).get("purpose") == "effects"))
-        rec["acts"][pend["seat"]][step] = wire(server, "act", game=gid, seat=pend["seat"], choice=legal.index(action),
-                                               decision=g["step"])
-        assert json.loads(rec["acts"][pend["seat"]][step])["ok"], rec["acts"][pend["seat"]][step]
+        rec["acts"][pend["seat"]][step] = ctx["act"](ctx, pend["seat"], legal.index(action))
+        assert '"error"' not in rec["acts"][pend["seat"]][step][:40], rec["acts"][pend["seat"]][step][:300]
     for seat in (1, 2):
-        rec["lines"][seat][-1].append(("events:all", wire(server, "events", game=gid, seat=seat, since=0)))
+        rec["lines"][seat][-1] += ctx["observe"](ctx, seat, 0, -1)[0][:3]
     rec["ids"] = dict(g["ids"])
+    told = [f"seat {seat} step {k} {name}" for seat in (1, 2) for k, lines in enumerate(rec["lines"][seat])
+            for name, line in lines if str(SEED_BASE + seed) in line]
+    told += ["the start reply"] if str(SEED_BASE + seed) in started else []
+    rec["seed_told"] = told
     return rec
+
+
+def id_faults(g: dict) -> list[str]:
+    """Card ids a seat is sent that are not the game's secret id of that card (a seat's own hand and both Leaders)."""
+    out = []
+    server = {"games": {g["id"]: g}, "next": 0}
+    for seat in (1, 2):
+        view = result(wire(server, "view", game=g["id"], seat=seat))
+        mine = core.player(g["state"], seat)
+        sent = [c["id"] for c in view["you"]["hand"]] + [view["you"]["leader"]["id"], view["opponent"]["leader"]["id"]]
+        real = [c["iid"] for c in mine["hand"]] + [mine["leader"][0]["iid"],
+                                                   core.player(g["state"], 3 - seat)["leader"][0]["iid"]]
+        if sent != [g["ids"][i] for i in real]:
+            out.append(f"seat {seat} decision {g['step']}: ids {sent[:6]} are not the secret ids of those cards")
+    return out
 
 
 ###############
@@ -288,7 +325,7 @@ def replace_some(state: dict, free: set[int], seat: int, rng: random.Random, poo
     mine = sorted(i for i, (owner, _, _) in slots(state).items() if owner == seat and i in free)
     changed = 0
     for iid in rng.sample(mine, min(3, len(mine))):
-        _, zone, obj = core.find(state, iid)
+        obj = core.find(state, iid)[2]
         new = rng.choice(pool)
         if new != obj["num"]:
             obj["num"] = new
@@ -350,25 +387,30 @@ def first_difference(a: object, b: object, path: str = "") -> str:
     return f"{path}: {json.dumps(a)[:90]} against {json.dumps(b)[:90]}"
 
 
-def second_game(rec: dict, viewer: int, cut: int, variant: int, catalog_numbers: list[str]) -> dict:
+def second_game(rec: dict, viewer: int, cut: int, variant: int, catalog_numbers: list[str],
+                begin: Callable[..., dict] = engine_start) -> dict:
     """Replay the first game to step cut with viewer's unseen cards elsewhere; compare every line viewer gets."""
     seed = rec["seed"]
     rng = random.Random(f"check-leaks-pair:{seed}:{viewer}:{cut}:{variant}")
-    server = serve.new_server()
     tee_events([])
-    started = wire(server, "start", **start_args(rec["decks"], seed))
-    gid = result(started)["game"]
-    g = server["games"][gid]
-    state = g["state"]
     free = unseen_until(rec, viewer, cut)
-    swap = rearrange(state, free, rng)
-    moved = sum(1 for old, new in swap.items() if core.find(state, new)[2]["num"] != rec["nums"][old])
-    pool = sorted(set(rec["decks"][0]["cards"] + rec["decks"][1]["cards"])) + rng.sample(catalog_numbers, 6)
-    replaced = replace_some(state, free, 3 - viewer, rng, pool) if variant % 2 else 0
+    made: dict = {}
+
+    def hook(g: dict) -> None:
+        """Move and replace the viewer's unseen cards before the first line is sent."""
+        made["swap"] = rearrange(g["state"], free, rng)
+        made["moved"] = sum(1 for old, new in made["swap"].items()
+                            if core.find(g["state"], new)[2]["num"] != rec["nums"][old])
+        pool = sorted(set(rec["decks"][0]["cards"] + rec["decks"][1]["cards"])) + rng.sample(catalog_numbers, 6)
+        made["replaced"] = replace_some(g["state"], free, 3 - viewer, rng, pool) if variant % 2 else 0
+
+    ctx = begin(rec["decks"], seed, hook)
+    started, g = ctx["started"], ctx["g"]
+    state, swap, moved, replaced = g["state"], made["swap"], made["moved"], made["replaced"]
     out = {"seed": seed, "viewer": viewer, "cut": cut, "variant": variant, "moved": moved, "replaced": replaced,
            "reached": 0, "stopped": None, "differences": [], "lines": 0, "kinds": Counter(), "events": Counter(),
            "codes": Counter()}
-    if started != rec["started"]:
+    if started != rec["started"] and ctx.get("started_for", viewer) == viewer:
         out["differences"].append(f"start: {first_difference(json.loads(rec['started']), json.loads(started))}")
     since = 0
     for step in range(cut + 1):
@@ -377,9 +419,9 @@ def second_game(rec: dict, viewer: int, cut: int, variant: int, catalog_numbers:
             out["stopped"] = (f"flow: {rec['pending'][step]} became {(pend['seat'], pend['kind'])} at step {step} after "
                               f"{rec['answers'][step - 1][1] if step else None}")
             break
-        lines, since = observe(server, gid, viewer, since, step)
+        lines, since = ctx["observe"](ctx, viewer, since, step)
         if step == len(rec["lines"][viewer]) - 1:
-            lines.append(("events:all", wire(server, "events", game=gid, seat=viewer, since=0)))
+            lines += ctx["observe"](ctx, viewer, 0, -1)[0][:3]
         compare(out, rec["lines"][viewer][step], lines, step)
         out["reached"] = step
         if step == cut or step >= len(rec["answers"]):
@@ -387,17 +429,14 @@ def second_game(rec: dict, viewer: int, cut: int, variant: int, catalog_numbers:
         seat, action, effects = rec["answers"][step]
         mine = translate(action, swap, effects)
         legal = game.legal_actions(state, seat)
-        if mine in legal:
-            sent = wire(server, "act", game=gid, seat=seat, choice=legal.index(mine), decision=g["step"])
-        elif game.is_legal(state, seat, mine):
-            sent = wire(server, "act", game=gid, seat=seat, answer=serve.choice_out(g, seat, mine), decision=g["step"])
-        else:
+        if mine not in legal:
             out["stopped"] = f"answer: step {step} {action['kind']} is not allowed with the other cards"
             break
+        sent = ctx["act"](ctx, seat, legal.index(mine))
         if seat == viewer:
             compare(out, [("act", rec["acts"][viewer][step])], [("act", sent)], step)
-        elif not json.loads(sent)["ok"]:
-            out["stopped"] = f"answer: step {step} refused: {json.loads(sent)['error']['message'][:80]}"
+        elif '"error"' in sent[:40]:
+            out["stopped"] = f"answer: step {step} refused: {sent[:120]}"
             break
         reshuffle(state, rec, viewer, step + 1, cut, swap, rng)
     return out
@@ -411,15 +450,123 @@ def compare(out: dict, first: list[tuple[str, str]], second: list[tuple[str, str
     for (name, a), (_, b) in zip(first, second):
         out["lines"] += 1
         rep = json.loads(a)
-        if name == "decision" and rep["ok"]:
+        if name == "decision" and rep.get("ok"):
             out["kinds"][rep["result"]["kind"]] += 1
-        if name in ("events", "act") and rep["ok"]:
+        if name in ("events", "act") and rep.get("ok"):
             out["events"].update(e["kind"] for e in rep["result"]["events"])
-        if not rep["ok"]:
+        if rep.get("ok") is False:
             out["codes"][rep["error"]["code"]] += 1
+        if name.startswith("room") and "state" in rep:
+            out["kinds"][rep["state"]["ask"]["kind"]] += 1
+            out["events"].update(e["kind"] for e in rep["state"]["events"])
+        if name.startswith("room") and "error" in rep:
+            out["codes"][rep["error"].split(":")[0][:40]] += 1
         if a != b:
             what = "length" if len(a) != len(b) else "content"
             out["differences"].append(f"step {step} {name} ({what}): {first_difference(rep, json.loads(b))}")
+            if os.environ.get("GRANDLINE_LEAKS_VERBOSE") and len(out["differences"]) == 1:
+                print(f"    first game:  {a[:2500]}\n    second game: {b[:2500]}")
+
+
+###############
+# The host layer: the same pairs through browser/rooms.py, the table a friend's browser talks to
+###############
+
+HOST: dict = {}   # the one table of this run, its engine, and what the next start request must do
+
+
+def host_pipe(server: dict) -> types.SimpleNamespace:
+    """serve.py's reply() behind the pipe shape browser/play.py writes to: a line in, a line out, in this process."""
+    replies: list[str] = []
+
+    def write(line: str) -> None:
+        """Answer one request line; a start gets the pair's seed, and its game the pair's hidden cards."""
+        req = json.loads(line)
+        if req.get("op") == "start" and "seed" in HOST:
+            req["seed"] = HOST.pop("seed")
+        rep = serve.reply(server, json.dumps(req))
+        if req.get("op") == "start" and rep["ok"]:
+            HOST["g"] = server["games"][rep["result"]["game"]]
+            if callable(HOST.get("hook")):
+                HOST.pop("hook")(HOST["g"])
+        replies.append(json.dumps(rep, separators=(",", ":")) + "\n")
+
+    return types.SimpleNamespace(stdin=types.SimpleNamespace(write=write, flush=lambda: None),
+                                 stdout=types.SimpleNamespace(readline=lambda: replies.pop(0)), poll=lambda: None)
+
+
+def host_table() -> object:
+    """The browser host's own Table and Rooms (browser/gui.py, browser/rooms.py) on an engine in this process."""
+    if "table" not in HOST:
+        sys.path.insert(0, str(ROOT / "browser"))
+        HOST["server"] = serve.new_server()   # the host's module is loaded only when the host layer is asked for
+        HOST["table"] = importlib.import_module("gui").Table(host_pipe(HOST["server"]))
+    return HOST["table"]
+
+
+def room_call(rooms: object, **data: object) -> dict:
+    """One POST /room body through Rooms.update, as the HTTP handler answers it: the result, or its error text."""
+    try:
+        return rooms.update(dict(data))                                # type: ignore[attr-defined]
+    except (ValueError, RuntimeError) as error:
+        return {"error": str(error)}
+
+
+def room_line(out: dict) -> str:
+    """A room answer as the bytes a browser gets, without the three random names of the room itself."""
+    state = out.get("state") or {}
+    plain = {**{k: v for k, v in out.items() if k not in ("code", "key")},
+             **({"state": {k: v for k, v in state.items() if k != "token"}} if state else {})}
+    return json.dumps(plain)
+
+
+def host_start(decks: list[dict], seed: int, hook: Callable[[dict], None] | None = None) -> dict:
+    """A private table for two: created, joined and started through Rooms.update; the engine game is the pair's."""
+    table = host_table()
+    rooms = table.rooms                                                # type: ignore[attr-defined]
+    specs = [{"leader": d["leader"], "cards": [[n, 1] for n in d["cards"]]} for d in decks]
+    first = {1: "host", 2: "guest", None: "roll"}[FIRSTS[seed % 3]]
+    for code in list(rooms.rooms):
+        rooms.drop(code)             # the pair before this one; its engine game ends with it
+    HOST["server"]["next"] = 0       # the engine numbers its games; both games of a pair are its first
+    made = rooms.update({"op": "create", "deck": specs[0], "name": "Ann", "first": first})
+    joined = rooms.update({"op": "join", "code": made["code"], "deck": specs[1], "name": "Ben"})
+    HOST.update(seed=SEED_BASE + seed, hook=hook)
+    began = rooms.update({"op": "start", "code": made["code"], "key": made["key"]})
+    return {"server": HOST["server"], "g": HOST["g"], "started": room_line(began), "rooms": rooms, "code": made["code"],
+            "keys": {1: made["key"], 2: joined["key"]}, "observe": host_observe, "act": host_act, "started_for": 1}
+
+
+def host_observe(ctx: dict, seat: int, since: int, step: int) -> tuple[list[tuple[str, str]], int]:
+    """Every answer a seat's browser can get from the room now: the full poll, the short poll, and ill-timed moves."""
+    rooms, code, key = ctx["rooms"], ctx["code"], ctx["keys"][seat]
+    token = rooms.rooms[code]["token"]
+    full = room_call(rooms, op="poll", code=code, key=key, since=since)
+    ask = full["state"]["ask"]
+    lines = [("room:poll", room_line(full)),
+             ("room:short", room_line(room_call(rooms, op="poll", code=code, key=key, token=token,
+                                                decision=ask["decision"], since=since))),
+             ("room:stale", room_line(room_call(rooms, op="move", code=code, key=key, token=token,
+                                                decision=ask["decision"] + 1, choice=0))),
+             ("room:wild", room_line(room_call(rooms, op="move", code=code, key=key, token=token,
+                                               decision=ask["decision"], choice=999999)))]
+    if not ask["yours"]:
+        lines.append(("room:not_yours", room_line(room_call(rooms, op="move", code=code, key=key, token=token,
+                                                            decision=ask["decision"], choice=0))))
+    return lines, max([since] + [e["seq"] for e in full["state"]["events"]])
+
+
+def host_act(ctx: dict, seat: int, index: int) -> str:
+    """Seat's move through the room, by its number in the listed choices: what its browser gets back."""
+    rooms, code = ctx["rooms"], ctx["code"]
+    return room_line(room_call(rooms, op="move", code=code, key=ctx["keys"][seat], token=rooms.rooms[code]["token"],
+                               decision=ctx["g"]["step"], choice=index, since=ctx["g"]["seq"]))
+
+
+def host_decks(seed: int) -> list[dict]:
+    """Two built decks the host's own deck check accepts for a private table."""
+    rng = random.Random(f"check-leaks-host-decks:{seed}")
+    return [expand(rng.choice(FORMATS)), expand(rng.choice(FORMATS))]
 
 
 ###############
@@ -431,14 +578,18 @@ def protocol_kinds() -> tuple[set[str], set[str]]:
     """The decision kinds and event kinds PROTOCOL.md names in its section 5 and 6 tables."""
     decisions = PROTOCOL.split("| kind | what to draw |")[1].split("\n\n")[0]
     events = PROTOCOL.split("| kind | fields | hidden information |")[1].split("\n\n")[0]
-    names = lambda block: {n for row in block.splitlines()[1:] if row.startswith("| `")
-                           for n in row.split("|")[1].replace("`", "").replace(" ", "").split(",")}
-    return names(decisions), names(events)
+    return table_kinds(decisions), table_kinds(events)
 
 
-def engine_pairs(seed: int, catalog: list[dict], numbers: list[str], pairs: int) -> list[dict]:
-    """A seed's first game, then its second games: both viewers, cuts spread over the game."""
-    rec = first_game(seed, decks_for(seed, catalog))
+def table_kinds(block: str) -> set[str]:
+    """The names in the first column of a PROTOCOL.md table."""
+    return {n for row in block.splitlines()[1:] if row.startswith("| `")
+            for n in row.split("|")[1].replace("`", "").replace(" ", "").split(",")}
+
+
+def paired_games(seed: int, decks: list[dict], numbers: list[str], pairs: int, begin: Callable[..., dict] = engine_start) -> list[dict]:
+    """A seed's first game, then its second games: both viewers, the whole game twice, then cuts spread over it."""
+    rec = first_game(seed, decks, begin)
     rec["nums"] = {}
     probe = serve.new_server()
     for p in probe["games"][result(wire(probe, "start", **start_args(rec["decks"], seed)))["game"]]["state"]["players"]:
@@ -448,7 +599,9 @@ def engine_pairs(seed: int, catalog: list[dict], numbers: list[str], pairs: int)
     out = []
     for n in range(pairs):
         cut = last if n < 2 else rng.randint(1, max(1, last))
-        out.append(second_game(rec, 1 + n % 2, cut, n, numbers))
+        out.append(second_game(rec, 1 + n % 2, cut, n, numbers, begin))
+    out[0]["differences"] += [f"the seed was sent: {where}" for where in rec["seed_told"][:3]] + rec["id_faults"][:3]
+    out[0]["ids"] = rec["ids"]
     return out
 
 
@@ -492,8 +645,15 @@ CATALOG = result(wire(serve.new_server(), "card_list"))["cards"]
 NUMBERS = sorted(c["number"] for c in CATALOG if c["category"] != "leader")
 FOUND = 0
 if LAYER in ("engine", "all"):
-    ENGINE_OUTS = [o for s in range(FIRST_SEED, FIRST_SEED + GAMES) for o in engine_pairs(s, CATALOG, NUMBERS, PAIRS)]
+    ENGINE_OUTS = [o for s in range(FIRST_SEED, FIRST_SEED + GAMES)
+                   for o in paired_games(s, decks_for(s, CATALOG), NUMBERS, PAIRS)]
     FOUND += report(ENGINE_OUTS, "engine (serve.py)", BEGAN)
+if LAYER in ("host", "all"):
+    HOST_BEGAN = time.perf_counter()
+    HOST_GAMES = GAMES if LAYER == "host" else max(1, GAMES // 4)
+    HOST_OUTS = [o for s in range(FIRST_SEED, FIRST_SEED + HOST_GAMES)
+                 for o in paired_games(s, host_decks(s), NUMBERS, PAIRS, host_start)]
+    FOUND += report(HOST_OUTS, "host (browser/rooms.py)", HOST_BEGAN)
 print(f"check_leaks: {'FAILED' if FOUND else 'passed'}; seeds {FIRST_SEED}..{FIRST_SEED + GAMES - 1}, "
       f"{PAIRS} second games each; {FOUND} differences")
 sys.exit(1 if FOUND else 0)

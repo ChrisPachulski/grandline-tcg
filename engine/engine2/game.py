@@ -376,7 +376,9 @@ def battle_step(state: dict, ev: list[dict]) -> bool:
         battle["step"] = "counter"
         ev.append({"type": "step", "step": "counter"})
     elif step == "counter":
-        if counter_actions(state) or battle.get("countered"):  # after a Counter the defender passes (CR 7-1-3-1)
+        # after a Counter the defender passes (CR 7-1-3-1); in a sealed game a defender holding cards is always asked
+        if (counter_actions(state) or battle.get("countered")
+                or (state.get("sealed") and core.player(state, core.other(battle["seat"]))["hand"])):
             return False
         begin_damage(state, ev)
     elif step == "counter_done":

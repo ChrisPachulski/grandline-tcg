@@ -113,7 +113,8 @@ declare namespace Wire {
     legal: boolean; leader: CardNumber | null; size: number; needs: number; don: number; problems: DeckProblem[];
   }
 
-  interface Started { game: string; seed: number; seats: [SeatKind, SeatKind]; first_seat: Seat | null; seq: number }
+  // The seed is never in the reply: whoever holds it can recompute every deck order.
+  interface Started { game: string; seats: [SeatKind, SeatKind]; first_seat: Seat | null; seq: number }
   interface ActResult { decision: number; seq: number; events: WireEvent[] }
   interface TryResult { accepted: boolean; error: string | null }
   interface AiTrace { seat: Seat; decision: number; answer: Answer }

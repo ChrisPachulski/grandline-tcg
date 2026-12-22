@@ -38,6 +38,8 @@ def replay_transcript(transcript: dict, full_invariants: bool = True) -> dict:
     d1, d2 = transcript["decks"]
     state = game.new_game(list(d1["cards"]), list(d2["cards"]), d1["leader"], d2["leader"],
                           transcript["seed"], transcript["first"])
+    if transcript.get("seats") == ["human", "human"]:
+        state["sealed"] = True  # as serve.py starts a game between two people
     core.check_invariants(state) if full_invariants else core.check_invariants_fast(state)
     for idx, entry in enumerate(transcript["actions"]):
         seat, action = entry["seat"], entry["action"]

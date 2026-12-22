@@ -1431,9 +1431,12 @@ def activate_entry(state: dict, ev: list[dict], entry: dict) -> None:
     if (ab.get("once_per_turn") and obj["opt"].get(ab["id"]) == state["turn"]) or negated(
             state, seat, zone, obj, timings=tuple(entry.get("timings", ()))):
         return
-    if ab.get("cost") and not can_pay(state, ctx_of(seat, obj, entry["event"]), ab["cost"]):
+    payable = not ab.get("cost") or can_pay(state, ctx_of(seat, obj, entry["event"]), ab["cost"])
+    if not payable and not state.get("sealed"):
         return
-    push_frame(state, seat, obj, ab["id"], event=entry["event"], ask=bool(ab.get("optional") or ab.get("cost")))
+    f = push_frame(state, seat, obj, ab["id"], event=entry["event"], ask=bool(ab.get("optional") or ab.get("cost")))
+    if not payable:
+        f["unpayable"] = True  # sealed: the question is still put, with "no" its only answer
 
 
 def reorder(state: dict, ids: list[int]) -> None:
@@ -1697,17 +1700,26 @@ def replacements(state: dict, process: str, hit: tuple, cause: dict | None) -> l
                     if (rep["event"] in events and zone_ok(ab, z) and src["opt"].get(ab["id"]) != state["turn"]
                             and not negated(state, s_seat, z, src) and cause_ok(rep, s_seat, cause, process)
                             and covers(state, ctx, rep["target"], seat, zone, obj)
-                            and conds_ok(state, ctx, ab.get("conditions", [])) and can_pay(state, ctx, ab["steps"])):
+                            and conds_ok(state, ctx, ab.get("conditions", []))
+                            and (able := can_pay(state, ctx, ab["steps"]) or sealed_ask(state, ab.get("optional")))):
                         out.append({"key": f"{ab['id']}@{src['iid']}", "seat": s_seat, "src": [src["iid"], src["oid"]],
-                                    "ab": ab["id"], "optional": bool(ab.get("optional")), "own": src is obj})
+                                    "ab": ab["id"], "optional": bool(ab.get("optional")), "own": src is obj,
+                                    **({} if able is True else {"unusable": True})})
     for r in rows(state, "replacement"):
         rep, ctx = r["replaces"], {**r["ctx"], "last": {"it": [obj["iid"]]}}
         if (rep["event"] in events and cause_ok(rep, r["controller"], cause, process)
                 and row_covers(state, {**r, "ctx": ctx, "filter": rep["target"]}, seat, zone, obj, 0)
-                and can_pay(state, ctx, r["steps"])):
+                and (able := can_pay(state, ctx, r["steps"]) or sealed_ask(state, r["optional"]))):
             out.append({"key": f"row{r['id']}", "seat": r["controller"], "src": r["source"], "row": r["id"],
-                        "ab": None, "optional": r["optional"], "own": False})
+                        "ab": None, "optional": r["optional"], "own": False,
+                        **({} if able is True else {"unusable": True})})
     return sorted(out, key=lambda c: (not c["own"], order.index(c["seat"])))
+
+
+def sealed_ask(state: dict, optional: object) -> str:
+    """'ask' for an optional replacement that cannot be carried out in a sealed game: its owner is still asked (with
+    "no" the only answer), since whether it can be may depend on cards the other seat cannot see; else ''."""
+    return "ask" if state.get("sealed") and optional else ""
 
 
 def apply_replacement(state: dict, ev: list[dict], c: dict, process: str, obj: dict,
@@ -1736,7 +1748,8 @@ def replace_step(state: dict, ev: list[dict], f: dict, process: str, hit: tuple,
         if c["optional"]:
             yes = asked(state, f, f"{key}:{c['key']}", {"seat": c["seat"], "kind": "yes_no", "purpose": "replacement",
                                                         "source": c["src"][0], "ability": c["ab"],
-                                                        "target": hit[2]["iid"], "process": process})
+                                                        "target": hit[2]["iid"], "process": process,
+                                                        **({"unusable": True} if c.get("unusable") else {})})
             if yes is None:
                 return "wait"
             if not yes:
@@ -1996,7 +2009,8 @@ def next_part(state: dict, ev: list[dict], f: dict) -> None:
         if f["ask"]:
             purpose = "optional_cost" if rec.get("cost") else "optional_effect"
             yes = asked(state, f, "use", {"seat": f["controller"], "kind": "yes_no", "purpose": purpose,
-                                          "source": f["src"][0], "ability": f["ab"]})
+                                          "source": f["src"][0], "ability": f["ab"],
+                                          **({"unusable": True} if f.get("unpayable") else {})})
             if yes is None:
                 return
             if not yes:
@@ -2088,12 +2102,17 @@ def pick(state: dict, f: dict, sel: dict, key: str, default: str = "field", purp
         # fewer cards than the cost names: paid short (CR 8-3-1-3-1)
         f["short"] = f.get("short") or high < want
     rule = set_rule(state, f, sel)
-    if (high == 0 or low >= len(ids) or (low == high and fungible(state, ids))) and set_ok(state, rule, ids[:high]):
+    forced = (high == 0 or low >= len(ids) or (low == high and fungible(state, ids))) and set_ok(state, rule, ids[:high])
+    # sealed: whether a pick from a secret area was forced depends on cards the other seat cannot see, so it is asked
+    open_forced = forced and state.get("sealed") and "ref" not in sel and (sel.get("zone") or default) in SECRET_ZONES
+    if forced and not open_forced:
         f["answers"][key] = ids[:high]          # forced: kept so a re-run sees the same set
         if span and "ref" not in sel and ids[:high]:
             state["picked"].append(ids[:high])  # a choice nobody had to make (D7), seen by the scenario runner
         return ids[:high]
-    if rule and not span:
+    if open_forced:
+        low = high = len(ids[:high])
+    elif rule and not span:
         low = 0                                 # "K.O. ... with a total cost of 4 or less": any fitting set
     got = asked(state, f, key, {"seat": chooser or f["controller"], "kind": "choose", "purpose": purpose,
                                 "source": f["src"][0], "ability": f["ab"], "options": ids, "min": low,
@@ -2173,6 +2192,8 @@ def valid_answer(state: dict, action: dict) -> bool:
     if kind == "mode":
         p = action.get("picks", [])
         return len(set(p)) == len(p) == c["pick"] and set(p) <= set(range(c["count"]))
+    if kind in ("trigger", "yes_no") and c.get("unusable"):
+        return action.get("yes" if kind == "yes_no" else "use") is False
     return isinstance(action.get("yes" if kind == "yes_no" else "use"), bool)
 
 
@@ -2198,8 +2219,8 @@ def choice_actions(state: dict) -> list[dict]:
     if kind == "mode":
         return [{"kind": "mode", "picks": list(p)} for p in combinations(range(c["count"]), c["pick"])]
     if kind == "yes_no":
-        return [{"kind": "answer", "yes": True}, {"kind": "answer", "yes": False}]
-    return [{"kind": "trigger", "use": True}, {"kind": "trigger", "use": False}]
+        return [{"kind": "answer", "yes": True}][:not c.get("unusable")] + [{"kind": "answer", "yes": False}]
+    return [{"kind": "trigger", "use": True}][:not c.get("unusable")] + [{"kind": "trigger", "use": False}]
 
 
 @op("_damage")
@@ -2236,12 +2257,14 @@ def run_damage(state: dict, ev: list[dict], f: dict, step: dict) -> str:
                 return "frame"
         if step.get("banish"):
             take_life(state, ev, seat, top, "trash", "banish")
-        elif usable:
+        elif usable or state.get("sealed"):  # sealed: the owner is asked about every Life card, usable or not
             use = asked(state, f, f"trigger{k}", {"seat": seat, "kind": "trigger", "iid": top["iid"],
-                                                  "num": top["num"], "source": top["iid"], "ability": trig[0]["id"]})
+                                                  "num": top["num"], "source": top["iid"],
+                                                  "ability": trig[0]["id"] if usable else None,
+                                                  **({} if usable else {"unusable": True})})
             if use is None:
                 return "wait"
-            if use:
+            if use and usable:
                 a["_done"] = k + 1
                 card = take_life(state, ev, seat, top, "resolving", "trigger")
                 emit(state, ev, {"type": "trigger_used", "seat": seat, "iid": card["iid"], "num": card["num"]})

@@ -36,6 +36,7 @@ AI_LEVELS = {"rookie": ai.ROOKIE, "full": ai.LIMITS, "fast": {**ai.FAST, **ai.NO
 AI_LEVELS.update({f"{level}:{style}": {**(ai.VETERAN if level == "fast" else AI_LEVELS[level]), "style": style}
                   for level in ("rookie", "fast", "full") for style in ai.STYLES})
 ID_BASE = 101                                                       # the first public card id
+SECRET_SEED_BITS = 128                                              # a seed drawn here: the card ids cannot betray it
 ZONE_OUT = {"deck": "deck", "hand": "hand", "trash": "trash", "leader": "leader_area",
             "characters": "character_area", "stage": "stage_area", "don_deck": "don_deck", "cost_area": "cost_area",
             "life": "life", "resolving": "resolving", "attached": "given_don"}
@@ -98,13 +99,34 @@ def visible(g: dict, viewer: int, seat: int, zone: str, obj: dict) -> bool:
             or obj["iid"] in g["known"][viewer])
 
 
+def blind_handles(g: dict) -> dict[int, int]:
+    """One-time ids (1, 2, ... in listed order) for the cards of the open decision that its seat may not see. A card's
+    own id would let the seat follow that card: know later that a card it sees was in the other hand all along."""
+    c = g["state"]["choice"]
+    if not c:
+        return {}
+    listed = [*c.get("options", []), *([] if c.get("purpose") == "effects" else c.get("ids", [])), c.get("target")]
+    searching = c["kind"] == "choose" and not c.get("hidden")   # searched_card: its own deck is looked at
+    blind = []
+    for iid in listed:
+        hit = core.locate(g["state"], iid) if isinstance(iid, int) and not isinstance(iid, bool) else None
+        if hit and iid not in blind and not visible(g, c["seat"], *hit) and not (searching and hit[:2] == (c["seat"], "deck")):
+            blind.append(iid)
+    return {iid: n for n, iid in enumerate(blind, 1)}
+
+
+def asked_id(g: dict, iid: int) -> int:
+    """The id a decision lists a card under: its own, or its one-time id when the deciding seat may not see it."""
+    return blind_handles(g).get(iid) or pid(g, iid)
+
+
 def option_card(g: dict, viewer: int, iid: int) -> dict:
-    """A card a decision names: id, where it is, and its number only when viewer may see it."""
+    """A card a decision names: id, where it is, and its number only when viewer may see it (else a one-time id)."""
     hit = core.locate(g["state"], iid)
     if hit is None:
         return {"id": pid(g, iid), "number": None, "seat": None, "zone": None}
     seat, zone, obj = hit
-    return {"id": pid(g, iid), "number": obj["num"] if visible(g, viewer, seat, zone, obj) else None, "seat": seat,
+    return {"id": asked_id(g, iid), "number": obj["num"] if visible(g, viewer, seat, zone, obj) else None, "seat": seat,
             "zone": ZONE_OUT.get(zone, zone)}
 
 
@@ -302,13 +324,13 @@ def choice_out(g: dict, seat: int, act: dict) -> dict:
                "counter": core.counter_at(state, seat, card)}
         return {**out, "target": pid(g, act["target"])} if "target" in act else out
     if kind == "choose":
-        return {"do": "pick_cards", "cards": [pid(g, i) for i in act["targets"]]}
+        return {"do": "pick_cards", "cards": [asked_id(g, i) for i in act["targets"]]}
     if kind == "order":
         effects = (state["choice"] or {}).get("purpose") == "effects"
-        return {"do": "order", "order": act["ids"] if effects else [pid(g, i) for i in act["ids"]]}
+        return {"do": "order", "order": act["ids"] if effects else [asked_id(g, i) for i in act["ids"]]}
     if kind == "top_bottom":
-        return {"do": "top_or_bottom", "top": [pid(g, i) for i in act["top"]],
-                "bottom": [pid(g, i) for i in act["bottom"]]}
+        return {"do": "top_or_bottom", "top": [asked_id(g, i) for i in act["top"]],
+                "bottom": [asked_id(g, i) for i in act["bottom"]]}
     if kind == "number":
         return {"do": "pick_number", "value": act["value"]}
     if kind == "mode":
@@ -319,8 +341,9 @@ def choice_out(g: dict, seat: int, act: dict) -> dict:
 
 
 def ids_in(g: dict, ids: object) -> list[int | None]:
-    """Public ids back to engine instance ids (None for an unknown id)."""
-    return [g["iids"].get(i) for i in ids] if isinstance(ids, list) else [None]
+    """Ids of a decision's cards back to engine instance ids, one-time ids first (None for an unknown id)."""
+    blind = {n: iid for iid, n in blind_handles(g).items()}
+    return [blind.get(i) or g["iids"].get(i) for i in ids] if isinstance(ids, list) else [None]
 
 
 def engine_action(g: dict, answer: dict) -> dict | None:
@@ -652,12 +675,14 @@ def apply_and_check(g: dict, seat: int, action: dict) -> None:
 
 
 def start(server: dict, req: dict) -> dict:
-    """A new game: two decks, who plays each seat, a seed, who goes first (null: a rolled seat chooses)."""
+    """A new game: two decks, who plays each seat, a seed, who goes first (null: a rolled seat chooses). The reply never
+    carries the seed: whoever holds it can recompute every deck order."""
     decks, seats = req.get("decks", ["ST-01", "ST-02"]), req.get("seats", ["human", "ai"])
     if not (isinstance(decks, list) and len(decks) == 2 and isinstance(seats, list) and len(seats) == 2
             and all(s in SEAT_KINDS for s in seats)):
         fail("bad_request", f"decks: two decks; seats: two of {json.dumps(list(SEAT_KINDS))}")
-    seed = req.get("seed", random.SystemRandom().randrange(1, 2 ** 31))
+    # a seed the caller did not choose is never told to anyone, and is too large to find by trying every seed
+    seed = req.get("seed", random.SystemRandom().getrandbits(SECRET_SEED_BITS))
     first = req.get("first", 1)
     if not isinstance(seed, int) or first not in (1, 2, None):
         fail("bad_request", "seed is an integer; first is 1, 2 or null")
@@ -673,6 +698,8 @@ def start(server: dict, req: dict) -> dict:
         state = game.new_game(deck_a, deck_b, lead_a, lead_b, seed, first)
     except ValueError as err:
         fail("bad_request", str(err))
+    if list(seats) == ["human", "human"]:
+        state["sealed"] = True  # two people: hidden cards never decide who is asked (Counter Step, Life cards, picks)
     core.check_invariants_fast(state)
     server["next"] += 1
     gid = f"g{server['next']}"
@@ -687,7 +714,7 @@ def start(server: dict, req: dict) -> dict:
     g["seq"] = 1
     g["events"].append({"seq": 1, 1: began, 2: began})
     server["games"][gid] = g
-    return {"game": gid, "seed": seed, "seats": seats, "first_seat": state["first"] or None, "seq": g["seq"]}
+    return {"game": gid, "seats": seats, "first_seat": state["first"] or None, "seq": g["seq"]}
 
 
 def game_of(server: dict, req: dict) -> dict:
