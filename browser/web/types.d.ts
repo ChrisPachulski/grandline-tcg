@@ -262,7 +262,7 @@ declare namespace Wire {
   };
   type PickNumberDecision = Yours<"pick_number", PickNumberChoice> & EffectContext & { min: number; max: number };
   type PickModesDecision = Yours<"pick_modes", PickModesChoice> & EffectContext & {
-    count: number; pick: number; mode_texts: string[] | null;
+    count: number; pick: number; mode_texts: string[];
   };
   type YesNoDecision = Yours<"yes_no", YesNoChoice> & EffectContext & { target?: OptionCard; process?: string | null };
   type TriggerDecision = Yours<"trigger", TriggerChoice> & EffectContext & { card: OptionCard };
@@ -412,7 +412,8 @@ declare namespace Wire {
     cards: Record<CardNumber, LibraryCard>;
     held: Record<CardNumber, { number: CardNumber; held: true; [field: string]: unknown }>;
     starters: DeckList[];
-    formats: { decks: FormatDeck[]; season: string; asOf: string; pairs: unknown };
+    // events: the sets a pod can draft, newest first. draftRules: the rules a new draft begins under.
+    formats: { decks: FormatDeck[]; season: string; asOf: string; pairs: unknown; events: string[]; draftRules: number };
     guest?: boolean;
     desktop?: true;
     temporaryProfile?: boolean;
@@ -470,7 +471,7 @@ declare namespace Wire {
     decks: Record<string, { id: string; name: string; deck: DeckSpec; legal: boolean; version: number }>;
     rank: number; draftRank?: number; swap?: string; results: ProfileResult[];
     drafts?: Record<string, { edition: string; seed: number; picks: number[]; chosen: CardNumber[]; leader: CardNumber | null;
-      results: Record<string, boolean | null>; version: number }>;
+      results: Record<string, boolean | null>; version: number; rules?: number }>;
     used?: number;                    // seconds since 1970, the last change
   }
   // POST /desktop/captains and /desktop/reconnect: the Mac window only.

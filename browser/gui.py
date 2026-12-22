@@ -52,6 +52,7 @@ class Table:
         self.rooms = rooms.Rooms(self,friend_file)
         self.game = None
         self.token = None
+        self.names: dict[int, str] = {}  # every card this game has shown the player, for the log
         self.library: dict[str, dict[str, Any]] = {c['number']: c for c in self.call('card_list')['cards']}
         self.starters: list[dict[str, Any]] = self.call('decks')['decks']
         for n, card in self.library.items():
@@ -245,6 +246,7 @@ class Table:
         self.lesson_step=0
         self.ai_turns: dict[str, list[dict[str, Any]]] = {}
         self.history: list[str] = []
+        self.names = {}
         self.seq = 0
 
     @staticmethod
@@ -360,25 +362,14 @@ class Table:
         names = {i: f"{play.name(self.cards, n)} #{i}" for i, n in play.visible_numbers(view, ask).items()}
         for choice in ask.get('choices', []):
             choice['label'] = play.choice_text(choice, names, self.cards, ask)
+        self.names = {**self.names, **names}
         for event in news['events']:
-            if event['kind'] in ('card_moved', 'phase_started', 'card_rested', 'card_set_active',
-                                 'don_taken_back', 'power_changed', 'damage_dealt'):
-                continue
             if event['kind'] == 'turn_started':
                 side = 'Your turn' if event['seat'] == 1 else 'Computer’s turn'
                 self.history.append(f"Turn {event['turn']} · {side}")
                 continue
-            if event['kind'] in ('cards_looked_at', 'cards_revealed'):
-                who = 'You' if event['seat'] == 1 else 'AI'
-                verb = 'looked at' if event['kind'] == 'cards_looked_at' else 'revealed'
-                cards = event['cards']
-                detail = (', '.join(play.name(self.cards, c['number']) for c in cards)
-                          if cards else f"{event.get('count', 0)} cards")
-                self.history.append(f'{who} {verb} {detail}')
-                continue
-            line = play.event_text(event, names, self.cards)
-            if line:
-                self.history.append(line.replace('seat 1', 'You').replace('seat 2', 'AI').strip('- '))
+            lines, self.names = play.log_text([event], self.names, self.cards)
+            self.history += lines
         return dict(token=self.token, settings=self.settings, view=view, ask=ask,
                     history=self.history[-150:], cards=self.cards, events=news['events'] if op in ('move','advance') else [])
 

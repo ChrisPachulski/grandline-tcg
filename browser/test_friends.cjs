@@ -35,8 +35,14 @@ async function run(){
     await guest.click('[data-social=play]');
     await Promise.all(pages.map(p=>p.waitForSelector('main .opening,main [data-move]')));
     await guest.reload();await guest.waitForSelector('main .opening,main [data-move]');
+    // A friend challenge has no winner to declare: the table's own control ends it, with the lobby's question.
+    await guest.click('#concede');
+    assert.equal(await guest.getAttribute('#concede','aria-label'),'End table');
+    assert.equal(await guest.textContent('#questionText'),'End this multiplayer table for both players?');
+    await guest.click('#question [value=yes]');
+    await Promise.all(pages.map(p=>p.waitForURL(u=>u.hash!=='#duel')));
     assert.deepEqual(errors,[]);
-    console.log('Two local profiles connected, accepted, challenged, auto-paired, resumed.');
+    console.log('Two local profiles connected, accepted, challenged, auto-paired, resumed, ended the table from its header.');
   }finally{await b?.close();child.stdin.end();child.kill('SIGINT');}
 }
 run().catch(e=>{console.error(e);process.exitCode=1;});

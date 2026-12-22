@@ -307,6 +307,18 @@ Legal: mint ring and glow. Preview: 3px gold outline. Picked in the draft: 3px g
 outline (#ff897c); defending: sky outline (#85dcff). Rested: turned 7 degrees, desaturated. Power and counts sit on
 dark tags (#061522) with a thin grey edge.
 
+The tags show what the engine reports now, not what is printed. Power is mint above the printed power, `--warn` below it
+and frost when unchanged. A Character or Stage whose cost has changed gets a gold cost tag over its printed cost, with or
+without given DON!!, so only one cost ever shows; an unchanged cost gets none. The +N DON!! tag hangs on the card's top
+edge; beside a cost tag it rises to sit clear above the card, and on short landscape screens, where there is no room
+above, it stays on the art under the cost and copy tags. Each keyword the card has now, granted ones included, is a mark
+on the same dark tag above the power: shield (Blocker), double chevron (Rush, with a C for Rush: Character), crossed swords (Double Attack), flame
+(Banish), struck-out shield (Unblockable). Any other keyword shows its first letters. On small cards the marks share one
+tag. None of these covers the copy tag, the DON!! tag, the power or the Rested stamp.
+
+A Life card turned face up is a small picture with a gold edge under the Life count, top card first, and its pip is gold.
+It opens the close-up and the inspection dialog like any card. Face-down Life is only ever a pip.
+
 ## Card close-up
 
 Pointing at any card drawn smaller than 300px (table, opening hand, trash, deck builder, collection, draft) opens
@@ -342,13 +354,52 @@ A K.O. carries the visible character toward its own Trash. Public abilities ligh
 its name. Life loss uses a sealed back, never a hidden card image. The effect and Life cues take no input.
 Off and reduced motion keep the static turn and power information.
 
+From the declaration to the end of the counter step an arrow runs from the attacker to its current target, and moves to
+the Blocker when one steps in: coral for an attack on you, sky for yours. It draws itself in 320ms; with motion off or
+reduced it is simply there. It passes behind the centre line's text and takes no input. Dragging an attacker draws the
+same arrow to the pointer: it snaps to a legal target while the carried card fades, so the target stays readable.
+
+While you defend, the centre line ends with what is left to do: "Need +2000" in `--warn` (the difference plus 1000,
+because ties go to the attacker) or "Holding" in mint. The attacking player's line has no such tag.
+
+An Event, Life Trigger or Counter shows its face for 900ms on the half of the player who used it, right of centre, never
+over the hand and never taking input: a mint edge for yours, gold for the rival's. Only a card the event names is shown.
+Two cards used at once stand side by side; the pair moves in from the edge, and shrinks if it must, so both stay whole
+with 8px to spare at the sides of the window.
+
+On a portrait phone the moves are two columns of buttons. A row is as tall as its longest label, and an attack puts its
+target on a line of its own under the attacker: a label never leaves its button and never loses a name or copy number.
+
+## The table's header
+
+Beside the settings button sits the sound toggle: the same square, fill and edge, the note struck through while audio is
+off. It turns the whole mix on and off without leaving the table; the four levels are in Settings. In a match against a
+person the header ends with a plain button, never gold or red: **Concede** where a win is at stake, **End table** in a
+friend's challenge. Both ask first. On small screens it shrinks to its white flag, like the other header buttons. Solo
+play keeps New match there instead.
+
+## Shared addresses
+
+Where the Mac shares its table (opponent search, friends, an invite code) each address is a row: which network it is
+for, the address, which wraps rather than being cut, and a plain **Copy** button at its right. Copy says "Copied"; when
+the clipboard refuses, the address is left selected and the notice says so.
+
+## Events
+
+One set at a time stands in a window: up to three of its rarest cards, its code, its name in Georgia, what its packs
+hold and the page's one gold button (Start draft, Resume, Continue or Results). On a portrait phone the window shows one
+card. Under it, **Your drafts** lists the drafts under way with their record, and only while there are any. Then the shelf
+of **Sets**, newest first: equal tiles with a cropped picture, the code and the name. Pressing a tile puts that set in the
+window and marks the tile with the selected fill and a gold edge. On the deck step of a draft the Leader list has a full
+row on a portrait phone, so the number of cards after each name always shows.
+
 ## Do and don't
 
 - **Do** take every colour, radius, panel and button from the tokens in `table.css`.
 - **Do** keep one gold button per screen and say in its label what it starts.
 - **Do** measure contrast on the rendered screen and keep hover, selected, disabled, focus and waiting distinct.
-- **Do** hang paired things from one line: the two seats, the two event cards and a row of bounties share their
-  tops and sizes whatever their text, and a copy count sits under a card face, never on its printed numbers.
+- **Do** hang paired things from one line: the two seats, the set tiles on the Events shelf and a row of bounties share
+  their tops and sizes whatever their text, and a copy count sits under a card face, never on its printed numbers.
 - **Do** run `node browser/test_look.cjs` after a style change; it measures those pairs to half a pixel.
 - **Don't** add web fonts, painted textures, paper or wood surfaces, or anything under `/design/`.
 - **Don't** use red for an action; red is Life, problems and attacks.

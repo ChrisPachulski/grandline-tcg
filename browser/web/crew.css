@@ -133,7 +133,9 @@ body[data-sleeve="2"] .hand .card img{box-shadow:0 0 0 2px #aa8fff}
  .pulls{flex-wrap:wrap}.pulls button{max-width:28%}.pulls small{font-size:9px}
  .packIntro{font-size:13px;text-align:center}
 }
-[data-mute]{padding:6px;position:relative;background:#0519298a}
+[data-mute]{padding:6px;position:relative}
+/* In the table's header the toggle looks like the buttons beside it. */
+:where(:not(#mute))[data-mute]{background:#0519298a}
 [data-mute][aria-pressed=false]:after{content:'';position:absolute;height:2px;background:var(--frost);width:22px;transform:rotate(45deg)}
 .soundPanel{max-width:900px;margin-inline:auto}
 .soundTitle,.soundTitle h3,.testSounds{display:flex;align-items:center;gap:12px}

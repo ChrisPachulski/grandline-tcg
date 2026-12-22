@@ -260,15 +260,13 @@ class Rooms:
         for choice in ask.get('choices',[]):
             choice['label']=play.choice_text(choice,names,cards,ask)
         events = self.table.call('events', **args, since=0)['events']
-        history = []
-        for e in events:
-            if e['kind'] in ('card_moved','card_rested','card_set_active','don_taken_back','power_changed','phase_started'):
-                continue
-            line = play.event_text(e,names,cards)
-            if line:
-                history.append(line.replace(f'seat {seat}','You').replace(f'seat {3-seat}','Opponent').strip('- '))
+        history,_ = play.log_text(events,names,self.table.library,{seat:'You',3-seat:'Opponent'})
         since = data.get('since')
         cues = [e for e in events if e['seq']>since] if type(since) is int else []
+        # An Event, Trigger or Counter card can leave the public zones at once; its cue still shows its face.
+        for number in {c['number'] for e in cues for c in [e.get('card'),*(e.get('cards') or [])] if isinstance(c,dict)}:
+            if number in self.table.library:
+                cards[number] = self.table.library[number]
         out['state'] = dict(token=room['token'],settings=dict(level='human',mode=room['queue']) if room.get('queue') else {'level':'human'},view=view,ask=ask,cards=cards,
                             events=cues,history=history[-150:],players=out['players'])
         return out

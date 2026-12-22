@@ -4,7 +4,30 @@ button:disabled{opacity:.46;cursor:default}
 button[aria-pressed=true]{border-color:var(--gold);color:var(--gold);background:#543e26}
 nav{gap:6px}
 nav button{padding:9px 12px}
-#preferences{padding:9px}
+#preferences,#mute{padding:9px}
+nav button{white-space:nowrap;flex:none}
+@media(max-width:600px) and (orientation:portrait){header .brand{font-size:0;gap:0}}
+.addresses{display:grid;gap:8px;min-width:0;text-align:left}
+.addresses>div{display:flex;align-items:center;justify-content:space-between;gap:12px;min-width:0;padding:8px 8px 8px 12px;background:var(--field);border:1px solid var(--control-edge);border-radius:var(--radius)}
+.addresses>div>span{flex:1;order:0;min-width:0}
+#app .addresses small{display:block;font-size:11px;line-height:1.5;letter-spacing:.13em;color:var(--muted);margin:0}
+.searchCrew .addresses{margin-top:14px}
+#app .addresses .address{display:block;font:14px/1.35 var(--mono);color:var(--frost);overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
+#app .addresses button{flex:none;width:auto;min-width:0;min-height:0;margin:0;padding:7px 12px;font-size:14px}
+@media(max-width:600px) and (orientation:portrait){#app .addresses .address{font-size:12px}}
+@media(orientation:landscape) and (max-height:620px){
+ .addresses{gap:4px}.searchCrew .addresses{margin-top:6px}
+ .addresses>div{padding:3px 3px 3px 10px}
+ #app .addresses .address{font-size:12px}
+ #app .addresses button{padding:4px 10px;font-size:13px}
+ #app .addresses small{font-size:10px;line-height:1.3}
+}
+.roomFoot:has(.addresses){flex-wrap:wrap}
+.roomPanel .addresses{grid-column:1/-1}
+.roomFoot .addresses{flex:1 1 100%;order:4}
+dialog .soundTitle h3{font-weight:500}
+dialog .soundTitle{margin-top:18px;padding-top:12px;border-top:1px solid var(--line)}
+dialog .tracks{gap:14px 26px;padding:8px 0 4px;border:0}
 #new{background:#f6cf8712;color:var(--gold);border-color:#c7a15a80}
 #new:hover{background:#f6cf8730}
 #status{max-width:19%;text-align:center}
@@ -175,7 +198,7 @@ progress{accent-color:var(--mint);height:8px;flex:1;min-width:0}
  #collection{grid-template-columns:repeat(auto-fill,minmax(108px,1fr))}
 }
 @media(max-width:850px),(orientation:landscape) and (max-height:620px){
- nav #decks,nav #help,nav #new,nav #preferences{padding:6px;font-size:0;gap:0;width:34px;height:34px}
+ nav #decks,nav #help,nav #new,nav #preferences,nav #mute,nav #concede{padding:6px;font-size:0;gap:0;width:34px;height:34px}
  nav svg{display:block}
  #don{font-size:15px;padding:3px 6px;margin-bottom:6px}
  .worktop{gap:6px;padding:7px 50px 7px 10px}
@@ -581,6 +604,83 @@ body[data-screen=home] #app{background:linear-gradient(180deg,#02182942,transpar
  body[data-motion=quick] :is(.lifeBreak,.abilityWave,.landfall,.powerSurge){animation-duration:.26s}
  body[data-motion=quick] .abilityCue{animation-duration:.58s}
 }
+
+/* What the engine already knows, on the card it belongs to. On small cards the keyword marks share one tag. */
+.card .power.raised{color:var(--mint)}
+.card .power.lowered{color:var(--warn)}
+.card .cost{left:-5px;top:3px;transform:none;min-width:1.8em;text-align:center;color:var(--gold)}
+/* The cost tag keeps to the printed cost, so beside one the DON!! tag rises clear of it. A short landscape screen has no
+   room above the card and keeps the DON!! tag under both. */
+@media(orientation:portrait),(min-height:621px){.card:has(.cost) .given{top:auto;bottom:calc(100% - 2px)}}
+.card .keywords{bottom:20%;display:flex;align-items:center;justify-content:center;gap:3px;width:max-content;max-width:112%;padding:1px 3px;font-size:9px;line-height:1.3}
+.keywords i{display:flex;align-items:center;font-style:normal;color:var(--frost)}
+.keywords svg{width:11px;height:11px;stroke-width:2.8}
+@media(min-width:801px) and (min-height:621px){
+ .card .keywords{flex-wrap:wrap;padding:0;background:none;border:0;font-size:11px}
+ .keywords i{height:22px;min-width:22px;justify-content:center;padding:0 3px;background:#061522ef;border:1px solid #839bab;border-radius:5px}
+ .keywords svg{width:14px;height:14px;stroke-width:2.5}
+}
+@media(orientation:portrait) and (max-width:800px){
+ .card .cost{top:2px;line-height:1.1}
+ .card:has(.cost) .given{font-size:9px;line-height:1.1}
+ /* Exactly the gap between the Rested stamp and the power tag. */
+ .card .keywords{bottom:9px;padding:0 2px;line-height:1}
+ .keywords svg{width:10px;height:10px}
+}
+@media(orientation:landscape) and (max-height:620px){
+ .card .cost{left:-3px;top:1px;line-height:1.1}
+}
+@media(orientation:landscape) and (max-height:340px){
+ .card .cost{top:-2px;min-width:1.5em;padding:0 2px;font-size:9px;line-height:1}
+ .card .keywords{bottom:12px;padding:0 2px;line-height:1}
+ .keywords svg{width:9px;height:9px}
+}
+
+/* Life turned face up: a picture under the count, and a gold pip at its place in the pile. */
+.lifeTrack i.shown{background:var(--gold);box-shadow:none}
+.lifeFaces{--face:clamp(16px,4.4dvh,34px);display:flex;min-width:0;padding-block:2px}
+.lifeFaces>i{flex:0 1 calc(var(--face) + 3px);min-width:0}
+.lifeFaces>i:last-child{flex:none}
+.stats .lifeFace{display:block;width:var(--face);padding:0;border:0;box-shadow:0 0 0 1px var(--gold)}
+.stats .lifeFace:hover,.stats .lifeFace:focus-visible{z-index:3}
+@media(orientation:portrait) and (max-width:800px){.lifeFaces{--face:17px;flex:0 1 auto;padding:0}}
+
+/* The attack being decided. Coral comes at you, sky is yours; text on the centre line stays on top. */
+.battleArrow{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;z-index:3;color:#85dcff}
+.battleArrow.incoming{color:#ff897c}
+.battleArrow.live{z-index:51}
+.battleArrow .halo{stroke:var(--ink);stroke-width:calc(var(--thick) + 4px);opacity:.7}
+.battleArrow .shaft{stroke-width:var(--thick)}
+.battleArrow .head{fill:currentColor;stroke:var(--ink);stroke-width:1.5;paint-order:stroke}
+.floating.aiming{opacity:.4}
+.floating.snapped{opacity:0}
+.mat .divide{position:relative;z-index:4}
+.divide>span:has(.duelScore){background:#061522d9;box-shadow:0 0 0 .3em #061522d9;border-radius:2px}
+.duelScore em{flex:none;font:700 .82em var(--body);font-style:normal;padding:.1em .5em;border:1px solid currentColor;border-radius:5px;color:var(--warn)}
+.duelScore .holding{color:var(--mint)}
+@media(orientation:portrait) and (max-width:800px){.mat .stats,.mat .resources{position:relative;z-index:4}}
+@media(orientation:landscape) and (max-height:630px){
+ .duelScore em{padding:0 .4em;line-height:1.15}
+ /* The rows are close here: a lighter backing keeps a short arrow in one piece. */
+ .divide>span:has(.duelScore){background:#06152259;box-shadow:none}
+}
+
+/* The Event, Trigger or Counter that was just used, on its user's half and never over the hand. */
+.resolved{position:fixed;z-index:43;display:flex;gap:10px;pointer-events:none;transform:translateX(-50%)}
+.resolved img{display:block;height:var(--tall);aspect-ratio:737/1000;object-fit:cover;border-radius:6%;outline:2px solid var(--mint);box-shadow:0 14px 34px #000b}
+.resolved.fromRival img{outline-color:var(--gold)}
+@keyframes showResolved{0%{opacity:0;scale:.82}14%{opacity:1;scale:1}84%{opacity:1;scale:1}100%{opacity:0;scale:.96}}
+@keyframes drawArrow{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+@keyframes landArrow{0%,65%{opacity:0}100%{opacity:1}}
+@media(prefers-reduced-motion:no-preference){
+ body:not([data-motion=off]) .resolved{animation:showResolved .9s ease-out both}
+ body[data-motion=quick] .resolved{animation-duration:.45s}
+ body:not([data-motion=off]) .battleArrow.fresh :is(.halo,.shaft){stroke-dasharray:1;animation:drawArrow .32s ease-out}
+ body:not([data-motion=off]) .battleArrow.fresh .head{animation:landArrow .32s ease-out}
+ body[data-motion=quick] .battleArrow.fresh path{animation-duration:.16s}
+}
+@media(prefers-reduced-motion:reduce){.resolved{display:none}}
+body[data-motion=off] .resolved{display:none}
 @media(prefers-reduced-motion:reduce){.lifeBreak,.abilityWave,.landfall,.abilityCue{display:none}}
 body[data-motion=off] :is(.lifeBreak,.abilityWave,.landfall,.abilityCue){display:none}
 @media(prefers-reduced-motion:reduce){

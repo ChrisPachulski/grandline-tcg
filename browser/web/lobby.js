@@ -6,9 +6,37 @@ const lobby=(()=>{
   let sharedAddress=null, fallbackAddress=null, awayAddress=null, remembered;
   // The Bonjour name stays the same when the Mac's number address changes. The number is shown too, and the
   // Tailscale address for friends away from home when this Mac is on a tailnet.
-  const also=hash=>(fallbackAddress&&fallbackAddress!==sharedAddress?' (or '+fallbackAddress.replace('#lobby',hash)+')':'')+
-    (awayAddress&&awayAddress!==sharedAddress?' · Away from home: '+awayAddress.replace('#lobby',hash):'');
+  function addresses(hash){
+    const rows=[[sharedAddress===awayAddress?'Away from home':'Same Wi-Fi',sharedAddress]];
+    if(fallbackAddress&&fallbackAddress!==sharedAddress)rows.push(['Same Wi-Fi, by number',fallbackAddress]);
+    if(awayAddress&&awayAddress!==sharedAddress)rows.push(['Away from home',awayAddress]);
+    return '<div class="addresses">'+rows.map(([label,address])=>'<div><span><small>'+label+'</small><span class="address">'+
+      esc(address.replace('#lobby',hash)).replace(/[?#]/,'<wbr>$&')+'</span></span><button type="button" data-copy aria-label="Copy the '+label+' address">Copy</button></div>').join('')+'</div>';
+  }
+  function announce(text){
+    const notice=$('#notice');
+    notice.hidden=false;notice.textContent=text;
+    setTimeout(()=>{if(notice.textContent===text)notice.hidden=true;},1800);
+  }
+  document.addEventListener('click',async e=>{
+    const button=/** @type {Element} */(e.target).closest('[data-copy]');
+    if(!button)return;
+    const shown=button.parentElement.querySelector('.address');
+    let copied=true;
+    try{await navigator.clipboard.writeText(shown.textContent);}
+    catch{
+      // Clipboard access can be refused: copy the selected text instead, and leave it selected if that fails too.
+      const range=document.createRange(),chosen=getSelection();
+      range.selectNodeContents(shown);
+      chosen.removeAllRanges();chosen.addRange(range);
+      copied=document.execCommand('copy');
+      if(copied)chosen.removeAllRanges();
+    }
+    announce(copied?'Copied':'The address is selected: copy it with ⌘C, Ctrl+C or a long press.');
+  });
   let seat=null,room=null,clock,version=0,changing=false,library;
+  // held: the newest state that arrived behind an open dialog. flight: the one poll on its way.
+  let held=null,flight=null;
   try{seat=JSON.parse(sessionStorage.getItem(key));}catch{}
   function store(value){
     seat=value;
@@ -29,9 +57,19 @@ const lobby=(()=>{
   function stop(){
     clearTimeout(clock);
     version++;
+    held=null;
+    flight?.abort();flight=null;
+    controls();
   }
-  async function send(op,data={}){
-    const controller=new AbortController();
+  // A private table has no winner when one player leaves, so there the control says what it does instead.
+  function controls(){
+    const button=$('#concede');
+    button.hidden=!(seat&&room?.started&&!room.finished&&location.hash==='#duel');
+    const label=room?.queue?'Concede':'End table';
+    button.querySelector('span').textContent=button.title=label;
+    button.setAttribute('aria-label',label);
+  }
+  async function send(op,data={},controller=new AbortController()){
     const timer=setTimeout(()=>controller.abort(),10000);
     try{
       const response=await fetch('/room',{method:'POST',signal:controller.signal,headers:{'Content-Type':'application/json'},
@@ -88,7 +126,9 @@ const lobby=(()=>{
       connect.onclick=async()=>{
         try{
           await share();
-          $('#roomStatus').textContent=sharedAddress.replace('#lobby','#friends')+also('#friends');
+          connect.hidden=true;
+          $('.roomPanel').insertAdjacentHTML('beforeend',addresses('#friends'));
+          $('.addresses').scrollIntoView({block:'nearest'});
         }catch(error){report(error);}
       };
       $('#roomArt').nextElementSibling.append(connect);
@@ -234,7 +274,11 @@ const lobby=(()=>{
         return;
       }
       if(response.started)location.hash='duel';
-      else if(location.hash==='#lobby')showSearch(response);
+      else if(location.hash==='#lobby'){
+        // Without the key it equals the first poll's reply, which then has nothing to redraw under the player's hand.
+        const {key:unused,...found}=response;
+        showSearch(found);
+      }
       else location.hash='lobby';
     }catch(error){
       button.disabled=false;
@@ -249,8 +293,7 @@ const lobby=(()=>{
     const title=(selection.modes[seat.selection?.mode]||selection.modes[room.queue])[0];
     if(!sharedAddress && library.desktop)try{[sharedAddress,fallbackAddress,awayAddress]=JSON.parse(sessionStorage.getItem('grandline.share'))||[];}catch{}
     const format=room.queue==='extra'?'#lobby':'?format='+room.queue+'#lobby';
-    const address=sharedAddress?.replace('#lobby',format);
-    const host=address && library.desktop?'<span class="queueAddress">'+(sharedAddress===awayAddress?'Away from home · ':'Same Wi-Fi · ')+esc(address+also(format))+'</span>':'';
+    const host=sharedAddress && library.desktop?addresses(format):'';
     $('#app').innerHTML='<main class="searchSea"><div class="seats searchCrew"><div class="stackFace"><img src="/art/'+who.leader+'" alt=""></div>'+
       '<div><small>'+esc(title)+' · Best of one</small><h1>Finding a player</h1><p>'+esc(library.cards[who.leader].name)+'</p>'+
       '<div class="tideLine"></div><p id="roomStatus" role="status">Waiting for another player in this format.</p>'+host+
@@ -262,17 +305,22 @@ const lobby=(()=>{
     else if(location.hash==='#lobby')selection.render(library,true,previous);
     else location.hash='lobby';
   }
+  async function resign(){
+    const asked=room;
+    if(!await (asked.queue?question('Concede this battle? Your opponent will win.','Concede'):
+      question('End this multiplayer table for both players?','End table')))return;
+    // A move may still be landing on the board. Its animation must not swallow the answer.
+    while(changing||busy)await new Promise(resolve=>setTimeout(resolve,40));
+    // Polling may have moved the room on: a finished or different battle is not conceded.
+    if(room&&room.code===asked.code&&!room.finished)change('leave');
+  }
+  $('#concede').onclick=resign;
   function waiting(){
     if(room.queue){
       if(!room.started)return showSearch(room);
       if(!room.finished){
         $('#pageBody').innerHTML='<div class="quiet seats"><h2>Battle in progress</h2><a href="#duel">Resume battle</a><button id="leaveRoom">Concede</button></div>';
-        $('#leaveRoom').onclick=async()=>{
-          const asked=room;
-          if(!await question('Concede this battle? Your opponent will win.','Concede'))return;
-          // Polling may have moved the room on: a finished or different battle is not conceded.
-          if(room&&room.code===asked.code&&!room.finished)change('leave');
-        };
+        $('#leaveRoom').onclick=resign;
       }else{
         $('#pageBody').innerHTML='<div class="quiet seats"><h2>Battle complete</h2><a class="roomReturn" href="#duel">View result</a></div>';
       }
@@ -301,20 +349,21 @@ const lobby=(()=>{
       button.textContent='Share this table';
       const note=document.createElement('span');
       note.textContent='For your Wi-Fi and your Tailscale network. Sharing ends when you quit Grandline.';
-      function showAddress(url){
+      function showAddress(){
         button.hidden=true;
-        note.textContent='Open '+url.replace('#lobby','#friends')+also('#friends')+' and enter '+room.code+'.';
+        note.textContent='Open one of these addresses and enter '+room.code+'.';
+        note.insertAdjacentHTML('afterend',addresses('#friends'));
       }
       button.onclick=async()=>{
         button.disabled=true;
         try{
           await share();
-          showAddress(sharedAddress);
+          showAddress();
         }catch(error){note.textContent=error.message;button.disabled=false;}
       };
       invite.append(button,note);
       $('#pageBody').append(invite);
-      if(sharedAddress)showAddress(sharedAddress);
+      if(sharedAddress)showAddress();
     }
     $('#leaveRoom').onclick=async()=>{
       if(!room.started||room.finished)return change('leave');
@@ -333,7 +382,9 @@ const lobby=(()=>{
   }
   function schedule(){
     clearTimeout(clock);
-    if(seat && ['#lobby','#duel','#friends'].includes(location.hash)) clock=setTimeout(poll,document.hidden?2400:650);
+    // Only the opponent's decision is worth asking about more often.
+    const awaited=location.hash==='#duel'&&match?.players&&!room?.finished&&(held?.state||match).ask.kind==='waiting';
+    if(seat && ['#lobby','#duel','#friends'].includes(location.hash)) clock=setTimeout(poll,document.hidden?2400:awaited?250:650);
   }
   async function present(state){
     if(!state || location.hash!=='#duel')return;
@@ -347,34 +398,52 @@ const lobby=(()=>{
     if(previous)duelFX.resolve(state.events);
     if(previous||state.ask.kind==='mulligan')await motion.settle(positions,previous);
   }
+  async function apply({state,...meta}){
+    const changed=JSON.stringify(room)!==JSON.stringify(meta);
+    const started=meta.started && (!room?.started||room.finished&&!meta.finished);
+    room=meta;
+    controls();
+    if(location.hash==='#duel'){
+      if(!room.started){location.hash='lobby';return;}
+      if(state){
+        changing=true;
+        // A remote decision can render a new hand before the card flights finish.
+        // Block input until the visible controls can actually accept the next move.
+        $('#game').inert=true;
+        try{await present(state);}finally{changing=false;$('#game').inert=false;}
+      }
+      const notice=$('#notice');
+      if(!room.finished&&room.players.some(p=>!p.online)){
+        notice.hidden=false;notice.textContent='Opponent disconnected. Waiting for them to return…';
+      }else notice.hidden=true;
+    }else if(started&&!room.finished){location.hash='duel';}
+    else if(changed||!$('.seats'))waiting();
+  }
+  // A move sent from the dialog has already emptied held: its reply carries the newer board.
+  async function release(){
+    if(!held||changing||busy||dialog.open)return;
+    const newest=held;
+    stop();
+    try{await apply(newest);}
+    catch(error){report(error);}
+    finally{schedule();}
+  }
+  dialog.addEventListener('close',release);
   async function poll(){
-    if(!seat)return;
+    if(!seat||flight)return;
     if(changing || busy){schedule();return;}
-    const current=version, live=location.hash==='#duel';
-    const last=live&&match?.players?match:null;
+    const current=version, mine=new AbortController();
+    flight=mine;
+    const board=location.hash==='#duel'&&match?.players?match:null;
+    const last=board&&held?.state||board;
     try{
-      const response=await send('poll',{token:last?.token,decision:last?.ask.decision,since:last?.view.seq});
+      // Moves are counted from the board on screen, so a held state still brings every one the player has not seen.
+      const response=await send('poll',{token:last?.token,decision:last?.ask.decision,since:board?.view.seq},mine);
       if(response.state?.view.result)hub.record(response.state);
-      if(current!==version||changing||busy||dialog.open)return;
-      const {state,...meta}=response;
-      const changed=JSON.stringify(room)!==JSON.stringify(meta);
-      const started=meta.started && (!room?.started||room.finished&&!meta.finished);
-      room=meta;
-      if(live){
-        if(!room.started){location.hash='lobby';return;}
-        if(state){
-          changing=true;
-          // A remote decision can render a new hand before the card flights finish.
-          // Block input until the visible controls can actually accept the next move.
-          $('#game').inert=true;
-          try{await present(state);}finally{changing=false;$('#game').inert=false;}
-        }
-        const notice=$('#notice');
-        if(!room.finished&&room.players.some(p=>!p.online)){
-          notice.hidden=false;notice.textContent='Opponent disconnected. Waiting for them to return…';
-        }else notice.hidden=true;
-      }else if(started&&!room.finished){location.hash='duel';}
-      else if(changed||!$('.seats'))waiting();
+      if(current!==version||changing||busy)return;
+      const newest={...response,state:response.state||held?.state};
+      held=dialog.open?newest:null;
+      if(!held)await apply(newest);
     }catch(error){
       if(current!==version)return;
       if(/closed|Rejoin/.test(error.message)){
@@ -382,7 +451,7 @@ const lobby=(()=>{
         reset();return;
       }
       report(error);
-    }finally{schedule();}
+    }finally{if(flight===mine){flight=null;schedule();}}
   }
   async function change(op,data={}){
     if(changing)return;
@@ -399,7 +468,9 @@ const lobby=(()=>{
       if(response.left){reset(previous);return;}
       const {key:unused,state,...meta}=response;
       room=meta;
-      if(op==='start'||(op==='cancel'&&room.started)||(op==='leave'&&room.finished)||(op==='rematch'&&!room.finished))location.hash='duel';
+      controls();
+      if(op==='leave'&&state&&location.hash==='#duel')await present(state);
+      else if(op==='start'||(op==='cancel'&&room.started)||(op==='leave'&&room.finished)||(op==='rematch'&&!room.finished))location.hash='duel';
       else if(op==='move')await present(state);
       else waiting();
     }catch(error){report(error);}

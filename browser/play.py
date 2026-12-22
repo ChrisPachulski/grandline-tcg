@@ -9,10 +9,11 @@ import itertools
 import json
 import os
 import random
+import re
 import subprocess
 import sys
 import tempfile
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import Any
 
 if __package__:
@@ -22,7 +23,14 @@ else:
 
 SERVE = roster_store.ACTIVE / "engine" / "serve.py"
 YOU, AI_SEAT = 1, 2
-QUIET_EVENTS = ("effect_ended", "battle_step", "battle_ended", "game_over")  # shown to clients that animate, not worth a line here
+SEATS = {YOU: "You", AI_SEAT: "AI"}
+PILES = {"hand": "hand", "trash": "Trash", "deck": "deck", "life": "Life"}
+# Moves that opening hands, or a play, K.O., Counter, Event or Trigger line, already cover.
+QUIET_MOVES = ("life_setup", "mulligan", "deal", "play", "ko", "counter", "counter_event", "event", "trigger")
+# "[On Play] ", "[DON!! x1] [When Attacking] "
+ABILITY_TAGS = re.compile(r"^(?:\[[^\]]+\][ /]*)+")
+# how a printed DON!! cost is paid
+REMINDER = re.compile(r"\s*\(You may re(?:turn|st) the specified[^)]*\)")
 
 
 ###############
@@ -171,42 +179,98 @@ def choice_text(c: dict, names: dict[Any, str], cards: dict[str, dict], ask: dic
         return f"Number {c['value']}"
     if do == "pick_modes" and ask.get("mode_texts"):
         return " / ".join(ask["mode_texts"][i] for i in c["modes"])
-    return f"Modes {c['modes']}" if do == "pick_modes" else json.dumps(c)
+    return " / ".join(f"Option {i + 1}" for i in c["modes"]) if do == "pick_modes" else do.replace("_", " ").capitalize()
 
 
-def event_text(e: dict, names: dict[Any, str], cards: dict[str, dict]) -> str | None:
-    """One event as a line, or None for a quiet one."""
-    k, who = e["kind"], f"seat {e.get('seat')}"
-    card = e.get("card")
-    label = name(cards, card["number"]) if isinstance(card, dict) else names.get(card, f"#{card}")
-    if k in QUIET_EVENTS or (k == "card_moved" and e["reason"] in ("life_setup", "mulligan", "deal")):
+def event_card(ref: Any, names: dict[Any, str], cards: dict[str, dict], unknown: str = "a Character") -> str:
+    """The plain name of an event's card. An id this seat can no longer see is unknown: a Leader never leaves the table."""
+    if ref is None or isinstance(ref, dict):
+        return name(cards, ref["number"]) if ref and ref["number"] else "a card"
+    return names.get(ref, unknown).removesuffix(f" #{ref}").removeprefix(f"#{ref} ")
+
+
+def moved_text(e: dict, label: str, does: Callable[[str], str], whose: str) -> str | None:
+    """A card changing areas, unless another event of the same action already says it."""
+    if e["reason"] in QUIET_MOVES or e["to"] not in PILES or (e["reason"] == "life" and not e["card"]):
         return None
-    if k == "game_started":
-        return None
-    if k == "mulligan":
-        return f"{who} " + ("redrew" if e["redraw"] else "kept") + " the opening hand"
-    if k == "phase_started" and e["phase"] != "main":
-        return None
-    if k == "card_moved":
-        return f"{who}: {label if card else 'a card'} {e['from']} -> {e['to']} ({e['reason']})"
-    if k in ("card_played", "event_activated", "trigger_activated", "knocked_out", "counter_used"):
-        return f"{who}: {k.replace('_', ' ')} {label}"
-    if k == "attack_declared":
-        return f"{who}: {names.get(e['attacker'], e['attacker'])} attacks {names.get(e['target'], e['target'])}"
-    if k == "battle_result":
-        won = "wins" if e["attacker_won"] else "loses"
-        return f"battle: {e['attacker_power']} against {e['target_power']}, attacker {won}"
-    if k == "life_lost":
-        return f"{who}: loses a Life card, {e['life_count']} left"
-    if k == "effect_started":
-        return f"effect: {label if card else 'a card'}: {e['text']}"
-    if k in ("turn_started", "phase_started"):
-        return f"--- {k.replace('_', ' ')}: {e.get('phase', e.get('turn'))} (seat {e['seat']})"
-    if k in ("card_rested", "card_set_active", "don_given", "don_taken_back", "power_changed"):
-        return f"{label}: {k.replace('_', ' ')}" + (f" to {e['power']}" if "power" in e else "")
-    if k == "block_declared":
-        return f"{who}: blocks with {names.get(e['blocker'], e['blocker'])}"
-    return f"{k.replace('_', ' ')}: " + ", ".join(f"{a}={b}" for a, b in e.items() if a not in ("kind", "seq"))
+    if e["from"] == "deck" and e["to"] == "hand" and e["reason"].startswith("draw"):
+        return f"{does('draw')} {label}."
+    return f"{label} goes to {whose} {PILES[e['to']]}."
+
+
+def event_text(e: dict, names: dict[Any, str], cards: dict[str, dict], seats: dict[int, str] = SEATS) -> str | None:
+    """One event as a sentence, or None for a quiet one. seats names each seat; "You" takes the verb without its s."""
+    k, seat = e["kind"], e.get("seat")
+    who = seats.get(seat, "") if seat else ""
+    owned = lambda s: "your" if seats.get(s) == "You" else f"{seats.get(s)}'s"
+    whose = owned(seat)
+    does = lambda verb: f"{who} {verb}" + ("" if who == "You" else "s")
+    label = event_card(e.get("card"), names, cards)
+    line = None
+    if k == "turn_started":
+        line = f"Turn {e['turn']} · {whose[:1].upper()}{whose[1:]} turn"
+    elif k == "mulligan":
+        line = f"{does('redraw' if e['redraw'] else 'keep')} the opening hand."
+    elif k == "card_moved":
+        line = moved_text(e, label, does, whose)
+    elif k == "card_played":
+        line = f"{does('play')} {label}."
+    elif k == "event_activated":
+        line = f"{does('play')} the Event {label}."
+    elif k == "trigger_activated":
+        line = f"{does('use')} the Trigger on {label}."
+    elif k == "effect_started":
+        text = REMINDER.sub("", ABILITY_TAGS.sub("", " ".join(e["text"].split())))
+        line = f"{label}: {text[:1].upper()}{text[1:]}" if text else f"{label}'s effect starts."
+    elif k == "attack_declared":
+        a, b = (event_card(e[key], names, cards) for key in ("attacker", "target"))
+        if a == b and e["attacker"] in names and e["target"] in names:
+            a, b = f"{a} #{e['attacker']}", f"{b} #{e['target']}"
+        line = f"{a} attacks {b}."
+    elif k == "block_declared":
+        line = f"{does('block')} with {event_card(e['blocker'], names, cards)}."
+    elif k == "counter_used" and e["power"]:  # a [Counter] Event has its own event_activated line
+        line = f"{does('counter')} with {label} (+{e['power']})."
+    elif k == "battle_result":
+        line = (f"{e['attacker_power']} against {e['target_power']}: the attack "
+                + ("lands." if e["attacker_won"] else "fails."))
+    elif k == "life_lost":
+        line = f"{does('lose')} a Life card. {e['life_count']} left."
+    elif k == "knocked_out":
+        line = f"{label} is K.O.'d."
+    elif k == "don_given":
+        line = f"{does('give')} 1 DON!! to {label}."
+    elif k == "don_returned":
+        line = f"{does('return')} {e['count']} DON!! to the DON!! deck."
+    elif k == "cards_revealed":
+        line = f"{does('reveal')} {', '.join(event_card(c, names, cards) for c in e['cards']) or 'no cards'}."
+    elif k == "cards_looked_at":
+        plural = "" if e["count"] == 1 else "s"
+        what = f"card{plural}" if e["owner"] == seat else f"of {owned(e['owner'])} cards"
+        seen = ", ".join(event_card(c, names, cards) for c in e["cards"] or [])
+        line = f"{does('look')} at {e['count']} {what}" + (f": {seen}." if seen else ".")
+    elif k == "deck_shuffled":
+        line = f"{does('shuffle')} {whose if who == 'You' else 'their'} deck."
+    elif k == "life_card_turned":
+        line = f"{does('turn')} a Life card " + (f"face-up: {label}." if e["face_up"] else "face-down.")
+    elif k == "replacement_applied":
+        line = f"An effect changes what happens to {label}."
+    return line and line[:1].upper() + line[1:]
+
+
+def log_text(events: list[dict], names: dict[int, str], cards: dict[str, dict],
+             seats: dict[int, str] = SEATS) -> tuple[list[str], dict[int, str]]:
+    """A browser log's lines for these events, and names plus those the events teach: a card keeps its name once shown."""
+    known, lines = dict(names), []
+    for e in events:
+        shown = [c for c in [e.get("card"), *(e.get("cards") or [])] if isinstance(c, dict) and c.get("number")]
+        known.update({c["id"]: f"{name(cards, c['number'])} #{c['id']}" for c in shown})
+        # The draw every turn opens with, and a card put back in the pile it was looked at in, say nothing new.
+        if e["kind"] == "card_moved" and (e["reason"] == "draw" or e["from"] == e["to"]):
+            continue
+        line = event_text(e, known, cards, seats)
+        lines += [line] if line else []
+    return lines, known
 
 
 def inspect_card(query: str, cards: dict[str, dict[str, Any]], visible: dict) -> str:
