@@ -360,13 +360,16 @@ function crowds(ask){
 // "Choose 4" or "Choose 0–1", never broken over two lines.
 const amount=ask=>'<span class="amount">Choose '+(ask.min===ask.max?ask.max:ask.min+'–'+ask.max)+'</span>';
 
-// What the decision asks, above its choices in the side panel.
-function brief(ask){
+// The sentence with the count: "Choose 0–1 to pay the cost."
+const quota=ask=>ask.kind==='pick_cards' && !makesRoom(ask)?amount(ask)+(ask.paying_cost?' to pay the cost.':'.'):'';
+
+// What the decision asks, above its choices in the side panel. The dock cuts a long text short, so it puts the count first.
+function brief(ask,end=quota(ask)){
   if(makesRoom(ask))return 'Your Character area is full. Choose 1 Character to trash'+
     (ask.source?.number&&info(ask.source)?' to make room for '+title(ask.source):'')+'.';
   let text=esc(ask.text)+crowds(ask);
   if(ask.kind==='main') text='<span class="extra">Drag to play, attack or attach DON!!</span>';
-  if(ask.kind==='pick_cards') text += ' '+amount(ask)+(ask.paying_cost?' to pay the cost.':'.');
+  if(end) text += ' '+end;
   if(ask.target?.number && info(ask.target)) text += ' Target: '+title(ask.target)+' #'+ask.target.id;
   return text;
 }
@@ -750,7 +753,7 @@ const tucked=(()=>{
   function dock(){
     const {ask}=match, source=!makesRoom(ask) && ask.source?.number && info(ask.source), count=ask.choices?.length||0;
     // The rule text of a decision. A main phase has none, and its hint is for players who are still learning.
-    const asked=!ask.choices||ask.kind==='main'?'':(source?'<b>'+title(ask.source)+'</b> ':'')+brief(ask);
+    const asked=!ask.choices||ask.kind==='main'?'':(quota(ask)+' '+(source?'<b>'+title(ask.source)+'</b> ':'')+brief(ask,'')).trim();
     // The line an effect starts with is the rule text again: what was logged before it says more.
     const line=match.history.findLast(l=>!asked || !restates(l,ask));
     return '<section class="dock" aria-label="Your decision"><header><h2>'+(heading(ask)||'')+'</h2><button type="button" data-list="show" aria-expanded="false" aria-controls="moveList">Moves <b>'+
