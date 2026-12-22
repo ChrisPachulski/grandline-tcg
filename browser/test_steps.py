@@ -356,6 +356,17 @@ def test_faceless_search_saves_load_and_continue() -> None:
             assert opened().update(dict(op='state'))['saveWarning'] == 'incompatible', kind
 
 
+def test_admiral_level_outside_bot_match() -> None:
+    """The admiral (public information, value model) plays outside Bot Match; it has no rival styles."""
+    with tables() as (_, opened):
+        table = opened()
+        state = begin(table, mode='extra', level='admiral', seed=11, first='ai')
+        assert table.ai_level() == 'admiral' and state['settings']['level'] == 'admiral'
+        assert advance(table, state)['ask']['decision'] > state['ask']['decision']
+        assert refused(table, dict(op='new', token=state['token'], decision=state['ask']['decision'], mode='bot',
+                                   style='pressure', level='admiral'))
+
+
 def test_older_form_covers_only_the_abilities_listed() -> None:
     """Fourteen abilities had no words. The older form leaves every other decision, and the one it copies, alone."""
     assert len(gui.UNWORDED_MODES) == 14
@@ -375,7 +386,8 @@ def test_older_form_covers_only_the_abilities_listed() -> None:
 CASES = (test_rival_resume_and_limits, test_each_advance_makes_one_decision, test_stale_or_player_advance_is_refused,
          test_save_in_the_middle_of_a_computer_turn, test_schema_one_saves_load_and_continue,
          test_wordless_choice_saves_load_and_continue, test_open_games_replay_with_the_older_form,
-         test_host_reopens_a_wordless_choice, test_faceless_search_saves_load_and_continue, test_older_form_covers_only_the_abilities_listed)
+         test_host_reopens_a_wordless_choice, test_faceless_search_saves_load_and_continue, test_older_form_covers_only_the_abilities_listed,
+         test_admiral_level_outside_bot_match)
 
 
 def load_tests(loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: str | None) -> unittest.TestSuite:
