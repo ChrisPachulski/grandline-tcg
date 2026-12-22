@@ -103,6 +103,11 @@ const draftRun=(()=>{
       return;
     }
     const leaders=pool.leaders.slice().sort((a,b)=>eligible(b).length-eligible(a).length);
+    if(eligible(leaders[0]).length<30){
+      $('#eventBody').innerHTML='<div class="quiet"><h2>No full deck</h2><p>No Leader has 30 cards among your picks. Staying in two colors leaves more to build with.</p>'+
+        '<button class="gold" data-next>New draft</button></div>';
+      $('#eventFoot').innerHTML='<a href="#home">Return home</a>';return;
+    }
     if(!run.leader)run.leader=leaders[0];
     const allowed=eligible(run.leader);
     // Adding a copy redraws the page; both lists stay where they were scrolled.

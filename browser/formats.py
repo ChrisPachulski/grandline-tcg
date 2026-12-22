@@ -239,6 +239,11 @@ def pod(table: Any, edition: str, seed: int, picks: list[int]) -> tuple[list[str
     return [],crews,captains
 
 
+def buildable(state: dict[str, Any]) -> bool:
+    """Whether a finished draft holds a full deck for any Leader. One that does not may be replaced."""
+    return any(sum(n in able for n in state['pool'])>=DRAFT_DECK for able in state['playable'].values())
+
+
 def crew_deck(table: Any, edition: str, seed: int, crew: list[str], captain: str) -> list[str]:
     """A bot's deck: its best playable picks along the curve, filled from the set if it drafted too few."""
     cards=table.library

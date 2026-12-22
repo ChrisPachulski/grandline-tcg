@@ -798,6 +798,8 @@ class Profiles:
         if prior:
             outcomes=list(prior['results'].values())
             finished=outcomes.count(True)>=3 or outcomes.count(False)>=2
+            if not finished and not old and len(prior['picks'])==formats.DRAFT_PICKS:
+                finished=not formats.buildable(formats.draft(self.host.table,prior))
             if (finished and old and launch) or (not finished and not old):
                 raise ValueError('Complete the current draft before replacing it.')
         if old and draft['picks'][:len(prior['picks'])]!=prior['picks']:

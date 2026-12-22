@@ -226,6 +226,32 @@ class Formats(unittest.TestCase):
         self.assertTrue(barred)
         self.assertFalse(set(barred)&set(formats.playable(self.table,'OP12-001',pool)))
 
+    def test_a_draft_without_a_full_deck_can_be_replaced(self):
+        cards=self.table.library
+        run: dict[str, Any]=dict(edition='OP-13',seed=3,picks=[],rules=2,results={},chosen=[],version=1)
+        held: Counter[str]=Counter()
+        for _ in range(72):
+            pack=formats.draft(self.table,run)['pack']
+            taken=min(range(len(pack)),key=lambda i:held[cards[pack[i]]['colors'][0]])
+            held[cards[pack[taken]]['colors'][0]]+=1
+            run['picks'].append(taken)
+        self.assertFalse(formats.buildable(formats.draft(self.table,run)))
+        record: dict[str, Any]=dict(drafts={'OP-13':run})
+        book: Any=SimpleNamespace(host=SimpleNamespace(table=self.table),db=contextlib.nullcontext(),
+                                  read=lambda owner:record,save=lambda owner,entry:None)
+        profiles: Any=host_profiles.Profiles
+        fresh=dict(edition='OP-13',seed=4,picks=[],rules=2,version=1)
+        self.assertEqual(profiles.draft(book,'a',dict(draft=fresh))['run']['seed'],4)
+        # One that can still be played, and one still being picked, may not be replaced.
+        good=dict(run,picks=[])
+        for _ in range(72):
+            good['picks'].append(formats.draft(self.table,good)['suggest'])
+        self.assertTrue(formats.buildable(formats.draft(self.table,good)))
+        for picks in (good['picks'],[0]):
+            record['drafts']['OP-13']=dict(run,picks=picks)
+            with self.assertRaises(ValueError):
+                profiles.draft(book,'a',dict(draft=fresh))
+
     def test_profiles_keep_both_kinds_of_draft(self):
         record: dict[str, Any]={}
         book: Any=SimpleNamespace(host=SimpleNamespace(table=self.table),db=contextlib.nullcontext(),
