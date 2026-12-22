@@ -207,13 +207,20 @@ def seen_now(state: dict, raw: list[dict]) -> dict[int, set[int]]:
         elif kind in ("ko", "play", "event_cast", "trigger_used", "counter"):
             out[1].add(e["iid"])
             out[2].add(e["iid"])
-    choice = state["choice"]
-    if choice and choice["kind"] == "trigger":       # the owner looks at the Life card it may use
-        out[choice["seat"]].add(choice["iid"])
-    if choice and choice["kind"] == "choose" and not choice.get("hidden"):
-        mine = {c["iid"] for c in core.player(state, choice["seat"])["deck"]}   # a search of its own deck shows faces
-        out[choice["seat"]].update(i for i in [*choice["options"], choice.get("source")] if i in mine)
+    for seat, cards in asked_sights(state).items():
+        out[seat].update(cards)
     return out
+
+
+def asked_sights(state: dict) -> dict[int, set[int]]:
+    """The hidden cards the open decision shows its seat: the Life card it may use, the faces of its own deck it searches."""
+    choice = state["choice"]
+    if choice and choice["kind"] == "trigger":
+        return {choice["seat"]: {choice["iid"]}}
+    if choice and choice["kind"] == "choose" and not choice.get("hidden"):
+        mine = {c["iid"] for c in core.player(state, choice["seat"])["deck"]}
+        return {choice["seat"]: {i for i in [*choice["options"], choice.get("source")] if i in mine}}
+    return {}
 
 
 def lapse_faults(g: dict, raw: list[dict], marks: dict) -> list[str]:
@@ -233,9 +240,16 @@ def lapse_faults(g: dict, raw: list[dict], marks: dict) -> list[str]:
         elif kind == "shuffle" or (kind == "mulligan" and e["redraw"]):
             for seat in both:
                 marks["gone"][seat].update({c["iid"]: marks["n"] for c in core.player(state, e["seat"])["deck"]})
-    return [f"decision {g['step']}: serve.py still counts card {iid} as known to seat {seat} after it went out of sight"
-            for seat in (1, 2) for iid in sorted(g["known"][seat])
-            if marks["shown"][seat].get(iid, 0) <= marks["gone"][seat].get(iid, 0)]
+    marks["n"] += 1
+    for seat, cards in asked_sights(state).items():
+        marks["shown"][seat].update(dict.fromkeys(cards, marks["n"]))
+    lost = {seat: {iid for iid in set(g["known"][seat]) | set(g["ids"][seat])
+                   if marks["shown"][seat].get(iid, 0) <= marks["gone"][seat].get(iid, 0)} for seat in (1, 2)}
+    plain = seen_now(state, [])
+    return ([f"decision {g['step']}: serve.py still counts card {iid} as known to seat {seat} after it went out of sight"
+             for seat in (1, 2) for iid in sorted(lost[seat] & g["known"][seat])]
+            + [f"decision {g['step']}: seat {seat} holds an id for card {iid}, which it can neither see nor know"
+               for seat in (1, 2) for iid in sorted(lost[seat] & set(g["ids"][seat]) - plain[seat])])
 
 
 ###############
@@ -293,9 +307,10 @@ def engine_start(decks: list[dict], seed: int, hook: Callable[[dict], None] | No
     return {"server": server, "g": g, "started": started, "observe": observe, "act": engine_act}
 
 
-def engine_act(ctx: dict, seat: int, index: int) -> str:
-    """Seat's answer by its number in the listed choices: the reply line."""
-    return wire(ctx["server"], "act", game=ctx["g"]["id"], seat=seat, choice=index, decision=ctx["g"]["step"])
+def engine_act(ctx: dict, seat: int, pick: int | dict) -> str:
+    """Seat's answer, by its number in the listed choices or as an answer the list was too short for: the reply line."""
+    how = {"choice": pick} if isinstance(pick, int) else {"answer": pick}
+    return wire(ctx["server"], "act", game=ctx["g"]["id"], seat=seat, decision=ctx["g"]["step"], **how)
 
 
 def first_game(seed: int, decks: list[dict], begin: Callable[..., dict] = engine_start) -> dict:
@@ -310,6 +325,7 @@ def first_game(seed: int, decks: list[dict], begin: Callable[..., dict] = engine
            "id_faults": [],
            "pending": [], "acts": {1: {}, 2: {}}, "shuffles": {}, "origin": {c["iid"]: p["seat"] for p in state["players"]
                                                                               for z in core.ZONES for c in p[z]}}
+    rec["ids"] = dict(g["ids"][1])   # seat 1's ids as the game opens
     since = {1: 0, 2: 0}
     marks = {"n": 0, "gone": {1: {}, 2: {}}, "shown": {1: {}, 2: {}}}
     for step in itertools.count():
@@ -335,7 +351,6 @@ def first_game(seed: int, decks: list[dict], begin: Callable[..., dict] = engine
         assert '"error"' not in rec["acts"][pend["seat"]][step][:40], rec["acts"][pend["seat"]][step][:300]
     for seat in (1, 2):
         rec["lines"][seat][-1] += ctx["observe"](ctx, seat, 0, -1)[0][:3]
-    rec["ids"] = dict(g["ids"])
     told = [f"seat {seat} step {k} {name}" for seat in (1, 2) for k, lines in enumerate(rec["lines"][seat])
             for name, line in lines if str(SEED_BASE + seed) in line]
     told += ["the start reply"] if str(SEED_BASE + seed) in started else []
@@ -353,7 +368,7 @@ def id_faults(g: dict) -> list[str]:
         sent = [c["id"] for c in view["you"]["hand"]] + [view["you"]["leader"]["id"], view["opponent"]["leader"]["id"]]
         real = [c["iid"] for c in mine["hand"]] + [mine["leader"][0]["iid"],
                                                    core.player(g["state"], 3 - seat)["leader"][0]["iid"]]
-        if sent != [g["ids"][i] for i in real]:
+        if sent != [g["ids"][seat].get(i) for i in real]:
             out.append(f"seat {seat} decision {g['step']}: ids {sent[:6]} are not the secret ids of those cards")
     return out
 
@@ -440,6 +455,25 @@ def reshuffle(state: dict, rec: dict, viewer: int, step: int, cut: int, swap: di
     return done
 
 
+def other_copy(g: dict, viewer: int, swap: dict[int, int], rng: random.Random) -> int:
+    """The other seat holds two copies of one card and viewer knows neither as a card in that hand: the two change
+    places, so from here on the second is used where the first game used the first. Returns 1 when a pair was found."""
+    state = g["state"]
+    if state["frames"] or state["choice"] or state["battle"] or state["queue"]["1"] or state["queue"]["2"]:
+        return 0   # an effect or a battle under way may already name one of the copies
+    hand = core.player(state, 3 - viewer)["hand"]
+    twins = [(i, j) for i, a in enumerate(hand) for j, b in enumerate(hand) if i < j and a["num"] == b["num"]
+             and not {a["iid"], b["iid"]} & g["known"][viewer]]
+    if not twins:
+        return 0
+    i, j = rng.choice(twins)
+    one, two = hand[i]["iid"], hand[j]["iid"]
+    back = {new: old for old, new in swap.items()}
+    swap[back.get(one, one)], swap[back.get(two, two)] = two, one
+    hand[i], hand[j] = hand[j], hand[i]
+    return 1
+
+
 def first_difference(a: object, b: object, path: str = "") -> str:
     """Where two replies first differ, as a path and the two values."""
     if isinstance(a, dict) and isinstance(b, dict):
@@ -480,11 +514,12 @@ def second_game(rec: dict, viewer: int, cut: int, variant: int, catalog_numbers:
     state, swap, moved, replaced = g["state"], made["swap"], made["moved"], made["replaced"]
     out = {"seed": seed, "viewer": viewer, "cut": cut, "variant": variant, "moved": moved, "replaced": replaced,
            "reached": 0, "stopped": None, "differences": [], "lines": 0, "kinds": Counter(), "events": Counter(),
-           "reshuffled": 0,
+           "reshuffled": 0, "copies": 0,
            "codes": Counter()}
     if started != rec["started"] and ctx.get("started_for", viewer) == viewer:
         out["differences"].append(f"start: {first_difference(json.loads(rec['started']), json.loads(started))}")
     since = 0
+    twin_steps = set(rng.sample(range(cut + 1), min(cut + 1, 12)))
     for step in range(cut + 1):
         pend = game.pending(state)
         if (pend["seat"], pend["kind"]) != rec["pending"][step]:
@@ -498,13 +533,17 @@ def second_game(rec: dict, viewer: int, cut: int, variant: int, catalog_numbers:
         out["reached"] = step
         if step == cut or step >= len(rec["answers"]):
             break
+        if step in twin_steps:
+            out["copies"] += other_copy(g, viewer, swap, rng)
         seat, action, effects = rec["answers"][step]
         mine = translate(action, swap, effects)
         legal = game.legal_actions(state, seat)
-        if mine not in legal:
-            out["stopped"] = f"answer: step {step} {action['kind']} is not allowed with the other cards"
+        if mine["kind"] == "choose":   # a set of cards: the engine lists each set once, in its own order
+            mine = next((a for a in legal if sorted(a["targets"]) == sorted(mine["targets"])), mine)
+        if mine not in legal and not game.is_legal(state, seat, mine):
+            out["stopped"] = f"answer: step {step} {action['kind']} is not allowed with the other cards: {mine}"
             break
-        sent = ctx["act"](ctx, seat, legal.index(mine))
+        sent = ctx["act"](ctx, seat, legal.index(mine) if mine in legal else serve.choice_out(g, seat, mine))
         if seat == viewer:
             compare(out, [("act", rec["acts"][viewer][step])], [("act", sent)], step)
         elif '"error"' in sent[:40]:
@@ -625,11 +664,12 @@ def host_observe(ctx: dict, seat: int, since: int, step: int) -> tuple[list[tupl
     return lines, max([since] + [e["seq"] for e in full["state"]["events"]])
 
 
-def host_act(ctx: dict, seat: int, index: int) -> str:
-    """Seat's move through the room, by its number in the listed choices: what its browser gets back."""
+def host_act(ctx: dict, seat: int, pick: int | dict) -> str:
+    """Seat's move through the room, by its number in the listed choices or as an answer: what its browser gets back."""
     rooms, code = ctx["rooms"], ctx["code"]
+    how = {"choice": pick} if isinstance(pick, int) else {"answer": pick}
     return room_line(room_call(rooms, op="move", code=code, key=ctx["keys"][seat], token=rooms.rooms[code]["token"],
-                               decision=ctx["g"]["step"], choice=index, since=ctx["g"]["seq"]))
+                               decision=ctx["g"]["step"], since=ctx["g"]["seq"], **how))
 
 
 def host_decks(seed: int) -> list[dict]:
@@ -645,16 +685,16 @@ def host_decks(seed: int) -> list[dict]:
 
 def id_secrecy(maps: list[dict[int, int]]) -> list[str]:
     """Faults in the card ids of a run's games: ids that follow deck-list order, or that do not change with the seed."""
-    out = []
+    out, drifts = [], []
     for ids in maps:
         cards = sorted(ids)
         mean = (len(cards) - 1) / 2
         rank = {v: k for k, v in enumerate(sorted(ids.values()))}
         spread = sum((k - mean) ** 2 for k in range(len(cards)))
-        drift = sum((k - mean) * (rank[ids[c]] - mean) for k, c in enumerate(cards)) / spread
-        if abs(drift) > 0.6:   # a shuffle of 120 ids stays within about 0.3
-            out.append(f"card ids follow the order of the deck lists (correlation {drift:.2f})")
-            break
+        drifts.append(sum((k - mean) * (rank[ids[c]] - mean) for k, c in enumerate(cards)) / spread)
+    # shuffled ids: each game's correlation with deck-list order is near 0 (about 0.2 either way for 27 opening cards)
+    if drifts and (abs(sum(drifts)) / len(drifts) > 0.5 if len(drifts) >= 4 else max(map(abs, drifts)) > 0.9):
+        out.append(f"card ids follow the order of the deck lists (correlation {sum(drifts) / len(drifts):.2f})")
     firsts = {ids[min(ids)] for ids in maps}
     if len(maps) >= 8 and len(firsts) < len(maps) // 2:
         out.append(f"card ids do not change with the seed: seat 1's Leader had {len(firsts)} ids in {len(maps)} games")
@@ -713,7 +753,8 @@ def report(outs: list[dict], label: str, began: float) -> int:
     print(f"  pairs compared to their cut: {whole}/{len(outs)}; cut short because the other cards changed who is asked or "
           f"what is allowed (each one a leak): {len(stopped)} ({100 * len(stopped) / max(1, len(outs)):.1f}%); steps "
           f"compared {steps}/{asked} ({100 * steps / max(1, asked):.1f}%); deck shuffles given another order: "
-          f"{sum(o['reshuffled'] for o in outs)}")
+          f"{sum(o['reshuffled'] for o in outs)}; times the other seat used its second copy of a card for its first: "
+          f"{sum(o['copies'] for o in outs)}")
     for why, count in Counter(o["stopped"].split(" at step ")[0] if o["stopped"].startswith("flow") else
                               "answer not allowed" for o in stopped).most_common(8):
         print(f"    {count} x {why}")

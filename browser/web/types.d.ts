@@ -57,7 +57,7 @@ declare namespace Wire {
   interface AiReq { op: "ai"; game: string; repeat?: boolean; level?: AiLevel; capture?: boolean }
   interface EventsReq { op: "events"; game: string; seat: Seat; since: number }
   interface EndReq { op: "end"; game: string }
-  interface TruthReq { op: "truth"; game: string }
+  interface TruthReq { op: "truth"; game: string; seat?: Seat }
 
   type Request =
     | HelloReq | DecksReq | CardsReq | CardListReq | CheckDeckReq | StartReq | ViewReq | DecisionReq | ActReq
@@ -114,6 +114,7 @@ declare namespace Wire {
   }
 
   // The seed is never in the reply: whoever holds it can recompute every deck order.
+  // Between two people a CardId belongs to one seat and lasts while that seat can see or know the card (PROTOCOL.md 2).
   interface Started { game: string; seats: [SeatKind, SeatKind]; first_seat: Seat | null; seq: number }
   interface ActResult { decision: number; seq: number; events: WireEvent[] }
   interface TryResult { accepted: boolean; error: string | null }
@@ -123,7 +124,7 @@ declare namespace Wire {
   }
   interface EventsResult { seq: number; events: WireEvent[] }
   interface Ended { ended: string }
-  interface TruthCard { id: CardId; number: CardNumber; face_up: boolean }
+  interface TruthCard { id: CardId | null; number: CardNumber; face_up: boolean }
   interface TruthSeat {
     seat: Seat;
     deck: TruthCard[]; hand: TruthCard[]; life: TruthCard[]; trash: TruthCard[]; leader_area: TruthCard[];

@@ -39,15 +39,21 @@ Error codes (the message is for people, the code is for programs):
 
 - Seats are `1` and `2`. Each seat is `"human"` (a client answers its decisions) or `"ai"` (the engine's AI
   answers, when asked with `ai`).
-- Every card in a game, every DON!! card included, has an `id`: a positive integer, unique in its game and stable for
-  that physical card for the whole game (it keeps its id when it moves between areas). Ids are a seeded shuffle, so
-  an id says nothing about the deck list.
+- Every card in a game, every DON!! card included, has an `id`: a positive integer, unique in its game. Ids are a
+  seeded shuffle, so an id says nothing about the deck list. Against the AI an id is stable for that physical card for
+  the whole game (it keeps its id when it moves between areas).
+- In a game between two people (sealed, section 5) ids belong to a seat: each seat has its own id for a card, gets it
+  when it first sees the card, and keeps it only while it can see or know the card. A card that leaves a seat's sight
+  (into the other hand, a deck, face-down Life) has no id for that seat any more and comes back under a new one, so a
+  seat cannot tell a card that returns from another copy of it. A client uses only ids it received for its own seat
+  and treats an id it has not seen before as a new card. `truth` takes `seat` (default 1) and gives that seat's ids,
+  `null` for a card it has none for.
 - A card `number` is the printed card number (`"ST01-001"`); `"DON"` is the number of every DON!! card. The printed
   record behind a number comes from the `cards` request.
 - A card the seat may not see is never sent as data: no id and no number in the view, `"card": null` in events, and
-  in a decision it is listed with `"number": null` under a one-time id (`1`, `2`, ... in listed order, below every
-  card id), so the seat can still pick it blind. The one-time id means nothing after that decision: the card's own id
-  would let the seat follow a hidden card it had once been offered.
+  in a decision it is listed by id with `"number": null`, so the seat can still pick it blind. Between two people that
+  id is a one-time id (`1`, `2`, ... in listed order, below every card id) that means nothing after the decision: the
+  card's own id would let the seat follow a hidden card it had once been offered.
 
 Areas, as named in views, decisions and events: `deck`, `hand`, `trash`, `life`, `leader_area`,
 `character_area`, `stage_area`, `cost_area` (DON!! not given to a card), `don_deck`, `given_don` (DON!! given to a
@@ -652,7 +658,8 @@ Character being played, takes its place. `text` is only the effect that plays it
 
 With purpose `life_top_or_bottom` the two `options` are the ends of a Life pile, the top card first.
 
-A game between two people (`seats` both `"human"`) is sealed: hidden cards never decide who is asked. The defender
+A game between two people (`seats` both `"human"`) is sealed: hidden cards never decide who is asked, card ids
+belong to a seat (section 2), and a card the deciding seat may not see is listed under a one-time id. The defender
 gets the `counter` decision whenever it holds a card, even when `no_counter` is the only choice. The owner gets a
 `trigger` decision for every Life card it takes for damage; a card with no [Trigger] it can use has `ability` null, an
 empty `text` and `skip_trigger` as its only choice. A pick from a hand, a deck, Life or looked-at cards is asked even
@@ -1041,6 +1048,8 @@ Captured examples (`card_moved:hidden` and `cards_looked_at:theirs` are the same
 
 - That it can see what the protocol does not send. Hidden cards have no number anywhere and no id in the view or
   events. Do not infer them from ids: ids are shuffled.
+- That an id means the same card to the other seat, or that a card keeps its id after it left this seat's sight
+  (between two people it does not: section 2).
 - That a seed is harmless. Anyone holding the seed and this engine can recompute every deck order, and the card ids
   are shuffled from it. No reply carries it. A host that seats two people lets the engine draw the seed, or draws at
   least 128 random bits itself, and never sends it to a client: a short seed could be found from the card ids by trying

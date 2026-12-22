@@ -171,6 +171,10 @@ run_full() {
   step "Random legal-deck self-play (3 games)"
   "$PY" engine/selfplay.py 3 fast random
 
+  # Each game twice, the second time with every card the viewer has not seen somewhere else: no line it gets may differ.
+  step "Hidden-information leak check (paired games through serve.py and the room host)"
+  "$PY" -B engine/check_leaks.py 1 12 4 all
+
   run_client all
 }
 
