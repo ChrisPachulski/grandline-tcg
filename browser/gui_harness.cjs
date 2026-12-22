@@ -139,4 +139,4 @@ async function run(matches, opening, summary) {
     server.kill('SIGINT');
   }
 }
-module.exports = {MATCHES, run};
+module.exports = {MATCHES, run, winningLine};

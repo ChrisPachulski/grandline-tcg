@@ -1,6 +1,7 @@
 // Answers given on the cards themselves, on real decisions: Choose on the board, in the hand and in the side panel's gallery,
 // picks of several with a count and Confirm, and the tray for cards that are not on the table. Whatever is pressed, the engine gets one of its own choices.
 const {chromium}=require('playwright');
+const {winningLine}=require('./gui_harness.cjs');
 const {spawn}=require('node:child_process');
 const {once}=require('node:events');
 const assert=require('node:assert/strict');
@@ -36,6 +37,9 @@ const DECISIONS={
   hidden:{deck:PURPLE,seed:4,line:[0,2,3]},
   // A main phase with five active DON!! and three Characters.
   main:{starter:'ST-01',seed:4,line:[0,0,2,3,0,4,1,4]},
+  // The last decision of a won and of a lost match.
+  won:{starter:'ST-01',seed:11,line:winningLine.slice(0,-1)},
+  lost:{starter:'ST-01',seed:1,line:[0,2,8,3,0,0,10,3,3,4,16,5]},
   // Who's.Who (OP17-071): which DON!! to return.
   don:{deck:PURPLE,seed:3,line:[0,0,0,0,0,0,0,2,3,0]},
 };
@@ -519,12 +523,16 @@ async function run(){
       let flying=0,most=0,moves=0;
       page.on('request',r=>{if(r.url()===url+'table'){flying++;moves++;most=Math.max(most,flying);}});
       page.on('requestfinished',r=>{if(r.url()===url+'table')flying--;});
-      const began=Date.now();
+      await page.evaluate(()=>{
+        window.flights=[];
+        const animate=Element.prototype.animate;
+        Element.prototype.animate=function(frames,options){if(this.matches('.floating'))flights.push(options.duration);return animate.call(this,frames,options);};
+      });
       await more.locator('[data-give=all]').click();
       await page.waitForFunction(()=>match.view.you.don_active===0&&!busy&&!$('#game').inert);
-      const took=Date.now()-began, end=await page.evaluate(()=>match.view);
+      const end=await page.evaluate(()=>match.view);
       assert.deepEqual([moves,most,attached({view:end},second),attached({view:end},first)],[2,1,3,2],'two more gifts, one at a time');
-      assert(took>500&&took<1700,'each gift is drawn, at Quick speed: '+took+' ms');
+      assert.deepEqual(await page.evaluate(()=>flights),[195,195],'each gift is drawn, at Quick speed');
       assert.equal(await more.count(),0,'nothing left to give');
       await leave(page);
     }
@@ -548,8 +556,51 @@ async function run(){
       assert.deepEqual([moves,await page.evaluate(()=>[match.view.you.leader.don.length,match.view.you.don_active])],[2,[3,2]]);
       await leave(page);
     }
+    // The match ends on the centre line, once, with one sound; not with motion off or reduced.
+    for(const [name,last,word,tone,motion] of [['won',winningLine.at(-1),'Victory','rgb(243, 204, 134)','cinematic'],['lost',6,'Defeat','rgb(239, 244, 237)','cinematic'],
+      ['lost',6,null,null,'off'],['lost',6,null,null,'reduced']]){
+      const {page}=await reach(name,motion==='reduced'?{}:{reducedMotion:'no-preference'});
+      await page.evaluate(motion=>{
+        if(motion==='off')document.body.dataset.motion='off';
+        window.seen=[];window.heard=[];
+        new MutationObserver(all=>{for(const n of all.flatMap(m=>[...m.addedNodes]))if(n.classList?.contains('turnBanner')){
+          const s=getComputedStyle(n);
+          seen.push({text:n.textContent,color:s.color,events:s.pointerEvents,font:s.fontFamily,lasts:n.getAnimations()[0]?.effect.getTiming().duration});
+        }}).observe(document.body,{childList:true});
+        const {cue,events}=audioDeck;
+        audioDeck.cue=kind=>{heard.push(kind);cue(kind);};
+        audioDeck.events=state=>{if(state.view.result&&state.earned)heard.push('earned');events(state);};
+      },motion);
+      await page.click('main [data-move="'+last+'"]');
+      await page.waitForFunction(()=>match.view.result&&!busy,null,{timeout:20000});
+      await page.waitForFunction(()=>!$('.turnBanner'));
+      await page.waitForFunction(()=>getComputedStyle($('.divide')).opacity==='1');
+      const result=await page.evaluate(()=>{render();return {seen:seen.filter(b=>!/turn/.test(b.text)),sounds:heard.filter(k=>['victory','defeat','earned'].includes(k)),
+        line:$('.divide').textContent.trim(),opacity:getComputedStyle($('.divide')).opacity,panel:$('.actions h2').textContent};});
+      assert.deepEqual([result.line,result.opacity,result.panel],['Match complete','1',name==='won'?'Victory':'Defeat']);
+      assert.equal(result.sounds.length,1,'one sound for the result: '+result.sounds);
+      if(!word)assert.deepEqual(result.seen,[],'no banner with motion '+motion);
+      else{
+        assert.equal(result.seen.length,1,'the result is announced once');
+        const [shown]=result.seen;
+        assert.deepEqual([shown.text,shown.color,shown.events],[word,tone,'none']);
+        assert.match(shown.font,/Georgia/);
+        assert.equal(shown.lasts,1600);
+      }
+      if(name==='won'){
+        // A draw is announced in the same place. No seed reaches one here, so the result is edited in the page.
+        await page.evaluate(()=>{
+          const before={...match,view:{...match.view,result:null}};
+          match={...match,view:{...match.view,result:{winner:0,draw:true,reason:'both_lost'}}};
+          render();motion.settle(new Map(),before);
+        });
+        assert.equal(await page.textContent('.turnBanner'),'Draw');
+        assert.equal(await page.locator('.turnBanner').evaluate(n=>getComputedStyle(n).color),'rgb(239, 244, 237)');
+      }
+      await page.close();
+    }
     assert.deepEqual(errors,[]);
-    console.log('Choose on the board, in the hand and in the gallery, by mouse, key and touch: one pick, toggled pairs, composed sets, the tray with orders, lanes and sleeves, and more DON!! for one card.');
+    console.log('Choose on the board, in the hand and in the gallery, by mouse, key and touch: one pick, toggled pairs, composed sets, the tray with orders, lanes and sleeves, more DON!! for one card and the result on the centre line.');
   }finally{
     await browser?.close();
     if(server.exitCode===null&&server.signalCode===null){const done=once(server,'exit');server.kill('SIGINT');await done;}

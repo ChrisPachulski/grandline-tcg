@@ -63,12 +63,12 @@ const motion = (() => {
     document.body.append(wave);
     animate(wave,[{opacity:.9,transform:'scale(.45)'},{opacity:0,transform:'scale(1.25)'}],380).then(()=>wave.remove());
   }
-  function banner(text) {
+  function banner(text,ms=1100,style='') {
     const divider=$('.divide');
     if(!speed() || !divider) return;
     $('.turnBanner')?.remove();
     const label=document.createElement('strong'), r=rect(divider);
-    label.className='turnBanner';
+    label.className='turnBanner '+style;
     label.textContent=text;
     const [x,y]=center(r), width=Math.min(r.width,innerWidth);
     // Size against the actual play area. The action panel can take half a phone's width.
@@ -76,13 +76,13 @@ const motion = (() => {
       fontSize:Math.min(width*.072,innerHeight*.057,48)+'px',lineHeight:'1.32',letterSpacing:'.04em',
       background:'linear-gradient(90deg,transparent,var(--ink) 10% 90%,transparent)',
       borderBlock:'1px solid var(--line)'});
-    animate(divider,[{opacity:0},{opacity:0,offset:.84},{opacity:1}],1100,0,'linear');
+    animate(divider,[{opacity:0},{opacity:0,offset:.84},{opacity:1}],ms,0,'linear');
     // Keep the backdrop full width even during the entrance.
     document.body.append(label);
     animate(label,[{opacity:0,transform:'translate(-50%,-50%) scaleY(.35)'},
       {opacity:1,transform:'translate(-50%,-50%)',offset:.19},
       {opacity:1,transform:'translate(-50%,-50%)',offset:.72},
-      {opacity:0,transform:'translate(-50%,-50%) scaleY(.7)'}],1100,0,'linear').then(()=>label.remove());
+      {opacity:0,transform:'translate(-50%,-50%) scaleY(.7)'}],ms,0,'linear').then(()=>label.remove());
   }
   function burst(r, color) {
     if(!speed()) return;
@@ -293,6 +293,10 @@ const motion = (() => {
   }
   async function settle(positions,previous,origin) {
     hurry=!!origin?.quick;
+    // The match ends once: on the reply that brings the result. A match that earned XP already has its sound from audioDeck.events.
+    const {result}=match.view, ended=previous?.view && !previous.view.result && result, won=ended && !result.draw && result.winner===match.view.seat;
+    if(ended && !match.earned) window.audioDeck?.cue(won?'victory':'defeat');
+    if(ended) banner(result.draw?'Draw':won?'Victory':'Defeat',1600,won?'':'fallen');
     try{await arrive(positions,previous,origin);}finally{hurry=false;}
   }
   async function arrive(positions,previous,origin) {
@@ -327,7 +331,7 @@ const motion = (() => {
     if(used.length) duelFX.reveal(used);
     // Announce on the new divider so the previous text never shows through.
     const turn=match.events?.find(e=>e.kind==='turn_started');
-    if(turn){
+    if(turn && !match.view.result){
       banner(turn.seat===match.view.seat?'Your turn':'Opponent’s turn');
       cue('turn');
     }

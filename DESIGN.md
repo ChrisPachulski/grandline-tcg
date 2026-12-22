@@ -374,7 +374,8 @@ Buttons ease fill and edge in 150ms and sink 1px on press. Menu doors slide 5px 
 the duel motion and the setup entrances; `prefers-reduced-motion` stops everything.
 
 Each turn opens with a gold Georgia banner on the centre line ("Your turn", "Opponent’s turn", 1.1s, it never holds
-up play). A Life hit flashes the losing side's board in the Life colour and shakes it (your side harder), a played
+up play). The end of a match is announced once in the same place for 1.6s: "Victory" in gold, "Defeat" and "Draw" in frost,
+with the result's own sound; then the line reads "Match complete", which is all there is with motion off or reduced. A Life hit flashes the losing side's board in the Life colour and shakes it (your side harder), a played
 card lands with a gold ring, and each hit, block, K.O., counter, Life loss, draw, play, DON!! and turn start has its
 own sound, cued by `motion.js` as its motion lands; with motion off, `sound.js` cues once per reply instead.
 
