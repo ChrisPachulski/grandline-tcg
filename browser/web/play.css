@@ -83,15 +83,31 @@
 #playFoot>.setSail{margin:auto}
 /* Voyage's title link keeps the page's text face and size. */
 #app .pageTitle .setSail{font:600 15px/1.45 var(--body)}
-.eventChoices,.recentPlays{display:flex;justify-content:center;gap:18px;text-align:center;width:100%}
-.eventChoices button,.recentPlays button{background:var(--panel);border:1px solid var(--panel-edge);font:20px var(--head);padding:16px;display:grid;justify-items:center;width:45%}
-/* Both event cards: the same picture box, the title at the same height, the label on the bottom line. */
-.eventChoices button{grid-template-rows:auto 1fr auto;align-items:start;row-gap:8px}
-.eventChoices img{display:block;width:auto;height:min(36dvh,260px);max-width:100%;aspect-ratio:737/1000;object-fit:cover;border-radius:6%}
-.eventChoices small,.recentPlays small{font-family:var(--body)}
+.recentPlays{display:flex;justify-content:center;gap:18px;text-align:center;width:100%}
+.recentPlays button{background:var(--panel);border:1px solid var(--panel-edge);font:20px var(--head);padding:16px;width:45%}
+.recentPlays small{font-family:var(--body)}
+/* Events: the chosen set in a window, the drafts under way, then every set that can be drafted. */
+#versusStage:has(.draftEvents){place-items:start stretch;overflow:auto;scrollbar-width:thin;scrollbar-color:#536f80 transparent}
+.draftEvents{display:grid;gap:12px;min-width:0;padding:4px}
+.draftEvents h3{font:600 19px var(--head);color:var(--gold);text-shadow:0 2px 5px #00141d}
+.eventWindow{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(210px,1fr);align-items:center;gap:26px;padding:20px 24px;background:var(--panel);border:1px solid var(--panel-edge);border-radius:var(--panel-radius);box-shadow:var(--panel-shadow)}
+.eventFaces{display:flex;gap:10px}
+.eventFaces img{display:block;flex:1 1 0;min-width:0;max-width:170px;height:auto;aspect-ratio:737/1000;object-fit:cover;border-radius:6%}
+.eventInfo{display:grid;justify-items:start;gap:10px;min-width:0}
+.eventInfo h2{font-size:29px;overflow-wrap:anywhere}
+.eventInfo p{font-size:16px;color:var(--muted)}
+#app .eventInfo .setSail{grid-column:auto;font-size:18px;padding:12px 20px}
+.eventChoices,.eventShelf{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}
+.eventChoices button,.eventShelf button{display:grid;grid-template-columns:44px minmax(0,1fr);column-gap:12px;justify-content:stretch;justify-items:start;text-align:left;padding:8px 10px;background:var(--panel);border:1px solid var(--panel-edge);font:17px/1.2 var(--head);color:var(--frost)}
+.eventChoices img,.eventShelf img{display:block;width:44px;height:56px;object-fit:cover;object-position:50% 15%;border-radius:3px}
+.eventChoices button{grid-template-rows:1fr auto;align-items:center}
+.eventChoices img{grid-row:1/3}
+.eventChoices small,.eventShelf small{font-family:var(--body)}
+.eventShelf span{display:grid;gap:3px;align-self:center;min-width:0}
+.eventShelf button[aria-pressed=true]{background:var(--selected);border-color:var(--gold);color:var(--gold)}
 .recentPlays{flex-direction:column;max-height:60vh;overflow:auto;justify-content:start;align-items:center}
 .recentPlays button{display:flex;width:90%;justify-content:start;text-align:left}
-.eventChoices button:hover,.recentPlays button:hover{background:var(--control-hover);border-color:var(--gold)}
+.eventChoices button:hover,.eventShelf button:not([aria-pressed=true]):hover,.recentPlays button:hover{background:var(--control-hover);border-color:var(--gold)}
 .recentPlays img{width:55px}.recentPlays small{display:block}
 @media(prefers-reduced-motion:no-preference){
  body:not([data-motion=off]) .sailPage{animation:unfurl .36s ease-out}
@@ -131,7 +147,11 @@
  .matchform input[type=radio]+span,.sailPage .seedField input{padding:5px 10px;font-size:14px}
  .seedField input{width:94px}
  #app .setSail,#app .pageTitle .setSail{font-size:17px;padding:8px 15px}
- .eventChoices button{font-size:16px;padding:7px}
+ .eventWindow{gap:14px;padding:10px 14px}
+ .eventInfo{gap:6px}#app .eventInfo .setSail{font-size:17px;padding:8px 15px}.eventInfo h2{font-size:21px}.eventInfo p{font-size:14px}
+ .eventChoices,.eventShelf{grid-template-columns:repeat(auto-fill,minmax(165px,1fr));gap:7px}
+ .eventChoices button,.eventShelf button{font-size:15px;padding:5px 7px;column-gap:9px}
+ .draftEvents{gap:8px}.draftEvents h3{font-size:16px}
 }
 @media(orientation:landscape) and (max-height:340px){
  .stackFace{width:28dvh}.seatCard small{display:none}.changeSide{display:none}
@@ -175,6 +195,12 @@
 .draftCards img{width:100%;border-radius:6%}
 /* The copy count is a strip under the face, so it never covers a printed cost, power or counter. */
 .draftCards b{display:block;padding:3px 6px;background:#081f31;color:var(--gold);text-align:center;border-radius:0 0 7px 7px}
+.draftList #captainDraft{margin-bottom:14px}
+.breakdown{display:flex;flex-direction:column;gap:8px;margin-bottom:14px}
+.breakdown .curve{height:104px}
+.breakdown .tally{grid-template-columns:repeat(3,minmax(0,1fr))}
+.draftList .breakdown p{margin:0}
+.draftList .short{color:var(--warn)}
 .poolStrip{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
 .poolStrip img{width:100%}
 #eventFoot{display:flex;align-items:center;justify-content:center;gap:16px;background:var(--mast);border-top:1px solid var(--mast-edge);padding:12px}
@@ -212,9 +238,11 @@
  #eventFoot{gap:12px}
  .draftList{min-width:0;padding:10px}
  .draftList h3,.draftList p{margin-bottom:7px}
+ #eventBody:has(.breakdown){grid-template-columns:1fr 32%}
+ .breakdown{gap:5px;margin-bottom:7px}
+ .breakdown .curve{height:72px;gap:3px}
+ .breakdown .tally div{padding:4px 6px}
  .draftCards button{max-width:24dvh}
- .eventChoices img{object-fit:contain}
- .eventChoices{gap:9px}
  .draftCards{gap:7px}
  .draftCards img{max-height:32dvh}
  .draftCards button b{font-size:11px}
@@ -234,10 +262,15 @@
  #courses:not(:has(button)){display:block}
  #courses:not(:has(button)) h3,#courses:not(:has(button)) p{display:block;font-size:15px}
  .sailPage .matchform #startDuel{grid-column:auto}
- .eventChoices img{width:100%;max-width:100%;height:auto}
- .eventChoices button{padding:8px;min-width:0}
- .eventChoices small{letter-spacing:.05em}
- .eventChoices{justify-content:space-around}
+ #versusStage:has(.draftEvents){flex:1}
+ .eventWindow{grid-template-columns:27vw minmax(0,1fr)}
+ .eventFaces img:not(:first-child){display:none}
+ .eventChoices small,.eventShelf small{letter-spacing:.05em}
+ .eventPage .draftList:has(.breakdown)>:is(p,.breakdown,h3:nth-of-type(2)){grid-column:1/-1}
+ .eventPage{grid-template-columns:minmax(0,1fr)}
+ #eventFoot{gap:10px}#eventFoot :is(b,button){white-space:nowrap}#eventFoot button{padding:9px 11px}
+ #app .eventInfo .setSail{font-size:14px;padding:9px 6px}
+ #eventBody:has(.breakdown){grid-template-rows:minmax(0,1fr) 40vh}
  .eventPage .setSail{padding:7px 11px!important;font-size:16px!important}
 }
 #playFoot>.setSail{margin:auto}

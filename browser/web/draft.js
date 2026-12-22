@@ -2,24 +2,54 @@
 // Store the pick sequence, rather than a client-authored list of granted cards.
 // The table regenerates the pod and verifies the deck before each duel.
 const draftRun=(()=>{
-  const names={'OP-01':'Romance Dawn','OP-04':'Kingdoms of Intrigue'};
   const key=id=>'grandline.draft.'+id;
   const read=id=>{if(harbor.profile)return structuredClone(harbor.profile.drafts?.[id]||null);return localRecords.read(key(id),null);};
-  const fresh=edition=>({edition,seed:crypto.getRandomValues(new Uint32Array(1))[0],picks:[],results:{},chosen:[]});
+  // rules says how packs are dealt and bots pick. A run saved without it replays the first way, so it is never added later.
+  const fresh=edition=>({edition,rules:catalog.formats.draftRules,seed:crypto.getRandomValues(new Uint32Array(1))[0],picks:[],results:{},chosen:[]});
   const save=data=>{if(!harbor.profile)localRecords.write(key(data.edition),data);};
-  let edition,run,catalog,pool,pending=false,selected=-1;
+  let edition,run,catalog,pool,pending=false,selected=-1,shelf='';
+  const named=id=>esc(catalog.shop.names[id]||id);
   const wins=r=>Object.values(r.results).filter(Boolean).length;
   const losses=r=>Object.values(r.results).filter(result=>result===false).length;
   const finished=r=>wins(r)>=3||losses(r)>=2;
   const title=r=>r.picks.length<72?'Resume · '+r.picks.length+' / 72':wins(r)+(wins(r)===1?' win · ':' wins · ')+losses(r)+(losses(r)===1?' loss':' losses');
-  function events(){
-    return '<div class="eventChoices">'+Object.entries(names).map(([id,name])=>{
-      const last=read(id);
-      return '<button data-event="'+id+'"><img src="/art/'+(id==='OP-01'?'OP01-120':'OP04-118')+'" alt="">'+name+'<small>'+(last?title(last):'Start draft · '+id)+'</small></button>';
-    }).join('')+'</div>';
+  const chosenSet=()=>{const sets=catalog.formats.events;return [shelf,localStorage.getItem('grandline.draft.current')].find(id=>sets.includes(id))||sets.at(-1);};
+  // A set's rarest cards; the first stands for the set wherever it is listed.
+  const rarity=['SEC','SR','R'];
+  const best=id=>Object.values(catalog.cards).filter(c=>c.set===id&&rarity.includes(c.rarity))
+    .sort((a,b)=>rarity.indexOf(a.rarity)-rarity.indexOf(b.rarity)||a.number.localeCompare(b.number)).slice(0,3).map(c=>c.number);
+  // The chosen set, large, with the page's one gold button.
+  function eventWindow(id){
+    const last=read(id), all=Object.values(catalog.cards).filter(c=>c.set===id), leaders=all.filter(c=>c.category==='leader').length;
+    return '<div class="eventFaces" aria-hidden="true">'+best(id).map(n=>'<img src="/art/'+n+'" alt="">').join('')+'</div><div class="eventInfo"><small>'+id+'</small><h2>'+named(id)+'</h2>'+
+      '<p>'+(all.length-leaders)+' cards in the packs. All '+leaders+' Leaders are yours to choose from.</p>'+
+      '<button class="setSail" data-event="'+id+'">'+(!last?'Start draft':last.picks.length<72?title(last):(finished(last)?'Results · ':'Continue · ')+title(last))+'</button></div>';
   }
+  // Play asks for this page's markup before it holds the catalog, so the sets are drawn as soon as decks.load() answers.
+  function events(){
+    decks.load().then(data=>{
+      catalog=data;
+      const box=$('.draftEvents');
+      if(!box)return;
+      const id=chosenSet(), started=catalog.formats.events.filter(set=>read(set)).reverse();
+      box.innerHTML='<section class="eventWindow" aria-live="polite">'+eventWindow(id)+'</section>'+
+        (started.length?'<h3>Your drafts</h3><div class="eventChoices">'+started.map(set=>'<button data-event="'+set+'"><img src="/thumb/'+best(set)[0]+'" alt="">'+
+          named(set)+'<small>'+title(read(set))+'</small></button>').join('')+'</div>':'')+
+        '<h3>Sets</h3><div class="eventShelf" role="group" aria-label="Sets">'+catalog.formats.events.map(set=>'<button data-shelf="'+set+'" aria-pressed="'+(set===id)+'">'+
+          '<img loading="lazy" src="/thumb/'+best(set)[0]+'" alt=""><span><small>'+set+'</small>'+named(set)+'</span></button>').join('')+'</div>';
+    });
+    return '<div class="draftEvents"></div>';
+  }
+  document.addEventListener('click',e=>{
+    const b=e.target instanceof Element?/** @type {HTMLElement|null} */(e.target.closest('[data-shelf]')):null;
+    if(!b)return;
+    shelf=b.dataset.shelf;
+    for(const other of document.querySelectorAll('[data-shelf]'))other.setAttribute('aria-pressed',String(other===b));
+    $('.eventWindow').innerHTML=eventWindow(shelf);
+    $('.eventWindow').scrollIntoView({block:'nearest'});
+  });
   function open(id){
-    if(!Object.hasOwn(names,id))return;
+    if(!catalog?.formats.events.includes(id))return;
     edition=id;
     localStorage.setItem('grandline.draft.current',edition);
     location.hash='events';
@@ -43,17 +73,19 @@ const draftRun=(()=>{
   }
   function render(data){
     catalog=data;
-    edition=localStorage.getItem('grandline.draft.current')||'OP-01';
+    shelf='';edition=chosenSet();
     run=read(edition)||fresh(edition);
-    $('#app').innerHTML='<main class="eventPage"><div class="playHead"><a href="#play">‹ Play</a><h3>'+names[edition]+' · Draft</h3>'+
+    $('#app').innerHTML='<main class="eventPage"><div class="playHead"><a href="#play">‹ Play</a><h3>'+named(edition)+' · Draft</h3>'+
       '<a href="#voyage">Draft rank · '+voyage.rank('draft')+'</a></div><div id="eventBody">Preparing packs…</div><div id="eventFoot"></div></main>';
     $('.eventPage').onclick=click;
     refresh();
   }
   const card=n=>catalog.cards[n];
   const count=(arr,n)=>arr.filter(v=>v===n).length;
-  const fits=(n,l)=>card(n).colors.some(c=>card(l).colors.includes(c));
-  const eligible=l=>pool.pool.filter(n=>fits(n,l));
+  // The host lists what each Leader may play.
+  const eligible=l=>pool.pool.filter(n=>pool.playable[l].includes(n));
+  const byCost=(a,b)=>(card(a).cost??Infinity)-(card(b).cost??Infinity)||card(a).name.localeCompare(card(b).name)||a.localeCompare(b);
+  const rows=list=>[...new Set(list)].map(n=>[n,count(list,n)]);
   const picture=n=>'<img src="/thumb/'+n+'" alt="'+esc(card(n).name)+'">';
   function draw(){
     if(finished(run)){
@@ -73,11 +105,15 @@ const draftRun=(()=>{
     const leaders=pool.leaders.slice().sort((a,b)=>eligible(b).length-eligible(a).length);
     if(!run.leader)run.leader=leaders[0];
     const allowed=eligible(run.leader);
-    $('#eventBody').innerHTML='<div class="draftCards">'+[...new Set(allowed)].map(n=>
+    // Adding a copy redraws the page; both lists stay where they were scrolled.
+    const scrolled=['.draftCards','.draftList'].map(s=>$('#captainDraft')?$(s).scrollTop:0);
+    $('#eventBody').innerHTML='<div class="draftCards">'+[...new Set(allowed)].sort(byCost).map(n=>
       '<button data-include="'+n+'" aria-pressed="'+run.chosen.includes(n)+'">'+picture(n)+'<b>'+count(run.chosen,n)+' / '+count(allowed,n)+'</b></button>').join('')+'</div>'+
       '<section class="draftList"><h3>Your Leader</h3><select id="captainDraft">'+leaders.map(l=>'<option value="'+l+'" '+(l===run.leader?'selected':'')+'>'+esc(card(l).name)+' · '+eligible(l).length+'</option>').join('')+
-      '</select><p>Use 30 cards in your Leader’s colors. Select a card to cycle copies.</p><p>'+title(run)+'</p>'+
-      (allowed.length<30?'<p>Choose a Leader with at least 30 eligible cards.</p>':'')+'</section>';
+      '</select><p>Choose 30 cards. Select a card to add a copy; past the last copy it starts again at none.</p>'+
+      (allowed.length<30?'<p class="short">Choose a Leader with at least 30 cards.</p>':'')+
+      '<h3>'+(run.chosen.length?'Your deck':'Cards you can use')+'</h3><div class="breakdown">'+decks.breakdown(rows(run.chosen.length?run.chosen:allowed))+'</div><p>'+title(run)+'</p></section>';
+    ['.draftCards','.draftList'].forEach((s,i)=>{$(s).scrollTop=scrolled[i];});
     $('#captainDraft').onchange=e=>{run.leader=e.target.value;run.chosen=[];save(run);if(harbor.profile)refresh();else draw();};
     $('#eventFoot').innerHTML='<b>'+run.chosen.length+' / 30</b><button data-fill>Build for me</button><button id="startDuel" class="setSail" '+(run.chosen.length!==30?'disabled':'')+'>Play next crew</button>';
   }
@@ -94,10 +130,7 @@ const draftRun=(()=>{
       selected=+d.take;draw();return;
     }
     if(d.confirm!==undefined && selected>=0)return pick(selected);
-    if(d.auto!==undefined){
-      const best=pool.leaders.slice().sort((a,b)=>eligible(b).length-eligible(a).length||card(b).colors.length-card(a).colors.length)[0];
-      return pick(Math.max(0,pool.pack.findIndex(n=>fits(n,best))));
-    }
+    if(d.auto!==undefined)return pick(pool.suggest);
     if(d.include){
       const n=d.include;
       if(count(run.chosen,n)===count(pool.pool,n)||run.chosen.length===30)run.chosen=run.chosen.filter(k=>k!==n);

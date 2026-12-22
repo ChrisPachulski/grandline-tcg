@@ -6,15 +6,17 @@ const harbor=(()=>{
   let paying='off',solo=null,enabled=false,current=null,owner=null,devices=0,device,live=null,loading=/** @type {Promise<void>|false} */(false),issue='',catalog=null,damaged=[];
   // Everything a browser kept before this Mac held the captains. The originals are only read, never changed.
   const parts=[['captain','grandline.captain.v1','captain and collection'],['decks','grandline.decks.v1','saved decks'],
-    ['matches','grandline.matches','match history'],['voyage','grandline.voyage.v1','voyage and ranks'],
-    ['OP-01','grandline.draft.OP-01','Romance Dawn draft'],['OP-04','grandline.draft.OP-04','Kingdoms of Intrigue draft']];
+    ['matches','grandline.matches','match history'],['voyage','grandline.voyage.v1','voyage and ranks']];
+  // One draft for each set that can be drafted, oldest set first.
+  const draftParts=()=>catalog.formats.events.slice().reverse().map(id=>[id,'grandline.draft.'+id,(catalog.shop.names[id]||id)+' draft']);
   function library(){
     const lib={drafts:{}},broken=[];
-    for(const [name,key,label] of parts){
+    const drafts=draftParts();
+    for(const [name,key,label] of [...parts,...drafts]){
       const record=localRecords.inspect(key);
       if(record.damaged){broken.push(label);continue;}
       if(record.value===undefined)continue;
-      if(name.startsWith('OP-'))lib.drafts[name]=record.value;
+      if(drafts.some(([id])=>id===name))lib.drafts[name]=record.value;
       else lib[name]=record.value;
     }
     return {lib,broken};
