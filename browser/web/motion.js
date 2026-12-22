@@ -33,7 +33,8 @@ const motion = (() => {
   function snapshot() {
     const positions=new Map();
     for(const node of /** @type {NodeListOf<HTMLElement>} */(document.querySelectorAll('.mat [data-card],.fan [data-card]'))){
-      positions.set(+node.dataset.card,rect(node));
+      // A card leaves from the tray only if it was nowhere on the table.
+      if(!node.closest('.tray') || !positions.has(+node.dataset.card)) positions.set(+node.dataset.card,rect(node));
     }
     inHand=new Set([...document.querySelectorAll('.hand [data-card]')].map(n=>+(/** @type {HTMLElement} */(n)).dataset.card));
     return positions;
@@ -327,6 +328,8 @@ const motion = (() => {
     let dealt=0, played=0, drawn=0;
     const jobs=[];
     for (const node of /** @type {NodeListOf<HTMLElement>} */(document.querySelectorAll('.mat [data-card]'))){
+      // The tray opens once the table has settled, so its cards don't fly.
+      if(node.closest('.tray')) continue;
       const id=+node.dataset.card, dest=rect(node);
       const start=origin?.play===id?origin.box:positions.get(id);
       if(start){

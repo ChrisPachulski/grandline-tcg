@@ -65,7 +65,7 @@ const cardsOf = s => [...field(s), ...(s.hand || []), ...s.trash, ...s.resolving
 function lookup(id) {
   const {view,ask} = match;
   return [...cardsOf(view.you), ...cardsOf(view.opponent), ...(ask.options||[]), ...(ask.cards||[]),
-    ask.source, ask.target, ask.card].find(c => c?.id === id && c.number);
+    ...(ask.effects||[]).map(e=>e.card), ask.source, ask.target, ask.card].find(c => c?.id === id && c.number);
 }
 
 // The computer's turn arrives one decision at a time, so each of its actions is drawn on the board it happened on.
@@ -322,63 +322,123 @@ function brief(ask){
 const listCaps={order:24,pick_cards:256,top_or_bottom:256};
 const cutShort=ask=>ask.choices?.length>=listCaps[ask.kind] && !ask.lesson;
 
-// A second way to give the same answers: a Choose control on every card a decision offers. It sends the choice the engine
-// listed for that card, or for the cards picked so far.
+// A second way to give the same answers: a Choose control on every card a decision offers, and a tray for cards that are not
+// on the table. It sends the choice the engine listed for that card, or for the cards picked so far.
 const chooser=(()=>{
-  let decision='', picked=[];
+  let decision='', picked=[], low=[], shut=false, met='';
   // The picks belong to one decision. Drawing the same one again keeps them.
   function current(){
     const now=match.token+' '+match.ask.decision;
-    if(now!==decision){decision=now;picked=[];}
+    if(now!==decision){decision=now;picked=[];low=[];shut=false;}
     return match.ask;
   }
   const several=ask=>ask.kind==='pick_cards' && ask.max>1;
-  // Every card the decision offers, and what taking just that one means.
+  const split=ask=>ask.kind==='top_or_bottom';
+  const sorting=ask=>split(ask) || ask.kind==='order';
+  const confirms=ask=>several(ask) || sorting(ask);
+  // Every card the decision offers. Simultaneous effects are ordered by their own numbers, so each keeps its card in face.
   function offers(ask){
     if(ask.kind==='pick_cards')return ask.options;
+    if(ask.kind==='order' && ask.effects)return ask.effects.map(e=>({...e.card,id:e.effect,face:e.card?.id,text:e.text||e.ability}));
+    if(sorting(ask))return ask.cards||[];
     if(ask.kind==='yes_no' && ask.target)return [ask.target];
     if(ask.kind==='trigger' && ask.card)return [ask.card];
     return [];
   }
   const single=(ask,id)=>ask.choices.find(c=>ask.kind==='pick_cards'?c.cards.length===1&&c.cards[0]===id:['yes','use_trigger'].includes(c.do));
   // Whether this card can join the picks: a listed set holds them all, or the list was cut and there is room for one more.
-  const open=(ask,id)=>cutShort(ask)?picked.length<ask.max:ask.choices.some(c=>[...picked,id].every(i=>c.cards.includes(i)));
-  function answer(ask){
-    if(!picked.length)return null;
-    const listed=ask.choices.find(c=>c.cards.length===picked.length&&picked.every(i=>c.cards.includes(i)));
-    if(listed)return {choice:listed.n};
-    return cutShort(ask)&&picked.length>=ask.min&&picked.length<=ask.max?{answer:{do:'pick_cards',cards:[...picked]}}:null;
+  function open(ask,id,end){
+    if(split(ask))return !ask.one_end_for_all || !(end==='bottom'?picked:low).some(i=>i!==id);
+    if(sorting(ask))return true;
+    return cutShort(ask)?picked.length<ask.max:ask.choices.some(c=>[...picked,id].every(i=>c.cards.includes(i)));
   }
-  const called=c=>info(c)?.name||c.number||'face-down card';
+  // The answer so far: a choice the engine listed, or put together by ID when it cut its list short. Null until it is whole.
+  function answer(ask){
+    const taken=picked.length+low.length;
+    if(!taken || sorting(ask)&&taken<offers(ask).length)return null;
+    const parts=split(ask)?{top:picked,bottom:low}:sorting(ask)?{order:picked}:{cards:picked};
+    const listed=ask.choices.find(c=>Object.entries(parts).every(([part,ids])=>
+      c[part].length===ids.length&&ids.every((id,i)=>sorting(ask)?c[part][i]===id:c[part].includes(id))));
+    if(listed)return {choice:listed.n};
+    if(ask.lesson || several(ask)&&(!cutShort(ask)||taken<ask.min||taken>ask.max))return null;
+    return {answer:{do:ask.kind,...Object.fromEntries(Object.entries(parts).map(([part,ids])=>[part,[...ids]]))}};
+  }
+  const called=c=>c.number&&info(c)?.name||c.number||'face-down card';
   // The card as drawn, with its control beside it: a button cannot hold another button.
   function seat(c,html,zone=''){
-    const ask=current(), offer=offers(ask).find(o=>o.id===c.id);
-    if(!offer)return html;
-    // Taking a Life card's Trigger uses it: that is not a pick among cards.
+    const ask=current(), offer=!sorting(ask)&&offers(ask).some(o=>o.id===c.id);
+    return offer?'<span class="pick '+zone+'" data-pick="'+c.id+'">'+html+control(ask,c)+'</span>':html;
+  }
+  // Taking a Life card's Trigger uses it: that is not a pick among cards.
+  function control(ask,c,name=esc(called(c))+' #'+c.id){
     const use=ask.kind==='trigger';
-    return '<span class="pick '+zone+'" data-pick="'+c.id+'">'+html+'<button type="button" class="choose" data-choose="'+c.id+
-      '" aria-label="'+(use?'Use the Trigger of '+esc(called(c)):'Choose '+esc(called(c))+' #'+c.id)+'"><span>'+(use?'Use':'Choose')+'</span></button></span>';
+    return '<button type="button" class="choose" data-choose="'+c.id+'" aria-label="'+(use?'Use the Trigger of '+esc(called(c)):'Choose '+name)+
+      '"><span>'+(use?'Use':'Choose')+'</span></button>';
   }
   // Answers that belong to no single card.
   function controls(ask){
     const pass=ask.choices.filter(c=>c.cards?.length===0||['no','skip_trigger'].includes(c.do))
       .map(c=>'<button type="button" data-answer="'+c.n+'">'+(c.cards?'Choose none':esc(c.label))+'</button>').join('');
-    return (several(ask)?'<span class="count" role="status"></span>':'')+pass+
-      (several(ask)?'<button type="button" class="gold" data-picks="confirm">Confirm</button>':'');
+    return (confirms(ask)?'<span class="count" role="status"></span>':'')+pass+(sorting(ask)?'<button type="button" data-picks="reset">Reset</button>':'')+
+      (confirms(ask)?'<button type="button" class="gold" data-picks="confirm">Confirm</button>':'');
+  }
+  // DON!! cards all look alike: what tells them apart is where they are.
+  function place(c){
+    for(const side of [match.view.you,match.view.opponent]){
+      const own=side.cost_area.find(d=>d.id===c.id), holder=field(side).find(f=>f.don?.includes(c.id));
+      if(own)return own.rested?'Rested':'Active';
+      if(holder)return 'Given to '+title(holder);
+    }
+    return '';
+  }
+  // A card in the tray. One this seat may not see has no number: it is a sleeve, named by its place in the row.
+  function laid(ask,c,i){
+    const seen=c.number && info(c), id=c.face||c.id;
+    const end=ask.purpose==='life_top_or_bottom'?(i?'Bottom':'Top')+' Life card':'';
+    const name=seen?title(c)+' #'+id:end||'face-down card '+(i+1);
+    const face=seen?card({id,number:c.number},'laid'):
+      '<span class="card laid sleeved" role="img" aria-label="Face-down card '+(i+1)+'"><span class="cardBack">'+icon(crew.back())+'</span></span>';
+    const note=c.text?esc(c.text):c.number==='DON'?place(c):end;
+    const ends=split(ask)?'<span class="ends">'+['Top','Bottom'].map(end=>'<button type="button" class="choose" data-choose="'+c.id+'" data-end="'+end.toLowerCase()+
+      '" aria-label="'+end+': '+name+'"><span>'+end+'</span></button>').join('')+'</span>':control(ask,c,name);
+    return '<div class="pick" data-pick="'+c.id+'">'+face+(sorting(ask)?'<span class="rank" hidden></span>':'')+(note?'<p class="note">'+note+'</p>':'')+ends+'</div>';
+  }
+  function tray(ask){
+    const how=split(ask)?'Send each card to the top or the bottom. 1 is nearest the top.':
+      ask.effects?'Choose them in order: 1 happens first.':sorting(ask)?'Choose them in order: 1 ends up nearest the top.':'';
+    return '<section class="tray" tabindex="-1" aria-labelledby="trayTitle"><header><div><h2 id="trayTitle">'+prompts[ask.kind]+'</h2><p>'+
+      (ask.lesson?lessonHint(ask)+' ':'')+brief(ask)+(how?' <b>'+how+'</b>':'')+'</p></div><button type="button" data-tray="hide">Show table</button></header>'+
+      '<div class="trayCards">'+offers(ask).map((c,i)=>laid(ask,c,i)).join('')+'</div>'+
+      (split(ask)?'<div class="lanes">'+['Top','Bottom'].map(end=>'<div><h3>'+end+'</h3><ol data-lane="'+end.toLowerCase()+'"></ol></div>').join('')+'</div>':'')+
+      '<footer>'+controls(ask)+'</footer></section>';
   }
   function paint(){
-    const ask=current();
+    const ask=current(), offer=offers(ask);
     for(const node of /** @type {NodeListOf<HTMLElement>} */(document.querySelectorAll('main .pick'))){
-      const id=Number(node.dataset.pick), button=/** @type {HTMLButtonElement} */(node.querySelector('.choose')), on=picked.includes(id);
-      node.classList.toggle('chosen',on);
-      button.disabled=several(ask)?!on&&!open(ask,id):!single(ask,id);
-      if(!several(ask))continue;
-      button.setAttribute('aria-pressed',String(on));
-      button.firstElementChild.innerHTML=on?icon('check')+'Chosen':'Choose';
+      const id=Number(node.dataset.pick), taken=picked.includes(id)||low.includes(id), rank=/** @type {HTMLElement|null} */(node.querySelector('.rank'));
+      node.classList.toggle('chosen',taken);
+      if(rank){
+        rank.hidden=!taken;
+        rank.textContent=String((low.includes(id)?low:picked).indexOf(id)+1);
+      }
+      for(const button of /** @type {NodeListOf<HTMLButtonElement>} */(node.querySelectorAll('.choose'))){
+        const {end}=button.dataset, on=(end==='bottom'?low:picked).includes(id);
+        button.disabled=confirms(ask)?!on&&!open(ask,id,end):!single(ask,id);
+        if(!confirms(ask))continue;
+        button.setAttribute('aria-pressed',String(on));
+        if(!end)button.firstElementChild.innerHTML=on?icon('check')+'Chosen':'Choose';
+      }
     }
     const count=$('main .count'), confirm=/** @type {HTMLButtonElement|null} */($('main [data-picks=confirm]'));
-    if(count)count.textContent=picked.length+' of '+ask.max;
+    const reset=/** @type {HTMLButtonElement|null} */($('main [data-picks=reset]'));
+    if(count)count.textContent=picked.length+low.length+' of '+(sorting(ask)?offer.length:ask.max);
     if(confirm)confirm.disabled=!answer(ask);
+    if(reset)reset.disabled=!picked.length&&!low.length;
+    for(const lane of /** @type {NodeListOf<HTMLElement>} */(document.querySelectorAll('main [data-lane]')))
+      lane.innerHTML=(lane.dataset.lane==='bottom'?low:picked).map(id=>{
+        const at=offer.findIndex(c=>c.id===id), c=offer[at];
+        return '<li>'+(c.number?'<img src="/thumb/'+c.number+'" alt="'+esc(called(c))+'">':'<span class="cardBack" role="img" aria-label="Face-down card '+(at+1)+'">'+icon(crew.back())+'</span>')+'</li>';
+      }).join('')||'<li class="none">No cards yet</li>';
   }
   // Between the tags of its card, as near the middle as they leave room for. A card too crowded for that first moves its
   // Rested stamp up under the top tags, then takes a lower label, and at last wears the label on its top edge.
@@ -421,36 +481,87 @@ const chooser=(()=>{
     }
   }
   // A new window size reaches the cards and their tags a frame later, so their own sizes are what is watched.
-  const fitted=new ResizeObserver(()=>arrange());
-  // After each drawing of the table: the bar on the centre line, then what is picked and where each control fits.
+  const fitted=new ResizeObserver(()=>{arrange();size();});
+  // The largest faces that show every card at once, but never smaller than the hand's: then the tray scrolls.
+  function size(){
+    const area=/** @type {HTMLElement|null} */($('.trayCards'));
+    if(!area)return;
+    const nodes=/** @type {HTMLElement[]} */([...area.children]), style=getComputedStyle(area), gap=parseFloat(style.columnGap)||0;
+    const wide=area.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight);
+    const high=area.clientHeight-parseFloat(style.paddingTop)-parseFloat(style.paddingBottom);
+    const face=node=>/** @type {HTMLElement} */(node.firstElementChild), under=Math.max(...nodes.map(n=>n.offsetHeight-face(n).offsetHeight));
+    // A pair of controls can be wider than the face above it.
+    const column=nodes[0].offsetWidth>face(nodes[0]).offsetWidth?nodes[0].offsetWidth:0;
+    const like=/** @type {HTMLElement|null} */($('.hand .card')||$('.board .card'));
+    let best=0;
+    for(let across=1;across<=nodes.length;across++){
+      const rows=Math.ceil(nodes.length/across);
+      if(column && column*across+gap*(across-1)>wide)break;
+      best=Math.max(best,Math.min((wide-gap*(across-1))/across,((high-gap*(rows-1))/rows-under)*.737));
+    }
+    area.style.setProperty('--face',Math.floor(Math.max(like?.offsetWidth||66,Math.min(260,best)))+'px');
+  }
+  // After each drawing of the table: the tray over the mat, or the bar on the centre line, then what is picked and where
+  // each control fits.
   function mount(){
     const ask=current(), mat=$('.mat');
     if(!mat || !ask.choices)return;
-    const bar=offers(ask).length?controls(ask):'';
+    for(const old of mat.querySelectorAll('.tray,.pickBar'))old.remove();
+    const offer=offers(ask), {you,opponent}=match.view, held=new Set([...field(you),...field(opponent),...(you.hand||[])].map(c=>c.id));
+    const away=offer.length>0 && (sorting(ask) || offer.some(c=>!held.has(c.id))), over=away && !shut;
+    const bar=over||!offer.length?'':(away?'<button type="button" data-tray="show">Show cards</button>':'')+controls(ask);
     mat.classList.toggle('picking',!!bar);
+    if(over)mat.insertAdjacentHTML('beforeend',tray(ask));
     if(bar)mat.insertAdjacentHTML('beforeend','<div class="pickBar">'+bar+'</div>');
+    // What the tray covers cannot be reached with Tab until the table shows again.
+    const cover=$('.tray')?.getBoundingClientRect();
+    for(const part of /** @type {NodeListOf<HTMLElement>} */(mat.querySelectorAll(':scope>:is(.side,.divide,.hand)'))){
+      const r=part.getBoundingClientRect(), middle=r.top+r.height/2;
+      part.inert=!!cover && middle<cover.bottom && middle>cover.top;
+    }
     paint();
     arrange();
+    size();
     fitted.disconnect();
-    for(const face of document.querySelectorAll('main .pick>.card,main .pick>.card b'))fitted.observe(face);
+    for(const node of document.querySelectorAll('main .pick>.card,main span.pick>.card b,main .trayCards'))fitted.observe(node);
+    greet();
   }
-  function press(id){
+  // Each new tray takes the focus once, when the table takes input, unless the player is already somewhere else.
+  function greet(){
+    const node=/** @type {HTMLElement|null} */($('.tray'));
+    if(!node || met===decision || $('#game').inert || dialog.open || document.activeElement!==document.body)return;
+    met=decision;
+    node.focus({preventScroll:true});
+  }
+  new MutationObserver(greet).observe($('#game'),{attributes:true,attributeFilter:['inert']});
+  function show(open){
+    shut=!open;
+    mount();
+    window.motion?.battle();
+    /** @type {HTMLElement|null} */($(open?'.tray':'[data-tray=show]'))?.focus({preventScroll:true});
+  }
+  document.addEventListener('keydown',e=>{if(e.key==='Escape' && $('.tray') && !dialog.open && !$('#game').inert)show(false);});
+  function press(id,end){
     const ask=current();
-    if(!several(ask)){
+    if(!confirms(ask)){
       const choice=single(ask,id);
       if(choice)update({op:'move',choice:choice.n});
       return;
     }
-    if(picked.includes(id))picked=picked.filter(i=>i!==id);
-    else if(open(ask,id))picked.push(id);
+    const off=(end==='bottom'?low:picked).includes(id);
+    if(!off && !open(ask,id,end))return;
+    picked=picked.filter(i=>i!==id);
+    low=low.filter(i=>i!==id);
+    if(!off)(end==='bottom'?low:picked).push(id);
     paint();
     arrange();
   }
+  function reset(){picked=[];low=[];paint();}
   function confirm(){
     const reply=answer(current());
     if(reply)update({op:'move',...reply});
   }
-  return {seat,mount,press,confirm,several};
+  return {seat,mount,press,reset,confirm,show,confirms};
 })();
 
 // The computer's most recent action, in the words of the battle log.
@@ -479,7 +590,7 @@ function actions() {
   if(ask.lesson) detail=lessonHint(ask)+' '+(ask.text?esc(ask.text):'');
   // The Confirm beside the cards is the gold button when there is one.
   const custom=cutShort(ask)?
-    '<button id="composeAnswer"'+(chooser.several(ask)?'':' class="gold"')+'>'+(ask.kind==='pick_cards'?'Choose a different set':'Choose a different order')+'</button>':'';
+    '<button id="composeAnswer"'+(chooser.confirms(ask)?'':' class="gold"')+'>'+(ask.kind==='pick_cards'?'Choose a different set':'Choose a different order')+'</button>':'';
   const moves = [...ask.choices];
   if (ask.kind === 'counter') {
     // Keep counters for the current defender together, above other legal targets.
@@ -763,8 +874,10 @@ document.addEventListener('click', e=>{
   if (b.id==='composeAnswer')composeAnswer(match.ask);
   if (d.move!==undefined) update({op:'move',choice:Number(d.move)});
   if (d.answer!==undefined) update({op:'move',choice:Number(d.answer)});
-  if (d.choose) chooser.press(Number(d.choose));
+  if (d.choose) chooser.press(Number(d.choose),d.end);
   if (d.picks==='confirm') chooser.confirm();
+  if (d.picks==='reset') chooser.reset();
+  if (d.tray) chooser.show(d.tray==='show');
   if (d.card) inspect(Number(d.card));
   if (d.trash) show('<h2 id="title">'+(d.trash==='you'?'Your':'Computer')+' trash</h2><div class="pile">'+
     (match.view[d.trash].trash.map(c=>card(c)).join('')||'No cards here yet.')+'</div>');

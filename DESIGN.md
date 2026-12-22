@@ -335,6 +335,21 @@ single card sits at the right end of the centre line (on a row of its own on a p
 ("1 of 2"), **Choose none** where the engine offers it, and **Confirm**, which is then the table's one gold button and is
 enabled only for an answer the engine can take. The controls fade while cards are still moving.
 
+### The tray
+
+Cards that are not on the board or in the hand (looked at from a deck, in a Trash, Life, DON!!, and every order or top or
+bottom decision) are laid out large in the tray: an ink panel with the panel edge and radius over the two boards, with the
+hand left in view. On phone-sized screens it takes the whole mat. It never covers the side panel. The heading and the rule
+text stand above the faces, what to do next in gold after them. Faces are as large as fit at once, up to 260px wide and never
+smaller than a card in the hand; more than that scroll inside the tray. Each has its control under it, full width, so nothing
+of the face is covered, and the copy tag keeps off the printed power. A card the seat may not see is the captain's sleeve.
+DON!! cards say Active, Rested or who they were given to, and the two ends of a Life pile say which is which.
+
+An order puts a gold number on the top edge of each chosen card. Top or bottom gives each card two controls and shows the
+result in two lanes under the faces, as small numbered pictures; 1 is always nearest the top. Both have Reset beside Confirm.
+**Show table**, or Escape, puts the tray away and leaves **Show cards** on the centre line with the picks kept. The tray
+opens once the table has settled and takes the focus once; Tab passes through it into the side panel.
+
 ## Card close-up
 
 Pointing at any card drawn smaller than 300px (table, opening hand, trash, deck builder, collection, draft) opens
