@@ -57,8 +57,12 @@ dialog .tracks{gap:14px 26px;padding:8px 0 4px;border:0}
 .lifted{opacity:.22;pointer-events:none}
 .aim{outline:2px dashed var(--mint)!important;outline-offset:4px;border-radius:6px;background:#70f5dc17}
 .over{outline:3px solid var(--gold)!important;background:#ffd9873d;box-shadow:0 0 25px #f0bd6880!important}
-.choices{display:flex;gap:9px;overflow:auto;padding:7px 5px;margin-bottom:6px}
-.option{width:72px}
+/* Every card on offer is whole: what does not fit in a row goes to the next. */
+.choices{display:grid;grid-template-columns:repeat(auto-fill,minmax(66px,72px));gap:6px;padding:7px 5px;margin-bottom:6px}
+.option{width:100%}
+.amount{white-space:nowrap}
+/* More moves below: the list fades out at its foot. The mask holds no colour of its own. */
+.moves.more{mask-image:linear-gradient(#000 calc(100% - 44px),transparent)}
 .finish{align-items:center;justify-content:center;text-align:center;background:radial-gradient(circle,#19405680,transparent 75%)}
 .finish h2{font-size:clamp(27px,3vw,54px)}
 .laurel svg{width:68px;height:68px;color:var(--gold)}
@@ -748,7 +752,7 @@ body[data-motion=off] :is(.lifeBreak,.abilityWave,.landfall,.abilityCue){display
 .pick{position:relative;display:block;flex:none;aspect-ratio:737/1000}
 main .pick>.card{width:100%;height:100%;max-width:none;margin:0;float:none}
 main .pick>.card:is(:hover,:focus-visible){transform:none}
-.choices .pick{width:72px}
+.choices .pick{width:auto}
 .pick.chosen>.card{outline:3px solid var(--gold);outline-offset:2px;box-shadow:0 0 0 2px var(--ink)}
 .pick .choose{position:absolute;z-index:3;left:50%;transform:translateX(-50%);display:grid;place-items:center;width:max-content;max-width:100%;min-width:44px;height:28px;padding:0;border:0;background:none}
 .choose>span{display:flex;align-items:center;justify-content:center;gap:4px;height:28px;padding:0 10px;font-size:13px;line-height:1;white-space:nowrap;color:var(--frost);background:var(--control);border:1px solid var(--mint);border-radius:var(--radius);box-shadow:0 2px 8px #0009;transition:background .15s}
@@ -943,7 +947,8 @@ main .tray .pick>.card{height:auto;min-height:0;align-self:center;width:var(--fa
 .tucked>aside.needed{transition:opacity .15s}
 #game[inert] .tucked>aside.needed{opacity:0}
 .tucked>aside .actions h2{padding-right:46px}
-dialog .layoutTitle{margin-bottom:12px}
+dialog .layoutTitle,dialog .motionTitle{margin-bottom:12px}
+dialog .motionTitle{margin-top:14px}
 .closeList{position:absolute;right:14px;top:18px;z-index:2;padding:8px}
 @media(max-width:1300px){.dock .pickBar{gap:6px}.dock .pickBar button{padding:4px 6px;font-size:13px}}
 @media(max-height:860px){

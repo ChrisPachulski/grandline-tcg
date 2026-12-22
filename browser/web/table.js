@@ -189,6 +189,24 @@ function card(c, zone='') {
     '" aria-label="Inspect '+title(c)+' #'+c.id+(c.keywords||[]).map(k=>', '+esc(k)).join('')+'">'+image(c)+badges+'</button>';
 }
 
+// What a listed answer says on its button. The number alone, or "Do not use", would leave out what it does; the label
+// itself is part of a saved decision, so the words are put together here.
+const some=(n,thing)=>(n||'no')+' '+thing+(n===1||thing.endsWith('!!')?'':'s');
+const counts={
+  don_give:['DON!! to give',n=>'Give '+some(n,'DON!!')], don_add:['DON!! to add',n=>'Add '+some(n,'DON!!')],
+  don_return:['DON!! to return',n=>'Return '+some(n,'DON!!')], draw:['Cards to draw',n=>'Draw '+some(n,'card')],
+  mill:['Cards to trash',n=>'Trash '+some(n,'card')+' from the deck'], to_life:['Cards to Life',n=>'Add '+some(n,'card')+' to Life'],
+  look:['Cards to look at',n=>'Look at '+some(n,'card')], reveal:['Cards to reveal',n=>'Reveal '+some(n,'card')],
+  cost:['Cost to name',n=>'Cost '+n], life:['Life cards to take',n=>'Take '+some(n,'Life card')],
+  life_trash:['Life to trash',n=>'Trash '+some(n,'Life card')]
+};
+// Life cards go to a hand or to the Trash with the same purpose; the printed line says which.
+const counted=ask=>counts[ask.purpose==='life'&&/trash (up to )?\d+ cards? from the top of [^.]*Life/i.test(ask.text||'')?'life_trash':ask.purpose];
+function said(m,ask=match.ask){
+  if(m.do==='pick_number' && m.value!=null)return counted(ask)?.[1](m.value)||'Choose '+m.value;
+  return m.do==='skip_trigger'?'Do not use: add it to your hand':m.label;
+}
+
 function move(m, label, style='') {
   // Short labels on small screens keep the target and copy IDs visible.
   // The inspection dialog always retains the full description.
@@ -206,12 +224,12 @@ function move(m, label, style='') {
     // What the ability does: the printed line without the tags before it, which the dialog keeps.
     const ability=m.do==='activate_effect' && m.text ? '<span class="ability">'+esc(m.text.replace(/^(\[[^\]]+\][ /]*)+/,''))+'</span>' : '';
     const line=target && info(target) ? ' <span class="aimed">→ '+title(target)+' #'+target.id+'</span>' : '';
-    label = '<span class="long">'+esc(m.label)+'</span><span class="short">'+image(c)+
+    label = '<span class="long">'+esc(said(m))+'</span><span class="short">'+image(c)+
       '<span><strong>'+short+'</strong><br>'+title(c)+' #'+c.id+line+ability+'</span></span>';
   }
   const refs = [m.card,m.target,...(m.cards||[])].filter(Boolean).join(' ');
   return '<button data-refs="'+refs+'" class="move '+style+'" data-move="'+m.n+'" data-action="'+m.do+'">'+
-    (label || esc(m.label))+'</button>';
+    (label || esc(said(m)))+'</button>';
 }
 
 function opening() {
@@ -290,7 +308,7 @@ function composeAnswer(ask){
   let target=parts[0];
   const selected=new Map();
   show('<h2 id="title">'+(pick?'Choose cards':'Arrange cards or effects')+'</h2>'+
-    '<p>'+(pick?'Select '+ask.min+'–'+ask.max+'.':'Choose in order, first to last.')+' Select again to remove.</p>'+
+    '<p>'+(pick?amount(ask)+'.':'Choose in order, first to last.')+' Select again to remove.</p>'+
     (split?'<div id="answerSide"><button data-side="top">Top</button> <button data-side="bottom">Bottom</button></div>':'')+
     '<div id="answerItems">'+items.map(item=>'<button data-option="'+item.id+'"><b></b> '+esc(item.label)+' · #'+item.id+'</button>').join('')+
     '</div><p role="status" id="answerCount"></p><button id="clearAnswer">Reset</button> <button class="gold" id="confirmAnswer">Confirm</button>');
@@ -327,11 +345,28 @@ function composeAnswer(ask){
   paint();
 }
 
+const full=()=>match.view.you.character_area.length>=5;
+// A sixth Character needs a place: this decision names the one that goes, whatever effect or card plays the new one.
+const makesRoom=ask=>ask.kind==='pick_cards' && ask.purpose==='trash_for_sixth';
+const heading=ask=>makesRoom(ask)?'Trash one':ask.kind==='pick_number'&&counted(ask)?.[0]||prompts[ask.kind];
+// What using a Trigger will cost while the Character area is full, read from the printed line.
+function crowds(ask){
+  if(ask.kind!=='trigger' || !full())return '';
+  const card=info(ask.card), text=ask.text+(/activate this card/i.test(ask.text)?' '+(card?.effect||''):'');
+  const own=/play this card/i.test(text);
+  if(own?card?.category!=='character':!/\bplay (up to )?\d/i.test(text))return '';
+  return ' <b class="crowd">Your Character area is full: to play '+(own?title(ask.card):'a Character')+' you must trash one of yours.</b>';
+}
+// "Choose 4" or "Choose 0–1", never broken over two lines.
+const amount=ask=>'<span class="amount">Choose '+(ask.min===ask.max?ask.max:ask.min+'–'+ask.max)+'</span>';
+
 // What the decision asks, above its choices in the side panel.
 function brief(ask){
-  let text=esc(ask.text);
+  if(makesRoom(ask))return 'Your Character area is full. Choose 1 Character to trash'+
+    (ask.source?.number&&info(ask.source)?' to make room for '+title(ask.source):'')+'.';
+  let text=esc(ask.text)+crowds(ask);
   if(ask.kind==='main') text='<span class="extra">Drag to play, attack or attach DON!!</span>';
-  if(ask.kind==='pick_cards') text += ' Choose '+ask.min+'–'+ask.max+(ask.paying_cost?' to pay the cost.':'.');
+  if(ask.kind==='pick_cards') text += ' '+amount(ask)+(ask.paying_cost?' to pay the cost.':'.');
   if(ask.target?.number && info(ask.target)) text += ' Target: '+title(ask.target)+' #'+ask.target.id;
   return text;
 }
@@ -408,7 +443,7 @@ const chooser=(()=>{
   }
   function controls(ask){
     const pass=ask.choices.filter(cardless)
-      .map(c=>'<button type="button" data-answer="'+c.n+'">'+(c.cards?'Choose none':esc(c.label))+'</button>').join('')+
+      .map(c=>'<button type="button" data-answer="'+c.n+'">'+(c.cards?'Choose none':esc(said(c,ask)))+'</button>').join('')+
       (none(ask)?'<button type="button" data-picks="none">Choose none</button>':'');
     return (confirms(ask)?'<span class="count" role="status"></span>':'')+pass+(sorting(ask)?'<button type="button" data-picks="reset">Reset</button>':'')+
       (confirms(ask)?'<button type="button" class="gold" data-picks="confirm">Confirm</button>':'');
@@ -437,7 +472,7 @@ const chooser=(()=>{
   function tray(ask){
     const how=split(ask)?(ask.one_end_for_all?'All the cards go to one end, the top or the bottom.':'Send each card to the top or the bottom.')+' 1 is nearest the top.':
       ask.effects?'Choose them in order: 1 happens first.':sorting(ask)?'Choose them in order: 1 ends up nearest the top.':'';
-    return '<section class="tray" tabindex="-1" aria-labelledby="trayTitle"><header><div><h2 id="trayTitle">'+prompts[ask.kind]+'</h2><p>'+
+    return '<section class="tray" tabindex="-1" aria-labelledby="trayTitle"><header><div><h2 id="trayTitle">'+heading(ask)+'</h2><p>'+
       (ask.lesson?lessonHint(ask)+' ':'')+brief(ask)+(how?' <b>'+how+'</b>':'')+'</p></div><button type="button" data-tray="hide">Show table</button></header>'+
       '<div class="trayCards">'+offers(ask).map((c,i)=>laid(ask,c,i)).join('')+'</div>'+
       (split(ask)?'<div class="lanes">'+['Top','Bottom'].map(end=>'<div><h3>'+end+'</h3><ol data-lane="'+end.toLowerCase()+'"></ol></div>').join('')+'</div>':'')+
@@ -670,7 +705,7 @@ function actions() {
       (next?rivals.levels[match.settings.level]+' cleared':'All three stars')+'</div>':'';
     const verdict=rival&&!r.draw?'<p class="rivalLine"><b>'+rival.name+'</b> “'+(r.winner===view.seat?rival.won:rival.lost)+'”</p>':'';
     return '<h2'+(!r.draw&&r.winner===view.seat?' class="victory"':'')+'>'+(r.draw?'Draw':r.winner===view.seat?'Victory':'Defeat')+'</h2><p>Turn '+view.turn+' · '+
-      esc(r.reason.replaceAll('_',' '))+'</p>'+verdict+medal+(match.earned?'<a class="earned" href="#store">+'+match.earned+' XP · '+(harbor.profile?(harbor.profile.captain.paid?.[match.token]||0).toLocaleString()+' Berries':'1 pack')+' →</a>':'')+voyage.receipt()+(match.players?'<a class="roomReturn" href="#lobby">'+(match.settings.mode?'Play again':'Back to friends')+'</a>':match.settings.mode==='draft'?'':(medal&&next?'<button class="gold" id="nextRival">Play '+rivals.levels[next]+'</button><button id="rematch">Rematch</button>':'<button class="gold" id="rematch">Play again</button>'));
+      esc(resultWords(r,view.seat,playerName(false)))+'</p>'+verdict+medal+(match.earned?'<a class="earned" href="#store">+'+match.earned+' XP · '+(harbor.profile?(harbor.profile.captain.paid?.[match.token]||0).toLocaleString()+' Berries':'1 pack')+' →</a>':'')+voyage.receipt()+(match.players?'<a class="roomReturn" href="#lobby">'+(match.settings.mode?'Play again':'Back to friends')+'</a>':match.settings.mode==='draft'?'':(medal&&next?'<button class="gold" id="nextRival">Play '+rivals.levels[next]+'</button><button id="rematch">Rematch</button>':'<button class="gold" id="rematch">Play again</button>'));
   }
   if(ask.kind==='waiting') return '<h2>Waiting</h2><p role="status">'+latest()+'</p>';
   const source = ask.source?.number && info(ask.source) ? chooser.seat(ask.source,card(ask.source,'source'),'source') : '';
@@ -686,7 +721,9 @@ function actions() {
     const priority = m => m.target === ask.target ? 0 : m.target ? 2 : 1;
     moves.sort((a,b) => priority(a)-priority(b));
   }
-  return '<h2>'+prompts[ask.kind]+'</h2><div class="moves">'+source+
+  // DON!! comes from the stack, so its rows for every card stand after the moves that have no other place.
+  if(ask.kind==='main')moves.sort((a,b)=>(a.do==='give_don'?1:0)-(b.do==='give_don'?1:0));
+  return '<h2>'+heading(ask)+'</h2><div class="moves">'+source+
     (detail?'<p>'+detail+'</p>':'')+custom+choiceGallery(ask)+moves.filter(m=>!closing(m)).map(m=>move(m)).join('')+
     '</div>'+ask.choices.filter(closing).map(m=>move(m,null,'gold')).join('');
 }
@@ -707,11 +744,16 @@ const tucked=(()=>{
   const chosenHere=()=>document.body.dataset.moves==='tucked';
   const on=()=>chosenHere() && beside.matches && !match.view.result && !match.ask.lesson && match.settings?.mode!=='guided';
   const sheet=()=>/** @type {HTMLElement|null} */($('.tucked>aside'));
+  // Compared as play.py writes the line: without the tags before the text or how a DON!! cost is paid.
+  const plain=text=>text.replace(/\s+/g,' ').replace(/^(?:\[[^\]]+\][ /]*)+/,'').replace(/\s*\(You may re(?:turn|st) the specified[^)]*\)/g,'').trim().toLowerCase();
+  const restates=(line,ask)=>!!ask.text && !makesRoom(ask) && !!plain(ask.text) && line.toLowerCase().endsWith(': '+plain(ask.text));
   function dock(){
-    const {ask}=match, source=ask.source?.number && info(ask.source), line=match.history.at(-1), count=ask.choices?.length||0;
+    const {ask}=match, source=!makesRoom(ask) && ask.source?.number && info(ask.source), count=ask.choices?.length||0;
     // The rule text of a decision. A main phase has none, and its hint is for players who are still learning.
     const asked=!ask.choices||ask.kind==='main'?'':(source?'<b>'+title(ask.source)+'</b> ':'')+brief(ask);
-    return '<section class="dock" aria-label="Your decision"><header><h2>'+(prompts[ask.kind]||'')+'</h2><button type="button" data-list="show" aria-expanded="false" aria-controls="moveList">Moves <b>'+
+    // The line an effect starts with is the rule text again: what was logged before it says more.
+    const line=match.history.findLast(l=>!asked || !restates(l,ask));
+    return '<section class="dock" aria-label="Your decision"><header><h2>'+(heading(ask)||'')+'</h2><button type="button" data-list="show" aria-expanded="false" aria-controls="moveList">Moves <b>'+
       count+(cutShort(ask)?'+':'')+'</b></button></header>'+(asked?'<p class="asked">'+asked+'</p>':'')+
       (line?'<p class="newest" title="'+esc(line)+'">'+esc(line)+'</p>':'')+'<div class="answers"></div></section>';
   }
@@ -737,7 +779,7 @@ const tucked=(()=>{
   // Up to four answers without a card stand in the dock, two on a phone, and only while every label fits.
   function fits(node,rest){
     // Sentences get a row each, short answers stand in pairs.
-    node.querySelector('.answers').classList.toggle('long',rest.some(m=>m.label.length>22));
+    node.querySelector('.answers').classList.toggle('long',rest.some(m=>said(m).length>22));
     return rest.length<=(low.matches?2:4) && node.scrollHeight<=node.clientHeight+1 &&
       [...node.querySelectorAll('.answers button')].every(b=>b.scrollWidth<=b.clientWidth+1);
   }
@@ -953,6 +995,14 @@ function handPaging(){
 // the strip's padding, which its border box leaves out.
 const paged=new ResizeObserver(handPaging);
 
+// The list fades at its foot while more rows lie below.
+function listFoot(){
+  for(const list of /** @type {NodeListOf<HTMLElement>} */(document.querySelectorAll('.moves')))
+    list.classList.toggle('more',list.scrollHeight-list.clientHeight-list.scrollTop>4);
+}
+const footed=new ResizeObserver(listFoot);
+document.addEventListener('scroll',e=>{if(e.target instanceof Element && e.target.matches('.moves'))listFoot();},{capture:true,passive:true});
+
 let onTable='';
 function render() {
   closeup.hide();
@@ -963,7 +1013,7 @@ function render() {
   const scroll=$('.hand>div')?.scrollLeft||0;
   const setup = ['first_player','mulligan'].includes(ask.kind);
   $('#log').hidden = setup;
-  $('#status').textContent = setup ? 'Match setup' : 'Turn '+view.turn+'  /  '+(prompts[ask.kind] || 'Game over');
+  $('#status').textContent = setup ? 'Match setup' : 'Turn '+view.turn+'  /  '+(heading(ask) || 'Game over');
   const waiting=ask.kind==='waiting' && !view.turn;
   $('#log').hidden=setup||waiting;
   const away=tucked.on();
@@ -982,7 +1032,23 @@ function render() {
   for(const node of document.querySelectorAll('.hand>div,.hand>div>:first-child'))paged.observe(node,{box:'border-box'});
   if($('.hand>div')) $('.hand>div').scrollLeft=scroll;
   gifts.place();
+  footed.disconnect();
+  for(const list of document.querySelectorAll('.moves'))footed.observe(list);
   window.motion?.battle();
+}
+
+// The numbers a card of this type prints: a Stage has no Counter, whatever the record holds.
+const printed={leader:['power','life'],character:['cost','power','counter'],event:['cost'],stage:['cost']};
+const statsOf=(card,record)=>(printed[record.category]||['cost','power','counter','life']).filter(k=>(card?.[k]??record[k])!=null);
+
+// How the match ended, in a sentence.
+function resultWords(r,you,opponent){
+  const own=r.winner===you, loser=own?opponent+'’s':'your', lost=own?opponent:'You';
+  const words={life:loser+' Leader was hit with no Life left', deck_out:loser+' deck ran out of cards',
+    deck_out_win:(own?'your':opponent+'’s')+' deck ran out, which wins with this Leader', effect:'a card’s effect ended the match',
+    concession:lost+' conceded', draw:'both captains lost at the same moment', loop:'neither captain could stop a loop'}[r.reason]||
+    r.reason.replaceAll('_',' ');
+  return words[0].toUpperCase()+words.slice(1);
 }
 
 function show(content) {
@@ -996,7 +1062,7 @@ function inspect(id) {
   if (!c || !info(c)) return;
   const d=info(c);
   const moves=(match.ask.choices||[]).filter(m=>m.card===id || m.cards?.includes(id) || m.target===id);
-  const stats=['cost','power','counter','life'].filter(k=>(c[k]??d[k])!=null).map(k=>k+' '+(c[k]??d[k]));
+  const stats=statsOf(c,d).map(k=>k+' '+(c[k]??d[k]));
   show('<section class="inspect">'+image(c)+'<div><small>'+(d.number?d.number+' · ':'')+'#'+id+' · '+esc(d.category)+
     '</small><h2 id="title">'+title(c)+'</h2><strong>'+stats.join(' · ')+'</strong>'+
     (c.keywords?.length?'<p>'+esc(c.keywords.join(' · '))+'</p>':'')+'<p>'+
@@ -1031,7 +1097,7 @@ const closeup=(()=>{
     const number=inPlay?.number || node.querySelector('img').getAttribute('src').split('/').pop();
     const record=match?.cards[number] || decks.record(number);
     if(!record) return false;
-    const stats=['cost','power','counter','life'].filter(k=>(inPlay?.[k]??record[k])!=null)
+    const stats=statsOf(inPlay,record)
       .map(k=>'<span>'+k+' <b>'+(inPlay?.[k]??record[k])+'</b></span>').join('');
     const text=[record.effect,record.trigger].filter(Boolean).map(t=>'<p>'+rules(t)+'</p>').join('');
     panel.innerHTML='<img src="/art/'+number+'" alt=""><div><small>'+esc([...record.colors,record.category].join(' · '))+

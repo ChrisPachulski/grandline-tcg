@@ -31,6 +31,14 @@ OLD_SAVES = {
 WORDLESS_SAVE = r'''{"schema":2,"token":"dddddddddddddddddddddddd","settings":{"deck":{"leader":"OP17-020","cards":[["EB01-018",4],["EB05-015",4],["OP06-031",4],["OP07-027",4],["OP08-027",4],["OP08-035",4],["OP09-038",4],["OP10-031",4],["OP11-032",4],["OP12-023",4],["OP12-035",4],["OP13-036",4],["OP15-030",2]]},"opponent":"ST-02","first":"you","level":"fast","seed":5,"mode":"bot"},"moves":[0,1],"ai_turns":{"1":[{"seat":2,"decision":1,"answer":{"do":"keep_hand"}}]},"fingerprint":"adcc711c6749469548edc196ce76df2661dbb1ae5df8478c3a748aa5cde01cf7"}'''
 
 
+# Written by the client at commit 559d9ca, which offered the cards of a search without their faces: one paused on Sentomaru's
+# search, one on the Character to trash for the Pacifista it found.
+FACELESS_SAVES = {
+    'search': r'''{"schema":2,"token":"eeeeeeeeeeeeeeeeeeeeeeee","settings":{"deck":{"leader":"ST03-001","cards":[["ST03-007",4],["ST03-012",4],["ST03-011",4],["ST03-008",4],["ST03-006",4],["ST03-010",4],["ST03-002",4],["ST03-013",2],["ST03-005",4],["ST03-015",2],["ST03-016",2],["ST03-014",2],["ST03-004",4],["ST03-003",2],["ST03-009",2],["ST03-017",2]]},"opponent":"ST-02","first":"you","level":"rookie","seed":2,"mode":"bot"},"moves":[0,1,0,0,2,2,2,0,0,3,12,16,10,12],"ai_turns":{"1":[{"seat":2,"decision":1,"answer":{"do":"redraw_hand"}}],"2":[{"seat":2,"decision":3,"answer":{"do":"play_card","card":133,"number":"ST02-004","category":"character","cost":1}},{"seat":2,"decision":4,"answer":{"do":"end_turn"}}],"5":[{"seat":2,"decision":8,"answer":{"do":"no_block"}},{"seat":2,"decision":9,"answer":{"do":"counter","card":146,"number":"ST02-003","category":"character","counter":1000,"target":208}},{"seat":2,"decision":10,"answer":{"do":"no_counter"}}],"6":[{"seat":2,"decision":12,"answer":{"do":"play_card","card":218,"number":"ST02-002","category":"character","cost":3}},{"seat":2,"decision":13,"answer":{"do":"end_turn"}}],"10":[{"seat":2,"decision":18,"answer":{"do":"play_card","card":102,"number":"ST02-010","category":"character","cost":5}},{"seat":2,"decision":19,"answer":{"do":"attack","card":208,"target":210}}],"11":[{"seat":2,"decision":21,"answer":{"do":"attack","card":218,"target":210}}],"12":[{"seat":2,"decision":23,"answer":{"do":"end_turn"}}]},"fingerprint":"c5947589e1e3b9928f90827dc089c69ea4733094a8fd17d117ff658fe5442ba4"}''',
+    'sixth': r'''{"schema":2,"token":"ffffffffffffffffffffffff","settings":{"deck":{"leader":"ST03-001","cards":[["ST03-007",4],["ST03-012",4],["ST03-011",4],["ST03-008",4],["ST03-006",4],["ST03-010",4],["ST03-002",4],["ST03-013",2],["ST03-005",4],["ST03-015",2],["ST03-016",2],["ST03-014",2],["ST03-004",4],["ST03-003",2],["ST03-009",2],["ST03-017",2]]},"opponent":"ST-02","first":"you","level":"rookie","seed":1,"mode":"bot"},"moves":[0,0,0,1,3,4,2,10,0,8,2,12,2,16,0,0,0,0,0,0,3,7,18,15,20,0,0,6,4,1,4,1,2,2,6,5,4,0,3,0,2,4,0,3,1,0,4,0,0,0,4,4,1,3,6,7,1],"ai_turns":{"1":[{"seat":2,"decision":1,"answer":{"do":"redraw_hand"}}],"3":[{"seat":2,"decision":4,"answer":{"do":"play_card","card":146,"number":"ST02-011","category":"character","cost":2}},{"seat":2,"decision":5,"answer":{"do":"end_turn"}}],"5":[{"seat":2,"decision":8,"answer":{"do":"no_counter"}}],"6":[{"seat":2,"decision":10,"answer":{"do":"play_card","card":163,"number":"ST02-006","category":"character","cost":4}},{"seat":2,"decision":11,"answer":{"do":"attack","card":195,"target":165}}],"8":[{"seat":2,"decision":14,"answer":{"do":"end_turn"}}],"10":[{"seat":2,"decision":17,"answer":{"do":"play_card","card":219,"number":"ST02-006","category":"character","cost":4}},{"seat":2,"decision":18,"answer":{"do":"attack","card":195,"target":165}}],"12":[{"seat":2,"decision":21,"answer":{"do":"attack","card":163,"target":165}}],"16":[{"seat":2,"decision":26,"answer":{"do":"end_turn"}}],"21":[{"seat":2,"decision":32,"answer":{"do":"no_counter"}}],"22":[{"seat":2,"decision":34,"answer":{"do":"play_card","card":182,"number":"ST02-013","category":"character","cost":7}},{"seat":2,"decision":35,"answer":{"do":"attack","card":195,"target":101}}],"23":[{"seat":2,"decision":37,"answer":{"do":"attack","card":163,"target":165}}],"24":[{"seat":2,"decision":39,"answer":{"do":"attack","card":219,"target":165}}],"27":[{"seat":2,"decision":43,"answer":{"do":"end_turn"}}],"35":[{"seat":2,"decision":52,"answer":{"do":"no_block"}},{"seat":2,"decision":53,"answer":{"do":"no_counter"}}],"36":[{"seat":2,"decision":55,"answer":{"do":"no_block"}},{"seat":2,"decision":56,"answer":{"do":"no_counter"}}],"37":[{"seat":2,"decision":58,"answer":{"do":"play_card","card":202,"number":"ST02-014","category":"character","cost":4}},{"seat":2,"decision":59,"answer":{"do":"end_turn"}}],"52":[{"seat":2,"decision":75,"answer":{"do":"end_turn"}}]},"fingerprint":"7f54c671b4f17226bcdc63a60b34b69aa68c4ef16ab59671b04b3816527ef800"}''',
+}
+
+
 ###############
 # Table helpers
 ###############
@@ -301,6 +309,53 @@ def test_host_reopens_a_wordless_choice() -> None:
             again.close()
 
 
+def test_faceless_search_saves_load_and_continue() -> None:
+    """A 559d9ca save paused on a search of the player's deck reopens there with the faces, for that player only."""
+    for kind, text in FACELESS_SAVES.items():
+        old = json.loads(text)
+        with tables() as (save, opened):
+            save.write_text(text)
+            table = opened()
+            state = table.update(dict(op='state'))
+            ask = state['ask']
+            assert table.recovery == 'restored' and 'saveWarning' not in state, (kind, table.recovery)
+            assert table.fingerprint(state) != old['fingerprint'], 'the save holds the older form'
+            found = ask['options'] if kind == 'search' else [ask['source']]
+            assert ask['purpose'] == ('target' if kind == 'search' else 'trash_for_sixth'), ask
+            assert {(c['number'], c['zone'], c['searched']) for c in found} == {('ST03-012', 'deck', True)}, found
+            assert kind != 'search' or ask['choices'][0]['label'] == f"Pick: #{found[0]['id']} Pacifista", ask['choices'][0]
+            older = gui.older_form(ask)
+            assert older and 'searched' not in json.dumps(older) and gui.older_form(older) is None
+            # The other seat learns that somebody chooses, and nothing else.
+            theirs = table.call('decision', game=table.game, seat=2)
+            assert set(theirs) == {'game', 'decision', 'seq', 'kind', 'deciding_seat', 'yours', 'waiting_on'}, theirs
+            hidden = {c['id'] for c in found}
+            said = [c for e in table.call('events', game=table.game, seat=2, since=0)['events']
+                    for c in [e.get('card'), *(e.get('cards') or [])] if isinstance(c, dict) and c.get('number')]
+            assert not hidden & {c['id'] for c in said}, 'an event showed the other seat a card of the search'
+            # A host's proof of what the seat last saw, kept by that build, is accepted too; any other card is not.
+            assert table.game
+            seen, shown = table.games[table.game]['observed'], table.call('decision', game=table.game, seat=1)
+            faceless = gui.older_form(shown)
+            assert faceless
+            seen['decision', 1] = table.action_proof(faceless)
+            table.replay_games(table.process)
+            seen['decision', 1] = table.action_proof({**faceless, 'max': 9})
+            refused_by = ''
+            try:
+                table.replay_games(table.process)
+            except RuntimeError as error:
+                refused_by = str(error)
+            assert 'last visible state' in refused_by, kind
+            seen['decision', 1] = table.action_proof(shown)
+            state = settle(table, table.update(dict(op='move', token=state['token'], decision=ask['decision'], choice=0)))
+            again = opened()
+            assert again.fingerprint(again.update(dict(op='state'))) == table.fingerprint(state)
+            assert again.recovery == 'restored'
+            save.write_text(json.dumps({**old, 'fingerprint': 'bad'}))
+            assert opened().update(dict(op='state'))['saveWarning'] == 'incompatible', kind
+
+
 def test_older_form_covers_only_the_abilities_listed() -> None:
     """Fourteen abilities had no words. The older form leaves every other decision, and the one it copies, alone."""
     assert len(gui.UNWORDED_MODES) == 14
@@ -320,7 +375,7 @@ def test_older_form_covers_only_the_abilities_listed() -> None:
 CASES = (test_rival_resume_and_limits, test_each_advance_makes_one_decision, test_stale_or_player_advance_is_refused,
          test_save_in_the_middle_of_a_computer_turn, test_schema_one_saves_load_and_continue,
          test_wordless_choice_saves_load_and_continue, test_open_games_replay_with_the_older_form,
-         test_host_reopens_a_wordless_choice, test_older_form_covers_only_the_abilities_listed)
+         test_host_reopens_a_wordless_choice, test_faceless_search_saves_load_and_continue, test_older_form_covers_only_the_abilities_listed)
 
 
 def load_tests(loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: str | None) -> unittest.TestSuite:

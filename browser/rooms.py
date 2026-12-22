@@ -266,7 +266,8 @@ class Rooms:
         for choice in ask.get('choices',[]):
             choice['label']=play.choice_text(choice,names,cards,ask)
         events = self.table.call('events', **args, since=0)['events']
-        history,_ = play.log_text(events,names,self.table.library,{seat:'You',3-seat:rival_name(players,seat)})
+        history,_ = play.log_text(events,names,self.table.library,{seat:'You',3-seat:rival_name(players,seat)},
+                                  play.opening_board(view,self.table.library))
         since = data.get('since')
         cues = [e for e in events if e['seq']>since] if type(since) is int else []
         # An Event, Trigger or Counter card can leave the public zones at once; its cue still shows its face.

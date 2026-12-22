@@ -111,6 +111,15 @@ def view_problems(view: dict, truth: list[dict], numbers: dict[int, str], viewer
     return out
 
 
+def option_problems(ask: dict, truth: list[dict], numbers: dict[int, str], viewer: int, learned: set[int]) -> list[str]:
+    """Faces a decision shows its seat: right, and hidden ones only of cards it looked at or searches its own deck for."""
+    shown = [c for c in [*ask.get("options", []), ask.get("source") or {}] if c.get("number")]
+    hidden, own = hidden_from(truth, viewer), {c["id"] for c in truth[viewer - 1]["deck"]}
+    out = [f"option {c['id']} shown as {c['number']}, is {numbers.get(c['id'])}" for c in shown if c["number"] != numbers.get(c["id"])]
+    return out + [f"hidden card {c['id']} offered as {c['number']}" for c in shown if ask["kind"] == "pick_cards" and c["id"] in hidden
+                  and c["id"] not in learned and not (c.get("searched") and c["id"] in own)]
+
+
 def event_problems(events: list[dict], truth: list[dict], numbers: dict[int, str], viewer: int,
                    learned: set[int]) -> list[str]:
     """Card numbers in a seat's new events that it could not know, or that differ from the truth."""
@@ -230,6 +239,7 @@ def play_game(proc: subprocess.Popen, ids: Iterator[int], seed: int, catalog: li
         waiter = asks[3 - mover]
         if waiter["kind"] != "waiting" or "choices" in waiter or cards_in(waiter):
             problems.append(f"seat {3 - mover}: its waiting decision shows more than who decides")
+        problems += [f"seat {mover}: {p}" for p in option_problems(asks[mover], truth, numbers, mover, learned[mover])]
         kinds[asks[mover]["kind"]] += 1
         for choice in asks[mover]["choices"]:
             tried = result(call(proc, ids, "try", game=game, seat=mover, choice=choice["n"],

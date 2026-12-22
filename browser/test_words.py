@@ -116,6 +116,41 @@ class WordsTests(unittest.TestCase):
             event = {"kind": "attack_declared", "seat": 1, "attacker": 1, "target": target}
             self.assertEqual(play.event_text(event, terminal, CARDS), line)
 
+    def test_a_leader_and_its_namesake_carry_copy_tags(self):
+        cards = {"L": {"name": "Luffy", "power": 5000}, "C": {"name": "Luffy", "power": 6000}, "K": {"name": "Kid", "power": 5000}}
+        side = lambda seat, i, number, *more: {"seat": seat, "leader": {"id": i, "number": number, "power": 5000, "don": []},
+                                               "character_area": list(more), "stage_area": []}
+        copy = {"id": 170, "number": "C", "power": 6000, "don": []}
+        board = play.board_of({"active_seat": 2, "you": side(1, 194, "L", copy), "opponent": side(2, 175, "K")})
+        names = {194: "Luffy #194", 170: "Luffy #170", 175: "Kid #175"}
+        card = {"id": 170, "number": "C"}
+        gone = {"kind": "card_moved", "seat": 1, "from": "character_area", "to": "trash", "reason": "ko", "card": card}
+        events = [{"kind": "attack_declared", "seat": 2, "attacker": 175, "target": 170}, gone,
+                  {"kind": "knocked_out", "seat": 1, "card": card}, {"kind": "attack_declared", "seat": 2, "attacker": 175, "target": 194}]
+        self.assertEqual(play.log_text(events, names, cards, board=board)[0],
+                         ["Kid attacks Luffy #170.", "Luffy #170 is K.O.'d.", "Kid attacks Luffy."])
+        drawn = {**gone, "from": "life", "to": "hand", "reason": "life", "card": {"id": 7, "number": "K"}}
+        self.assertEqual(play.log_text([drawn], names, cards, board=board)[0], ["Kid goes to your hand."])
+
+    def test_an_effect_that_changes_power_is_logged(self):
+        cards = {"L": {"name": "Luffy", "power": 5000}, "K": {"name": "Kid", "power": 5000}}
+        side = lambda seat, i, number: {"seat": seat, "leader": {"id": i, "number": number, "power": 5000, "don": []},
+                                        "character_area": [], "stage_area": []}
+        board = play.board_of({"active_seat": 1, "you": side(1, 194, "L"), "opponent": side(2, 175, "K")})
+        now = lambda i, power: {"kind": "power_changed", "card": i, "power": power}
+        read = lambda *events: play.log_text(list(events), {194: "Luffy #194", 175: "Kid #175"}, cards, board=board)[0]
+        gift = {"kind": "don_given", "seat": 1, "don": 9, "card": 194}
+        self.assertEqual(read(now(194, 6000), now(175, 3000)),
+                         ["Luffy gains 1000 power (6000 now).", "Kid loses 2000 power (3000 now)."])
+        self.assertEqual(read(gift, now(194, 6000)), ["You give 1 DON!! to Luffy."], "a DON!! has its own line")
+        self.assertEqual(read(gift, now(194, 7000))[1], "Luffy gains 1000 power (7000 now).", "what the DON!! did not give")
+        counter = {"kind": "counter_used", "seat": 2, "card": {"id": 3, "number": "K"}, "target": 175, "power": 2000}
+        over = {"kind": "battle_ended", "attacker": 194, "target": 175}
+        turn = {"kind": "turn_started", "turn": 2, "seat": 2}
+        self.assertEqual(len(read(counter, now(175, 7000), over, now(175, 5000))), 1, "a Counter comes and goes with its battle")
+        self.assertEqual(read(now(194, 8000), over, now(194, 5000)), ["Luffy gains 3000 power (8000 now)."], "it runs out unsaid")
+        self.assertEqual(read(gift, now(194, 6000), turn, now(194, 5000))[1:], ["Turn 2 · AI's turn"])
+
     def test_cards_out_of_sight_and_quiet_moves(self):
         self.assertEqual(said("attack_declared", attacker=88, target=3), 'A Character attacks Eustass"Captain"Kid.')
         self.assertEqual(said("cards_revealed", cards=[HIDDEN]), "You reveal a card.")

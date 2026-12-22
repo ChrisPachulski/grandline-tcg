@@ -108,6 +108,14 @@ def option_card(g: dict, viewer: int, iid: int) -> dict:
             "zone": ZONE_OUT.get(zone, zone)}
 
 
+def searched_card(g: dict, viewer: int, iid: int) -> dict:
+    """option_card of a pick: a player who searches their own deck looks at it, so they see the faces they may take."""
+    out, hit = option_card(g, viewer, iid), core.locate(g["state"], iid)
+    if hit is None or out["number"] is not None or hit[:2] != (viewer, "deck"):
+        return out
+    return {**out, "number": hit[2]["num"], "searched": True}
+
+
 def printed_text(ab_id: str, ab: dict) -> str:
     """The card text an ability is printed in: its card's [Trigger] or its effect."""
     return core.CARDS.get(ab_id.split("#")[0], {}).get("trigger" if ab.get("source") == "trigger" else "effect") or ""
@@ -361,8 +369,10 @@ def frame_details(g: dict, viewer: int, c: dict) -> dict:
     frame = c.get("frame", -1)
     if kind == "choose":
         paying = 0 <= frame < len(state["frames"]) and state["frames"][frame]["phase"] == "cost"
-        out.update(options=[option_card(g, viewer, i) for i in c["options"]], min=c["min"], max=c["max"],
-                   paying_cost=paying, set_rule=bool(c.get("rule")))
+        card = option_card if c.get("hidden") else searched_card
+        out.update(options=[card(g, viewer, i) for i in c["options"]], min=c["min"], max=c["max"],
+                   paying_cost=paying, set_rule=bool(c.get("rule")),
+                   source=card(g, viewer, c["source"]) if c.get("source") else None)
     elif kind == "order" and c.get("purpose") == "effects":
         queue = {e["qid"]: e for s in ("1", "2") for e in state["queue"][s]}
         out["effects"] = [{"effect": q, "ability": queue[q]["ab"], "text": ability_text(queue[q]["ab"]),

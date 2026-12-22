@@ -205,7 +205,11 @@ declare namespace Wire {
     | "first_player" | "mulligan" | "main" | "block" | "counter" | "pick_cards" | "order" | "top_or_bottom"
     | "pick_number" | "pick_modes" | "yes_no" | "trigger" | "game_over" | "waiting";
 
-  interface OptionCard { id: CardId; number: CardNumber | null; seat: Seat | null; zone: Area | null }
+  interface OptionCard {
+    id: CardId; number: CardNumber | null; seat: Seat | null; zone: Area | null;
+    // A card of the deciding player's own deck, shown to them because they are searching it.
+    searched?: true;
+  }
   type N<T> = T & { n: number };
 
   type FirstPlayerChoice = N<{ do: "go_first" }> | N<{ do: "go_second" }>;

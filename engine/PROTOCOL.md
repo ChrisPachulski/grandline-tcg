@@ -622,7 +622,13 @@ Decisions inside an effect (`pick_cards`, `order`, `top_or_bottom`, `pick_number
 not a closed set), `ability` (the ability id), `text` (its printed line) and `source` (the card whose effect asks,
 as an option card).
 
-Option card: `{"id", "number" (null when this seat may not see it), "seat" (owner), "zone" (its area)}`.
+Option card: `{"id", "number" (null when this seat may not see it), "seat" (owner), "zone" (its area)}`. A player who
+searches their own deck looks at it: in that `pick_cards` the deciding seat gets the number of each card it may take, with
+`"searched": true` on the card. Nobody else is told (`waiting` names no card, and no event shows a card before it moves). The
+same mark is on the `source` of a `trash_for_sixth` whose new Character was found that way.
+
+Purpose `trash_for_sixth`: the Character area is full (5), so one of the `options` goes to the trash before `source`, the
+Character being played, takes its place. `text` is only the effect that plays it, or empty when it is played from the hand.
 
 | kind | what to draw | `do` verbs and their fields |
 |---|---|---|

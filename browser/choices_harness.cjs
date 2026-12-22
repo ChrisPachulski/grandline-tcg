@@ -14,6 +14,8 @@ const YELLOW={leader:'ST07-001',cards:[...['EB01-056','ST13-012','OP09-117','OP0
   'OP10-103','OP14-103','OP09-110','OP13-113'].map(n=>[n,4]),['OP14-102',2]]};
 const PURPLE={leader:'ST04-001',cards:[...['OP01-105','OP18-070','OP17-075','OP13-069','OP06-075','EB05-033','OP09-070','OP15-066',
   'OP06-063','OP17-071','ST10-008','OP08-074'].map(n=>[n,4]),['EB03-036',2]]};
+const WARLORDS={leader:'ST03-001',cards:[...['ST03-007','ST03-012','ST03-011','ST03-008','ST03-006','ST03-010','ST03-002','ST03-013',
+  'OP01-077','OP17-050','P-049','OP11-049'].map(n=>[n,4]),['ST17-003',2]]};
 // Seeded matches and the choices that reach each decision. swap puts one card in place of another in a starter.
 const DECISIONS={
   // Guard Point (ST01-014) as a Life Trigger: up to 1 of your Leader or Characters.
@@ -45,6 +47,13 @@ const DECISIONS={
   // The last decision of a won and of a lost match.
   won:{starter:'ST-01',seed:11,line:winningLine.slice(0,-1)},
   lost:{starter:'ST-01',seed:1,line:[0,2,8,3,0,0,10,3,3,4,16,5]},
+  // Sentomaru (ST03-007): a Pacifista from the player's own deck.
+  search:{deck:WARLORDS,seed:10,line:[0,0,0,0,3,2,0,4,4,7,9]},
+  // A sixth Character from the hand, and later a Life Trigger that would play one, with five on the field.
+  sixth:{deck:WARLORDS,seed:6,line:[0,0,0,2,0,0,2,1,12,0,0,2,0]},
+  crowded:{deck:WARLORDS,seed:6,line:[0,0,0,2,0,0,2,1,12,0,0,2,0,2,5,1,12]},
+  // Brook (ST01-011): how many DON!! to give.
+  number:{starter:'ST-01',seed:8,line:[0,2,0,0,7,1,5,9,0,9,4,9,15,20,0,1,11,3,3]},
   // Who's.Who (OP17-071): which DON!! to return.
   don:{deck:PURPLE,seed:3,line:[0,0,0,0,0,0,0,2,3,0]},
 };

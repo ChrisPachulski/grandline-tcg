@@ -452,6 +452,16 @@ with 8px to spare at the sides of the window.
 On a portrait phone the moves are two columns of buttons. A row is as tall as its longest label, and an attack puts its
 target on a line of its own under the attacker: a label never leaves its button and never loses a name or copy number.
 
+In the main phase the list holds plays, activations and attacks first and the "+1 DON!!" rows last, because DON!! also comes from its
+stack. A list with rows below its edge fades out over its last 44px. The small pictures of a choice wrap; none is cut off.
+
+A decision says what it is for: the sixth Character asks "Your Character area is full. Choose 1 Character to trash", a count names what
+it counts ("Give 2 DON!!", never "Number 2"), and a declined Life Trigger says that the card goes to the hand. These words are put
+together in `table.js` from the decision's `purpose`; the labels the server sends are part of saved matches and stay as they are.
+
+In the battle log a card carries its copy tag while a namesake is on the table, Leaders included, and an effect that changes power has
+a line with the amount. Power from given DON!!, a Counter or an effect that runs out has none.
+
 Every short label of an Activate says what the ability does under the card's name, in muted type and two lines at most,
 without the tags printed before it. The card's dialog has the whole text.
 

@@ -36,8 +36,23 @@ UNWORDED_MODES = frozenset(('EB05-043#1', 'OP04-043#1', 'OP05-096#2', 'OP07-097#
                             'OP18-109#2', 'ST38-015#1'))
 
 
+def faceless_form(ask: dict[str, Any]) -> dict[str, Any] | None:
+    """A search of the player's own deck as builds before 2026-12-22 wrote it: the cards had no number and no name."""
+    bare = lambda c: {**{k: v for k, v in c.items() if k != 'searched'}, 'number': None} if c and c.get('searched') else c
+    found = {str(o['id']) for o in ask['options'] if o.get('searched')}
+    if not found and not (ask.get('source') or {}).get('searched'):
+        return None
+    label = lambda text: re.sub(r'#(\d+) .+?(?=, #\d+ |$)',
+                                lambda m: f'#{m[1]} a hidden card' if m[1] in found else m[0], text)
+    choices = [{**c, 'label': label(c['label'])} if 'label' in c else c for c in ask['choices']]
+    return {**ask, 'options': [bare(o) for o in ask['options']], 'source': bare(ask.get('source')), 'choices': choices}
+
+
 def older_form(ask: dict[str, Any]) -> dict[str, Any] | None:
-    """A decision as client 0.4.1 wrote it, when it wrote this one differently; saves are compared with both forms."""
+    """A decision as an earlier client wrote it, when it wrote this one differently; saves are compared with both forms."""
+    if ask.get('kind') == 'pick_cards':
+        return faceless_form(ask)
+    # Client 0.4.1 had no words for these options.
     if ask.get('kind') != 'pick_modes' or ask.get('ability') not in UNWORDED_MODES:
         return None
     choices = [{**c, 'label': f"Modes {c['modes']}"} if 'label' in c else c for c in ask['choices']]
@@ -66,7 +81,8 @@ class Table:
         self.rooms = rooms.Rooms(self,friend_file)
         self.game = None
         self.token = None
-        self.names: dict[int, str] = {}  # every card this game has shown the player, for the log
+        self.names: dict[int, str] = {}           # every card this game has shown the player, for the log
+        self.board: dict[str, Any] | None = None  # the table as the last log line left it
         self.library: dict[str, dict[str, Any]] = {c['number']: c for c in self.call('card_list')['cards']}
         self.starters: list[dict[str, Any]] = self.call('decks')['decks']
         for n, card in self.library.items():
@@ -262,6 +278,7 @@ class Table:
         self.ai_turns: dict[str, list[dict[str, Any]]] = {}
         self.history: list[str] = []
         self.names = {}
+        self.board = None
         self.seq = 0
 
     @staticmethod
@@ -343,9 +360,11 @@ class Table:
             return formats.draft(self,data.get('draft'))
         if op not in ('state', 'new', 'move', 'advance'):
             raise ValueError('Unknown table command.')
-        if op != 'state' and (not self.game or data.get('token') != self.token
-                              or data.get('decision') != self.call('view', game=self.game, seat=1)['decision']):
+        before = self.call('view', game=self.game, seat=1) if op != 'state' and self.game else None
+        if op != 'state' and (not before or data.get('token') != self.token or data.get('decision') != before['decision']):
             raise ValueError('The table changed in another tab. Refresh to resume.')
+        if before and self.seq and self.board is None:  # a host restored this match without its board
+            self.board = play.board_of(before)
         if op == 'new' or not self.game:
             self.start(data if op == 'new' else {})
         if op == 'move':
@@ -381,13 +400,10 @@ class Table:
             choice['label'] = play.choice_text(choice, names, self.cards, ask)
         self.names = {**self.names, **names}
         rival = RIVALS.get(self.settings.get('style', ''), 'Computer')
-        for event in news['events']:
-            if event['kind'] == 'turn_started':
-                side = 'Your turn' if event['seat'] == 1 else f'{rival}’s turn'
-                self.history.append(f"Turn {event['turn']} · {side}")
-                continue
-            lines, self.names = play.log_text([event], self.names, self.cards, {1: 'You', 2: rival})
-            self.history += lines
+        lines, self.names = play.log_text(news['events'], self.names, self.cards, {1: 'You', 2: rival},
+                                          self.board or play.opening_board(view, self.cards))
+        self.board = play.board_of(view)
+        self.history += [re.sub(r"^(Turn \d+ · .+)'s turn$", r'\1’s turn', line) for line in lines]
         return dict(token=self.token, settings=self.settings, view=view, ask=ask,
                     history=self.history[-150:], cards=self.cards, events=news['events'] if op in ('move','advance') else [])
 

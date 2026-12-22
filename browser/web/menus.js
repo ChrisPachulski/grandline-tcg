@@ -39,7 +39,7 @@ function applyPrefs(prefs){
 try {applyPrefs(JSON.parse(localStorage.getItem('grandline.preferences'))||{});} catch {applyPrefs({});}
 $('#preferences').hidden=false;
 $('#preferences').onclick=()=>{
-  show('<small>Table settings</small><h2 id="title">Motion</h2><label>Card movement<select id="pace">'+
+  show('<h2 id="title">Table settings</h2><div class="soundTitle motionTitle"><h3>'+icon('wave')+' Motion</h3></div><label>Card movement<select id="pace">'+
     '<option value="cinematic">Cinematic</option><option value="quick">Quick</option><option value="off">Off</option></select></label>'+
     '<label class="toggle"><input type="checkbox" id="still"> Still water</label>'+
     '<p>Reduced motion on your device pauses both effects.</p>'+
@@ -516,10 +516,10 @@ const hub = (() => {
     if(d.revisit){
       const r=(harbor.profile?harbor.matches():read('matches',[])).find(item=>item.token===d.revisit);
       if(harbor.profile||r?.settings.level==='human' || r?.settings.mode==='draft'){
-        show('<h2 id="title">Match result</h2><p>'+name(r.you)+' vs '+name(r.opponent)+' · '+r.turn+' turns · '+esc(r.result.reason)+'</p>');
+        show('<h2 id="title">Match result</h2><p>'+name(r.you)+' vs '+name(r.opponent)+' · '+r.turn+' turns · '+esc(resultWords(r.result,r.seat||1,'the opponent'))+'</p>');
         return;
       }
-      if(r) show('<h2 id="title">'+name(r.you)+' vs '+name(r.opponent)+'</h2><p>Seed '+r.settings.seed+' · '+r.turn+' turns · '+esc(r.result.reason)+'</p>'+
+      if(r) show('<h2 id="title">'+name(r.you)+' vs '+name(r.opponent)+'</h2><p>Seed '+r.settings.seed+' · '+r.turn+' turns · '+esc(resultWords(r.result,r.seat||1,'the opponent'))+'</p>'+
         '<p>Replay the same decks and shuffle in practice. Starting replaces any current match.</p><button class="gold" id="replayMatch">Replay setup</button>');
       if(r) $('#replayMatch').onclick=()=>start({op:'new',...r.settings,mode:'bot'});
     }

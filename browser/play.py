@@ -13,7 +13,8 @@ import re
 import subprocess
 import sys
 import tempfile
-from collections.abc import Callable, Iterator
+from collections import Counter
+from collections.abc import Callable, Iterator, Mapping
 from typing import Any
 
 if __package__:
@@ -27,6 +28,10 @@ SEATS = {YOU: "You", AI_SEAT: "AI"}
 PILES = {"hand": "hand", "trash": "Trash", "deck": "deck", "life": "Life"}
 # Moves that opening hands, or a play, K.O., Counter, Event or Trigger line, already cover.
 QUIET_MOVES = ("life_setup", "mulligan", "deal", "play", "ko", "counter", "counter_event", "event", "trigger")
+NOTHING: dict[int, str] = {}
+FIELD = ("leader_area", "character_area", "stage_area")
+# Events that open an action: what the last one took off the table is no longer in question.
+OPENERS = ("attack_declared", "card_played", "event_activated", "don_given", "turn_started")
 # "[On Play] ", "[DON!! x1] [When Attacking] "
 ABILITY_TAGS = re.compile(r"^(?:\[[^\]]+\][ /]*)+")
 # how a printed DON!! cost is paid
@@ -182,11 +187,16 @@ def choice_text(c: dict, names: dict[Any, str], cards: dict[str, dict], ask: dic
     return " / ".join(f"Option {i + 1}" for i in c["modes"]) if do == "pick_modes" else do.replace("_", " ").capitalize()
 
 
-def event_card(ref: Any, names: dict[Any, str], cards: dict[str, dict], unknown: str = "a Character") -> str:
-    """The plain name of an event's card. An id this seat can no longer see is unknown: a Leader never leaves the table."""
+def event_card(ref: Any, names: dict[Any, str], cards: dict[str, dict], field: Mapping[int, str] = NOTHING) -> str:
+    """The name of an event's card, with its copy tag while it and another card on the table (field: id to name) share it.
+    An id this seat can no longer see is unknown: a Leader never leaves the table."""
     if ref is None or isinstance(ref, dict):
-        return name(cards, ref["number"]) if ref and ref["number"] else "a card"
-    return names.get(ref, unknown).removesuffix(f" #{ref}").removeprefix(f"#{ref} ")
+        if not ref or not ref["number"]:
+            return "a card"
+        i, plain = ref["id"], name(cards, ref["number"])
+    else:
+        i, plain = ref, names.get(ref, "a Character").removesuffix(f" #{ref}").removeprefix(f"#{ref} ")
+    return f"{plain} #{i}" if i in field and any(other == plain for at, other in field.items() if at != i) else plain
 
 
 def moved_text(e: dict, label: str, does: Callable[[str], str], whose: str) -> str | None:
@@ -198,14 +208,15 @@ def moved_text(e: dict, label: str, does: Callable[[str], str], whose: str) -> s
     return f"{label} goes to {whose} {PILES[e['to']]}."
 
 
-def event_text(e: dict, names: dict[Any, str], cards: dict[str, dict], seats: dict[int, str] = SEATS) -> str | None:
+def event_text(e: dict, names: dict[Any, str], cards: dict[str, dict], seats: dict[int, str] = SEATS,
+               field: Mapping[int, str] = NOTHING) -> str | None:
     """One event as a sentence, or None for a quiet one. seats names each seat; "You" takes the verb without its s."""
     k, seat = e["kind"], e.get("seat")
     who = seats.get(seat, "") if seat else ""
     owned = lambda s: "your" if seats.get(s) == "You" else f"{seats.get(s)}'s"
     whose = owned(seat)
     does = lambda verb: f"{who} {verb}" + ("" if who == "You" else "s")
-    label = event_card(e.get("card"), names, cards)
+    label = event_card(e.get("card"), names, cards, field)
     line = None
     if k == "turn_started":
         line = f"Turn {e['turn']} · {'Your' if who == 'You' else whose} turn"
@@ -223,12 +234,12 @@ def event_text(e: dict, names: dict[Any, str], cards: dict[str, dict], seats: di
         text = REMINDER.sub("", ABILITY_TAGS.sub("", " ".join(e["text"].split())))
         line = f"{label}: {text[:1].upper()}{text[1:]}" if text else f"{label}'s effect starts."
     elif k == "attack_declared":
-        a, b = (event_card(e[key], names, cards) for key in ("attacker", "target"))
+        a, b = (event_card(e[key], names, cards, field) for key in ("attacker", "target"))
         if a == b and e["attacker"] in names and e["target"] in names:
             a, b = f"{a} #{e['attacker']}", f"{b} #{e['target']}"
         line = f"{a} attacks {b}."
     elif k == "block_declared":
-        line = f"{does('block')} with {event_card(e['blocker'], names, cards)}."
+        line = f"{does('block')} with {event_card(e['blocker'], names, cards, field)}."
     elif k == "counter_used" and e["power"]:  # a [Counter] Event has its own event_activated line
         line = f"{does('counter')} with {label} (+{e['power']})."
     elif k == "battle_result":
@@ -243,11 +254,11 @@ def event_text(e: dict, names: dict[Any, str], cards: dict[str, dict], seats: di
     elif k == "don_returned":
         line = f"{does('return')} {e['count']} DON!! to the DON!! deck."
     elif k == "cards_revealed":
-        line = f"{does('reveal')} {', '.join(event_card(c, names, cards) for c in e['cards']) or 'no cards'}."
+        line = f"{does('reveal')} {', '.join(event_card(c, names, cards, field) for c in e['cards']) or 'no cards'}."
     elif k == "cards_looked_at":
         plural = "" if e["count"] == 1 else "s"
         what = f"card{plural}" if e["owner"] == seat else f"of {owned(e['owner'])} cards"
-        seen = ", ".join(event_card(c, names, cards) for c in e["cards"] or [])
+        seen = ", ".join(event_card(c, names, cards, field) for c in e["cards"] or [])
         line = f"{does('look')} at {e['count']} {what}" + (f": {seen}." if seen else ".")
     elif k == "deck_shuffled":
         line = f"{does('shuffle')} {whose if who == 'You' else 'their'} deck."
@@ -259,17 +270,99 @@ def event_text(e: dict, names: dict[Any, str], cards: dict[str, dict], seats: di
     return line if not line or (who and line.startswith(who)) else line[:1].upper() + line[1:]
 
 
+def board_of(view: dict) -> dict:
+    """What a log needs of the table before new events: the cards in play, their power, the DON!! they hold, whose turn."""
+    held = {c["id"]: (side["seat"], c) for side in (view["you"], view["opponent"])
+            for c in (side["leader"], *side["character_area"], *side["stage_area"])}
+    return {"active": view["active_seat"], "seat": {i: seat for i, (seat, _) in held.items()},
+            "number": {i: c["number"] for i, (_, c) in held.items()}, "power": {i: c.get("power") for i, (_, c) in held.items()},
+            "don": {d: i for i, (_, c) in held.items() for d in c.get("don") or []}}
+
+
+def opening_board(view: dict, cards: dict[str, dict]) -> dict:
+    """The board every match starts from: two Leaders at their printed power."""
+    bare = lambda side: {"seat": side["seat"], "leader": {**side["leader"], "don": [], "power": cards.get(
+        side["leader"]["number"], {}).get("power")}, "character_area": [], "stage_area": []}
+    return board_of({"active_seat": 0, "you": bare(view["you"]), "opponent": bare(view["opponent"])})
+
+
+def power_lines(events: list[dict], board: dict, cards: dict[str, dict]) -> dict[int, tuple[int, int]]:
+    """Each power_changed event an effect made, by its place in the list: (the change, the power now).
+    What given DON!!, a Counter and the turn change do to power is left out, and so is an effect that runs out."""
+    active, seat, power, don = board["active"], dict(board["seat"]), dict(board["power"]), dict(board["don"])
+    number, out = dict(board["number"]), {}
+    bonus = lambda i: 1000 * sum(at == i for at in don.values()) if seat.get(i) == active else 0
+    base = {i: p - bonus(i) for i, p in power.items() if p is not None}
+    countered, new, over, turning, closed = Counter(), set(), False, False, False
+    for at, e in enumerate(events):
+        k = e["kind"]
+        if k == "power_changed":
+            i, closed = e["card"], True
+            now = e["power"] - bonus(i)
+            printed = cards.get(number.get(i, ""), {}).get("power") or 0
+            was = base.get(i, printed) + countered[i]
+            change, raised = now - was, was - printed
+            runs_out = over and change * raised < 0 and abs(change) <= abs(raised)
+            if change and i in seat and i not in new and not turning and not runs_out:
+                out[at] = (change, e["power"])
+            base[i] = now
+            continue
+        if closed:
+            countered, new, over, turning, closed = Counter(), set(), False, False, False
+        if k in ("attack_declared", "card_played", "don_given", "event_activated"):
+            over = turning = False
+        if k == "turn_started":
+            active = e["seat"]
+        if k == "turn_started" or (k == "phase_started" and e["phase"] == "end"):
+            turning = True
+        elif k == "battle_ended":
+            over = True
+        elif k == "counter_used":
+            countered[e["target"]] += e["power"]
+        elif k == "don_given":
+            don[e["don"]] = e["card"]
+        elif k in ("don_taken_back", "don_returned"):
+            for d in [e["don"]] if k == "don_taken_back" else e["dons"]:
+                don.pop(d, None)
+        elif k == "card_moved" and e["card"]:
+            i = e["card"]["id"]
+            if e["to"] in FIELD:
+                seat[i], number[i] = e["seat"], e["card"]["number"]
+                new.add(i)
+                base.pop(i, None)
+            elif e["from"] in FIELD:
+                seat.pop(i, None)
+    return out
+
+
 def log_text(events: list[dict], names: dict[int, str], cards: dict[str, dict],
-             seats: dict[int, str] = SEATS) -> tuple[list[str], dict[int, str]]:
-    """A browser log's lines for these events, and names plus those the events teach: a card keeps its name once shown."""
+             seats: dict[int, str] = SEATS, board: dict | None = None) -> tuple[list[str], dict[int, str]]:
+    """A browser log's lines for these events, and names plus those the events teach: a card keeps its name once shown.
+    With the board before them, namesakes on the table carry their copy tags and an effect's change of power has a line."""
     known, lines = dict(names), []
-    for e in events:
+    field = {i: name(cards, n) for i, n in board["number"].items()} if board else {}
+    changes, gone = power_lines(events, board, cards) if board else {}, set()
+    for at, e in enumerate(events):
         shown = [c for c in [e.get("card"), *(e.get("cards") or [])] if isinstance(c, dict) and c.get("number")]
         known.update({c["id"]: f"{name(cards, c['number'])} #{c['id']}" for c in shown})
+        if board and e["kind"] in OPENERS:
+            field, gone = {i: n for i, n in field.items() if i not in gone}, set()
+        if board and e["kind"] == "card_moved" and e["card"] and e["from"] != e["to"]:
+            i = e["card"]["id"]
+            if e["to"] in FIELD:
+                field = {**field, i: name(cards, e["card"]["number"])}
+                gone = gone - {i}
+            elif e["from"] in FIELD:
+                gone = gone | {i}
+        if at in changes:
+            change, power = changes[at]
+            label = event_card(e["card"], known, cards, field)
+            lines.append(f"{label} {'gains' if change > 0 else 'loses'} {abs(change)} power ({power} now).")
+            continue
         # The draw every turn opens with, and a card put back in the pile it was looked at in, say nothing new.
         if e["kind"] == "card_moved" and (e["reason"] == "draw" or e["from"] == e["to"]):
             continue
-        line = event_text(e, known, cards, seats)
+        line = event_text(e, known, cards, seats, field)
         lines += [line] if line else []
     return lines, known
 

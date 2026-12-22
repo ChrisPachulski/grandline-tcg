@@ -332,9 +332,11 @@ const motion = (() => {
         back.innerHTML=icon(crew.back());
         node.append(back);
         node.classList.add('dealing');
+        // The back fades in, not the card: opacity on the card flattens it, and its face then shows through mirrored.
+        animate(back,[{opacity:0},{opacity:1,offset:.18},{opacity:1}],690,i*98);
         await animate(node,[
-          {transform:translate(x,y)+' perspective(950px) rotateZ(27deg) rotateY(180deg) scale(.6)',opacity:0},
-          {transform:translate(x*.82,y*.58)+' perspective(950px) rotateZ(16deg) rotateY(158deg) scale(.86)',opacity:1,offset:.18},
+          {transform:translate(x,y)+' perspective(950px) rotateZ(27deg) rotateY(180deg) scale(.6)',visibility:'hidden'},
+          {transform:translate(x*.82,y*.58)+' perspective(950px) rotateZ(16deg) rotateY(158deg) scale(.86)',visibility:'visible',offset:.18},
           {transform:translate(x*.33,y*.12-36)+' perspective(950px) rotateZ(-6deg) rotateY(76deg) scale(1.09)',offset:.5},
           {transform:translate(0,-7)+' perspective(950px) rotateZ('+(i-2)*3+'deg) rotateY(-5deg) scale(1.04)',offset:.8},
           {transform:angle}],690,i*98);
