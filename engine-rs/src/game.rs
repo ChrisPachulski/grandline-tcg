@@ -354,7 +354,7 @@ ev.push(dict! {"type" => "step", "step" => "attack"});
     }
 }
 
-fn legal_blockers(st: &State) -> Vec<i64> {
+pub fn legal_blockers(st: &State) -> Vec<i64> {
     let battle = &st.battle;
     let seat = other(battle.g("seat").i());
     let att = find(st, battle.g("attacker").i());
@@ -446,7 +446,7 @@ fn event_usable(st: &mut State, seat: i64, iid: i64, window: &str) -> bool {
     payable && conds_ok(st, &Ctx::of(seat, card), ab.v.g("conditions"), 0)
 }
 
-fn counter_actions(st: &mut State) -> Vec<V> {
+pub fn counter_actions(st: &mut State) -> Vec<V> {
     let seat = other(st.battle.g("seat").i());
     let targets: Vec<i64> = st.p(seat).field().map(|c| c.iid).collect();
     let hand: Vec<i64> = st.p(seat).z(Z_HAND).iter().map(|c| c.iid).collect();
@@ -610,7 +610,7 @@ pub fn op_play_hand(st: &mut State, ev: &mut Vec<V>, fi: usize, step: &V) -> R {
     play_card(st, ev, fi, iid, false, false, "sixth")
 }
 
-fn attackers(st: &State, seat: i64) -> Vec<(i64, u8, bool)> {
+pub fn attackers(st: &State, seat: i64) -> Vec<(i64, u8, bool)> {
     let mut out = Vec::new();
     if st.turns[(seat - 1) as usize] < FIRST_BATTLE_TURN {
         return out;
@@ -636,7 +636,7 @@ fn attackers(st: &State, seat: i64) -> Vec<(i64, u8, bool)> {
     out
 }
 
-fn attack_actions(st: &State, seat: i64) -> Vec<V> {
+pub fn attack_actions(st: &State, seat: i64) -> Vec<V> {
     let opp = st.p(other(seat));
     let mut acts = Vec::new();
     for (iid, zone, leader_ok) in attackers(st, seat) {

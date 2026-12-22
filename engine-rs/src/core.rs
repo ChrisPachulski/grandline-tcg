@@ -310,6 +310,7 @@ pub fn mods(st: &State, ops: &[&str], seat: i64, zone: u8, obj: &Card, depth: i6
                     continue;
                 }
                 found.clear();
+                cover("ability", ab.id);
                 live_mods(st, &ctx, ab.v.g("modifiers"), ops, depth + 1, &mut found);
                 for m in found.iter() {
                     let sd = if m.g("op").s() == "base_power" { PERM_DEPTH - 1 } else { 0 };
@@ -430,6 +431,30 @@ pub fn has_keyword(st: &State, seat: i64, zone: u8, obj: &Card, depth: i64, kw: 
         return true;
     }
     mods(st, &["keyword"], seat, zone, obj, depth).iter().any(|(m, _)| m.g("keyword").s() == kw)
+}
+
+/// Current keywords: printed unless negated, plus granted ones.
+pub fn keywords_at(st: &State, seat: i64, zone: u8, obj: &Card, depth: i64) -> Vec<Sym> {
+    let mut out: Vec<Sym> = Vec::new();
+    let printed = &info(obj.num).keywords;
+    if !printed.is_empty() && !negated(st, seat, zone, obj, depth, &[]) {
+        for k in printed.iter() {
+            if !out.contains(k) {
+                out.push(k);
+            }
+        }
+    }
+    for r in rows(st, "keyword") {
+        if row_covers(st, r, seat, zone, obj, depth) && !out.contains(&r.g("keyword").s()) {
+            out.push(r.g("keyword").s());
+        }
+    }
+    for (m, _) in mods(st, &["keyword"], seat, zone, obj, depth) {
+        if !out.contains(&m.g("keyword").s()) {
+            out.push(m.g("keyword").s());
+        }
+    }
+    out
 }
 
 pub fn by_character(cause: &V) -> bool {
@@ -658,6 +683,7 @@ pub fn battle_ids(st: &State) -> (i64, i64) {
 pub fn ref_ids(st: &State, ctx: &Ctx, r: &str) -> Vec<i64> {
     let me = ctx.controller;
     let src = ctx.src_iid();
+    cover("ref", intern(r));
     let out: Vec<i64> = match r {
         "self" => vec![src],
         "it" => ctx.last.g("it").ints(),
@@ -871,6 +897,7 @@ fn bound_cards<'a>(st: &'a State, ctx: &Ctx, r: &str) -> Vec<&'a Card> {
 #[allow(clippy::too_many_arguments)]
 fn filter_ok(key: &str, st: &State, ctx: &Ctx, want: &V, seat: i64, zone: u8, obj: &Card, depth: i64) -> bool {
     let ci = info(obj.num);
+    cover("filter", intern(key));
     match key {
         "cat" => want.has_str(ci.category),
         "names" => ci.names.iter().any(|n| want.has_str(n)),
@@ -1003,6 +1030,7 @@ fn without(c: &V, keys: &[&str]) -> V {
 }
 
 fn cond_ok(st: &State, ctx: &Ctx, c: &V, depth: i64) -> bool {
+    cover("condition", c.g("op").s());
     match c.g("op").s() {
         "leader" => {
             let seat = if c.g("side").so() == "opponent" { other(ctx.controller) } else { ctx.controller };

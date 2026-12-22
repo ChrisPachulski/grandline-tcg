@@ -4,6 +4,7 @@
 //!   grandline-engine bench --seeds 1-200 [--decks all|ID,ID] [--pair A:B]   random-legal games per second
 //!   grandline-engine play --seeds 1-5 [--decks ...]                         final digest per seeded game
 
+use grandline_engine::ai;
 use grandline_engine::data;
 use grandline_engine::game;
 use grandline_engine::pyrand::PyRandom;
@@ -135,6 +136,10 @@ fn compare_game(rec: &V) -> Result<usize, Mismatch> {
         return Err(Mismatch { step: 0, what: format!("start digest {} != {}", st.digest(), rec.g("start").s()) });
     }
     let steps = rec.g("steps").l();
+    let lim = match rec.g("ai").so() {
+        "" => None,
+        name => Some(ai::no_rush(ai::level(name).unwrap_or_else(|| panic!("unknown AI level {name}")))),
+    };
     for (k, step) in steps.iter().enumerate() {
         let s = step.l();
         let (seat, action, nlegal, idx, crc, digest) = (s[0].i(), &s[1], s[2].i() as usize, s[3].i() as usize, s[4].i() as u32, s[5].so());
@@ -147,11 +152,17 @@ fn compare_game(rec: &V) -> Result<usize, Mismatch> {
             if legal.len() != nlegal {
                 return Err(fail(format!("legal count {} != {}; ours {}", legal.len(), nlegal, dumps(&V::from(legal.clone())))));
             }
-            if legal[idx] != *action {
+            if lim.is_none() && legal[idx] != *action {
                 return Err(fail(format!("legal[{idx}] is {}", dumps(&legal[idx]))));
             }
             if crc32(dumps(&V::from(legal.clone())).as_bytes()) != crc {
                 return Err(fail(format!("legal list differs (crc); ours {}", dumps(&V::from(legal.clone())))));
+            }
+        }
+        if let Some(l) = &lim {
+            let ours = ai::ai_choose(&mut st, seat, l).map_err(|e| fail(e))?;
+            if ours != *action {
+                return Err(fail(format!("the AI chose {}", dumps(&ours))));
             }
         }
         game::apply(&mut st, seat, action).map_err(|e| fail(e))?;
@@ -165,12 +176,52 @@ fn compare_game(rec: &V) -> Result<usize, Mismatch> {
     Ok(steps.len())
 }
 
+/// What the compared games exercised: counts per vocabulary entry, and which abilities of which cards never ran.
+fn write_coverage(path: &str) {
+    let hits = grandline_engine::value::coverage();
+    let d = data::db();
+    let mut out = String::new();
+    let mut groups: Vec<Sym> = hits.iter().map(|h| h.0 .0).filter(|g| *g != "ability").collect();
+    groups.dedup();
+    for g in groups {
+        let names: Vec<String> = hits.iter().filter(|h| h.0 .0 == g).map(|h| format!("{}={}", h.0 .1, h.1)).collect();
+        out.push_str(&format!("{g} ({}): {}\n", names.len(), names.join(" ")));
+    }
+    let ran: std::collections::HashSet<Sym> = hits.iter().filter(|h| h.0 .0 == "ability").map(|h| h.0 .1).collect();
+    let mut total = 0;
+    let mut missed: Vec<Sym> = Vec::new();
+    for c in d.cards.iter() {
+        for (k, list) in c.abil.iter().enumerate() {
+            if k == data::K_KEYWORD || k == data::K_RULE {
+                continue;
+            }
+            for a in list.iter() {
+                total += 1;
+                if !ran.contains(a.id) {
+                    missed.push(a.id);
+                }
+            }
+        }
+    }
+    out.push_str(&format!("abilities run (auto, activate, main, counter, trigger, permanent, replacement): {} of {}\n", total - missed.len(), total));
+    out.push_str(&format!("never run: {}\n", missed.join(" ")));
+    std::fs::write(path, out).expect("coverage file");
+    println!("coverage written to {path}");
+}
+
 fn cmd_compare(args: &[String]) -> i32 {
     let show: usize = flag(args, "--show", "5").parse().unwrap();
     let dump = args.iter().any(|a| a == "--dump");
     let files: Vec<&String> = args.iter().filter(|a| !a.starts_with("--") && a.parse::<usize>().is_err()).collect();
     let (mut games, mut steps, mut bad) = (0usize, 0usize, 0usize);
     let started = Instant::now();
+    let cover_path = flag(args, "--coverage", "");
+    if !cover_path.is_empty() {
+        unsafe {
+            grandline_engine::value::COVER_ON = true;
+        }
+    }
+    let files: Vec<&String> = files.into_iter().filter(|f| **f != cover_path).collect();
     for file in files {
         let reader: Box<dyn BufRead> = if file == "-" {
             Box::new(std::io::BufReader::new(std::io::stdin()))
@@ -211,6 +262,9 @@ fn cmd_compare(args: &[String]) -> i32 {
         "compare: {games} games, {steps} matching steps, {bad} games with a mismatch, {:.1}s",
         started.elapsed().as_secs_f64()
     );
+    if !cover_path.is_empty() {
+        write_coverage(&cover_path);
+    }
     if bad == 0 {
         0
     } else {

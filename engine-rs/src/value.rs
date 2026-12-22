@@ -465,3 +465,25 @@ pub fn dumps(v: &V) -> String {
     dump_into(v, &mut out);
     out
 }
+
+// ---------- coverage counters (off unless turned on by the comparison tool) ----------
+
+pub static mut COVER_ON: bool = false;
+
+thread_local! {
+    static COVER: RefCell<std::collections::HashMap<(Sym, Sym), u64>> = RefCell::new(std::collections::HashMap::new());
+}
+
+/// Count one use of a vocabulary entry (op, condition, filter, timing, cost check, ref, ability).
+#[inline]
+pub fn cover(group: Sym, name: Sym) {
+    if unsafe { COVER_ON } {
+        COVER.with(|c| *c.borrow_mut().entry((group, name)).or_insert(0) += 1);
+    }
+}
+
+pub fn coverage() -> Vec<((Sym, Sym), u64)> {
+    let mut out: Vec<((Sym, Sym), u64)> = COVER.with(|c| c.borrow().iter().map(|(k, v)| (*k, *v)).collect());
+    out.sort();
+    out
+}

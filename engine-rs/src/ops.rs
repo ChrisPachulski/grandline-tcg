@@ -480,6 +480,7 @@ fn usable_trigger(st: &State, seat: i64, h: Hit) -> Option<&'static Ability> {
 pub fn run_op(st: &mut State, ev: &mut Vec<V>, fi: usize, step: &V) -> R {
     let op = step.g("op").s();
     let me = controller(st, fi);
+    cover("op", op);
     match op {
         "choose" => {
             let ids = wait!(pick(st, fi, step.g("target"), "t", "field", "target", chooser_of(me, step, 0), None));
@@ -1138,7 +1139,7 @@ emit(st, ev, dict! {"type" => "shuffle", "seat" => seat});
             end_game(st, ev, if op == "win" { seat } else { other(seat) }, "effect");
             R::Stop
         }
-        "custom" => match step.g("fn").s() {
+        "custom" => match { cover("custom", step.g("fn").s()); step.g("fn").s() } {
             "extra_turn" => {
                 st.extra_turns[(me - 1) as usize] += 1;
                 R::Next
@@ -1355,6 +1356,7 @@ fn enough(st: &State, ctx: &Ctx, step: &V, default: &str, op: &str) -> bool {
 fn payable(st: &State, ctx: &Ctx, step: &V, spare: i64) -> bool {
     let op = step.g("op").s();
     let me = ctx.controller;
+    cover("cost", op);
     match op {
         "rest" | "set_active" | "trash" | "bounce" | "to_deck" | "to_hand" | "ko" | "power" | "to_life" => enough(st, ctx, step, "field", op),
         "play" => enough(st, ctx, step, "hand", op),

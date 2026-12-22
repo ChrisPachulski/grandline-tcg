@@ -147,6 +147,9 @@ pub fn timing_match(name: &str, st: &State, ab: &V, seat: i64, obj: &Card, e: &V
 fn fired_timings(st: &State, ab: &Ability, seat: i64, obj: &Card, e: &V, hit: &[Sym]) -> Vec<Sym> {
     let mut out: Vec<Sym> = hit.iter().filter(|t| timing_match(t, st, &ab.v, seat, obj, e)).cloned().collect();
     out.sort();
+    for t in out.iter() {
+        cover("timing", t);
+    }
     out
 }
 
@@ -362,6 +365,7 @@ fn prevented(st: &State, process: &str, hit: Hit, cause: &V) -> bool {
 }
 
 pub fn replacements(st: &State, process: &str, hit: Hit, cause: &V) -> Vec<V> {
+    cover("process", intern(process));
     if prevented(st, process, hit, cause) {
         return Vec::new();
     }
@@ -812,6 +816,9 @@ pub fn push_frame(st: &mut State, seat: i64, src: Obj, ab: Option<Sym>, inline: 
         Some((steps, cost)) => dict! {"cost" => cost, "steps" => steps},
         None => V::Null,
     };
+    if let Some(id) = ab {
+        cover("ability", id);
+    }
     let f = dict! {"src" => vec![src.iid, src.oid], "num" => info(src.num).number, "ab" => V::from(ab), "controller" => seat,
     "phase" => "start", "inline" => inline_v, "stack" => V::empty_list(), "vars" => V::empty_dict(),
     "last" => dict!{"it" => V::empty_list(), "revealed" => V::empty_list(), "paid" => V::empty_list()},
