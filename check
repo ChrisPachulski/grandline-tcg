@@ -138,6 +138,23 @@ client_step() {
   "$@"
 }
 
+# The longest client files, queued first so that none of them is left running alone at the end. Only the order
+# changes: a name that is gone is skipped, and every file not named here still runs, after these.
+CLIENT_FIRST="test_pearls.py test_payments.py test_pearls.cjs test_progress.py test_host.py test_store_shelves.cjs
+  test_steps.py test_store.py test_store_buying.cjs test_tucked.cjs test_large.cjs test_formats.py test_store_menu.cjs"
+
+# The files in browser/ that match the pattern, one per line: those in CLIENT_FIRST first, then the rest by name.
+client_files() {
+  local pattern="$1" name file
+  for name in $CLIENT_FIRST; do
+    # shellcheck disable=SC2254
+    case "$name" in $pattern) [[ -f "browser/$name" ]] && printf '%s\n' "browser/$name" ;; esac
+  done
+  for file in browser/$pattern; do
+    case " $(echo $CLIENT_FIRST) " in *" ${file#browser/} "*) ;; *) printf '%s\n' "$file" ;; esac
+  done
+}
+
 # run_client python: the Python client tests; browser: the browser scenarios; all: both.
 # Each test file is a step of its own, queued with `par`; the caller joins them.
 run_client() {
@@ -145,15 +162,15 @@ run_client() {
   "$PY" -B -c 'import sys; sys.exit("Python 3.11 or newer is required") if sys.version_info < (3,11) else None'
   if [[ "$scope" != browser ]]; then
     # Together these are `unittest discover -s browser`, one file each.
-    for file in browser/test*.py; do
+    for file in $(client_files 'test*.py'); do
       step "Release client, terminal, rules integration and private host: $file"
       par client_step "$PY" -B -m unittest discover -s browser -p "$(basename "$file")" -v
     done
   fi
   if [[ "$scope" != python ]]; then
-    for spec in browser/test_*.cjs; do
-      step "$spec"
-      par client_step node "$spec"
+    for file in $(client_files 'test_*.cjs'); do
+      step "$file"
+      par client_step node "$file"
     done
     step "Private friend invitation and rematch"
     par client_step node browser/test_multiplayer.cjs --friends
@@ -229,8 +246,13 @@ run_mutations() {
 }
 
 run_eval() {
-  step "AI strength and latency regression eval"
-  par "$PY" engine/eval_ai.py
+  # One file in three steps: each part of eval_ai.py asserts only its own results.
+  step "AI strength eval (fast against random)"
+  par "$PY" engine/eval_ai.py random
+  step "AI latency regression eval (full against fast)"
+  par "$PY" engine/eval_ai.py tiers
+  step "AI rivals eval (styles differ, no hidden card read)"
+  par "$PY" engine/eval_ai.py rivals
 }
 
 run_full() {
@@ -242,8 +264,12 @@ run_full() {
   step "Engine scenarios, rules, and roster smoke suite"
   par "$PY" -P engine/engine2/suite.py
 
-  step "Engine spec audit, zero-card-number check, and 24 seeded AI games"
-  par "$PY" -P engine/engine2/check.py
+  # The 24 games in 8 steps of 3; each step also runs the whole audit and every behaviour check.
+  local share
+  for share in 0 1 2 3 4 5 6 7; do
+    step "Engine spec audit, zero-card-number check, and 24 seeded AI games (seeds $share, $((share + 8)), $((share + 16)))"
+    par "$PY" -P engine/engine2/check.py "$share/8"
+  done
 
   step "Random legal-deck self-play (3 games)"
   par "$PY" engine/selfplay.py 3 fast random
