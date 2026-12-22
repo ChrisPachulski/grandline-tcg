@@ -307,6 +307,16 @@ Legal: mint ring and glow. Preview: 3px gold outline. Picked in the draft: 3px g
 outline (#ff897c); defending: sky outline (#85dcff). Rested: turned 7 degrees, desaturated. Power and counts sit on
 dark tags (#061522) with a thin grey edge.
 
+The tags show what the engine reports now, not what is printed. Power is mint above the printed power, `--warn` below it
+and frost when unchanged. A Character or Stage whose cost has changed gets a gold cost tag over its printed cost; an
+unchanged cost gets none. Each keyword the card has now, granted ones included, is a mark on the same dark tag above the
+power: shield (Blocker), double chevron (Rush, with a C for Rush: Character), crossed swords (Double Attack), flame
+(Banish), struck-out shield (Unblockable). Any other keyword shows its first letters. On small cards the marks share one
+tag. None of these covers the copy tag, the DON!! tag, the power or the Rested stamp.
+
+A Life card turned face up is a small picture with a gold edge under the Life count, top card first, and its pip is gold.
+It opens the close-up and the inspection dialog like any card. Face-down Life is only ever a pip.
+
 ## Card close-up
 
 Pointing at any card drawn smaller than 300px (table, opening hand, trash, deck builder, collection, draft) opens
@@ -341,6 +351,17 @@ The attacker draws back before contact. A block intercepts the attack and a repe
 A K.O. carries the visible character toward its own Trash. Public abilities light the source and briefly show
 its name. Life loss uses a sealed back, never a hidden card image. The effect and Life cues take no input.
 Off and reduced motion keep the static turn and power information.
+
+From the declaration to the end of the counter step an arrow runs from the attacker to its current target, and moves to
+the Blocker when one steps in: coral for an attack on you, sky for yours. It draws itself in 320ms; with motion off or
+reduced it is simply there. It passes behind the centre line's text and takes no input. Dragging an attacker draws the
+same arrow to the pointer: it snaps to a legal target while the carried card fades, so the target stays readable.
+
+While you defend, the centre line ends with what is left to do: "Need +2000" in `--warn` (the difference plus 1000,
+because ties go to the attacker) or "Holding" in mint. The attacking player's line has no such tag.
+
+An Event, Life Trigger or Counter shows its face for 900ms on the half of the player who used it, right of centre, never
+over the hand and never taking input: a mint edge for yours, gold for the rival's. Only a card the event names is shown.
 
 ## Do and don't
 

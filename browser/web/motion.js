@@ -121,6 +121,50 @@ const motion = (() => {
     animate(trail,[{opacity:0,transform:'scale(0,.1)'},{opacity:.9,transform:'scale(1,1)',offset:run/(run+140)},
       {opacity:0,transform:'scale(1,.08)'}],run+140,windup,'linear').then(()=>trail.remove());
   }
+  // An arrow over the mat, in the mat's own coordinates. Offsets ignore transforms, so cards in flight don't bend it.
+  function place(node){
+    let x=0,y=0;
+    for(let n=node;n && !n.matches('.mat');n=/** @type {HTMLElement|null} */(n.offsetParent)){x+=n.offsetLeft;y+=n.offsetTop;}
+    return {x,y,width:node.offsetWidth,height:node.offsetHeight};
+  }
+  // The middle of the edge that faces up or down the mat, clear of the power and DON!! tags hanging over it.
+  function edge(node,up){
+    const r=place(node), gap=r.height<100?8:14;
+    // Upright phones put the seat's name between the Leaders: pass beside it.
+    const across=matchMedia('(orientation:portrait) and (max-width:800px)').matches?.86:.5;
+    return [r.x+r.width*across,up?r.y-gap:r.y+r.height+gap];
+  }
+  function arrow(style,from,to,size){
+    const mat=$('.mat');
+    let svg=mat.querySelector('.battleArrow'+(style.includes('live')?'.live':':not(.live)'));
+    if(!svg){
+      mat.insertAdjacentHTML('beforeend','<svg aria-hidden="true"><path class="halo" pathLength="1"/><path class="shaft" pathLength="1"/><path class="head"/></svg>');
+      svg=mat.lastElementChild;
+    }
+    svg.setAttribute('class','battleArrow '+style);
+    const [x,y]=from, dx=to[0]-x, dy=to[1]-y;
+    // Leave and arrive steeply, so a long attack crosses the centre line instead of running along the cards.
+    const bend=[to[0]-dx*.18,to[1]-dy*.5];
+    const turn=Math.atan2(to[1]-bend[1],to[0]-bend[0]), cos=Math.cos(turn), sin=Math.sin(turn);
+    const base=[to[0]-cos*size,to[1]-sin*size];
+    const line='M'+x+' '+y+'C'+(x+dx*.18)+' '+(y+dy*.5)+' '+(bend[0]-cos*size*.5)+' '+(bend[1]-sin*size*.5)+' '+base[0]+' '+base[1];
+    for(const path of svg.querySelectorAll('.halo,.shaft'))path.setAttribute('d',line);
+    svg.querySelector('.head').setAttribute('d','M'+to[0]+' '+to[1]+'L'+(base[0]-sin*size*.62)+' '+(base[1]+cos*size*.62)+
+      'L'+(base[0]+sin*size*.62)+' '+(base[1]-cos*size*.62)+'Z');
+    svg.style.setProperty('--thick',size*.3+'px');
+  }
+  // The attack under decision, from the state alone: it shows with motion off too, and render() clears it with the mat.
+  let drawn='';
+  function battle(){
+    const {battle:now,result}=match.view, mat=$('.mat');
+    mat?.querySelector('.battleArrow:not(.live)')?.remove();
+    const a=now && fighter(now.attacker), b=now && fighter(now.target);
+    if(result || !a || !b || !['attack','block','counter'].includes(now.step)){drawn='';return;}
+    const incoming=!!a.closest('.opponent'), pair=now.attacker+'>'+now.target;
+    arrow((incoming?'incoming':'outgoing')+(pair===drawn?'':' fresh'),edge(a,!incoming),edge(b,incoming),a.offsetHeight<100?11:18);
+    drawn=pair;
+  }
+  window.addEventListener('resize',()=>{if(match && $('.mat'))battle();});
   async function strike(a,b,result) {
     if(!a || !b || !speed()) return;
     const start=rect(a), end=rect(b), [x,y]=distance(end,start);
@@ -187,6 +231,8 @@ const motion = (() => {
   }
   async function combat(events) {
     if(!speed()) return;
+    // The cards act the attack out now; the next render draws the arrow for whatever is still pending.
+    if(events.some(e=>['attack_declared','block_declared','battle_result'].includes(e.kind))) $('.battleArrow')?.remove();
     // A declaration and its result can arrive together, or on separate
     // decisions with a block and counters in between.
     let declared;
@@ -269,6 +315,9 @@ const motion = (() => {
       return;
     }
     if (!previous || !$('.mat')) return;
+    // Here rather than in duelFX.resolve, so a table shared with a friend shows it too.
+    const used=(match.events||[]).filter(e=>['event_activated','trigger_activated','counter_used'].includes(e.kind));
+    if(used.length) duelFX.reveal(used);
     // Announce on the new divider so the previous text never shows through.
     const turn=match.events?.find(e=>e.kind==='turn_started');
     if(turn){
@@ -334,6 +383,7 @@ const motion = (() => {
     selected?.classList.remove('selected');
     selected=null;
     $('.aimHint')?.remove();
+    $('.battleArrow.live')?.remove();
   }
   function targetAt(x,y){
     let node=document.elementFromPoint(x,y);
@@ -388,6 +438,13 @@ const motion = (() => {
     drag.over?.classList.remove('over');
     drag.over=targetAt(e.clientX,e.clientY);
     drag.over?.classList.add('over');
+    if([...legal.values()].some(m=>m.do==='attack')){
+      // The arrow says where the attack goes, so the carried card fades and leaves the target readable.
+      drag.ghost.classList.add('aiming');
+      drag.ghost.classList.toggle('snapped',!!drag.over);
+      const mat=rect($('.mat'));
+      arrow('outgoing live',edge(node,true),drag.over?edge(drag.over,false):[e.clientX-mat.x,e.clientY-mat.y],node.offsetHeight<100?11:18);
+    }
   });
   document.addEventListener('pointerup',e=>{
     if(drag?.pointer===e.pointerId){
@@ -432,6 +489,6 @@ const motion = (() => {
       if(move){e.stopImmediatePropagation();update({op:'move',choice:move.n});}
     }
   },true);
-  return {snapshot,combat,settle,pause:delay,active:()=>speed()>0};
+  return {snapshot,combat,settle,battle,pause:delay,active:()=>speed()>0};
 })();
 window.motion=motion;
