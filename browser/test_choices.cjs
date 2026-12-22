@@ -13,6 +13,8 @@ const BLUE={leader:'ST03-001',cards:[...['OP03-044','OP01-077','OP02-056','OP17-
 const DECISIONS={
   // Guard Point (ST01-014) as a Life Trigger: up to 1 of your Leader or Characters.
   leader:{starter:'ST-01',seed:1,line:[0,1,1,6,7,3,0]},
+  // The same match one decision earlier: use Guard Point's Trigger or not.
+  trigger:{starter:'ST-01',seed:1,line:[0,2,8,3]},
   // Outlook III (OP07-003): up to 2 of the opponent's Characters.
   rivals:{starter:'ST-01',swap:['ST01-002','OP07-003'],seed:8,line:[0,2,2,3,4,0,2,0,3,4,5,8]},
   // Kaya (OP03-044): trash 2 cards from your hand.
@@ -26,8 +28,8 @@ function crowded(){
   if(!marks.length)problems.push('no control');
   for(const mark of marks){
     const card=mark.closest('.pick').firstElementChild,r=mark.getBoundingClientRect(),c=card.getBoundingClientRect();
-    if(!card.closest('.tray')&&(r.left<c.left-1||r.right>c.right+1||r.top<c.top-1||r.bottom>c.bottom+1))problems.push(card.dataset.card+' leaves its card');
-    for(const tag of card.querySelectorAll('.identity,.power,.cost,.keywords,.given'))
+    if(!card.closest('.tray')&&(r.left<c.left-1||r.right>c.right+1||r.bottom<c.top-3||r.bottom>c.bottom+1))problems.push(card.dataset.card+' leaves its card');
+    for(const tag of card.querySelectorAll('.identity,.power,.cost,.keywords,.given,.rest'))
       if(meet(r,tag.getBoundingClientRect()))problems.push(card.dataset.card+' covers '+tag.className);
   }
   if(document.documentElement.scrollWidth>innerWidth||document.documentElement.scrollHeight>innerHeight+1)problems.push('page overflow');
@@ -130,6 +132,15 @@ async function run(){
       assert.deepEqual([reply.choice,reply.ok],[ask.choices.find(c=>!c.cards.length).n,true]);
       await leave(page);
     }
+    // A Life Trigger is used, not chosen.
+    {
+      const {page,ask}=await reach('trigger');
+      const use=page.getByRole('button',{name:'Use the Trigger of Guard Point',exact:true});
+      assert.equal(await use.textContent(),'Use');
+      const reply=await sent(page,()=>use.click());
+      assert.deepEqual([reply.choice,reply.ok],[ask.choices.find(c=>c.do==='use_trigger').n,true]);
+      await leave(page);
+    }
     // Up to two rivals: toggles, a count and one Confirm, by keyboard as well.
     {
       const {page,ask}=await reach('rivals');
@@ -211,6 +222,14 @@ async function run(){
       for(const [width,height] of SIZES){
         await resize(page,width,height);
         await tidy(page,'every tag at '+width+'x'+height);
+        // A legal option on a rested card looks exactly as legal as one on an active card.
+        const looks=await page.evaluate(()=>[901,902,903,904,905,911,912].map(id=>{
+          const label=$('.board [data-choose="'+id+'"] span'), s=getComputedStyle(label), over=[];
+          for(let n=label;n&&!n.matches('.mat');n=n.parentElement)over.push(getComputedStyle(n).opacity,getComputedStyle(n).filter);
+          return [s.color,s.backgroundColor,s.borderTopColor,s.visibility,...new Set(over)].join(' ');
+        }));
+        assert.deepEqual(new Set(looks),new Set([looks[4]]),'every legal control looks the same');
+        assert.match(looks[4],/visible 1 none$/);
       }
       await leave(page);
     }

@@ -324,7 +324,9 @@ It opens the close-up and the inspection dialog like any card. Face-down Life is
 A decision about cards can be answered on them; the side panel's list stays complete beside it. Every card on offer carries
 one **Choose** control, wherever it is drawn: control fill, a mint edge because it is legal, 28px tall for a mouse. It sits
 between the card's tags, as near the middle as they leave room for, and never on the copy, power, cost, DON!! or keyword
-tags; a label too tall for the gap takes a lower one, and the Rested stamp gives way last. By touch and on phone-sized
+tags. A legal control never looks disabled: on a rested card it keeps its full colour and stays off the Rested stamp, which
+moves up under the top tags when the card is too crowded for both. A lower label comes next, then a label on the card's top
+edge. For a Life Trigger the control reads **Use**. By touch and on phone-sized
 screens a 40px band of the card takes the tap while only the label is drawn. Anywhere else on the card opens it as before.
 
 For a pick of several, Choose turns into **Chosen**: the selected fill, gold edge and gold text, with the 3px gold outline

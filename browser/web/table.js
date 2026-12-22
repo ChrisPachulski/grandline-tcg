@@ -354,8 +354,10 @@ const chooser=(()=>{
   function seat(c,html,zone=''){
     const ask=current(), offer=offers(ask).find(o=>o.id===c.id);
     if(!offer)return html;
+    // Taking a Life card's Trigger uses it: that is not a pick among cards.
+    const use=ask.kind==='trigger';
     return '<span class="pick '+zone+'" data-pick="'+c.id+'">'+html+'<button type="button" class="choose" data-choose="'+c.id+
-      '" aria-label="Choose '+esc(called(c))+' #'+c.id+'"><span>Choose</span></button></span>';
+      '" aria-label="'+(use?'Use the Trigger of '+esc(called(c)):'Choose '+esc(called(c))+' #'+c.id)+'"><span>'+(use?'Use':'Choose')+'</span></button></span>';
   }
   // Answers that belong to no single card.
   function controls(ask){
@@ -378,35 +380,47 @@ const chooser=(()=>{
     if(count)count.textContent=picked.length+' of '+ask.max;
     if(confirm)confirm.disabled=!answer(ask);
   }
-  // Between the tags of its card, as near the middle as they leave room for: a lower label first, and only then over the
-  // Rested stamp, whose card is dimmed and tilted as well.
+  // Between the tags of its card, as near the middle as they leave room for. A card too crowded for that first moves its
+  // Rested stamp up under the top tags, then takes a lower label, and at last wears the label on its top edge.
   function arrange(){
-    for(const node of /** @type {NodeListOf<HTMLElement>} */(document.querySelectorAll('main .pick'))){
+    for(const node of /** @type {NodeListOf<HTMLElement>} */(document.querySelectorAll('main span.pick'))){
       const face=/** @type {HTMLElement} */(node.firstElementChild), button=/** @type {HTMLElement} */(node.querySelector('.choose'));
+      const label=/** @type {HTMLElement} */(button.firstElementChild), stamp=/** @type {HTMLElement|null} */(face.querySelector('.rest'));
       const tall=face.offsetHeight, middle=tall/2;
-      const tags=/** @type {HTMLElement[]} */([...face.querySelectorAll('b')]).map(b=>({stamp:b.classList.contains('rest'),from:b.offsetTop,to:b.offsetTop+b.offsetHeight}));
-      const gaps=(/** @type {typeof tags} */ taken,/** @type {boolean} */ tight)=>{
-        button.classList.toggle('tight',tight);
-        const need=/** @type {HTMLElement} */(button.firstElementChild).offsetHeight+2, rooms=[];
+      const span=(/** @type {HTMLElement} */ tag,pad=0)=>[tag.offsetTop-pad,tag.offsetTop+tag.offsetHeight+pad];
+      const tags=/** @type {HTMLElement[]} */([...face.querySelectorAll('b:not(.rest)')]).map(tag=>span(tag));
+      const rooms=(/** @type {number[][]} */ taken)=>{
+        const free=[];
         let from=2;
-        for(const tag of [...taken].sort((a,b)=>a.from-b.from)){
-          if(tag.from-from>=need)rooms.push([from,tag.from]);
-          from=Math.max(from,tag.to);
+        for(const [a,b] of [...taken].sort((x,y)=>x[0]-y[0])){
+          if(a>from)free.push([from,a]);
+          from=Math.max(from,b);
         }
-        if(tall-2-from>=need)rooms.push([from,tall-2]);
-        return rooms.map(([a,b])=>Math.max(a+need/2,Math.min(b-need/2,middle)));
+        return from<tall-2?[...free,[from,tall-2]]:free;
       };
-      const plain=tags.filter(t=>!t.stamp);
-      let rooms=gaps(tags,false);
-      if(!rooms.length)rooms=gaps(tags,true);
-      if(!rooms.length)rooms=gaps(plain,false);
-      if(!rooms.length)rooms=gaps(plain,true);
-      if(!rooms.length)rooms=[middle];
-      const at=rooms.reduce((a,b)=>Math.abs(b-middle)<Math.abs(a-middle)?b:a);
-      button.style.top=at-button.offsetHeight/2+'px';
+      if(stamp){stamp.classList.remove('level');stamp.style.top='';}
+      let at=null;
+      for(const tight of [false,true]){
+        button.classList.toggle('tight',tight);
+        const need=label.offsetHeight+2;
+        // The stamp is tilted, so its corners reach past its own height.
+        const spots=rooms(stamp?[...tags,span(stamp,5)]:tags).filter(([a,b])=>b-a>=need).map(([a,b])=>Math.max(a+need/2,Math.min(b-need/2,middle)));
+        if(spots.length)at=spots.reduce((a,b)=>Math.abs(b-middle)<Math.abs(a-middle)?b:a);
+        else if(stamp){
+          const both=stamp.offsetHeight+1+need, room=rooms(tags).find(([a,b])=>b-a>=both);
+          if(room){
+            stamp.classList.add('level');
+            stamp.style.top=room[0]+'px';
+            at=Math.max(room[0]+stamp.offsetHeight+1+need/2,Math.min(room[1]-need/2,middle));
+          }
+        }
+        if(at!==null)break;
+      }
+      button.classList.toggle('above',at===null);
+      button.style.top=(at??-label.offsetHeight/2-1)-button.offsetHeight/2+'px';
     }
   }
-  // A new window size reaches the cards a frame later, so their own size is what is watched.
+  // A new window size reaches the cards and their tags a frame later, so their own sizes are what is watched.
   const fitted=new ResizeObserver(()=>arrange());
   // After each drawing of the table: the bar on the centre line, then what is picked and where each control fits.
   function mount(){
@@ -418,7 +432,7 @@ const chooser=(()=>{
     paint();
     arrange();
     fitted.disconnect();
-    for(const face of document.querySelectorAll('main .pick>.card'))fitted.observe(face);
+    for(const face of document.querySelectorAll('main .pick>.card,main .pick>.card b'))fitted.observe(face);
   }
   function press(id){
     const ask=current();

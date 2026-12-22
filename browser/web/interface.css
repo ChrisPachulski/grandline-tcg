@@ -704,6 +704,10 @@ main .pick>.card:is(:hover,:focus-visible){transform:none}
 /* No room for one more: only what is picked keeps its control, and the tags under the others show again. */
 .choose:disabled{visibility:hidden}
 @media(max-width:1200px){.choose>span{padding:0 6px;font-size:12px}.choose svg{display:none}}
+/* A stamp moved up to make room stands level, so it takes no more than its own height. */
+.board .rest.level{transform:translateX(-50%)}
+/* The tags are measured in the same step that moves them, so none of them may ease into place, however briefly. */
+.pick .card b{transition:none!important}
 .mat.picking{grid-template-columns:minmax(0,1fr) auto}
 .mat.picking>.side.opponent{grid-area:1/1/2/3}
 .mat.picking>.divide{grid-area:2/1}
@@ -730,10 +734,12 @@ main .pick>.card:is(:hover,:focus-visible){transform:none}
  .mat.picking>.pickBar{grid-area:3/1;justify-content:center}
  .mat.picking>.side.you{grid-area:4/1}
  .mat.picking>.hand{grid-area:5/1}
+ /* A label on a card's top edge needs room under the seat's name. */
+ .side:has(.choose.above) .board{margin-top:20px}
  .actions #composeAnswer{grid-column:1/-1;margin:0}
 }
 @media(orientation:landscape) and (max-height:620px){
- .mat.picking{grid-template-rows:1fr 42px 1fr 32%}
+ .mat.picking{grid-template-rows:1fr 42px 1fr 32%;padding-top:8px}
  .pickBar{padding-block:0}
 }
 @media(pointer:coarse){
