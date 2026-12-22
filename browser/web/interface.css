@@ -609,7 +609,9 @@ body[data-screen=home] #app{background:linear-gradient(180deg,#02182942,transpar
 .card .power.raised{color:var(--mint)}
 .card .power.lowered{color:var(--warn)}
 .card .cost{left:-5px;top:3px;transform:none;min-width:1.8em;text-align:center;color:var(--gold)}
-.card:has(.given) .cost{top:15px}
+/* The cost tag keeps to the printed cost, so beside one the DON!! tag rises clear of it. A short landscape screen has no
+   room above the card and keeps the DON!! tag under both. */
+@media(orientation:portrait),(min-height:621px){.card:has(.cost) .given{top:auto;bottom:calc(100% - 2px)}}
 .card .keywords{bottom:20%;display:flex;align-items:center;justify-content:center;gap:3px;width:max-content;max-width:112%;padding:1px 3px;font-size:9px;line-height:1.3}
 .keywords i{display:flex;align-items:center;font-style:normal;color:var(--frost)}
 .keywords svg{width:11px;height:11px;stroke-width:2.8}
@@ -619,15 +621,17 @@ body[data-screen=home] #app{background:linear-gradient(180deg,#02182942,transpar
  .keywords svg{width:14px;height:14px;stroke-width:2.5}
 }
 @media(orientation:portrait) and (max-width:800px){
+ .card .cost{top:2px;line-height:1.1}
+ .card:has(.cost) .given{font-size:9px;line-height:1.1}
  /* Exactly the gap between the Rested stamp and the power tag. */
  .card .keywords{bottom:9px;padding:0 2px;line-height:1}
  .keywords svg{width:10px;height:10px}
 }
 @media(orientation:landscape) and (max-height:620px){
- .card .cost,.card:has(.given) .cost{left:-3px;top:1px;line-height:1.1}
+ .card .cost{left:-3px;top:1px;line-height:1.1}
 }
 @media(orientation:landscape) and (max-height:340px){
- .card .cost,.card:has(.given) .cost{top:-2px;min-width:1.5em;padding:0 2px;font-size:9px;line-height:1}
+ .card .cost{top:-2px;min-width:1.5em;padding:0 2px;font-size:9px;line-height:1}
  .card .keywords{bottom:12px;padding:0 2px;line-height:1}
  .keywords svg{width:9px;height:9px}
 }

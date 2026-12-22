@@ -191,7 +191,7 @@ function move(m, label, style='') {
   if (short && m.card && lookup(m.card) && info(lookup(m.card))) {
     const c=lookup(m.card);
     const target=m.target && lookup(m.target);
-    const line=target && info(target) ? ' → '+title(target)+' #'+target.id : '';
+    const line=target && info(target) ? ' <span class="aimed">→ '+title(target)+' #'+target.id+'</span>' : '';
     label = '<span class="long">'+esc(m.label)+'</span><span class="short">'+image(c)+
       '<span><strong>'+short+'</strong><br>'+title(c)+' #'+c.id+line+'</span></span>';
   }
@@ -431,10 +431,13 @@ const duelFX=(()=>{
         const line=$('.divide')?.getBoundingClientRect(), half=$(own?'.side.you':'.side.opponent')?.getBoundingClientRect();
         if(!line?.width || !half || !window.motion?.active())return;
         $('.resolved'+(own?':not(.fromRival)':'.fromRival'))?.remove();
-        node.style.left=line.left+line.width*.74+'px';
+        const fit=(innerWidth-16-10*(used.length-1))/used.length*1000/737;
         node.style.top=half.top+4+'px';
-        node.style.setProperty('--tall',Math.min(half.height-8,250)+'px');
+        node.style.setProperty('--tall',Math.min(half.height-8,250,fit)+'px');
         document.body.append(node);
+        // Two cards are wider than what is left of a phone beside that point: the whole box stays in the window.
+        const reach=node.offsetWidth/2+8;
+        node.style.left=Math.max(reach,Math.min(innerWidth-reach,line.left+line.width*.74))+'px';
         node.addEventListener('animationend',()=>node.remove(),{once:true});
         setTimeout(()=>node.remove(),1500);
       },()=>{ /* no picture, nothing to show */ });

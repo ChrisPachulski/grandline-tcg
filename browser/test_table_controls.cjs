@@ -57,6 +57,11 @@ async function run(){
       for(const [width,height] of SIZES){
         await p.setViewportSize({width,height});
         assert.deepEqual(await settled(p,header,found=>!found.length),[],name+' header at '+width+'x'+height);
+        // Hovering and buttons easing back aside, the two icon buttons are one design.
+        const [mute,settings]=await settled(p,()=>['#mute','#preferences'].map(id=>{
+          const el=document.querySelector(id),s=getComputedStyle(el),r=el.getBoundingClientRect();
+          return [s.backgroundColor,s.borderColor,s.borderRadius,s.color,r.width,r.height,r.top].join(' ');}),([a,b])=>a===b);
+        assert.equal(mute,settings,name+' mute and settings buttons at '+width);
         if(shots)await p.screenshot({path:path.join(shots,name+'-'+width+'x'+height+'.png')});
       }
       await p.setViewportSize({width:1440,height:900});

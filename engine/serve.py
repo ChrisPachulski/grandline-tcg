@@ -150,9 +150,10 @@ def step_words(step: dict) -> str | None:
         return f"Trash {n} card{'' if n == 1 else 's'} from your hand."
     if op == "rest" and to.get("side") == "you" and to.get("cat") == ["don"] and to.get("n"):
         return f"Rest {to['n']} of your DON!! cards."
-    if op == "don_give" and step["to"].get("cat") == ["leader", "character"] and step["to"].get("n") == 1:
+    give = step.get("to") or {}
+    side = {"you": "your", "opponent": "your opponent's"}.get(give.get("side") or "")
+    if op == "don_give" and side and give.get("cat") == ["leader", "character"] and give.get("n") == 1:
         source = "your opponent's" if step.get("source_side") == "opponent" else "your"
-        side = "your opponent's" if step["to"]["side"] == "opponent" else "your"
         return (f"Give {'up to ' if step.get('up_to') else ''}{n} of {source} DON!! cards to {side} Leader "
                 f"or 1 of {'their' if side != 'your' else side} Characters.")
     return None
@@ -962,6 +963,9 @@ if os.environ.get("GRANDLINE_SKIP_CHECKS") != "1":
     assert MODES["OP05-096#2"] == ["K.O. it.", "Return it to the owner's hand."], MODES["OP05-096#2"]
     assert not [i for i, words in MODES.items() if "Option 1" in words], "a choice whose options have no words"
     assert mode_texts(None, 2) == ["Option 1", "Option 2"]
+    GIVE = {"op": "don_give", "n": 1, "to": {"cat": ["leader", "character"], "n": 1, "side": "you"}}
+    assert step_words(GIVE) == "Give 1 of your DON!! cards to your Leader or 1 of your Characters."
+    assert step_words({"op": "don_give", "n": 1}) is step_words({**GIVE, "to": {**GIVE["to"], "side": None}}) is None
     print(f"serve: self-check passed; protocol {PROTOCOL_VERSION}, {HELLO['result']['cards']} cards; seat 1 main "
           f"decision {len(MAIN['choices'])} choices all accepted; {len(EVENTS_1)} events to seat 1 after the mulligans; "
           f"fast AI game over in {AI_RUN['played']} decisions ({AI_RUN['seconds']} s), result {AI_OVER['result']}",

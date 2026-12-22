@@ -825,6 +825,7 @@ class Store:
             solo.game=solo.token=solo.checkpoint=solo.summary=None
             solo.call=self.table.call
             solo.ai_turns={}
+            solo.names={}
             self.solos[owner]=solo
         return self.solos[owner]
 

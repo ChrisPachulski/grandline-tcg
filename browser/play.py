@@ -258,6 +258,21 @@ def event_text(e: dict, names: dict[Any, str], cards: dict[str, dict], seats: di
     return line and line[:1].upper() + line[1:]
 
 
+def log_text(events: list[dict], names: dict[int, str], cards: dict[str, dict],
+             seats: dict[int, str] = SEATS) -> tuple[list[str], dict[int, str]]:
+    """A browser log's lines for these events, and names plus those the events teach: a card keeps its name once shown."""
+    known, lines = dict(names), []
+    for e in events:
+        shown = [c for c in [e.get("card"), *(e.get("cards") or [])] if isinstance(c, dict) and c.get("number")]
+        known.update({c["id"]: f"{name(cards, c['number'])} #{c['id']}" for c in shown})
+        # The draw every turn opens with, and a card put back in the pile it was looked at in, say nothing new.
+        if e["kind"] == "card_moved" and (e["reason"] == "draw" or e["from"] == e["to"]):
+            continue
+        line = event_text(e, known, cards, seats)
+        lines += [line] if line else []
+    return lines, known
+
+
 def inspect_card(query: str, cards: dict[str, dict[str, Any]], visible: dict) -> str:
     key = query.strip().removeprefix("#").casefold()
     number = next((n for i, n in visible.items() if str(i) == key), None)

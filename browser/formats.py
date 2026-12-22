@@ -118,14 +118,17 @@ def shop(cards: dict[str, dict[str, Any]], rules: dict[str, Any]) -> dict[str, A
 
 
 def events(table: Any) -> list[str]:
-    """Pack sets a pod can draft, newest first: a different two-color Leader for each bot, each with a deck of different cards."""
-    cards=table.library
-    def ready(edition: str) -> bool:
-        """Enough two-color Leaders whose colors hold at least one draft deck of different cards."""
-        leaders, pool = split(cards,edition)
-        roomy=[n for n in two_color(cards,leaders) if sum(shares(cards,k,n) for k in pool)>=DRAFT_DECK]
-        return len(roomy)>=SEATS-1
-    return [s for s in table.shop['packs'] if ready(s)]
+    """Pack sets a pod can draft, newest first."""
+    return [s for s in table.shop['packs'] if draftable(table,s)]
+
+
+def draftable(table: Any, edition: Any) -> bool:
+    """A set the Store sells with a different two-color Leader for each bot, each able to play a deck of different cards."""
+    if edition not in table.shop['packs']:
+        return False
+    leaders, pool = split(table.library,edition)
+    pairs=two_color(table.library,leaders)
+    return len(pairs)>=SEATS-1 and sum(len(able)>=DRAFT_DECK for able in decks_open(table,pairs,pool).values())>=SEATS-1
 
 
 def split(cards: dict[str, dict[str, Any]], edition: str) -> tuple[list[str], list[str]]:
@@ -153,6 +156,12 @@ def playable(table: Any, leader: str, numbers: list[str]) -> list[str]:
         return []
     out={n for p in refused for n in p['cards']}
     return [n for n in different if n not in out]
+
+
+def decks_open(table: Any, leaders: list[str], pool: list[str]) -> dict[str, set[str]]:
+    """What each Leader may play of a pool. A Leader with nothing to play is left out, so nobody can choose it."""
+    able={lead:set(playable(table,lead,pool)) for lead in leaders}
+    return {lead:legal for lead,legal in able.items() if legal}
 
 
 def draft_pack(rng: random.Random, cards: dict[str, dict[str, Any]], pool: list[str]) -> list[str]:
@@ -193,9 +202,9 @@ def wanted(cards: dict[str, dict[str, Any]], number: str, crew: list[str]) -> fl
     return worth(cards[number])+2*(1-have/CURVE[part])+support
 
 
-def captain_for(cards: dict[str, dict[str, Any]], leaders: list[str], crew: list[str]) -> str:
-    """The Leader whose colors hold the most value among these picks."""
-    return max(leaders,key=lambda lead:(sum(1+worth(cards[n]) for n in crew if shares(cards,n,lead)),lead))
+def captain_for(cards: dict[str, dict[str, Any]], able: dict[str, set[str]], crew: list[str]) -> str:
+    """The Leader who may play the most value among these picks; able holds each one's cards."""
+    return max(able,key=lambda lead:(sum(1+worth(cards[n]) for n in crew if n in able[lead]),lead))
 
 
 def choose(cards: dict[str, dict[str, Any]], pack: list[str], crew: list[str], legal: set[str] | None) -> int:
@@ -230,10 +239,10 @@ def pod(table: Any, edition: str, seed: int, picks: list[int]) -> tuple[list[str
         for i in range(1,SEATS):
             crews[i].append(packs[i].pop(choose(cards,packs[i],crews[i],legal[i])))
         if turn+1==OPEN_PICKS:
+            able=decks_open(table,two_color(cards,leaders),pool)
             for i in range(1,SEATS):
-                free=[n for n in two_color(cards,leaders) if n not in captains]
-                captains.append(captain_for(cards,free,crews[i]))
-                legal[i]=set(playable(table,captains[-1],pool))
+                captains.append(captain_for(cards,{n:k for n,k in able.items() if n not in captains},crews[i]))
+                legal[i]=able[captains[-1]]
         direction=1 if (turn//PACK_SIZE)%2==0 else -1
         packs=packs[direction:]+packs[:direction]
     return [],crews,captains
@@ -312,12 +321,12 @@ def draft(table: Any, data: Any, launch: bool = False) -> dict[str, Any] | tuple
     edition: Any = data.get('edition')
     seed, picks, rules = (data.get(k) for k in ('seed','picks','rules'))
     # A draft without rules began before they existed.
-    known=FIRST_EVENTS if rules is None else events(table) if type(rules) is int and rules==DRAFT_RULES else ()
-    if (edition not in known or type(seed) is not int or not isinstance(picks,list)
+    known=edition in FIRST_EVENTS if rules is None else type(rules) is int and rules==DRAFT_RULES and draftable(table,edition)
+    if (not known or type(seed) is not int or not isinstance(picks,list)
             or len(picks)>DRAFT_PICKS or any(type(i) is not int for i in picks)):
         raise ValueError('Invalid draft record.')
     cards=table.library
-    leaders, _ = split(cards,edition)
+    leaders, pool = split(cards,edition)
     rng=None
     if rules is None:
         pack, crews, captains, rng = first_pod(table,edition,seed,picks)
@@ -330,8 +339,11 @@ def draft(table: Any, data: Any, launch: bool = False) -> dict[str, Any] | tuple
     if not launch:
         state: dict[str, Any] = dict(pack=pack,pool=own,leaders=leaders)
         if pack:
-            lead=captain_for(cards,two_color(cards,leaders),own) if len(own)>=OPEN_PICKS else None
-            legal=None if lead is None else {n for n in {*pack,*own} if shares(cards,n,lead)} if rules is None else set(playable(table,lead,pack+own))
+            legal=None
+            if len(own)>=OPEN_PICKS:
+                pairs, seen = two_color(cards,leaders), {*pack,*own}
+                able={n:{k for k in seen if shares(cards,k,n)} for n in pairs} if rules is None else decks_open(table,pairs,pool)
+                legal=able[captain_for(cards,able,own)]
             state['suggest']=choose(cards,pack,own,legal)
         else:
             state['playable']={n:fitting(n) for n in leaders}

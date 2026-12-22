@@ -12,6 +12,7 @@ from pathlib import Path
 from collections import Counter
 from types import SimpleNamespace
 from typing import Any
+from unittest import mock
 
 if __package__:
     from . import gui, formats, host_profiles, play, operations
@@ -217,6 +218,27 @@ class Formats(unittest.TestCase):
                     self.assertTrue(taken in legal or not legal&set(pack))
                     checked+=1
         self.assertGreater(checked,900)
+
+    def test_nobody_is_given_a_leader_with_nothing_to_play(self):
+        cards=self.table.library
+        run: dict[str, Any]=dict(edition='OP-13',seed=424242,picks=recorded(RULES_2)['picks'],rules=2)
+        leaders,pool=formats.split(cards,'OP-13')
+        real,barred=formats.playable,formats.pod(self.table,'OP-13',run['seed'],run['picks'])[2]
+        self.assertGreater(len(formats.two_color(cards,leaders)),len(barred))
+        def none_for(lead: str) -> Any:
+            """The deck rules with one Leader refused every card, whatever their colors."""
+            return mock.patch.object(formats,'playable',lambda table,n,numbers:[] if n==lead else real(table,n,numbers))
+        for lead in barred:
+            with none_for(lead):
+                self.assertNotIn(lead,formats.decks_open(self.table,leaders,pool))
+                _,crews,captains=formats.pod(self.table,'OP-13',run['seed'],run['picks'])
+                self.assertNotIn(lead,captains)
+                self.assertEqual(len(set(captains)),3)
+                for crew,captain in zip(crews[1:],captains):
+                    self.assertEqual(len(formats.crew_deck(self.table,'OP-13',run['seed'],crew,captain)),30)
+        # Counted by what the Leader may play: a set left with two usable Leaders is not offered.
+        with mock.patch.object(formats,'playable',lambda table,n,numbers:real(table,n,numbers) if n in barred[:2] else []):
+            self.assertFalse(formats.draftable(self.table,'OP-13'))
 
     def test_leader_deck_rules_hold_in_draft(self):
         """A Leader whose own rule bars cards is offered none of them."""

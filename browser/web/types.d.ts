@@ -412,7 +412,8 @@ declare namespace Wire {
     cards: Record<CardNumber, LibraryCard>;
     held: Record<CardNumber, { number: CardNumber; held: true; [field: string]: unknown }>;
     starters: DeckList[];
-    formats: { decks: FormatDeck[]; season: string; asOf: string; pairs: unknown };
+    // events: the sets a pod can draft, newest first. draftRules: the rules a new draft begins under.
+    formats: { decks: FormatDeck[]; season: string; asOf: string; pairs: unknown; events: string[]; draftRules: number };
     guest?: boolean;
     desktop?: true;
     temporaryProfile?: boolean;

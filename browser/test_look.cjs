@@ -1,5 +1,5 @@
 // One look on every screen: allowed fonts only, nothing from /design/, no button text spills, no sideways scroll,
-// and the pairs that must match (seats, event cards, bounty rows, draft counts) line up to half a pixel.
+// and the pairs that must match (seats, the shelf of draft sets, bounty rows, draft counts) line up to half a pixel.
 const {chromium}=require('playwright');
 const {spawn}=require('node:child_process');
 const {once}=require('node:events');
@@ -56,10 +56,6 @@ function aligned(screen){
   const same=(what,values)=>{
     if(values.length>1&&Math.max(...values)-Math.min(...values)>.5)problems.push(what+' differ: '+values.map(v=>v.toFixed(1)).join(', '));
   };
-  const textTop=el=>{
-    const t=[...el.childNodes].find(n=>n.nodeType===3&&n.textContent.trim());
-    const range=document.createRange();range.selectNodeContents(t);return range.getClientRects()[0].top;
-  };
   if(screen==='play'||screen==='lobby'){
     const seats=()=>[...document.querySelectorAll('.showdown .seatCard')];
     const measure=when=>{
@@ -75,14 +71,21 @@ function aligned(screen){
     name.textContent=was;
   }
   if(screen==='events'){
-    const cards=[...document.querySelectorAll('.eventChoices button')];
-    const pictures=cards.map(c=>box(c.querySelector('img')));
-    same('event picture widths',pictures.map(r=>r.width));
-    same('event picture heights',pictures.map(r=>r.height));
-    same('event picture tops',pictures.map(r=>r.top));
-    same('event title tops',cards.map(textTop));
-    same('event label bottoms',cards.map(c=>box(c.querySelector('small')).bottom));
-    same('event label heights',cards.map(c=>box(c.querySelector('small')).height));
+    const tiles=[...document.querySelectorAll('.eventShelf button')];
+    if(tiles.length<2)problems.push('only '+tiles.length+' sets on the shelf to measure');
+    same('shelf tile widths',tiles.map(t=>box(t).width));
+    same('shelf picture widths',tiles.map(t=>box(t.querySelector('img')).width));
+    same('shelf picture heights',tiles.map(t=>box(t.querySelector('img')).height));
+    same('shelf code heights',tiles.map(t=>box(t.querySelector('small')).height));
+    const rows=new Map();
+    for(const t of tiles){const top=Math.round(box(t).top);rows.set(top,[...(rows.get(top)||[]),t]);}
+    if(rows.size===tiles.length)problems.push('no two shelf tiles share a row');
+    for(const row of rows.values()){
+      same('shelf tile bottoms',row.map(t=>box(t).bottom));
+      same('shelf picture tops',row.map(t=>box(t.querySelector('img')).top));
+      for(const t of row)
+        if(Math.abs(box(t.querySelector('img')).left-box(t).left-box(row[0].querySelector('img')).left+box(row[0]).left)>.5)problems.push('shelf picture inset differs');
+    }
   }
   if(screen==='voyage'){
     const cards=[...document.querySelectorAll('.bountyBoard article')];

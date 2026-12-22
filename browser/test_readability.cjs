@@ -33,6 +33,19 @@ function crowded(){
   }
   return problems;
 }
+// Runs in the page: move buttons whose text runs out of them, and buttons on top of each other.
+function spilled(){
+  const problems=[],moves=[...document.querySelectorAll('.moves .move')].map(b=>[b,b.getBoundingClientRect()]);
+  if(!moves.some(([b])=>b.dataset.action==='attack'))problems.push('no attack to measure');
+  moves.forEach(([b,r],i)=>{
+    const range=document.createRange();range.selectNodeContents(b);
+    if([...range.getClientRects()].some(t=>t.width>1&&(t.left<r.left-.5||t.right>r.right+.5||t.top<r.top-.5||t.bottom>r.bottom+.5)))
+      problems.push('text leaves '+b.textContent);
+    for(const [other,q] of moves.slice(i+1))
+      if(r.left<q.right-.5&&q.left<r.right-.5&&r.top<q.bottom-.5&&q.top<r.bottom-.5)problems.push(b.textContent+' overlaps '+other.textContent);
+  });
+  return problems;
+}
 // Runs in the page: how far the arrow's tip is from the card it should point at, sideways and to its near edge.
 function aim(){
   const svg=document.querySelector('.battleArrow:not(.live)');
@@ -152,6 +165,14 @@ async function run(){
     assert.equal(s.view.battle,null);
     assert.equal(await page.locator('.battleArrow,.duelScore em').count(),0,'nothing points once the battle is over');
 
+    // Every move keeps its whole label, attacker and target included, inside its button.
+    for(const [width,height] of [[390,844],[360,780],[844,390]]){
+      await resize(width,height);
+      assert.deepEqual(await page.evaluate(spilled),[],'move buttons at '+width);
+      assert.match(await page.locator('.moves [data-action=attack] .short').first().innerText(),/Attack\s+\S.* #\d+\s*→ \S[^]* #\d+/);
+    }
+    await resize(1440,900);
+
     // Dragging an attacker draws a live arrow that snaps to a legal target; Escape takes it away.
     const attack=s.ask.choices.find(m=>m.do==='attack');
     assert(attack);
@@ -184,7 +205,7 @@ async function run(){
       you.character_area=[filler('you',901,{keywords:['Blocker','Rush'],power:match.cards[pick.number].power+2000,don:[1,2]}),
         filler('you',902,{keywords:['Banish','Double Attack','Unblockable'],cost:match.cards[pick.number].cost+2,don:[3,4]}),
         filler('you',903,{keywords:['Rush: Character'],rested:true,cost:0}),filler('you',904,{keywords:['Somethingnew']}),filler('you',905,{keywords:[]})];
-      opponent.character_area=[filler('opponent',911,{keywords:['Blocker'],power:0,cost:10,rested:true}),filler('opponent',912,{keywords:['Double Attack']})];
+      opponent.character_area=[filler('opponent',911,{keywords:['Blocker'],power:0,cost:10,rested:true}),filler('opponent',912,{keywords:['Double Attack'],cost:9})];
       opponent.life=[{face_up:false,id:920,number:opponent.leader.number},{face_up:true,id:921,number:pick.number},{face_up:false},{face_up:true,id:922,number:opponent.leader.number}];
       opponent.life_count=4;
       you.life=[{face_up:true,id:931,number:pick.number},{face_up:false}];you.life_count=2;
@@ -204,6 +225,11 @@ async function run(){
     for(const [width,height] of [...SIZES,[667,320],[1512,982]]){
       await resize(width,height);
       assert.deepEqual((await page.evaluate(crowded)).filter(p=>!/identity touches (power|given|rest)|rest touches/.test(p)),[],'edited view at '+width+'x'+height);
+      // A card with given DON!! wears its live cost over the printed one, exactly like a card without any.
+      assert(await page.evaluate(()=>{
+        const [given,plain]=[902,912].map(id=>{const c=$('.board [data-card="'+id+'"]');return [c.querySelector('.cost'),c].map(e=>e.getBoundingClientRect());});
+        return Math.abs(given[0].top-given[1].top-plain[0].top+plain[1].top)<.5&&given[0].top-given[1].top<=3.5&&$('.board [data-card="902"] .given');
+      }),'the cost tag covers the printed cost at '+width);
     }
     await resize(1440,900);
     // Face-up Life in pile order; the face-down cards give nothing away, not even one that carries a number.
@@ -269,6 +295,19 @@ async function run(){
         return rival.bottom<=line.top+1&&rival.top>=0&&own.top>=line.bottom-1&&own.bottom<=hand.top+1&&own.right<=innerWidth&&own.height>75;
       }),'used cards sit on their halves at '+width);
       if(shots)await page.screenshot({path:path.join(shots,'used-'+width+'x'+height+'.png')});
+      await page.waitForSelector('.resolved',{state:'detached'});
+    }
+    // One used card or two, on either half, stay whole inside the window.
+    for(const [width,height,count] of [[390,844,1],[390,844,2],[360,780,2],[844,390,2],[1440,900,2]]){
+      await resize(width,height);
+      await page.evaluate(([n,count])=>{duelFX.reveal([1,2].flatMap(seat=>Array.from({length:count},(_,i)=>(
+        {kind:'counter_used',seat,card:{id:950+10*seat+i,number:n}}))));},[pick,count]);
+      await page.waitForFunction(()=>document.querySelectorAll('.resolved').length===2);
+      await page.waitForTimeout(200);
+      const boxes=await page.locator('.resolved').evaluateAll(all=>all.map(n=>{
+        const r=n.getBoundingClientRect();return {cards:n.children.length,inside:r.left>=2&&r.right<=innerWidth-2&&r.top>=0&&r.bottom<=innerHeight,height:r.height>60};}));
+      assert.deepEqual(boxes,Array(2).fill({cards:count,inside:true,height:true}),count+' used at '+width);
+      if(shots&&count===2)await page.screenshot({path:path.join(shots,'used-two-'+width+'x'+height+'.png')});
       await page.waitForSelector('.resolved',{state:'detached'});
     }
 

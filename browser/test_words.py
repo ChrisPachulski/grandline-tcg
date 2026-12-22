@@ -9,13 +9,17 @@ import io
 import os
 import re
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 from unittest import mock
 
 if __package__:
-    from . import play
+    from . import formats, gui, play
 else:
+    import formats
+    import gui
     import play
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -85,6 +89,17 @@ def said(kind: str, table: dict[int, str] = play.SEATS, **fields: object) -> str
     return play.event_text({"seq": 1, "kind": kind, "seat": 1, **fields}, NAMES, CARDS, table)
 
 
+def deck(name: str) -> dict:
+    """A starter as a deck spec."""
+    return next(dict(leader=d["leader"], cards=d["cards"]) for d in formats.RULES["decks"] if d["id"] == name)
+
+
+def busy(ask: dict) -> int:
+    """The choice of a player who attacks, plays or activates whenever that is offered."""
+    wanted = [c for do in ("attack", "play_card", "activate_effect") for c in ask["choices"] if c["do"] == do]
+    return (wanted or ask["choices"])[0]["n"]
+
+
 class WordsTests(unittest.TestCase):
     def test_every_event_kind_is_a_sentence_or_silence(self):
         self.assertEqual(set(LINES), KINDS)
@@ -123,6 +138,76 @@ class WordsTests(unittest.TestCase):
                                       "You lose a Life card. 0 left.", "You use the Trigger on Nami."])
         self.assertEqual(read(play.SEATS), [shared[0], "AI blocks with Koby.", "AI counters with Koby (+2000).",
                                             *shared[1:], "AI loses a Life card. 0 left.", "AI uses the Trigger on Nami."])
+
+    def test_a_log_keeps_names_and_leaves_out_routine_moves(self):
+        attack = {"kind": "attack_declared", "seat": 1, "attacker": 9, "target": 3}
+        moves = [("deck", "hand", "draw", NAMI), ("deck", "deck", "deck_bottom", NAMI), ("deck", "hand", "draw_effect", None),
+                 ("hand", "trash", "discard", KOBY), ("character_area", "hand", "bounce", {"id": 9, "number": "B"})]
+        events = [attack, {"kind": "card_played", "seat": 1, "card": {"id": 9, "number": "B"}}, attack,
+                  *[{"kind": "card_moved", "seat": 1, "from": a, "to": b, "reason": r, "card": c} for a, b, r, c in moves], attack]
+        lines, known = play.log_text(events, NAMES, CARDS)
+        kid = 'attacks Eustass"Captain"Kid.'
+        self.assertEqual(lines, [f"A Character {kid}", "You play Koby.", f"Koby {kid}", "You draw a card.",
+                                 "Koby goes to your Trash.", "Koby goes to your hand.", f"Koby {kid}"])
+        self.assertEqual(known, {**NAMES, 9: "Koby #9"})
+        self.assertNotIn(9, NAMES)
+
+    def table(self) -> Any:
+        """A table with a rules process of its own."""
+        return gui.Table(self.enterContext(play.open_server(self.enterContext(tempfile.TemporaryFile()))))
+
+    def test_a_solo_log_is_sentences_with_looks_and_moves(self):
+        table = self.table()
+        state = table.update({"op": "state"})
+        send = lambda op, **args: table.update(dict(op=op, token=state["token"], decision=state["ask"]["decision"], **args))
+        state = send("new", deck=deck("ST-17"), opponent=deck("ST-03"), first="you", level="rookie", seed=1)
+        for _ in range(120):
+            if state["view"]["result"] or len(state["history"]) > 90:
+                break
+            state = send("advance") if state["ask"]["kind"] == "waiting" else send("move", choice=busy(state["ask"]))
+        lines = state["history"]
+        self.assertGreater(len(lines), 60)
+        self.assertEqual([line for line in lines if not line.endswith(".") and not re.match(r"Turn \d+ · ", line)], [])
+        for wanted in (r"^You look at 2 cards: .+\.$", r"^You reveal .+\.$", r" goes to (your|AI's) (hand|Trash)\.$"):
+            self.assertTrue([line for line in lines if re.search(wanted, line)], wanted)
+        self.assertEqual([line for line in lines if re.search(r"A Character|^You draw|\bseat\b", line)], [])
+
+    def test_a_room_keeps_the_name_of_an_attacker_that_left(self):
+        table = self.table()
+        call, room = table.call, table.rooms.update
+        table.call = lambda op, **args: call(op, **({"seed": 1, **args} if op == "start" else args))
+        host = room(dict(op="create", first="host", deck=deck("ST-03")))
+        keys = [host["key"], room(dict(op="join", code=host["code"], deck=deck("ST-03")))["key"]]
+        ask = lambda i, op, **args: room(dict(op=op, code=host["code"], key=keys[i], **args)).get("state")
+        ask(0, "start")
+        game = table.rooms.rooms[host["code"]]["game"]
+        gone, seat, state = set(), 1, {}
+        for _ in range(60):
+            for seat in (1, 2):
+                state = ask(seat - 1, "poll", since=0)
+                events = call("events", game=game, seat=seat, since=0)["events"]
+                named = {c["number"] for e in events for c in [e.get("card"), *(e.get("cards") or [])] if isinstance(c, dict)}
+                self.assertLessEqual(named & set(table.library), set(state["cards"]), "every face a cue names is sent")
+                gone = {e["attacker"] for e in events if e["kind"] == "attack_declared"} - set(
+                    play.visible_numbers(state["view"], state["ask"]))
+                if gone:
+                    break
+            if gone:
+                break
+            mover = next(i for i in (0, 1) if ask(i, "poll")["ask"].get("choices"))
+            state = ask(mover, "poll")
+            ask(mover, "move", token=state["token"], decision=state["ask"]["decision"], choice=busy(state["ask"]))
+        self.assertTrue(gone, "an attacker went back to a hand this seat cannot see")
+        self.assertEqual([line for line in state["history"] if "A Character" in line], [])
+        returned = next(line for line in state["history"] if line.endswith(" goes to Opponent's hand."))
+        self.assertTrue([line for line in state["history"] if line.startswith(returned.split(" goes to")[0] + " attacks ")])
+
+    def test_a_step_without_a_target_has_no_words(self):
+        give = {"op": "don_give", "n": 1, "to": {"cat": ["leader", "character"], "n": 1, "side": "opponent"}}
+        self.assertEqual(serve.step_words(give),
+                         "Give 1 of your DON!! cards to your opponent's Leader or 1 of their Characters.")
+        self.assertIsNone(serve.step_words({"op": "don_give", "n": 1}))
+        self.assertIsNone(serve.step_words({**give, "to": {"cat": ["leader", "character"], "n": 1}}))
 
     def test_whole_games_never_leak_engine_words(self):
         server, lines = serve.new_server(), 0

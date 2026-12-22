@@ -126,6 +126,22 @@ async function run(){
   }
   await p.waitForSelector('.breakdown .curve');
   await fits('deck choices',['.draftCards','.draftList','.breakdown','#eventFoot']);
+  // The Leader list shows its longest name of any draftable set with the number of cards after it.
+  const size=p.viewportSize();
+  for(const [width,height] of [[1440,900],[844,390],[390,844],[360,780]]){
+   await resize({width,height});
+   const room=await p.evaluate(async()=>{
+    const {cards,formats}=await (await fetch('/catalog')).json();
+    const names=Object.values(cards).filter(c=>c.category==='leader'&&formats.events.includes(c.set)).map(c=>c.name);
+    const select=document.querySelector('#captainDraft'),style=getComputedStyle(select);
+    const pen=document.createElement('canvas').getContext('2d');pen.font=style.font;
+    // 20px for the arrow the browser draws inside the box.
+    return {names:names.length,left:select.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight)-20
+      -Math.max(...names.map(n=>pen.measureText(n+' · 72').width))};
+   });
+   assert(room.names>50&&room.left>=0,'the Leader list at '+width+': '+JSON.stringify(room));
+  }
+  await resize(size);
   const saved=await p.evaluate(()=>JSON.parse(localStorage.getItem('grandline.draft.OP-01')));
   assert.equal(saved.rules,2);
   // Cost first, then name.
