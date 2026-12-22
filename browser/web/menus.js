@@ -31,6 +31,9 @@ $('#help').onclick=()=>{
 function applyPrefs(prefs){
   document.body.dataset.motion=prefs.motion||'cinematic';
   document.body.classList.toggle('calm',!!prefs.still);
+  const list=prefs.moves==='tucked'?'tucked':'beside', moved=(document.body.dataset.moves||'beside')!==list;
+  document.body.dataset.moves=list;
+  if(moved)tucked.redraw();
   document.dispatchEvent(new Event('waterchange'));
 }
 try {applyPrefs(JSON.parse(localStorage.getItem('grandline.preferences'))||{});} catch {applyPrefs({});}
@@ -39,12 +42,17 @@ $('#preferences').onclick=()=>{
   show('<small>Table settings</small><h2 id="title">Motion</h2><label>Card movement<select id="pace">'+
     '<option value="cinematic">Cinematic</option><option value="quick">Quick</option><option value="off">Off</option></select></label>'+
     '<label class="toggle"><input type="checkbox" id="still"> Still water</label>'+
-    '<p>Reduced motion on your device pauses both effects.</p><p id="stored" role="status"></p>'+audioDeck.mixer());
+    '<p>Reduced motion on your device pauses both effects.</p>'+
+    '<div class="soundTitle layoutTitle"><h3>'+icon('tiles')+' Layout</h3></div><label>Move list<select id="moveListPlace">'+
+    '<option value="beside">Beside the table</option><option value="tucked">Tucked away</option></select></label>'+
+    '<p>Tucked away gives its width to the cards. Moves opens the list. On an upright phone it stays under the hand.</p>'+
+    '<p id="stored" role="status"></p>'+audioDeck.mixer());
   audioDeck.wire();
   $('#pace').value=document.body.dataset.motion;
   $('#still').checked=document.body.classList.contains('calm');
-  $('#pace').onchange=$('#still').onchange=()=>{
-    const prefs={still:$('#still').checked,motion:$('#pace').value};
+  $('#moveListPlace').value=document.body.dataset.moves;
+  $('#pace').onchange=$('#still').onchange=$('#moveListPlace').onchange=()=>{
+    const prefs={still:$('#still').checked,motion:$('#pace').value,moves:$('#moveListPlace').value};
     applyPrefs(prefs);
     try{localStorage.setItem('grandline.preferences',JSON.stringify(prefs));$('#stored').textContent='Saved on this browser.';}
     catch{$('#stored').textContent='Applied for this visit.';}
@@ -402,7 +410,7 @@ const hub = (() => {
       '<p role="status" id="prefNote">Changes are stored in this browser.</p></form>';
     $('.preferences').onchange=e=>{
       const values=new FormData(e.currentTarget);
-      const style={motion:values.get('motion'),still:values.get('water')==='still'};
+      const style={motion:values.get('motion'),still:values.get('water')==='still',moves:document.body.dataset.moves};
       applyPrefs(style);
       $('#prefNote').textContent=write('preferences',style)&&write('defaults',{first:values.get('first'),level:values.get('level')})?
         'Saved in this browser.':'Storage unavailable. Appearance applies to this visit.';

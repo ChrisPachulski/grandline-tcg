@@ -835,3 +835,98 @@ main .tray .pick>.card{height:auto;min-height:0;align-self:center;width:var(--fa
  .pickBar button{min-height:40px}
 }
 @media(prefers-reduced-motion:reduce){.choose,.pickBar,.tray,.moreDon{transition:none}}
+
+/* The move list tucked away (a setting of this device; DESIGN.md, "The move list tucked away"). The mat has the whole width,
+   a dock stands beside the hand, and the panel becomes a sheet over the mat's right side. */
+.tucked{position:relative;--dock:clamp(250px,20vw,340px)}
+.table.tucked{grid-template-columns:minmax(0,1fr)}
+.tucked>.mat{grid-template-columns:minmax(0,1fr) var(--dock)}
+.tucked>.mat>:is(.side,.divide){grid-column:1/-1}
+.tucked>.mat>.hand{grid-area:4/1}
+.tucked>.mat>.dock{grid-area:4/2}
+.tucked .side{grid-template-columns:minmax(110px,11%) minmax(0,1fr) minmax(110px,11%)}
+/* A row of the mat is 34% of the table less the centre line. A card leaves 52px above and below it for its tags and for
+   more DON!!; on low windows the default's own share of the height is the larger of the two. */
+.tucked .mat .board>*{width:min(100%,max(14.4vh,25dvh - 105px))}
+@media(min-height:621px){
+ /* As tall as the strip allows, like the default's, but never cropped to a fixed width on tall windows. */
+ .tucked .hand :is(.card,.pick){width:min(max(165px,11vw),22.6dvh - 56px);height:auto;max-width:none}
+}
+.dock{display:flex;flex-direction:column;gap:10px;min-width:0;min-height:0;overflow:hidden;padding:14px 18px 18px;background:var(--panel);border-top:1px solid var(--line);border-left:1px solid var(--line)}
+.dock header{all:unset;display:flex;align-items:center;justify-content:space-between;gap:10px}
+.dock h2{min-width:0;font-size:clamp(16px,1.5vw,23px);letter-spacing:-.02em}
+.dock header button{flex:none;min-height:34px;padding:4px 12px;font-size:14px}
+.dock header b{color:var(--gold);font-variant-numeric:tabular-nums}
+.dock p{flex:none;font-size:14px;line-height:1.4;overflow:hidden;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:var(--lines,2)}
+.dock .asked{--lines:4;color:var(--frost)}
+.dock .asked b{font-weight:600;color:var(--gold)}
+.dock .newest{font-size:13px;color:var(--muted)}
+.answers{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:auto}
+.answers:empty{display:none}
+.answers.long{grid-template-columns:minmax(0,1fr)}
+.answers.long button{justify-content:flex-start;text-align:left;font-size:14px}
+.answers button{min-height:42px;padding:6px 10px;font-size:15px;line-height:1.2;overflow-wrap:anywhere}
+.answers button:last-child:nth-child(odd){grid-column:1/-1}
+.dock .pickBar{justify-content:stretch;margin-top:auto;padding:0}
+.dock .pickBar button{flex:1 1 auto;min-width:0;min-height:42px;padding:4px 10px;font-size:15px;line-height:1.15}
+/* With the tray put away its Show cards joins the bar: two columns, and Confirm last. */
+.dock .pickBar:has([data-tray]){display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.dock .pickBar:has([data-tray])>:last-child:nth-child(odd){grid-column:1/-1}
+.dock .pickBar:has([data-tray]) .count{text-align:center}
+.dock:has([data-tray=show]) .asked{--lines:2}
+.dock:has([data-tray=show]) .newest{--lines:1}
+.tucked>aside{position:absolute;inset:0 0 0 auto;z-index:30;width:clamp(290px,24vw,390px);outline:none;background:var(--ink);box-shadow:-12px 0 32px #0008}
+/* One that opens by itself comes up like the tray, once the cards have landed. */
+.tucked>aside.needed{transition:opacity .15s}
+#game[inert] .tucked>aside.needed{opacity:0}
+.tucked>aside .actions h2{padding-right:46px}
+dialog .layoutTitle{margin-bottom:12px}
+.closeList{position:absolute;right:14px;top:18px;z-index:2;padding:8px}
+@media(max-width:1300px){.dock .pickBar{gap:6px}.dock .pickBar button{padding:4px 6px;font-size:13px}}
+@media(max-height:860px){
+ .dock{gap:7px;padding:10px 14px 12px}
+ .dock .asked{--lines:2}
+ .dock:has(.asked) .newest{--lines:1}
+ .dock :is(.answers,.pickBar) button{min-height:38px}
+ /* The rows are closer here: your cards make room for the buttons under them. */
+ .tucked .side:has(.moreDon) .board{padding-bottom:22px}
+}
+@media(max-height:760px){
+ .dock:has([data-tray=show]) .asked{--lines:1}
+ .dock .pickBar:has([data-tray]) button{min-height:32px}
+}
+/* Your Leader stands beside your Life and Trash: its buttons start at the card's edge, off both. */
+.tucked .gifted:has(.leader) .moreDon{left:0;transform:none}
+@media(orientation:landscape) and (max-height:620px){
+ .tucked{--dock:clamp(214px,28vw,300px)}
+ .tucked .side{grid-template-columns:13% minmax(0,1fr) 12%}
+ /* The rows are 31.5% of the table here, and the tags stay on the card. */
+ .tucked .mat .board>*{width:min(100%,23.2*(100dvh - var(--bar))/100 - 8px)}
+ .dock{gap:3px;padding:5px 8px}
+ .dock h2{font-size:clamp(14px,4.2dvh,18px)}
+ .dock header button{position:relative;min-height:clamp(22px,6.4dvh,26px);padding:2px 9px;font-size:12px}
+ .dock header button:before{content:"";position:absolute;inset:-7px}
+ .dock p{font-size:11px;line-height:1.3}
+ .dock .asked,.dock:has(.asked) .newest{--lines:1}
+ .dock .newest{--lines:2;font-size:11px}
+ .answers{gap:6px}
+ .dock :is(.answers,.pickBar) button{min-height:clamp(28px,8.8dvh,36px);padding:2px 6px;font-size:13px}
+ .dock .pickBar{gap:5px}
+ .dock:has(.count):has([data-tray=show]) p{display:none}
+ .dock .pickBar:has([data-tray]):has(.count) button{min-height:clamp(24px,8dvh,34px)}
+ /* Your row is 38.7% of the table while a card offers more DON!!, less the 40px its buttons take. */
+ .tucked .side:has(.moreDon) .board{padding-bottom:40px}
+ .tucked .you:has(.moreDon) .board>*{width:min(100%,28.5*(100dvh - var(--bar))/100 - 32px)}
+ .tucked>.mat:has(.moreDon)>.dock{padding-block:3px}
+ .mat:has(.moreDon) .newest{--lines:1}
+ .tucked>aside{width:min(74%,560px);display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);grid-template-rows:minmax(0,1fr);gap:12px}
+ .tucked>aside .history{display:flex;border-top:0;border-left:1px solid var(--line);padding:2px 0 0 12px}
+ .tucked>aside .history h3{font-size:16px}
+ .tucked>aside .history li{font-size:12px;padding:5px 0}
+ .tucked>aside .actions h2{padding-right:0}
+ .closeList{right:8px;top:6px;padding:7px}
+}
+@media(orientation:landscape) and (max-height:350px){
+ .dock{padding-block:3px}
+ .dock:has(.asked) .newest,.mat:has(.moreDon) .newest{display:none}
+}

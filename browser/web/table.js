@@ -75,12 +75,14 @@ const computerTurn = () => match?.ask.kind==='waiting' && !match.view.result && 
 async function update(data, origin) {
   if(location.hash==='#duel' && data.op==='move'){
     gifts.chosen(data);
+    tucked.chosen(data);
     return lobby.move(data.answer??data.choice,origin);
   }
   // A new match waits for a computer step still in flight instead of being dropped.
   if (busy && data.op==='new') await idle;
   if (busy) return;
   gifts.chosen(data);
+  tucked.chosen(data);
   busy = true;
   let release;
   idle = new Promise(resolve=>{release=resolve;});
@@ -386,8 +388,18 @@ const chooser=(()=>{
   // The engine lists the largest sets first, so a list it cut short has lost its empty set. Taking none is still allowed.
   const none=ask=>ask.kind==='pick_cards' && ask.min===0 && cutShort(ask) && !ask.choices.some(c=>!c.cards.length);
   // Answers that belong to no single card.
+  const cardless=c=>c.cards?.length===0||['no','skip_trigger'].includes(c.do);
+  // Whether the controls on the cards, in the tray and beside them can give this answer.
+  function gives(ask,c){
+    const offer=offers(ask), whole=ids=>ids?.length===offer.length&&offer.every(o=>ids.includes(o.id));
+    if(!offer.length)return false;
+    if(cardless(c))return true;
+    if(split(ask))return whole([...c.top||[],...c.bottom||[]])&&!(ask.one_end_for_all&&c.top.length&&c.bottom.length);
+    if(sorting(ask))return whole(c.order);
+    return several(ask)?!!c.cards?.every(id=>offer.some(o=>o.id===id)):offer.some(o=>single(ask,o.id)===c);
+  }
   function controls(ask){
-    const pass=ask.choices.filter(c=>c.cards?.length===0||['no','skip_trigger'].includes(c.do))
+    const pass=ask.choices.filter(cardless)
       .map(c=>'<button type="button" data-answer="'+c.n+'">'+(c.cards?'Choose none':esc(c.label))+'</button>').join('')+
       (none(ask)?'<button type="button" data-picks="none">Choose none</button>':'');
     return (confirms(ask)?'<span class="count" role="status"></span>':'')+pass+(sorting(ask)?'<button type="button" data-picks="reset">Reset</button>':'')+
@@ -492,7 +504,15 @@ const chooser=(()=>{
     }
   }
   // A new window size reaches the cards and their tags a frame later, so their own sizes are what is watched.
-  const fitted=new ResizeObserver(()=>{arrange();size();});
+  const fitted=new ResizeObserver(()=>{arrange();size();if($('.dock'))shade();});
+  // What the tray covers cannot be reached with Tab until the table shows again.
+  function shade(){
+    const cover=$('.tray')?.getBoundingClientRect();
+    for(const part of /** @type {NodeListOf<HTMLElement>} */(document.querySelectorAll('.mat>:is(.side,.divide,.hand,.dock)'))){
+      const r=part.getBoundingClientRect(), middle=r.top+r.height/2;
+      part.inert=!!cover && middle<cover.bottom && middle>cover.top;
+    }
+  }
   // The largest faces that show every card at once, but never smaller than the hand's: then the tray scrolls.
   function size(){
     const area=/** @type {HTMLElement|null} */($('.trayCards'));
@@ -521,15 +541,12 @@ const chooser=(()=>{
     const offer=offers(ask), {you,opponent}=match.view, held=new Set([...field(you),...field(opponent),...(you.hand||[])].map(c=>c.id));
     const away=offer.length>0 && (sorting(ask) || offer.some(c=>!held.has(c.id))), over=away && !shut;
     const bar=over||!offer.length?'':(away?'<button type="button" data-tray="show">Show cards</button>':'')+controls(ask);
-    mat.classList.toggle('picking',!!bar);
+    // With the move list tucked away the bar stands in the dock, so the centre line and the rows of cards keep their size.
+    const dock=mat.querySelector('.dock');
+    mat.classList.toggle('picking',!!bar&&!dock);
     if(over)mat.insertAdjacentHTML('beforeend',tray(ask));
-    if(bar)mat.insertAdjacentHTML('beforeend','<div class="pickBar">'+bar+'</div>');
-    // What the tray covers cannot be reached with Tab until the table shows again.
-    const cover=$('.tray')?.getBoundingClientRect();
-    for(const part of /** @type {NodeListOf<HTMLElement>} */(mat.querySelectorAll(':scope>:is(.side,.divide,.hand)'))){
-      const r=part.getBoundingClientRect(), middle=r.top+r.height/2;
-      part.inert=!!cover && middle<cover.bottom && middle>cover.top;
-    }
+    if(bar)(dock||mat).insertAdjacentHTML('beforeend','<div class="pickBar">'+bar+'</div>');
+    shade();
     paint();
     arrange();
     size();
@@ -551,7 +568,8 @@ const chooser=(()=>{
     window.motion?.battle();
     /** @type {HTMLElement|null} */($(open?'.tray':'[data-tray=show]'))?.focus({preventScroll:true});
   }
-  document.addEventListener('keydown',e=>{if(e.key==='Escape' && $('.tray') && !dialog.open && !$('#game').inert)show(false);});
+  // The move list lies over the tray, so Escape closes that first.
+  document.addEventListener('keydown',e=>{if(e.key==='Escape' && $('.tray') && !tucked.open() && !dialog.open && !$('#game').inert)show(false);});
   function press(id,end){
     const ask=current();
     if(!confirms(ask)){
@@ -573,7 +591,7 @@ const chooser=(()=>{
     if(reply)update({op:'move',...reply});
   }
   function skip(){if(none(current()))update({op:'move',answer:{do:'pick_cards',cards:[]}});}
-  return {seat,mount,press,reset,send,skip,show,confirms};
+  return {seat,mount,press,reset,send,skip,show,confirms,gives};
 })();
 
 // More DON!! for the card that just got one. Each press sends the engine's own give_don for that card again, and All repeats
@@ -630,6 +648,8 @@ function latest(){
   return line?esc(line):playerLabel(false)+' is choosing…';
 }
 
+// The one answer that ends a decision. It is the gold button wherever it stands.
+const closing = m => ['end_turn','no_block','no_counter'].includes(m.do);
 function actions() {
   const {ask,view} = match;
   if (view.result) {
@@ -657,10 +677,9 @@ function actions() {
     const priority = m => m.target === ask.target ? 0 : m.target ? 2 : 1;
     moves.sort((a,b) => priority(a)-priority(b));
   }
-  const pass = m => ['end_turn','no_block','no_counter'].includes(m.do);
   return '<h2>'+prompts[ask.kind]+'</h2><div class="moves">'+source+
-    (detail?'<p>'+detail+'</p>':'')+custom+choiceGallery(ask)+moves.filter(m=>!pass(m)).map(m=>move(m)).join('')+
-    '</div>'+ask.choices.filter(pass).map(m=>move(m,null,'gold')).join('');
+    (detail?'<p>'+detail+'</p>':'')+custom+choiceGallery(ask)+moves.filter(m=>!closing(m)).map(m=>move(m)).join('')+
+    '</div>'+ask.choices.filter(closing).map(m=>move(m,null,'gold')).join('');
 }
 
 function choiceGallery(ask) {
@@ -668,6 +687,116 @@ function choiceGallery(ask) {
   if (!options.length) return '';
   return '<div class="choices">'+options.map(c=>chooser.seat(c,card(c,'option'))).join('')+'</div>';
 }
+
+// The move list tucked away, a setting of this device for players who no longer need it. The panel's width goes to the cards,
+// a dock beside the hand keeps the phase, the newest log line and the answers no card can give, and the panel itself waits
+// behind Moves. Only where the panel stands beside the mat; the guided game and a finished match always show it.
+const tucked=(()=>{
+  const beside=matchMedia('(min-width:801px),(orientation:landscape) and (max-height:620px)');
+  const low=matchMedia('(orientation:landscape) and (max-height:620px)');
+  let decision='', shown=false, needed=false, dismissed=false, returning=false;
+  const chosenHere=()=>document.body.dataset.moves==='tucked';
+  const on=()=>chosenHere() && beside.matches && !match.view.result && !match.ask.lesson && match.settings?.mode!=='guided';
+  const sheet=()=>/** @type {HTMLElement|null} */($('.tucked>aside'));
+  function dock(){
+    const {ask}=match, source=ask.source?.number && info(ask.source), line=match.history.at(-1), count=ask.choices?.length||0;
+    // The rule text of a decision. A main phase has none, and its hint is for players who are still learning.
+    const asked=!ask.choices||ask.kind==='main'?'':(source?'<b>'+title(ask.source)+'</b> ':'')+brief(ask);
+    return '<section class="dock" aria-label="Your decision"><header><h2>'+(prompts[ask.kind]||'')+'</h2><button type="button" data-list="show" aria-expanded="false" aria-controls="moveList">Moves <b>'+
+      count+(cutShort(ask)?'+':'')+'</b></button></header>'+(asked?'<p class="asked">'+asked+'</p>':'')+
+      (line?'<p class="newest" title="'+esc(line)+'">'+esc(line)+'</p>':'')+'<div class="answers"></div></section>';
+  }
+  const close='<button type="button" class="closeList" data-list="hide" aria-label="Close the move list">'+icon('close')+'</button>';
+  const panel=()=>'<aside id="moveList" role="dialog" aria-label="Moves and battle log" tabindex="-1" hidden>'+close;
+  // Whether an answer can be given without the list: by a control on the cards, or from the dialog (or by dragging) of a card
+  // that is on the table or in a Trash.
+  function reached(ask,m){
+    const {you,opponent}=match.view, piles=[...you.trash,...opponent.trash];
+    return chooser.gives(ask,m) || [m.card,m.target,...(m.cards||[])].some(id=>id &&
+      ($('.mat .card[data-card="'+id+'"]') || piles.some(c=>c.id===id)));
+  }
+  // Up to four answers without a card stand in the dock, two on a phone, and only while every label fits.
+  function fits(node,rest){
+    // Sentences get a row each, short answers stand in pairs.
+    node.querySelector('.answers').classList.toggle('long',rest.some(m=>m.label.length>22));
+    return rest.length<=(low.matches?2:4) && node.scrollHeight<=node.clientHeight+1 &&
+      [...node.querySelectorAll('.answers button')].every(b=>b.scrollWidth<=b.clientWidth+1);
+  }
+  // A new window size reaches the dock a frame later, so its own size is what is watched.
+  let size='';
+  const measure=()=>{const node=$('.dock');return node?node.clientWidth+' '+node.clientHeight:'';};
+  const resized=new ResizeObserver(()=>{if(measure() && measure()!==size){mount();window.motion?.battle();}});
+  // Fills the dock after each drawing. An answer that would be left to the list alone opens the list.
+  function mount(){
+    const node=$('.dock'), {ask}=match, now=match.token+' '+ask.decision;
+    if(now!==decision){
+      if(!decision.startsWith(match.token+' '))shown=needed=returning=false;
+      decision=now;
+      dismissed=false;
+    }
+    if(!node){shown=needed=returning=false;return;}
+    size=measure();
+    resized.disconnect();
+    resized.observe(node);
+    const choices=ask.choices||[], rest=choices.filter(m=>!closing(m)&&!reached(ask,m)), box=node.querySelector('.answers');
+    const last=choices.filter(closing).map(m=>move(m,null,'gold')).join('');
+    let alone=cutShort(ask)&&!chooser.confirms(ask);
+    box.innerHTML=rest.map(m=>move(m)).join('')+last;
+    if(rest.length && !fits(node,rest)){
+      box.innerHTML=last;
+      alone=true;
+    }
+    // A list that opened by itself goes again when the dock grows enough to hold the answers.
+    if(alone && !dismissed && !shown)shown=needed=true;
+    else if(!alone && needed)shown=needed=false;
+    paint();
+    greet();
+  }
+  function paint(){
+    const list=sheet();
+    if(!list)return;
+    list.hidden=!shown;
+    list.classList.toggle('needed',needed);
+    $('[data-list=show]').setAttribute('aria-expanded',String(shown));
+    cover();
+  }
+  // What the open list lies over cannot be reached with Tab.
+  function cover(){
+    const r=shown?sheet()?.getBoundingClientRect():null;
+    for(const button of document.querySelectorAll('.tucked .mat button')){
+      const b=button.getBoundingClientRect(), x=b.left+b.width/2, y=b.top+b.height/2;
+      /** @type {HTMLElement} */(button).inert=!!r && x>r.left && x<r.right && y>r.top && y<r.bottom;
+    }
+  }
+  function show(open){
+    if(!sheet())return;
+    shown=open;
+    needed=false;
+    dismissed=!open;
+    paint();
+    (open?sheet():/** @type {HTMLElement} */($('[data-list=show]'))).focus({preventScroll:true});
+  }
+  // An answer puts the list away, so the cards are seen moving. The computer's own steps leave it open.
+  function chosen(data){
+    if(data.op!=='move' || !shown)return;
+    shown=needed=false;
+    returning=true;
+    paint();
+  }
+  // The list takes the focus when it opens by itself, and Moves gets it back after an answer from the list.
+  function greet(){
+    if($('#game').inert || dialog.open || document.activeElement!==document.body || !sheet())return;
+    if(shown)sheet().focus({preventScroll:true});
+    else if(returning)/** @type {HTMLElement} */($('[data-list=show]')).focus({preventScroll:true});
+    returning=false;
+  }
+  new MutationObserver(greet).observe($('#game'),{attributes:true,attributeFilter:['inert']});
+  document.addEventListener('keydown',e=>{if(e.key==='Escape' && shown && !dialog.open && !$('#game').inert)show(false);});
+  // The setting changed, or the window crossed into or out of a shape that has the panel beside the mat.
+  function redraw(){if(match && $('#game .table'))render();}
+  beside.addEventListener('change',()=>{if(chosenHere())redraw();});
+  return {on,dock,panel,mount,cover,show,chosen,redraw,open:()=>shown};
+})();
 
 // The mat only illustrates public engine events. No lookup in either hand or Life pile.
 const duelFX=(()=>{
@@ -802,15 +931,17 @@ function render() {
   $('#status').textContent = setup ? 'Match setup' : 'Turn '+view.turn+'  /  '+(prompts[ask.kind] || 'Game over');
   const waiting=ask.kind==='waiting' && !view.turn;
   $('#log').hidden=setup||waiting;
+  const away=tucked.on();
   $('#game').innerHTML = waiting?'<section class="opening waiting"><div class="duel">'+portrait('you')+'<i>VS</i>'+portrait('opponent')+'</div><div class="intro"><h1>Waiting for '+playerLabel(false)+'</h1><p>'+(match.players?'Waiting for the other player.':latest())+'</p></div></section>':setup ? opening() :
-    '<div class="table"><div class="mat">'+side('opponent')+'<div class="divide" role="status"><span>'+
+    '<div class="table'+(away?' tucked':'')+'"><div class="mat">'+side('opponent')+'<div class="divide" role="status"><span>'+
     (view.result?'Match complete':battleText())+'</span></div>'+side('you')+
     '<section class="hand"><button class="scrollHand back" aria-label="Previous cards" hidden>‹</button>'+
     '<button class="scrollHand forward" aria-label="Next cards" hidden>›</button><small>Your hand · '+view.you.hand_count+'</small><div>'+
-    (view.you.hand.map(c=>chooser.seat(c,card(c))).join('')||'No cards in hand')+'</div></section></div>'+
-    '<aside><div class="actions '+(view.result?'finish':'')+'">'+(view.result?'<div class="laurel">'+icon('helm')+'</div>':'')+actions()+'</div><section class="history"><h3>Battle log</h3><ol>'+
+    (view.you.hand.map(c=>chooser.seat(c,card(c))).join('')||'No cards in hand')+'</div></section>'+(away?tucked.dock():'')+'</div>'+
+    (away?tucked.panel():'<aside>')+'<div class="actions '+(view.result?'finish':'')+'">'+(view.result?'<div class="laurel">'+icon('helm')+'</div>':'')+actions()+'</div><section class="history"><h3>Battle log</h3><ol>'+
     match.history.slice().reverse().map(line=>'<li>'+esc(line)+'</li>').join('')+'</ol></section></aside></div>';
   chooser.mount();
+  tucked.mount();
   handPaging();
   if($('.hand>div')) $('.hand>div').scrollLeft=scroll;
   gifts.place();
@@ -945,6 +1076,7 @@ document.addEventListener('click', e=>{
   if (d.picks==='none') chooser.skip();
   if (d.picks==='reset') chooser.reset();
   if (d.tray) chooser.show(d.tray==='show');
+  if (d.list) tucked.show(d.list==='show');
   if (d.card) inspect(Number(d.card));
   if (d.trash) show('<h2 id="title">'+(d.trash==='you'?'Your':'Computer')+' trash</h2><div class="pile">'+
     (match.view[d.trash].trash.map(c=>card(c)).join('')||'No cards here yet.')+'</div>');

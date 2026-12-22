@@ -331,7 +331,8 @@ screens a 40px band of the card takes the tap while only the label is drawn. Any
 
 For a pick of several, Choose turns into **Chosen**: the selected fill, gold edge and gold text, with the 3px gold outline
 round the card. Once there is no room for one more, the other controls go away until one is taken back. What belongs to no
-single card sits at the right end of the centre line (on a row of its own on a portrait phone): the count in gold
+single card sits at the right end of the centre line (on a row of its own on a portrait phone, in the dock while the move
+list is tucked away): the count in gold
 ("1 of 2"), **Choose none** where the engine offers it, and **Confirm**, which is then the table's one gold button and is
 enabled only for an answer the engine can take. The controls fade while cards are still moving.
 
@@ -349,6 +350,34 @@ An order puts a gold number on the top edge of each chosen card. Top or bottom g
 result in two lanes under the faces, as small numbered pictures; 1 is always nearest the top. Both have Reset beside Confirm.
 **Show table**, or Escape, puts the tray away and leaves **Show cards** on the centre line with the picks kept. The tray
 opens once the table has settled and takes the focus once; Tab passes through it into the side panel.
+
+## The move list tucked away
+
+Table settings has **Move list**: "Beside the table" (the default, for players who still need to be told what they can do) or
+"Tucked away", kept on the device with the motion setting. Tucked away counts only where the panel stands beside the mat
+(from 801px wide, and landscape phones); an upright phone keeps the list under the hand. The guided game and a finished match
+always show the whole panel, because their instructions and their result live in it.
+
+The mat then has the whole width and the cards grow into it: a board card is as wide as its seventh of the row, up to 14.4%
+of the window's height, or more on tall windows as long as 52px stay free above and below it. On a landscape phone it fills
+its row but for 6px. Hand cards keep their height and are never cropped on a tall window. More DON!! under your Leader starts at the card's left edge, clear of the Trash count.
+
+**The dock** stands at the right end of the hand's row, never over a card, the hand or the centre line: the phase in gold
+Georgia with **Moves** and the count of legal moves at its right, the rule text of a decision (cut with an ellipsis; the list
+has it whole), the newest line of the battle log, and the answers at the foot. The gold button is the one the panel would
+show. Yes and no, numbers and options stand there too, at most four (two on a landscape phone) and only while every label
+fits; sentences get a row each. The count, Choose none and Confirm for cards stand in the dock instead of on the centre line.
+On the shortest phones the log line gives way to the rule text, and both give way while the tray is put away.
+
+**Moves** opens the panel itself as a sheet over the right of the mat: the same list, buttons and order, and the battle log,
+on opaque ink. Its close button or Escape puts it away and Moves has the focus again; so does an answer, so the cards are
+seen moving. The computer's own steps leave it open. What it covers is out of Tab's reach. Escape closes it before the tray.
+
+**Nothing is ever only in a closed list.** For each decision `tucked.mount()` takes every choice the engine offered and asks
+whether it can be given by a button in the dock, by a control on the cards, in the tray or beside them, or from the dialog of
+a card on the table or in a Trash (which is also what can be dragged). It never asks what kind of decision it is. If a single
+choice fails that, the sheet opens by itself, and the player may still close it. A new kind of decision therefore needs no
+work here to stay playable.
 
 ## More DON!! for one card
 

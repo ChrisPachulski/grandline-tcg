@@ -1,4 +1,4 @@
-// Shared by test_choices.cjs, test_tray.cjs and test_result.cjs: real decisions reached on a temporary local table (gui.py)
+// Shared by test_choices.cjs, test_tray.cjs, test_result.cjs and test_tucked*.cjs: real decisions reached on a temporary local table (gui.py)
 // from a seed and the choices that lead there, each opened in a page of its own.
 const {chromium}=require('playwright');
 const {winningLine}=require('./gui_harness.cjs');
@@ -37,6 +37,9 @@ const DECISIONS={
   hidden:{deck:PURPLE,seed:4,line:[0,2,3]},
   // A main phase with five active DON!! and three Characters.
   main:{starter:'ST-01',seed:4,line:[0,0,2,3,0,4,1,4]},
+  // The same recorded match at its first main phase and at the first attack a Blocker can stop.
+  first:{starter:'ST-01',seed:11,line:[0]},
+  block:{starter:'ST-01',seed:11,line:winningLine.slice(0,6)},
   // The last decision of a won and of a lost match.
   won:{starter:'ST-01',seed:11,line:winningLine.slice(0,-1)},
   lost:{starter:'ST-01',seed:1,line:[0,2,8,3,0,0,10,3,3,4,16,5]},
@@ -76,6 +79,42 @@ function trayed(){
     if(b.left<r.left||b.right>r.right||b.top<r.top||b.bottom>r.bottom)problems.push(part.textContent+' leaves the tray');
   }
   return problems;
+}
+
+// Runs in the page, with the move list tucked away and closed: the dock stands clear of the cards, the hand and the centre
+// line, every card is whole inside its row, and nothing runs out of the dock or the window.
+function docked(){
+  const problems=[],box=n=>n.getBoundingClientRect(),dock=$('.dock'),all=s=>[...document.querySelectorAll(s)];
+  if(!dock)return ['no dock'];
+  const d=box(dock),meet=(a,b)=>a.left<b.right-.5&&b.left<a.right-.5&&a.top<b.bottom-.5&&b.top<a.bottom-.5;
+  if(!$('aside').hidden||box($('aside')).width)problems.push('the list is open');
+  for(const n of all('.mat .board>*,.mat .board .card b,.hand,.divide,.moreDon'))if(meet(d,box(n)))problems.push('dock covers '+n.className);
+  for(const side of all('.mat .side')){
+    const row=box(side),cards=[...side.querySelectorAll('.board>*')].map(box);
+    if(cards.some(c=>c.top<row.top||c.bottom>row.bottom+.5))problems.push('a card leaves its row');
+    if(cards.some((c,i)=>cards.slice(i+1).some(o=>meet(c,o))))problems.push('cards overlap');
+    for(const part of side.querySelectorAll('.stats,.resources'))if(cards.some(c=>meet(c,box(part))))problems.push('a card covers '+part.className);
+  }
+  const hand=box($('.hand'));
+  if(all('.hand .card').some(n=>box(n).top<hand.top||box(n).bottom>hand.bottom+.5)||hand.bottom>innerHeight+.5)problems.push('the hand is cut');
+  if(dock.scrollHeight>dock.clientHeight+1)problems.push('dock overflows '+dock.scrollHeight+' > '+dock.clientHeight);
+  for(const n of dock.querySelectorAll('button,h2,p')){
+    const r=box(n);
+    if(!r.width)continue;
+    if(r.left<d.left||r.right>d.right+.5||r.top<d.top||r.bottom>d.bottom+.5)problems.push(n.textContent+' leaves the dock');
+    // Moves has a tap area wider than itself on a phone.
+    if(n.matches('button:not([data-list])')&&n.scrollWidth>n.clientWidth+1)problems.push('cut label '+n.textContent);
+  }
+  if(all('.dock .gold,.tray .gold').length>1)problems.push('two gold buttons');
+  if(document.documentElement.scrollWidth>innerWidth||document.documentElement.scrollHeight>innerHeight+1)problems.push('page overflow');
+  return problems;
+}
+
+// Tucks the move list away through the settings dialog.
+async function tuck(page,where='tucked'){
+  await page.click('#preferences');
+  await page.selectOption('#moveListPlace',where);
+  await page.click('#closeDialog');
 }
 
 // Runs one file's cases on a fresh table and says what passed.
@@ -149,4 +188,4 @@ async function run(cases,summary){
     fs.rmSync(home,{recursive:true,force:true});
   }
 }
-module.exports={run,SIZES,crowded,trayed};
+module.exports={run,SIZES,crowded,trayed,docked,tuck};
