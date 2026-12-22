@@ -134,8 +134,16 @@ def check_live_contract(ts: dict[str, set[str]]) -> dict[str, int]:
         seen_events.update(e["kind"] for e in r_ev["result"]["events"])
         r_truth = ask(14, "truth", game=gid)
         assert r_truth["ok"] and len(r_truth["result"]["seats"]) == 2
-        r_end = ask(15, "end", game=gid)
+        r_early = ask(15, "review", game=gid, seat=1)
+        assert not r_early["ok"] and r_early["error"]["code"] == "bad_request", r_early
+        r_end = ask(17, "end", game=gid)
         assert r_end["ok"] and r_end["result"]["ended"] == gid
+        r_both = rpc(proc, 18, {"op": "start", "decks": ["ST-01", "ST-02"], "seats": ["ai", "ai"], "seed": 5, "first": 1})
+        assert r_both["ok"] and rpc(proc, 19, {"op": "ai", "game": r_both["result"]["game"], "repeat": True,
+                                               "level": "fast"})["result"]["game_over"]
+        r_review = ask(20, "review", game=r_both["result"]["game"], seat=1, quick=True)
+        assert r_review["ok"] and {"seat", "won", "turns", "marked", "total_lost", "chance"} <= set(r_review["result"])
+        assert all(0 <= t["lost"] <= 1.0001 * t["decisions"] for t in r_review["result"]["turns"]), r_review
         r_gone = rpc(proc, 16, {"op": "open_table", "port": 0})
         assert not r_gone["ok"] and r_gone["error"]["code"] == "unknown_op", r_gone
     finally:

@@ -28,6 +28,7 @@ sys.path.insert(0, str(ENGINE_DIR))
 REPLY_OUT = sys.stdout                        # protocol replies only
 with contextlib.redirect_stdout(sys.stderr):  # engine2 prints its self-checks on import
     from engine2 import ai, ai_public, core, game
+import review
 
 PROTOCOL_VERSION = 1
 SEAT_KINDS = ("human", "ai")
@@ -778,6 +779,18 @@ def ai_play(g: dict, req: dict) -> dict:
             "seconds": round(time.perf_counter() - started, 3), **({"trace": trace} if req.get("capture") is True else {})}
 
 
+def review_game(g: dict, req: dict) -> dict:
+    """The match review of a finished game for one seat (review.py): every turn's lost winning chance, the marked
+    turns with what was played and what the review would have played. Refused until the game is over: the review
+    reads the whole game, both hands open. quick: a coarser search that answers in a few seconds."""
+    if game.pending(g["state"])["kind"] != "game_over":
+        fail("bad_request", "a review needs a finished game")
+    top = req.get("top", 3)
+    if type(top) is not int or not 1 <= top <= 10:
+        fail("bad_request", "top is an integer from 1 to 10")
+    return review.review(g["transcript"], seat_of(req), top, review.QUICK if req.get("quick") is True else None)
+
+
 def truth(g: dict) -> dict:
     """Every card of both seats with its number (tests only: a game must be started with allow_truth)."""
     if not g["truth"]:
@@ -818,7 +831,7 @@ def dispatch(server: dict, req: dict) -> dict:
         ended = server["games"].pop(game_of(server, req)["id"])
         save_transcript(ended, "ended")
         return {"ended": req["game"]}
-    if op not in ("view", "decision", "act", "try", "ai", "events", "truth"):
+    if op not in ("view", "decision", "act", "try", "ai", "events", "truth", "review"):
         fail("unknown_op", f"unknown op {op!r}")
     g = game_of(server, req)
     if op == "view":
@@ -831,6 +844,8 @@ def dispatch(server: dict, req: dict) -> dict:
         return try_choice(g, req)
     if op == "ai":
         return ai_play(g, req)
+    if op == "review":
+        return review_game(g, req)
     if op == "events":
         since = req.get("since", 0)
         return {"seq": g["seq"], "events": events_since(g, seat_of(req), since if isinstance(since, int) else 0)}

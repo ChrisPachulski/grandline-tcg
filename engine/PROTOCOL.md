@@ -412,6 +412,18 @@ Drops a game.
 {"id":23,"ok":true,"result":{"ended":"g1"}}
 ```
 
+### review
+The match review of a finished game for one seat: for every turn the winning chance that seat's answers gave away,
+the `marked` turns that lost the most (at most `top`, default 3, worst first), and for each turn its costliest
+decision: what was `played`, what the review would have played (`better`), and the winning chance after each. The
+answers are ranked from what that seat could see at the time; `chance` is the reading of the real position at the
+end of each turn. Refused with `bad_request` until the game is over. It replays the whole game and takes ten seconds
+to a minute; `"quick": true` searches less and answers in a few seconds. Ask before `end`.
+```json
+{"id":30,"op":"review","game":"g3","seat":1,"quick":true}
+{"id":30,"ok":true,"result":{"seat":1,"winner":2,"won":false,"turns":[{"turn":5,"own_turn":true,"lost":0.24,"decisions":4,"worst":{"step":21,"kind":"main","played":"End the turn","better":"Attack Kaido with Monkey.D.Luffy","chance_best":0.47,"chance_played":0.23,"lost":0.24}}],"marked":[5],"total_lost":0.24,"chance":[{"turn":5,"chance":0.31}]}}
+```
+
 ### truth (tests only)
 Every card of both seats with its number, deck order and face-down Life included. Refused unless the game was started
 with `"allow_truth": true`. A game a person plays must never allow it.

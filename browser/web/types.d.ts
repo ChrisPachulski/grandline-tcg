@@ -58,10 +58,11 @@ declare namespace Wire {
   interface EventsReq { op: "events"; game: string; seat: Seat; since: number }
   interface EndReq { op: "end"; game: string }
   interface TruthReq { op: "truth"; game: string }
+  interface ReviewReq { op: "review"; game: string; seat: Seat; top?: number; quick?: boolean }
 
   type Request =
     | HelloReq | DecksReq | CardsReq | CardListReq | CheckDeckReq | StartReq | ViewReq | DecisionReq | ActReq
-    | TryReq | AiReq | EventsReq | EndReq | TruthReq;
+    | TryReq | AiReq | EventsReq | EndReq | TruthReq | ReviewReq;
   type Op = Request["op"];
 
   // ---- replies ------------------------------------------------------------------------------------------
@@ -147,6 +148,28 @@ declare namespace Wire {
     events: EventsResult;
     end: Ended;
     truth: Truth;
+    review: Review;
+  }
+
+  // ---- the match review (engine/review.py), a finished game only ------------------------------------------
+  interface ReviewDecision {
+    step: number;            // the decision number in the game
+    kind: DecisionKind | OpenString;
+    played: string;          // the answer played, in words
+    better: string;          // the answer the review would have played
+    chance_best: number;     // winning chance (0 to 1) after the better answer
+    chance_played: number;
+    lost: number;            // chance_best - chance_played, 0 under the noise floor
+  }
+  interface ReviewTurn { turn: number; own_turn: boolean; lost: number; decisions: number; worst: ReviewDecision | null }
+  interface Review {
+    seat: Seat;
+    winner: Seat | 0;
+    won: boolean;
+    turns: ReviewTurn[];
+    marked: number[];        // the turns that lost the most winning chance, worst first
+    total_lost: number;
+    chance: { turn: number; chance: number }[];   // the seat's winning chance at the end of each turn
   }
 
   // ---- the view (section 4) -----------------------------------------------------------------------------

@@ -21,13 +21,15 @@ import sys
 import time
 from pathlib import Path
 
-os.environ.setdefault("GRANDLINE_SKIP_CHECKS", "1")
 ENGINE_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(ENGINE_DIR))
+if Path(sys.argv[0]).name == "review.py":     # run as a tool: skip the engine's import self-checks
+    os.environ.setdefault("GRANDLINE_SKIP_CHECKS", "1")
 
 from engine2 import ai, ai_public, core, game
 
 REVIEW = {**ai_public.ADMIRAL, **ai.NO_RUSH, "plans": 12}  # count-bound: the same review on any machine
+QUICK = {**ai_public.ADMIRAL_FAST, "plans": 6}             # a coarser review in a few seconds (serve.py's quick)
 NOISE_FLOOR = 0.01                            # a smaller gap between two answers is not counted as a loss
 MARK_FLOOR = 0.02                             # a turn is marked only if it lost at least this much winning chance
 WORDS = {"end_turn": "End the turn", "no_block": "Do not block", "no_counter": "Do not counter", "keep": "Keep the hand",
@@ -75,42 +77,44 @@ def chance(value: float) -> float:
     return max(0.0, min(1.0, value))
 
 
-def value_after(state: dict, seat: int, action: dict) -> float:
+def value_after(state: dict, seat: int, action: dict, lim: dict) -> float:
     """The value of an answer with the best the seat can still do after it this turn: on each sample, play it, then
     beam over the rest of the turn (a Main Phase answer) or roll the decision out (any other answer)."""
     main = game.pending(state)["kind"] == "main"
-    samples = [ai_public.determinize(state, seat, k) for k in range(REVIEW["samples" if main else "sub_samples"])]
+    samples = [ai_public.determinize(state, seat, k) for k in range(lim["samples" if main else "sub_samples"])]
     if not main:
-        return statistics.fmean(ai_public.trial(s, seat, [action], REVIEW) for s in samples)
+        return statistics.fmean(ai_public.trial(s, seat, [action], lim) for s in samples)
     if action["kind"] == "end_turn":  # the position as it stands, read as every plan's end is: the turn ends here
-        return statistics.fmean(ai_public.score(s, seat, REVIEW) for s in samples)
+        return statistics.fmean(ai_public.score(s, seat, lim) for s in samples)
     values = []
     for sample in samples:
-        after = ai_public.follow(sample, seat, [action], REVIEW)
-        rest = ai_public.beam(after, seat, REVIEW, time.perf_counter() + REVIEW["main_beam"]) if ai.my_main(after, seat) else []
-        values.append(max([v for v, _, _ in rest] + [ai_public.score(after, seat, REVIEW)]))
+        after = ai_public.follow(sample, seat, [action], lim)
+        rest = ai_public.beam(after, seat, lim, time.perf_counter() + lim["main_beam"]) if ai.my_main(after, seat) else []
+        values.append(max([v for v, _, _ in rest] + [ai_public.score(after, seat, lim)]))
     return statistics.fmean(values)
 
 
-def judge(state: dict, seat: int, action: dict) -> dict:
+def judge(state: dict, seat: int, action: dict, lim: dict) -> dict:
     """Best answer, played answer and the winning chance between them at one decision. The two are valued the same
     way (value_after), so an answer that only starts a longer line is not charged for the line's later steps."""
-    options, saved = ai_public.ranked(state, seat, REVIEW), dict(ai.AI_WEIGHTS)
+    options, saved = ai_public.ranked(state, seat, lim), dict(ai.AI_WEIGHTS)
     best = options[0][1][0] if options[0][1] else {"kind": "end_turn"}
     row = {"kind": game.pending(state)["kind"], "played": describe(state, action), "better": describe(state, best)}
     if best == action:
         return {**row, "chance_best": chance(options[0][0]), "chance_played": chance(options[0][0]), "lost": 0.0}
-    ai.AI_WEIGHTS.update(REVIEW.get("weights", {}))
+    ai.AI_WEIGHTS.update(lim.get("weights", {}))
     try:
-        top, played = value_after(state, seat, best), value_after(state, seat, action)
+        top, played = value_after(state, seat, best, lim), value_after(state, seat, action, lim)
     finally:
         ai.AI_WEIGHTS.update(saved)
     lost = chance(top) - chance(played)
     return {**row, "chance_best": chance(top), "chance_played": chance(played), "lost": lost if lost >= NOISE_FLOOR else 0.0}
 
 
-def review(transcript: dict, seat: int, top: int = 3) -> dict:
-    """Every turn's lost winning chance for seat, the marked turns and the true-position chance after each turn."""
+def review(transcript: dict, seat: int, top: int = 3, lim: dict | None = None) -> dict:
+    """Every turn's lost winning chance for seat, the marked turns and the true-position chance after each turn
+    (lim: the reviewing search's limits, REVIEW by default)."""
+    lim = lim or REVIEW
     d1, d2 = transcript["decks"]
     state = game.new_game(list(d1["cards"]), list(d2["cards"]), d1["leader"], d2["leader"], transcript["seed"],
                           transcript["first"])
@@ -120,7 +124,7 @@ def review(transcript: dict, seat: int, top: int = 3) -> dict:
         who, action = entry["seat"], entry["action"]
         pend = game.pending(state)
         if who == seat and pend["kind"] not in ("mulligan", "first_player") and len(game.legal_actions(state, seat)) > 1:
-            row = {"step": entry["step"], **judge(state, seat, action)}
+            row = {"step": entry["step"], **judge(state, seat, action, lim)}
             turn = turns.setdefault(state["turn"], {"turn": state["turn"], "own_turn": state["active"] == seat,
                                                     "lost": 0.0, "decisions": 0, "worst": None})
             turn["lost"] += row["lost"]
