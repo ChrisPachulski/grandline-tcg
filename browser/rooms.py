@@ -264,7 +264,7 @@ class Rooms:
         for e in events:
             if e['kind'] in ('card_moved','card_rested','card_set_active','don_taken_back','power_changed','phase_started'):
                 continue
-            line = play.event_text(e,names,cards)
+            line = play.event_text(e,names,self.table.library,{seat:'You',3-seat:'Opponent'})
             if line:
                 history.append(line.replace(f'seat {seat}','You').replace(f'seat {3-seat}','Opponent').strip('- '))
         since = data.get('since')
