@@ -5,6 +5,7 @@ use crate::data::{db, info};
 use crate::dict;
 use crate::value::{dumps, Sym, V};
 use sha2::{Digest, Sha256};
+use std::cell::{Ref, RefCell};
 
 pub const Z_DECK: u8 = 0;
 pub const Z_HAND: u8 = 1;
@@ -128,6 +129,21 @@ pub struct Rules {
     pub custom: Vec<Sym>,
 }
 
+/// Cards whose abilities the engine scans for all the time (permanent, auto, replacement, activate), by seat:
+/// (zone, index in the zone). Rebuilt lazily after any card changes zone.
+#[derive(Clone, Debug, Default)]
+pub struct Sources {
+    pub valid: bool,
+    pub perm: [Vec<(u8, u16)>; 2],
+    pub auto: [Vec<(u8, u16)>; 2],
+    pub repl: [Vec<(u8, u16)>; 2],
+    pub act: [Vec<(u8, u16)>; 2],
+    pub auto_mask: u32,
+    pub perm_mask: u16,
+}
+
+pub const NOWHERE: u8 = 0xff;
+
 #[derive(Clone, Debug)]
 pub struct State {
     pub seed: i64,
@@ -160,6 +176,9 @@ pub struct State {
     pub history: Option<Vec<V>>,
     /// events are built and returned by apply only when asked for (the digest does not need them)
     pub want_events: bool,
+    /// derived, never serialised: the scan lists above and where each iid is (seat << 4 | zone)
+    pub sources: RefCell<Sources>,
+    pub loc: Vec<u8>,
 }
 
 fn seat_key(seat: i64) -> Sym {
@@ -176,6 +195,67 @@ impl State {
     }
     pub fn pm(&mut self, seat: i64) -> &mut Player {
         &mut self.players[(seat - 1) as usize]
+    }
+    pub fn zones_changed(&mut self) {
+        self.sources.get_mut().valid = false;
+    }
+    pub fn set_loc(&mut self, iid: i64, seat: i64, zone: u8) {
+        self.loc[iid as usize] = ((seat as u8) << 4) | zone;
+    }
+    pub fn rebuild_loc(&mut self) {
+        let mut loc = vec![NOWHERE; self.next_iid as usize + 1];
+        for p in self.players.iter() {
+            for (z, zone) in p.zones.iter().enumerate() {
+                for c in zone.iter() {
+                    loc[c.iid as usize] = ((p.seat as u8) << 4) | z as u8;
+                    for d in c.att.iter() {
+                        loc[d.iid as usize] = ((p.seat as u8) << 4) | Z_ATTACHED;
+                    }
+                }
+            }
+        }
+        self.loc = loc;
+    }
+    pub fn srcs(&self) -> Ref<'_, Sources> {
+        if !self.sources.borrow().valid {
+            let mut s = self.sources.borrow_mut();
+            s.auto_mask = 0;
+            s.perm_mask = 0;
+            let scan = &db().scan;
+            for k in 0..2 {
+                s.perm[k].clear();
+                s.auto[k].clear();
+                s.repl[k].clear();
+                s.act[k].clear();
+                let p = &self.players[k];
+                for z in [Z_LEADER, Z_CHARACTERS, Z_STAGE, Z_HAND, Z_TRASH, Z_LIFE] {
+                    let shift = if z == Z_HAND || z == Z_TRASH || z == Z_LIFE { 1 } else { 0 };
+                    for (i, c) in p.zones[z as usize].iter().enumerate() {
+                        let flags = scan[c.num as usize];
+                        if flags == 0 {
+                            continue;
+                        }
+                        let at = (z, i as u16);
+                        if flags & (1 << shift) != 0 {
+                            s.perm[k].push(at);
+                            s.perm_mask |= info(c.num).perm_mmask;
+                        }
+                        if flags & (4 << shift) != 0 {
+                            s.auto[k].push(at);
+                            s.auto_mask |= info(c.num).auto_tmask;
+                        }
+                        if flags & (16 << shift) != 0 {
+                            s.repl[k].push(at);
+                        }
+                        if flags & 64 != 0 {
+                            s.act[k].push(at);
+                        }
+                    }
+                }
+            }
+            s.valid = true;
+        }
+        self.sources.borrow()
     }
     pub fn tp_first(&self) -> [i64; 2] {
         let tp = if self.active != 0 { self.active } else { 1 };

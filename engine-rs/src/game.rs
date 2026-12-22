@@ -94,7 +94,10 @@ pub fn new_state(deck_a: &[Sym], deck_b: &[Sym], leader_a: &str, leader_b: &str,
         next_iid: iid,
         history: None,
         want_events: true,
+        sources: Default::default(),
+        loc: Vec::new(),
     };
+    st.rebuild_loc();
     shuffle_deck(&mut st, 1);
     shuffle_deck(&mut st, 2);
     Ok(st)
@@ -146,6 +149,8 @@ fn step_deal(st: &mut State, _ev: &mut Vec<V>) {
         let dealt: Vec<Card> = p.zones[Z_DECK as usize].drain(..n).collect();
         p.zones[Z_HAND as usize].extend(dealt);
     }
+    st.rebuild_loc();
+    st.zones_changed();
     st.phase = "mulligan";
     st.mull_seat = st.first;
 }
@@ -159,7 +164,9 @@ fn do_mulligan(st: &mut State, ev: &mut Vec<V>, seat: i64, redraw: bool) {
         shuffle_deck(st, seat);
         draw(st, ev, seat, HAND_SIZE as i64, "deal", NULL);
     }
-    ev.push(dict! {"type" => "mulligan", "seat" => seat, "redraw" => redraw});
+    if st.want_events {
+ev.push(dict! {"type" => "mulligan", "seat" => seat, "redraw" => redraw});
+}
     if seat == st.first {
         st.mull_seat = other(seat);
         return;
@@ -186,11 +193,17 @@ fn step_refresh(st: &mut State, ev: &mut Vec<V>) {
     let seat = st.active;
     st.turn += 1;
     st.turns[(seat - 1) as usize] += 1;
-    ev.push(dict! {"type" => "turn", "turn" => st.turn, "active" => seat});
-    ev.push(dict! {"type" => "phase", "phase" => "refresh", "seat" => seat});
+    if st.want_events {
+ev.push(dict! {"type" => "turn", "turn" => st.turn, "active" => seat});
+}
+    if st.want_events {
+ev.push(dict! {"type" => "phase", "phase" => "refresh", "seat" => seat});
+}
     st.phase = "refresh_b";
     expire(st, "refresh", seat, "");
-    emit(st, ev, dict! {"type" => "start_of_turn", "seat" => seat});
+    if wants(st, "start_of_turn") {
+emit(st, ev, dict! {"type" => "start_of_turn", "seat" => seat});
+}
 }
 
 fn step_set_active(st: &mut State, ev: &mut Vec<V>) {
@@ -213,7 +226,9 @@ fn step_set_active(st: &mut State, ev: &mut Vec<V>) {
 
 fn step_draw(st: &mut State, ev: &mut Vec<V>) {
     let seat = st.active;
-    ev.push(dict! {"type" => "phase", "phase" => "draw", "seat" => seat});
+    if st.want_events {
+ev.push(dict! {"type" => "phase", "phase" => "draw", "seat" => seat});
+}
     st.phase = "don";
     if !first_turn(st, seat) {
         draw(st, ev, seat, 1, "draw", NULL);
@@ -222,7 +237,9 @@ fn step_draw(st: &mut State, ev: &mut Vec<V>) {
 
 fn step_don(st: &mut State, ev: &mut Vec<V>) {
     let seat = st.active;
-    ev.push(dict! {"type" => "phase", "phase" => "don", "seat" => seat});
+    if st.want_events {
+ev.push(dict! {"type" => "phase", "phase" => "don", "seat" => seat});
+}
     st.phase = "main_start";
     let placed = add_don(st, ev, seat, if first_turn(st, seat) { 1 } else { 2 }, false, "don_phase");
     // the don_phase hook: a rule gives one DON!! placed now to the Leader
@@ -236,23 +253,33 @@ fn step_don(st: &mut State, ev: &mut Vec<V>) {
 
 fn step_main_start(st: &mut State, ev: &mut Vec<V>) {
     let seat = st.active;
-    ev.push(dict! {"type" => "phase", "phase" => "main", "seat" => seat});
+    if st.want_events {
+ev.push(dict! {"type" => "phase", "phase" => "main", "seat" => seat});
+}
     st.phase = "main";
-    emit(st, ev, dict! {"type" => "start_of_main", "seat" => seat});
+    if wants(st, "start_of_main") {
+emit(st, ev, dict! {"type" => "start_of_main", "seat" => seat});
+}
     fire_delayed(st, "start_of_main", seat);
 }
 
 fn step_end(st: &mut State, ev: &mut Vec<V>) {
     let seat = st.active;
-    ev.push(dict! {"type" => "phase", "phase" => "end", "seat" => seat});
+    if st.want_events {
+ev.push(dict! {"type" => "phase", "phase" => "end", "seat" => seat});
+}
     st.phase = "end_b";
-    emit(st, ev, dict! {"type" => "end_phase", "seat" => seat, "part" => "your"});
+    if wants(st, "end_phase") {
+emit(st, ev, dict! {"type" => "end_phase", "seat" => seat, "part" => "your"});
+}
 }
 
 fn step_end_b(st: &mut State, ev: &mut Vec<V>) {
     st.phase = "end_c";
     let seat = st.active;
-    emit(st, ev, dict! {"type" => "end_phase", "seat" => seat, "part" => "opponent"});
+    if wants(st, "end_phase") {
+emit(st, ev, dict! {"type" => "end_phase", "seat" => seat, "part" => "opponent"});
+}
 }
 
 fn step_end_c(st: &mut State, _ev: &mut Vec<V>) {
@@ -315,8 +342,12 @@ fn declare_attack(st: &mut State, ev: &mut Vec<V>, seat: i64, iid: i64, target: 
     let att = Obj::of(find(st, iid).2);
     st.battle = dict! {"seat" => seat, "attacker" => iid, "target" => target, "att" => vec![iid, att.oid],
     "tgt" => vec![target, tgt_oid], "step" => "attack", "blocker" => V::Null, "reached" => false};
-    emit(st, ev, dict! {"type" => "attack", "seat" => seat, "iid" => iid, "attacker" => iid, "target" => target});
-    ev.push(dict! {"type" => "step", "step" => "attack"});
+    if wants(st, "attack") {
+emit(st, ev, dict! {"type" => "attack", "seat" => seat, "iid" => iid, "attacker" => iid, "target" => target});
+}
+    if st.want_events {
+ev.push(dict! {"type" => "step", "step" => "attack"});
+}
     let costs = attack_costs(st, find(st, iid));
     for steps in costs {
         push_frame(st, seat, att, None, Some((V::empty_list(), steps)), V::Null, false);
@@ -351,8 +382,12 @@ fn block(st: &mut State, ev: &mut Vec<V>, seat: i64, iid: i64) {
     st.battle.set("tgt", vec![iid, oid]);
     st.battle.set("blocker", iid);
     st.battle.set("step", "counter");
-    emit(st, ev, dict! {"type" => "block", "seat" => seat, "iid" => iid, "blocker" => iid, "attacker" => attacker});
-    ev.push(dict! {"type" => "step", "step" => "counter"});
+    if wants(st, "block") {
+emit(st, ev, dict! {"type" => "block", "seat" => seat, "iid" => iid, "blocker" => iid, "attacker" => attacker});
+}
+    if st.want_events {
+ev.push(dict! {"type" => "step", "step" => "counter"});
+}
 }
 
 fn pay_don(st: &mut State, ev: &mut Vec<V>, seat: i64, n: i64) {
@@ -369,7 +404,9 @@ fn cast_event(st: &mut State, ev: &mut Vec<V>, seat: i64, iid: i64, window: &'st
     };
     pay_don(st, ev, seat, price);
     let new = mv(st, ev, iid, Z_TRASH, if window == "main" { "event" } else { "counter_event" }, false, false, false, NULL);
-    emit(st, ev, dict! {"type" => "event_cast", "seat" => seat, "iid" => new.iid, "num" => info(new.num).number});
+    if wants(st, "event_cast") {
+emit(st, ev, dict! {"type" => "event_cast", "seat" => seat, "iid" => new.iid, "num" => info(new.num).number});
+}
     push_frame(st, seat, new, Some(window_ab(new.num, window).expect("event window ability").id), None, V::Null, false);
 }
 
@@ -393,9 +430,18 @@ fn event_usable(st: &mut State, seat: i64, iid: i64, window: &str) -> bool {
         }
         (ab, price, spot)
     };
+    if ab.v.g("cost").l().is_empty() {
+        // no ability cost: nothing to check with the card out of the hand
+        let card = &st.p(seat).z(Z_HAND)[spot];
+        return conds_ok(st, &Ctx::of(seat, card), ab.v.g("conditions"), 0);
+    }
     let card = st.pm(seat).zm(Z_HAND).remove(spot);
+    st.loc[iid as usize] = NOWHERE;
+    st.zones_changed();
     let payable = can_pay(st, &Ctx::of(seat, &card), ab.v.g("cost"), price);
     st.pm(seat).zm(Z_HAND).insert(spot, card);
+    st.set_loc(iid, seat, Z_HAND);
+    st.zones_changed();
     let card = &st.p(seat).z(Z_HAND)[spot];
     payable && conds_ok(st, &Ctx::of(seat, card), ab.v.g("conditions"), 0)
 }
@@ -427,7 +473,9 @@ fn use_counter(st: &mut State, ev: &mut Vec<V>, seat: i64, action: &V) {
     if is_event {
         cast_event(st, ev, seat, iid, "counter");
         let target = st.battle.g("target").clone();
-        ev.push(dict! {"type" => "counter", "seat" => seat, "iid" => iid, "target" => target, "amount" => 0i64});
+        if st.want_events {
+ev.push(dict! {"type" => "counter", "seat" => seat, "iid" => iid, "target" => target, "amount" => 0i64});
+}
         return;
     }
     let amount = counter_at(st, seat, find(st, iid).2, 0);
@@ -435,13 +483,17 @@ fn use_counter(st: &mut State, ev: &mut Vec<V>, seat: i64, action: &V) {
     let target = Obj::of(find(st, action.g("target").i()).2);
     add_row(st, dict! {"kind" => "power", "amount" => amount, "targets" => vec![V::from(vec![target.iid, target.oid])],
     "source" => vec![new.iid, new.oid], "controller" => seat, "ctx" => ctx_v(seat, new.iid, new.oid), "until" => dict!{"at" => "battle"}});
-    ev.push(dict! {"type" => "counter", "seat" => seat, "iid" => iid, "target" => target.iid, "amount" => amount});
+    if st.want_events {
+ev.push(dict! {"type" => "counter", "seat" => seat, "iid" => iid, "target" => target.iid, "amount" => amount});
+}
 }
 
 fn begin_damage(st: &mut State, ev: &mut Vec<V>) {
     st.battle.set("step", "damage");
     st.battle.set("reached", true);
-    ev.push(dict! {"type" => "step", "step" => "damage"});
+    if st.want_events {
+ev.push(dict! {"type" => "step", "step" => "damage"});
+}
     let (a_seat, att, d_seat, d_zone, tgt, a_power, t_power, double, banish) = {
         let (a_seat, a_zone, att) = find(st, st.battle.g("attacker").i());
         let (d_seat, d_zone, tgt) = find(st, st.battle.g("target").i());
@@ -461,8 +513,10 @@ fn begin_damage(st: &mut State, ev: &mut Vec<V>) {
         )
     };
     let win = a_power >= t_power;
-    ev.push(dict! {"type" => "battle_result", "attacker" => att.iid, "target" => tgt.iid, "attacker_power" => a_power,
+    if st.want_events {
+ev.push(dict! {"type" => "battle_result", "attacker" => att.iid, "target" => tgt.iid, "attacker_power" => a_power,
     "target_power" => t_power, "win" => win});
+}
     if win && d_zone == Z_LEADER {
         let steps = vec![dict! {"op" => "_damage", "seat" => d_seat, "battle" => true, "n" => if double { 2i64 } else { 1i64 },
         "banish" => banish, "source" => att.iid}];
@@ -496,10 +550,14 @@ fn end_of_battle(st: &mut State, ev: &mut Vec<V>) {
     if st.battle.g("reached").t() {
         for (one, two) in [(attacker, target), (target, attacker)] {
             let seat = locate(st, two).map(|h| h.0).unwrap_or(0);
-            emit(st, ev, dict! {"type" => "battles", "battler" => one, "iid" => two, "seat" => seat});
+            if wants(st, "battles") {
+emit(st, ev, dict! {"type" => "battles", "battler" => one, "iid" => two, "seat" => seat});
+}
         }
     }
-    emit(st, ev, dict! {"type" => "battle_end", "attacker" => attacker, "target" => target});
+    if wants(st, "battle_end") {
+emit(st, ev, dict! {"type" => "battle_end", "attacker" => attacker, "target" => target});
+}
     fire_delayed(st, "battle", 0);
     st.battle.set("step", "expire");
 }
@@ -511,13 +569,17 @@ fn battle_step(st: &mut State, ev: &mut Vec<V>) -> bool {
         st.battle.set("step", "end");
     } else if step == "attack" {
         st.battle.set("step", "block");
-        ev.push(dict! {"type" => "step", "step" => "block"});
+        if st.want_events {
+ev.push(dict! {"type" => "step", "step" => "block"});
+}
     } else if step == "block" {
         if !legal_blockers(st).is_empty() {
             return false;
         }
         st.battle.set("step", "counter");
-        ev.push(dict! {"type" => "step", "step" => "counter"});
+        if st.want_events {
+ev.push(dict! {"type" => "step", "step" => "counter"});
+}
     } else if step == "counter" {
         if !counter_actions(st).is_empty() || st.battle.g("countered").t() {
             return false;
@@ -608,18 +670,18 @@ fn attack_actions(st: &State, seat: i64) -> Vec<V> {
 fn activations(st: &State, seat: i64) -> Vec<V> {
     let p = st.p(seat);
     let mut acts = Vec::new();
-    for zone in [Z_LEADER, Z_CHARACTERS, Z_STAGE, Z_HAND, Z_TRASH, Z_LIFE] {
-        for obj in p.z(zone).iter() {
-            for ab in info(obj.num).abil[K_ACTIVATE].iter() {
-                let ctx = Ctx::of(seat, obj);
-                if zone_ok(ab, zone)
-                    && obj.opt_get(ab.id) != Some(st.turn)
-                    && !negated(st, seat, zone, obj, 0, &[])
-                    && conds_ok(st, &ctx, ab.v.g("conditions"), 0)
-                    && can_pay(st, &ctx, ab.v.g("cost"), 0)
-                {
-                    acts.push(dict! {"kind" => "activate", "iid" => obj.iid, "effect" => ab.id});
-                }
+    let srcs = st.srcs();
+    for (zone, idx) in srcs.act[(seat - 1) as usize].iter() {
+        let (zone, obj) = (*zone, &p.z(*zone)[*idx as usize]);
+        for ab in info(obj.num).abil[K_ACTIVATE].iter() {
+            let ctx = Ctx::of(seat, obj);
+            if zone_ok(ab, zone)
+                && obj.opt_get(ab.id) != Some(st.turn)
+                && !negated(st, seat, zone, obj, 0, &[])
+                && conds_ok(st, &ctx, ab.v.g("conditions"), 0)
+                && can_pay(st, &ctx, ab.v.g("cost"), 0)
+            {
+                acts.push(dict! {"kind" => "activate", "iid" => obj.iid, "effect" => ab.id});
             }
         }
     }
@@ -856,7 +918,9 @@ pub fn apply_unchecked(st: &mut State, seat: i64, action: &V) -> Vec<V> {
             "block" => block(st, &mut ev, seat, action.g("iid").i()),
             "no_block" => {
                 st.battle.set("step", "counter");
-                ev.push(dict! {"type" => "step", "step" => "counter"});
+                if st.want_events {
+ev.push(dict! {"type" => "step", "step" => "counter"});
+}
             }
             "counter" => use_counter(st, &mut ev, seat, action),
             "no_counter" => st.battle.set("step", "counter_done"),
@@ -868,7 +932,9 @@ pub fn apply_unchecked(st: &mut State, seat: i64, action: &V) -> Vec<V> {
         let after = powers(st);
         for (iid, v) in after {
             if before.iter().find(|b| b.0 == iid).map(|b| b.1) != Some(v) {
-                ev.push(dict! {"type" => "power_change", "iid" => iid, "power" => v});
+                if st.want_events {
+ev.push(dict! {"type" => "power_change", "iid" => iid, "power" => v});
+}
             }
         }
         ev

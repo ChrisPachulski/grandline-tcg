@@ -54,6 +54,48 @@ pub const TIMINGS: [(&str, &[&str]); 35] = [
     ("battle_end", &["battle_end"]),
 ];
 
+pub const EVENT_TYPES: [&str; 17] = [
+    "play", "attack", "block", "event_cast", "ko", "battles", "end_phase", "start_of_turn", "start_of_main", "rest",
+    "don_return", "trigger_used", "life_lost", "damage", "zone_move", "don_attach", "battle_end",
+];
+
+/// The bit of an event type that some timing listens to, 0 for the others.
+pub fn etype_bit(etype: &str) -> u32 {
+    match EVENT_TYPES.iter().position(|t| *t == etype) {
+        Some(k) => 1 << k,
+        None => 0,
+    }
+}
+
+fn timing_mask(name: &str) -> u32 {
+    if name.is_empty() {
+        return 0;
+    }
+    timing_types(name).iter().map(|t| etype_bit(t)).fold(0, |a, b| a | b)
+}
+
+pub const MOD_OPS: [&str; 10] = ["power", "cost", "base_power", "base_cost", "set_cost", "keyword", "negate", "restrict", "permit", "counter"];
+
+pub fn mod_mask(ops: &[&str]) -> u16 {
+    let mut m = 0;
+    for o in ops {
+        m |= match *o {
+            "power" => 1,
+            "cost" => 2,
+            "base_power" => 4,
+            "base_cost" => 8,
+            "set_cost" => 16,
+            "keyword" => 32,
+            "negate" => 64,
+            "restrict" => 128,
+            "permit" => 256,
+            "counter" => 512,
+            _ => 1 << 15,
+        };
+    }
+    m
+}
+
 pub fn timing_types(name: &str) -> &'static [&'static str] {
     for (n, types) in TIMINGS.iter() {
         if *n == name {
@@ -72,6 +114,9 @@ pub struct Ability {
     pub timing: Sym,
     pub timing_also: Sym,
     pub once_per_turn: bool,
+    pub tmask: u32,
+    pub tmask_also: u32,
+    pub mmask: u16,
 }
 
 pub struct CardInfo {
@@ -98,6 +143,12 @@ pub struct CardInfo {
     pub auto_away: bool,
     pub repl: bool,
     pub repl_away: bool,
+    pub auto_tmask: u32,
+    pub has_activate: bool,
+    pub perm_mmask: u16,
+    /// what the scan lists need of this card: 1 permanent on the field, 2 permanent away, 4 auto on the field,
+    /// 8 auto away, 16 replacement on the field, 32 replacement away, 64 activate
+    pub scan: u8,
 }
 
 pub struct Db {
@@ -106,6 +157,8 @@ pub struct Db {
     pub ability: HashMap<Sym, &'static Ability>,
     pub don: u16,
     pub history_types: Vec<Sym>,
+    pub history_mask: u32,
+    pub scan: Vec<u8>,
     pub decks: V,
     pub formats: V,
     pub engine_dir: PathBuf,
@@ -373,6 +426,10 @@ pub fn load(src: &Sources, engine_dir: PathBuf) {
             auto_away: false,
             repl: false,
             repl_away: false,
+            auto_tmask: 0,
+            has_activate: false,
+            perm_mmask: 0,
+            scan: 0,
         };
         info.keywords = info.data_keywords.clone();
         if let Some(k) = spec_at.get(number) {
@@ -396,6 +453,7 @@ pub fn load(src: &Sources, engine_dir: PathBuf) {
                         mod_ops.push(s.g("op").s());
                     }
                 }
+                let mmask = mod_mask(&mod_ops);
                 let a: &'static Ability = Box::leak(Box::new(Ability {
                     v: ab.clone(),
                     id: ab.g("id").s(),
@@ -405,6 +463,9 @@ pub fn load(src: &Sources, engine_dir: PathBuf) {
                     timing: ab.g("timing").so(),
                     timing_also: ab.g("timing_also").so(),
                     once_per_turn: ab.g("once_per_turn").t(),
+                    tmask: timing_mask(ab.g("timing").so()),
+                    tmask_also: timing_mask(ab.g("timing_also").so()),
+                    mmask,
                 }));
                 ability_map.insert(a.id, a);
                 let kind = KINDS.iter().position(|k| *k == a.kind).unwrap_or_else(|| panic!("ability kind {}", a.kind));
@@ -418,21 +479,33 @@ pub fn load(src: &Sources, engine_dir: PathBuf) {
                     }
                 }
             }
+            info.auto_tmask = info.abil[K_AUTO].iter().fold(0, |m, a| m | a.tmask | a.tmask_also);
+            info.has_activate = !info.abil[K_ACTIVATE].is_empty();
             info.perm = !info.abil[K_PERMANENT].is_empty();
             info.repl = !info.abil[K_REPLACEMENT].is_empty();
             info.perm_away = info.abil[K_PERMANENT].iter().any(|a| a.zone != "field");
             info.auto_away = info.abil[K_AUTO].iter().any(|a| a.zone != "field");
             info.repl_away = info.abil[K_REPLACEMENT].iter().any(|a| a.zone != "field");
+            info.perm_mmask = info.abil[K_PERMANENT].iter().fold(0, |m, a| m | a.mmask);
+            info.scan = (info.perm as u8)
+                | (info.perm_away as u8) << 1
+                | ((info.auto_tmask != 0) as u8) << 2
+                | ((info.auto_tmask != 0 && info.auto_away) as u8) << 3
+                | (info.repl as u8) << 4
+                | (info.repl_away as u8) << 5
+                | (info.has_activate as u8) << 6;
         }
         by_num.insert(number, cards.len() as u16);
         cards.push(info);
     }
     let don = by_num["DON"];
     let dbv = Db {
+        scan: cards.iter().map(|c| c.scan).collect(),
         cards,
         by_num,
         ability: ability_map,
         don,
+        history_mask: history.iter().map(|t| etype_bit(t)).fold(0, |a, b| a | b),
         history_types: history,
         decks: parse(&src.decks),
         formats: parse(&src.formats),

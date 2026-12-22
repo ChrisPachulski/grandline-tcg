@@ -168,48 +168,46 @@ fn auto_fires(st: &State, ab: &Ability, seat: i64, zone: u8, obj: &Card, e: &V, 
     }
 }
 
-fn wanted_timing(t: &str, etype: &str) -> bool {
-    !t.is_empty() && timing_types(t).contains(&etype)
-}
-
 fn queue_triggers(st: &mut State, e: &V) {
     let etype = e.g("type").s();
-    if !TIMINGS.iter().any(|(_, types)| types.contains(&etype)) {
+    let bit = etype_bit(etype);
+    if bit == 0 {
         return;
     }
     let mut found: Vec<(i64, V)> = Vec::new();
     {
         let s: &State = st;
+        let srcs = s.srcs();
+        if srcs.auto_mask & bit == 0 {
+            return;
+        }
         for seat in s.tp_first() {
             let p = s.p(seat);
-            for (zones, away) in [(FIELD_ZONES, false), (AWAY_ZONES, true)] {
-                for zone in zones {
-                    for obj in p.z(zone).iter() {
-                        let ci = info(obj.num);
-                        if (away && !ci.auto_away) || ci.abil[K_AUTO].is_empty() {
-                            continue;
-                        }
-                        for ab in ci.abil[K_AUTO].iter() {
-                            let mut hit: Vec<Sym> = Vec::new();
-                            if wanted_timing(ab.timing, etype) {
-                                hit.push(ab.timing);
-                            }
-                            if wanted_timing(ab.timing_also, etype) && !hit.contains(&ab.timing_also) {
-                                hit.push(ab.timing_also);
-                            }
-                            if hit.is_empty() || !zone_ok(ab, zone) {
-                                continue;
-                            }
-                            if let Some(fired) = auto_fires(s, ab, seat, zone, obj, e, &hit) {
-                                let moving = etype == "ko" && matches!(e.g("iid"), V::Int(i) if *i == obj.iid);
-                                found.push((
-                                    seat,
-                                    dict! {"qid" => 0i64, "batch" => s.batch, "seat" => seat,
-                                    "src" => vec![obj.iid, obj.oid + moving as i64], "ab" => ab.id, "event" => e.clone(),
-                                    "timings" => fired.iter().map(|t| V::Str(t)).collect::<Vec<V>>()},
-                                ));
-                            }
-                        }
+            for (zone, idx) in srcs.auto[(seat - 1) as usize].iter() {
+                let (zone, obj) = (*zone, &p.z(*zone)[*idx as usize]);
+                let ci = info(obj.num);
+                if ci.auto_tmask & bit == 0 {
+                    continue;
+                }
+                for ab in ci.abil[K_AUTO].iter() {
+                    let mut hit: Vec<Sym> = Vec::new();
+                    if ab.tmask & bit != 0 {
+                        hit.push(ab.timing);
+                    }
+                    if ab.tmask_also & bit != 0 && !hit.contains(&ab.timing_also) {
+                        hit.push(ab.timing_also);
+                    }
+                    if hit.is_empty() || !zone_ok(ab, zone) {
+                        continue;
+                    }
+                    if let Some(fired) = auto_fires(s, ab, seat, zone, obj, e, &hit) {
+                        let moving = etype == "ko" && matches!(e.g("iid"), V::Int(i) if *i == obj.iid);
+                        found.push((
+                            seat,
+                            dict! {"qid" => 0i64, "batch" => s.batch, "seat" => seat,
+                            "src" => vec![obj.iid, obj.oid + moving as i64], "ab" => ab.id, "event" => e.clone(),
+                            "timings" => fired.iter().map(|t| V::Str(t)).collect::<Vec<V>>()},
+                        ));
                     }
                 }
             }
@@ -220,6 +218,22 @@ fn queue_triggers(st: &mut State, e: &V) {
         st.next_qid += 1;
         st.queue[(seat - 1) as usize].push(entry);
     }
+}
+
+/// True when an event of this type has a reader: the caller's event list, an auto effect now in play, or
+/// the turn history. Events nobody reads are not built.
+pub fn wants(st: &State, etype: &str) -> bool {
+    if st.want_events {
+        return true;
+    }
+    if NO_TRIGGER_PHASES.contains(&st.phase) {
+        return false;
+    }
+    if etype == "start_of_turn" {
+        return true;
+    }
+    let bit = etype_bit(etype);
+    bit != 0 && bit & (st.srcs().auto_mask | db().history_mask) != 0
 }
 
 pub fn emit(st: &mut State, ev: &mut Vec<V>, e: V) {
@@ -233,7 +247,9 @@ pub fn emit(st: &mut State, ev: &mut Vec<V>, e: V) {
             st.history.get_or_insert_with(Vec::new).push(e.clone());
         }
     }
-    ev.push(e);
+    if st.want_events {
+        ev.push(e);
+    }
 }
 
 fn queue_seat(st: &State) -> i64 {
@@ -360,36 +376,31 @@ pub fn replacements(st: &State, process: &str, hit: Hit, cause: &V) -> Vec<V> {
     let order = st.tp_first();
     let mut out: Vec<V> = Vec::new();
     let last = dict! {"it" => vec![obj.iid]};
+    let srcs = st.srcs();
     for s_seat in order {
         let p = st.p(s_seat);
-        for (zones, away) in [(FIELD_ZONES, false), (AWAY_ZONES, true)] {
-            for z in zones {
-                for src in p.z(z).iter() {
-                    let ci = info(src.num);
-                    if !(if away { ci.repl_away } else { ci.repl }) {
-                        continue;
-                    }
-                    for ab in ci.abil[K_REPLACEMENT].iter() {
-                        let rep = ab.v.g("replaces");
-                        let ctx = Ctx::of(s_seat, src).with_last(&last);
-                        if events.contains(&rep.g("event").s())
-                            && zone_ok(ab, z)
-                            && src.opt_get(ab.id) != Some(st.turn)
-                            && !negated(st, s_seat, z, src, 0, &[])
-                            && cause_ok(rep, s_seat, cause, process)
-                            && covers(st, &ctx, rep.g("target"), seat, zone, obj, 0)
-                            && conds_ok(st, &ctx, ab.v.g("conditions"), 0)
-                            && crate::ops::can_pay(st, &ctx, ab.v.g("steps"), 0)
-                        {
-                            out.push(dict! {"key" => intern(&format!("{}@{}", ab.id, src.iid)), "seat" => s_seat,
-                            "src" => vec![src.iid, src.oid], "ab" => ab.id, "optional" => ab.v.g("optional").t(),
-                            "own" => src.iid == obj.iid});
-                        }
-                    }
+        for (z, idx) in srcs.repl[(s_seat - 1) as usize].iter() {
+            let (z, src) = (*z, &p.z(*z)[*idx as usize]);
+            for ab in info(src.num).abil[K_REPLACEMENT].iter() {
+                let rep = ab.v.g("replaces");
+                let ctx = Ctx::of(s_seat, src).with_last(&last);
+                if events.contains(&rep.g("event").s())
+                    && zone_ok(ab, z)
+                    && src.opt_get(ab.id) != Some(st.turn)
+                    && !negated(st, s_seat, z, src, 0, &[])
+                    && cause_ok(rep, s_seat, cause, process)
+                    && covers(st, &ctx, rep.g("target"), seat, zone, obj, 0)
+                    && conds_ok(st, &ctx, ab.v.g("conditions"), 0)
+                    && crate::ops::can_pay(st, &ctx, ab.v.g("steps"), 0)
+                {
+                    out.push(dict! {"key" => intern(&format!("{}@{}", ab.id, src.iid)), "seat" => s_seat,
+                    "src" => vec![src.iid, src.oid], "ab" => ab.id, "optional" => ab.v.g("optional").t(),
+                    "own" => src.iid == obj.iid});
                 }
             }
         }
     }
+    drop(srcs);
     for r in rows(st, "replacement") {
         let rep = r.g("replaces");
         let base = Ctx::from_v(r.g("ctx"));
@@ -432,8 +443,10 @@ fn apply_replacement(st: &mut State, ev: &mut Vec<V>, c: &V, process: &str, obj_
     it.extend_from_slice(also);
     st.frames[fi].gm("last").set("it", it);
     st.frames[fi].set("replacing", true);
-    emit(st, ev, dict! {"type" => "replacement", "seat" => c_seat, "iid" => obj_iid, "process" => intern(process),
+    if wants(st, "replacement") {
+emit(st, ev, dict! {"type" => "replacement", "seat" => c_seat, "iid" => obj_iid, "process" => intern(process),
     "source" => src_iid, "ability" => c.g("ab"), "also" => also.to_vec()});
+}
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -474,7 +487,10 @@ fn detach_to_cost(st: &mut State, ev: &mut Vec<V>, seat: i64, carrier_iid: i64, 
     don.oid += 1;
     don.rested = true;
     st.pm(seat).zm(Z_COST_AREA).push(don);
-    emit(st, ev, dict! {"type" => "don_detach", "seat" => seat, "don" => don_iid, "carrier" => carrier_iid});
+    st.set_loc(don_iid, seat, Z_COST_AREA);
+    if wants(st, "don_detach") {
+emit(st, ev, dict! {"type" => "don_detach", "seat" => seat, "don" => don_iid, "carrier" => carrier_iid});
+}
 }
 
 pub fn detach(st: &mut State, ev: &mut Vec<V>, seat: i64, carrier_iid: i64, don_iid: i64) {
@@ -513,6 +529,8 @@ pub fn mv(st: &mut State, ev: &mut Vec<V>, iid: i64, dst: u8, reason: &'static s
             zone.remove(at)
         }
     };
+    st.loc[iid as usize] = NOWHERE;
+    st.zones_changed();
     for don in std::mem::take(&mut obj.att) {
         detach_to_cost(st, ev, seat, iid, don);
     }
@@ -531,11 +549,17 @@ pub fn mv(st: &mut State, ev: &mut Vec<V>, iid: i64, dst: u8, reason: &'static s
     } else {
         st.pm(seat).zm(dst).push(obj);
     }
-    emit(st, ev, dict! {"type" => "zone_move", "seat" => seat, "iid" => iid, "num" => number, "from" => zname(src),
+    st.set_loc(iid, seat, dst);
+    st.zones_changed();
+    if wants(st, "zone_move") {
+emit(st, ev, dict! {"type" => "zone_move", "seat" => seat, "iid" => iid, "num" => number, "from" => zname(src),
     "to" => zname(dst), "reason" => reason, "cause" => cause});
+}
     if src == Z_LIFE && dst != Z_LIFE {
         let life = st.p(seat).z(Z_LIFE).len() as i64;
-        emit(st, ev, dict! {"type" => "life_lost", "seat" => seat, "iid" => iid, "life" => life, "to" => zname(dst)});
+        if wants(st, "life_lost") {
+emit(st, ev, dict! {"type" => "life_lost", "seat" => seat, "iid" => iid, "life" => life, "to" => zname(dst)});
+}
     }
     if src == Z_DECK {
         rule_check(st, ev);
@@ -562,7 +586,9 @@ pub fn rest(st: &mut State, ev: &mut Vec<V>, iid: i64, cause: &V) -> bool {
         seat
     };
     card_mut(st, iid).unwrap().rested = true;
-    emit(st, ev, dict! {"type" => "rest", "seat" => seat, "iid" => iid, "cause" => cause});
+    if wants(st, "rest") {
+emit(st, ev, dict! {"type" => "rest", "seat" => seat, "iid" => iid, "cause" => cause});
+}
     true
 }
 
@@ -575,7 +601,9 @@ pub fn set_active(st: &mut State, ev: &mut Vec<V>, iid: i64, cause: &V) -> bool 
         seat
     };
     card_mut(st, iid).unwrap().rested = false;
-    emit(st, ev, dict! {"type" => "activate", "seat" => seat, "iid" => iid, "cause" => cause});
+    if wants(st, "activate") {
+emit(st, ev, dict! {"type" => "activate", "seat" => seat, "iid" => iid, "cause" => cause});
+}
     true
 }
 
@@ -608,7 +636,10 @@ pub fn give_don(st: &mut State, ev: &mut Vec<V>, don_iid: i64, carrier_iid: i64)
     };
     don.oid += 1;
     card_mut(st, carrier_iid).expect("give_don: carrier").att.push(don);
-    emit(st, ev, dict! {"type" => "don_attach", "seat" => seat, "don" => don_iid, "target" => carrier_iid, "iid" => carrier_iid});
+    st.set_loc(don_iid, seat, Z_ATTACHED);
+    if wants(st, "don_attach") {
+emit(st, ev, dict! {"type" => "don_attach", "seat" => seat, "don" => don_iid, "target" => carrier_iid, "iid" => carrier_iid});
+}
 }
 
 pub fn add_don(st: &mut State, ev: &mut Vec<V>, seat: i64, n: i64, rested: bool, reason: &'static str) -> i64 {
@@ -626,7 +657,9 @@ pub fn return_dons(st: &mut State, ev: &mut Vec<V>, seat: i64, dons: &[i64], cau
         mv(st, ev, *d, Z_DON_DECK, "don_return", false, false, false, cause);
     }
     if !dons.is_empty() {
-        emit(st, ev, dict! {"type" => "don_return", "seat" => seat, "dons" => dons.to_vec(), "count" => dons.len() as i64, "cause" => cause});
+        if wants(st, "don_return") {
+emit(st, ev, dict! {"type" => "don_return", "seat" => seat, "dons" => dons.to_vec(), "count" => dons.len() as i64, "cause" => cause});
+}
     }
 }
 
@@ -638,8 +671,10 @@ pub fn ko(st: &mut State, ev: &mut Vec<V>, iid: i64, cause: &V) -> bool {
         }
         (hit.0, hit.2.oid, hit.2.number())
     };
-    emit(st, ev, dict! {"type" => "ko", "seat" => seat, "iid" => iid, "oid" => oid, "num" => number,
+    if wants(st, "ko") {
+emit(st, ev, dict! {"type" => "ko", "seat" => seat, "iid" => iid, "oid" => oid, "num" => number,
     "by" => cause.gi("source", 0), "cause" => cause});
+}
     mv(st, ev, iid, Z_TRASH, "ko", false, false, false, cause);
     true
 }
@@ -712,8 +747,10 @@ pub fn play_card(st: &mut State, ev: &mut Vec<V>, fi: usize, iid: i64, rested: b
     let new = mv(st, ev, iid, if kind == "stage" { Z_STAGE } else { Z_CHARACTERS }, "play", false, rested, false, NULL);
     card_mut(st, iid).unwrap().played = st.turn;
     let cause = if by_effect { cause_of(&st.frames[fi]) } else { V::Null };
-    emit(st, ev, dict! {"type" => "play", "seat" => seat, "iid" => iid, "num" => info(new.num).number, "from" => zname(src),
+    if wants(st, "play") {
+emit(st, ev, dict! {"type" => "play", "seat" => seat, "iid" => iid, "num" => info(new.num).number, "from" => zname(src),
     "by_effect" => by_effect, "cause" => cause});
+}
     R::Next
 }
 
@@ -728,8 +765,10 @@ pub fn end_game(st: &mut State, ev: &mut Vec<V>, winner: i64, reason: &'static s
     st.choice = V::Null;
     st.frames = Vec::new();
     st.queue = [Vec::new(), Vec::new()];
-    ev.push(dict! {"type" => "game_over", "winner" => winner, "loser" => if winner != 0 { other(winner) } else { 0 },
+    if st.want_events {
+ev.push(dict! {"type" => "game_over", "winner" => winner, "loser" => if winner != 0 { other(winner) } else { 0 },
     "reason" => reason, "draw" => winner == 0});
+}
 }
 
 pub fn rule_check(st: &mut State, ev: &mut Vec<V>) {
@@ -841,7 +880,9 @@ fn end_frame(st: &mut State, ev: &mut Vec<V>, fi: usize) {
         }
     }
     if f.g("ab").t() {
-        ev.push(dict! {"type" => "effect", "iid" => src, "num" => f.g("num"), "ability" => f.g("ab"), "what" => "end", "target" => V::Null});
+        if st.want_events {
+ev.push(dict! {"type" => "effect", "iid" => src, "num" => f.g("num"), "ability" => f.g("ab"), "what" => "end", "target" => V::Null});
+}
     }
 }
 
@@ -874,10 +915,14 @@ fn next_part(st: &mut State, ev: &mut Vec<V>, fi: usize) {
         }
         if ab.t() {
             let number = st.frames[fi].g("num").clone();
-            ev.push(dict! {"type" => "effect", "iid" => src, "num" => number, "ability" => &ab, "what" => "start", "target" => V::Null});
+            if st.want_events {
+ev.push(dict! {"type" => "effect", "iid" => src, "num" => number, "ability" => &ab, "what" => "start", "target" => V::Null});
+}
         }
         if let (true, Some((h_seat, Z_HAND))) = (ab.t(), hit) {
-            emit(st, ev, dict! {"type" => "reveal", "seat" => h_seat, "iids" => vec![src]});
+            if wants(st, "reveal") {
+emit(st, ev, dict! {"type" => "reveal", "seat" => h_seat, "iids" => vec![src]});
+}
         }
         let f = &mut st.frames[fi];
         f.set("phase", "cost");
@@ -949,9 +994,27 @@ pub fn asked(st: &mut State, fi: usize, key: &str, choice: impl FnOnce(&State) -
     }
     let mut c = choice(st);
     c.set("frame", st.frames.len() as i64 - 1);
-    c.set("key", intern(key));
+    c.set("key", key_sym(key));
     st.choice = c;
     None
+}
+
+/// The shared copy of an answer key; the everyday keys skip the intern table.
+pub fn key_sym(key: &str) -> Sym {
+    match key {
+        "t" => "t",
+        "use" => "use",
+        "may" => "may",
+        "n" => "n",
+        "to" => "to",
+        "sixth" => "sixth",
+        "rep" => "rep",
+        "rep0" => "rep0",
+        "dmg0" => "dmg0",
+        "hit0" => "hit0",
+        "trigger0" => "trigger0",
+        _ => intern(key),
+    }
 }
 
 pub fn set_short(st: &mut State, fi: usize, x: bool) {
@@ -1005,7 +1068,7 @@ pub fn pick(st: &mut State, fi: usize, sel: &V, key: &str, default: &str, purpos
     }
     let head: Vec<i64> = ids[..(high.max(0) as usize).min(ids.len())].to_vec();
     if (high == 0 || low >= n || (low == high && fungible(st, &ids))) && set_ok(st, &rule, &head) {
-        st.frames[fi].gm("answers").set(intern(key), head.clone());
+        st.frames[fi].gm("answers").set(key_sym(key), head.clone());
         if span.is_some() && !sel.has("ref") && !head.is_empty() {
             st.picked.push(V::from(head.clone()));
         }
@@ -1311,7 +1374,7 @@ pub fn run_damage(st: &mut State, ev: &mut Vec<V>, fi: usize, step: &V) -> R {
             break;
         }
         let top = Obj::of(&st.p(seat).z(Z_LIFE)[0]);
-        let hit_key = intern(&format!("hit{k}"));
+        let hit_key = if k == 0 { "hit0" } else { intern(&format!("hit{k}")) };
         if !st.frames[fi].g("answers").g(hit_key).t() {
             let lead = st.p(seat).leader().iid;
             let got = replace_step(st, ev, fi, "damage", (seat, Z_LEADER, lead), &cause, &format!("dmg{k}"), &[]);
@@ -1320,7 +1383,9 @@ pub fn run_damage(st: &mut State, ev: &mut Vec<V>, fi: usize, step: &V) -> R {
                 return if got == Rep::Wait { R::Wait } else { R::Frame };
             }
             st.frames[fi].gm("answers").set(hit_key, true);
-            emit(st, ev, dict! {"type" => "damage", "seat" => seat, "attacker" => source, "cause" => &cause});
+            if wants(st, "damage") {
+emit(st, ev, dict! {"type" => "damage", "seat" => seat, "attacker" => source, "cause" => &cause});
+}
         }
         let trig = info(top.num).abil[K_TRIGGER].first().cloned();
         let usable = match trig {
@@ -1354,7 +1419,9 @@ pub fn run_damage(st: &mut State, ev: &mut Vec<V>, fi: usize, step: &V) -> R {
                 Some(u) if u.t() => {
                     st.frames[fi].gm("answers").set("_done", k + 1);
                     let card = mv(st, ev, top.iid, Z_RESOLVING, "trigger", false, false, false, NULL);
-                    emit(st, ev, dict! {"type" => "trigger_used", "seat" => seat, "iid" => card.iid, "num" => info(card.num).number});
+                    if wants(st, "trigger_used") {
+emit(st, ev, dict! {"type" => "trigger_used", "seat" => seat, "iid" => card.iid, "num" => info(card.num).number});
+}
                     push_frame(st, seat, card, Some(t.id), None, V::Null, false);
                     return R::Frame;
                 }

@@ -9,6 +9,8 @@ pub type Sym = &'static str;
 
 thread_local! {
     static INTERN: RefCell<HashSet<&'static str>> = RefCell::new(HashSet::new());
+    static EMPTY_LIST: Rc<Vec<V>> = Rc::new(Vec::new());
+    static EMPTY_DICT: Rc<Vec<(Sym, V)>> = Rc::new(Vec::new());
 }
 
 /// The one shared copy of a string, kept for the life of the process.
@@ -111,10 +113,10 @@ macro_rules! dict {
 
 impl V {
     pub fn empty_dict() -> V {
-        V::Dict(Rc::new(Vec::new()))
+        EMPTY_DICT.with(|e| V::Dict(e.clone()))
     }
     pub fn empty_list() -> V {
-        V::List(Rc::new(Vec::new()))
+        EMPTY_LIST.with(|e| V::List(e.clone()))
     }
     pub fn get(&self, k: &str) -> Option<&V> {
         if let V::Dict(d) = self {

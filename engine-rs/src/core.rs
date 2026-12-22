@@ -81,23 +81,31 @@ pub fn ctx_v(seat: i64, iid: i64, oid: i64) -> V {
 // ---------- lookups ----------
 
 pub fn locate(st: &State, iid: i64) -> Option<Hit<'_>> {
-    for p in st.players.iter() {
-        for (z, zone) in p.zones.iter().enumerate() {
-            for obj in zone.iter() {
-                if obj.iid == iid {
-                    return Some((p.seat, z as u8, obj));
-                }
-            }
-        }
+    if iid <= 0 || iid as usize >= st.loc.len() {
+        return None;
+    }
+    let code = st.loc[iid as usize];
+    if code == NOWHERE {
+        return None;
+    }
+    let (seat, zone) = ((code >> 4) as i64, code & 15);
+    let p = st.p(seat);
+    if zone == Z_ATTACHED {
         for carrier in p.field() {
             for don in carrier.att.iter() {
                 if don.iid == iid {
-                    return Some((p.seat, Z_ATTACHED, don));
+                    return Some((seat, Z_ATTACHED, don));
                 }
             }
         }
+    } else {
+        for obj in p.z(zone).iter() {
+            if obj.iid == iid {
+                return Some((seat, zone, obj));
+            }
+        }
     }
-    None
+    panic!("location index out of step for iid {iid}")
 }
 
 pub fn find(st: &State, iid: i64) -> Hit<'_> {
@@ -105,23 +113,24 @@ pub fn find(st: &State, iid: i64) -> Hit<'_> {
 }
 
 pub fn card_mut(st: &mut State, iid: i64) -> Option<&mut Card> {
-    for p in st.players.iter_mut() {
-        for zone in p.zones.iter_mut() {
-            for obj in zone.iter_mut() {
-                if obj.iid == iid {
-                    return Some(obj);
-                }
-                if !obj.att.is_empty() {
-                    for don in obj.att.iter_mut() {
-                        if don.iid == iid {
-                            return Some(don);
-                        }
-                    }
-                }
-            }
-        }
+    if iid <= 0 || iid as usize >= st.loc.len() {
+        return None;
     }
-    None
+    let code = st.loc[iid as usize];
+    if code == NOWHERE {
+        return None;
+    }
+    let (seat, zone) = ((code >> 4) as i64, code & 15);
+    let p = st.pm(seat);
+    if zone == Z_ATTACHED {
+        let (lead, rest) = p.zones.split_at_mut(Z_CHARACTERS as usize);
+        return lead[Z_LEADER as usize]
+            .iter_mut()
+            .chain(rest[0].iter_mut())
+            .flat_map(|c| c.att.iter_mut())
+            .find(|d| d.iid == iid);
+    }
+    p.zm(zone).iter_mut().find(|o| o.iid == iid)
 }
 
 pub fn alive(st: &State, iid: i64, oid: i64) -> Option<Hit<'_>> {
@@ -279,35 +288,33 @@ pub fn mods(st: &State, ops: &[&str], seat: i64, zone: u8, obj: &Card, depth: i6
     if depth >= PERM_DEPTH {
         return out;
     }
+    let srcs = st.srcs();
+    let want = mod_mask(ops);
+    if srcs.perm_mask & want == 0 {
+        return out;
+    }
     let mut found: Vec<&'static V> = Vec::new();
     for s_seat in st.tp_first() {
         let p = st.p(s_seat);
-        for (zones, away) in [(FIELD_ZONES, false), (AWAY_ZONES, true)] {
-            for s_zone in zones {
-                for src in p.z(s_zone).iter() {
-                    let ci = info(src.num);
-                    if !(if away { ci.perm_away } else { ci.perm }) {
-                        continue;
-                    }
-                    for ab in ci.abil[K_PERMANENT].iter() {
-                        if !ab.mod_ops.iter().any(|o| ops.contains(o)) || !zone_ok(ab, s_zone) {
-                            continue;
-                        }
-                        let ctx = Ctx::of(s_seat, src);
-                        if !conds_ok(st, &ctx, ab.v.g("conditions"), depth + 1) {
-                            continue;
-                        }
-                        if negated(st, s_seat, s_zone, src, depth + 1, &[]) {
-                            continue;
-                        }
-                        found.clear();
-                        live_mods(st, &ctx, ab.v.g("modifiers"), ops, depth + 1, &mut found);
-                        for m in found.iter() {
-                            let sd = if m.g("op").s() == "base_power" { PERM_DEPTH - 1 } else { 0 };
-                            if covers(st, &ctx, m.g("target"), seat, zone, obj, std::cmp::max(depth + 1, sd)) {
-                                out.push((*m, ctx.clone()));
-                            }
-                        }
+        for (s_zone, idx) in srcs.perm[(s_seat - 1) as usize].iter() {
+            let (s_zone, src) = (*s_zone, &p.z(*s_zone)[*idx as usize]);
+            for ab in info(src.num).abil[K_PERMANENT].iter() {
+                if ab.mmask & want == 0 || !zone_ok(ab, s_zone) {
+                    continue;
+                }
+                let ctx = Ctx::of(s_seat, src);
+                if !conds_ok(st, &ctx, ab.v.g("conditions"), depth + 1) {
+                    continue;
+                }
+                if negated(st, s_seat, s_zone, src, depth + 1, &[]) {
+                    continue;
+                }
+                found.clear();
+                live_mods(st, &ctx, ab.v.g("modifiers"), ops, depth + 1, &mut found);
+                for m in found.iter() {
+                    let sd = if m.g("op").s() == "base_power" { PERM_DEPTH - 1 } else { 0 };
+                    if covers(st, &ctx, m.g("target"), seat, zone, obj, std::cmp::max(depth + 1, sd)) {
+                        out.push((*m, ctx.clone()));
                     }
                 }
             }

@@ -585,7 +585,9 @@ pub fn run_op(st: &mut State, ev: &mut Vec<V>, fi: usize, step: &V) -> R {
             let ids = wait!(pick(st, fi, step.g("target"), "t", from_zone(step, "field"), "target", 0, Some(&|s: &State, h: &Hit| fits("to_hand", s, &cause, h))));
             let secret = hits(st, &ids).iter().any(|h| h.1 == Z_DECK || h.1 == Z_LIFE);
             if (secret || (step.g("reveal").t() && !ids.is_empty())) && !st.frames[fi].g("answers").has("_each") {
-                emit(st, ev, dict! {"type" => "reveal", "seat" => me, "iids" => ids.clone()});
+                if wants(st, "reveal") {
+emit(st, ev, dict! {"type" => "reveal", "seat" => me, "iids" => ids.clone()});
+}
             }
             let c2 = cause.clone();
             let done = got!(each(
@@ -626,7 +628,9 @@ pub fn run_op(st: &mut State, ev: &mut Vec<V>, fi: usize, step: &V) -> R {
             for (seat, zone, iid) in found.into_iter().rev() {
                 let card = if zone == Z_TRASH { Obj::of(find(st, iid).2) } else { mv(st, ev, iid, Z_TRASH, "event", false, false, false, NULL) };
                 if zone == Z_HAND {
-                    emit(st, ev, dict! {"type" => "event_cast", "seat" => seat, "iid" => card.iid, "num" => info(card.num).number});
+                    if wants(st, "event_cast") {
+emit(st, ev, dict! {"type" => "event_cast", "seat" => seat, "iid" => card.iid, "num" => info(card.num).number});
+}
                 }
                 push_frame(st, seat, card, Some(window_ability(card.num, "main").unwrap().id), None, V::Null, false);
             }
@@ -761,7 +765,9 @@ pub fn run_op(st: &mut State, ev: &mut Vec<V>, fi: usize, step: &V) -> R {
             set_short(st, fi, short);
             for (seat, iid, _) in chosen.iter() {
                 card_mut(st, *iid).unwrap().face_up = want;
-                emit(st, ev, dict! {"type" => "face", "seat" => *seat, "iid" => *iid, "face_up" => want});
+                if wants(st, "face") {
+emit(st, ev, dict! {"type" => "face", "seat" => *seat, "iid" => *iid, "face_up" => want});
+}
             }
             bind(st, fi, step, &chosen.iter().map(|h| h.1).collect::<Vec<i64>>(), false);
             R::Next
@@ -813,7 +819,9 @@ pub fn run_op(st: &mut State, ev: &mut Vec<V>, fi: usize, step: &V) -> R {
             };
             st.frames[fi].set("looked", looked.clone());
             bind(st, fi, step, &looked, false);
-            emit(st, ev, dict! {"type" => "look", "seat" => me, "owner" => seat, "iids" => looked});
+            if wants(st, "look") {
+emit(st, ev, dict! {"type" => "look", "seat" => me, "owner" => seat, "iids" => looked});
+}
             R::Next
         }
         "reveal" => {
@@ -833,7 +841,9 @@ pub fn run_op(st: &mut State, ev: &mut Vec<V>, fi: usize, step: &V) -> R {
             };
             st.frames[fi].gm("last").set("revealed", ids.clone());
             bind(st, fi, step, &ids, false);
-            emit(st, ev, dict! {"type" => "reveal", "seat" => me, "iids" => ids});
+            if wants(st, "reveal") {
+emit(st, ev, dict! {"type" => "reveal", "seat" => me, "iids" => ids});
+}
             R::Next
         }
         "choose_hidden" => {
@@ -859,7 +869,9 @@ pub fn run_op(st: &mut State, ev: &mut Vec<V>, fi: usize, step: &V) -> R {
             };
             if step.g("reveal").t() {
                 st.frames[fi].gm("last").set("revealed", picked.clone());
-                emit(st, ev, dict! {"type" => "reveal", "seat" => seat, "iids" => picked.clone()});
+                if wants(st, "reveal") {
+emit(st, ev, dict! {"type" => "reveal", "seat" => seat, "iids" => picked.clone()});
+}
             }
             bind(st, fi, step, &picked, false);
             R::Next
@@ -867,7 +879,9 @@ pub fn run_op(st: &mut State, ev: &mut Vec<V>, fi: usize, step: &V) -> R {
         "shuffle" => {
             let seat = side_seat(me, step.g("side"));
             shuffle_deck(st, seat);
-            emit(st, ev, dict! {"type" => "shuffle", "seat" => seat});
+            if wants(st, "shuffle") {
+emit(st, ev, dict! {"type" => "shuffle", "seat" => seat});
+}
             R::Next
         }
         "rest_don" => {
@@ -1272,7 +1286,9 @@ pub fn run_op(st: &mut State, ev: &mut Vec<V>, fi: usize, step: &V) -> R {
             let seat = side_seat(me, step.g("side"));
             let ids: Vec<i64> = st.p(seat).z(Z_HAND).iter().map(|c| c.iid).collect();
             st.frames[fi].gm("last").set("revealed", ids.clone());
-            emit(st, ev, dict! {"type" => "reveal", "seat" => seat, "iids" => ids});
+            if wants(st, "reveal") {
+emit(st, ev, dict! {"type" => "reveal", "seat" => seat, "iids" => ids});
+}
             R::Next
         }
         "activate_trigger" => {
@@ -1287,7 +1303,9 @@ pub fn run_op(st: &mut State, ev: &mut Vec<V>, fi: usize, step: &V) -> R {
             }
             bump_cursor(&mut st.frames[fi]);
             for (obj, _) in found.iter() {
-                emit(st, ev, dict! {"type" => "trigger_used", "seat" => me, "iid" => obj.iid, "num" => info(obj.num).number});
+                if wants(st, "trigger_used") {
+emit(st, ev, dict! {"type" => "trigger_used", "seat" => me, "iid" => obj.iid, "num" => info(obj.num).number});
+}
             }
             let event = st.frames[fi].g("event").clone();
             for (obj, ab) in found.iter().rev() {

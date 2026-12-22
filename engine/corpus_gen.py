@@ -3,6 +3,10 @@ action by action: every step keeps the deciding seat, the action taken, how many
 taken, a CRC-32 of the whole legal list and the state digest after the action (engine/replay.py state_digest).
 
     corpus_gen.py --seeds 1-200 [--decks all|ID,ID,...] [--pair A:B] [--out FILE] [--max-steps N] [--shard I/N]
+                  [--no-digests] [--time]
+
+--no-digests plays the same games without hashing the state (for timing the engine alone); --time prints games per
+second by wall clock and by CPU time on stderr.
 
 Seeds are a range (1-200) or a list (3,9,27). Decks come from browser/web/formats.json ('all' is every deck there);
 each seed draws its own pairing from the given decks unless --pair fixes one. The action taken at each step is
@@ -18,6 +22,7 @@ import json
 import os
 import random
 import sys
+import time
 import zlib
 from pathlib import Path
 
@@ -117,10 +122,17 @@ IDS = sorted(TABLE) if WANTED == "all" else WANTED.split(",")
 SHARD, _, SHARDS = flag("--shard", "0/1").partition("/")
 OUT_PATH = flag("--out", "-")
 OUT = sys.stdout if OUT_PATH == "-" else open(OUT_PATH, "w", encoding="utf-8")  # noqa: SIM115
+STARTED, CPU_STARTED, PLAYED, DECISIONS = time.perf_counter(), time.process_time(), 0, 0
 for SEED in seed_list(flag("--seeds", "1-10")):
     if SEED % int(SHARDS) != int(SHARD):
         continue
     A, B = pairing(SEED, IDS, flag("--pair", ""))
-    OUT.write(json.dumps(record_game(SEED, TABLE[A], TABLE[B], int(flag("--max-steps", str(MAX_STEPS))),
-                                     "--no-digests" not in sys.argv), separators=(",", ":")) + "\n")
+    RECORD = record_game(SEED, TABLE[A], TABLE[B], int(flag("--max-steps", str(MAX_STEPS))),
+                         "--no-digests" not in sys.argv)
+    PLAYED, DECISIONS = PLAYED + 1, DECISIONS + len(RECORD["steps"])
+    OUT.write(json.dumps(RECORD, separators=(",", ":")) + "\n")
     OUT.flush()
+if "--time" in sys.argv:
+    WALL, CPU = time.perf_counter() - STARTED, time.process_time() - CPU_STARTED
+    print(f"python: {PLAYED} games, {DECISIONS} decisions, wall {WALL:.3f}s = {PLAYED / WALL:.1f} games/s, "
+          f"cpu {CPU:.3f}s = {PLAYED / CPU:.1f} games/s per core", file=sys.stderr)

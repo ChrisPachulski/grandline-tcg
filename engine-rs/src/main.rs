@@ -12,6 +12,9 @@ use grandline_engine::value::{dumps, intern, parse, Sym, V};
 use std::io::BufRead;
 use std::time::Instant;
 
+#[global_allocator]
+static ALLOC: grandline_engine::alloc::Pool = grandline_engine::alloc::Pool;
+
 fn flag(args: &[String], name: &str, default: &str) -> String {
     match args.iter().position(|a| a == name) {
         Some(i) if i + 1 < args.len() => args[i + 1].clone(),
@@ -215,6 +218,22 @@ fn cmd_compare(args: &[String]) -> i32 {
     }
 }
 
+/// CPU seconds this process has used (user + system), from /proc; 0 where there is no /proc.
+fn cpu_seconds() -> f64 {
+    match std::fs::read_to_string("/proc/self/stat") {
+        Ok(text) => {
+            let rest = text.rsplit(')').next().unwrap_or("");
+            let f: Vec<&str> = rest.split_whitespace().collect();
+            if f.len() > 13 {
+                (f[11].parse::<f64>().unwrap_or(0.0) + f[12].parse::<f64>().unwrap_or(0.0)) / 100.0
+            } else {
+                0.0
+            }
+        }
+        Err(_) => 0.0,
+    }
+}
+
 fn cmd_bench(args: &[String], print_each: bool) -> i32 {
     let seeds = seed_list(&flag(args, "--seeds", "1-100"));
     let ids = deck_ids(&flag(args, "--decks", "all"));
@@ -222,6 +241,7 @@ fn cmd_bench(args: &[String], print_each: bool) -> i32 {
     let max_steps: usize = flag(args, "--max-steps", "3000").parse().unwrap();
     let events = args.iter().any(|a| a == "--events");
     let started = Instant::now();
+    let cpu_started = cpu_seconds();
     let (mut games, mut steps) = (0usize, 0usize);
     for seed in seeds {
         let (a, b) = pairing(seed, &ids, &fixed);
@@ -233,10 +253,11 @@ fn cmd_bench(args: &[String], print_each: bool) -> i32 {
         }
     }
     let secs = started.elapsed().as_secs_f64();
+    let cpu = cpu_seconds() - cpu_started;
     println!(
-        "bench: {games} games, {steps} decisions, {secs:.3}s, {:.1} games/s, {:.0} decisions/s",
+        "rust: {games} games, {steps} decisions, wall {secs:.3}s = {:.1} games/s, cpu {cpu:.2}s = {:.1} games/s per core",
         games as f64 / secs,
-        steps as f64 / secs
+        if cpu > 0.0 { games as f64 / cpu } else { 0.0 }
     );
     0
 }

@@ -2,6 +2,7 @@
 //! effect data, the same state JSON after every action (engine/replay.py state_digest), the same order of
 //! legal actions, the same seeded shuffles.
 
+pub mod alloc;
 pub mod core;
 pub mod data;
 pub mod flow;
