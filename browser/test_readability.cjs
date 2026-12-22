@@ -221,10 +221,10 @@ async function run(){
     assert.deepEqual(await read(902,'.keywords i').evaluateAll(n=>n.map(i=>i.title)),['Banish','Double Attack','Unblockable']);
     assert.equal(await read(904,'.keywords').textContent(),'Somethi');
     assert.equal(await read(905,'.keywords').count(),0);
-    // A three-figure copy tag already met the DON!! tag and the stamp on small cards; every pair with a new tag counts.
+    // A three-figure copy tag already met the stamp on small cards; every pair with a new tag counts.
     for(const [width,height] of [...SIZES,[667,320],[1512,982]]){
       await resize(width,height);
-      assert.deepEqual((await page.evaluate(crowded)).filter(p=>!/identity touches (power|given|rest)|rest touches/.test(p)),[],'edited view at '+width+'x'+height);
+      assert.deepEqual((await page.evaluate(crowded)).filter(p=>!/identity touches (power|rest)|rest touches/.test(p)),[],'edited view at '+width+'x'+height);
       // A card with given DON!! wears its live cost over the printed one, exactly like a card without any.
       assert(await page.evaluate(()=>{
         const [given,plain]=[902,912].map(id=>{const c=$('.board [data-card="'+id+'"]');return [c.querySelector('.cost'),c].map(e=>e.getBoundingClientRect());});
@@ -272,7 +272,7 @@ async function run(){
     assert.equal(await tag(),'Holding');
     for(const [width,height] of [...SIZES,[667,320]]){
       await resize(width,height);
-      assert.deepEqual((await page.evaluate(crowded)).filter(p=>!/identity touches (power|given|rest)|rest touches/.test(p)),[],'held at '+width);
+      assert.deepEqual((await page.evaluate(crowded)).filter(p=>!/identity touches (power|rest)|rest touches/.test(p)),[],'held at '+width);
     }
     await resize(1440,900);
     await shot('holding');
