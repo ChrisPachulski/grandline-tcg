@@ -7834,7 +7834,9 @@
          "cat": [
           "character"
          ],
-         "has_trigger": true
+         "has_trigger": true,
+         "side": "you",
+         "zone": "hand"
         },
         "face_up": true
        }
@@ -11223,7 +11225,9 @@
        ],
        "cat": [
         "character"
-       ]
+       ],
+       "side": "you",
+       "zone": "hand"
       },
       "face_up": true
      },
@@ -13173,7 +13177,9 @@
         "source": "hand",
         "pos": "top",
         "target": {
-         "up_to": 1
+         "up_to": 1,
+         "side": "you",
+         "zone": "hand"
         }
        }
       ]
@@ -31060,7 +31066,9 @@
       "source": "hand",
       "pos": "top",
       "target": {
-       "up_to": 1
+       "up_to": 1,
+       "side": "you",
+       "zone": "hand"
       }
      }
     ]
@@ -40045,7 +40053,9 @@
       "source": "hand",
       "pos": "top",
       "target": {
-       "up_to": 1
+       "up_to": 1,
+       "side": "you",
+       "zone": "hand"
       }
      }
     ]
@@ -49685,13 +49695,19 @@
         }
        ]
       },
-      "from": "hand"
+      "from": "hand",
+      "as": "played"
      },
      {
       "op": "if",
       "cond": [
        {
-        "op": "did"
+        "op": "compare",
+        "left": {
+         "var": "played"
+        },
+        "cmp": ">=",
+        "right": 1
        }
       ],
       "then": [
@@ -50525,7 +50541,9 @@
          "up_to": 1,
          "types": [
           "Shandian Warrior"
-         ]
+         ],
+         "side": "you",
+         "zone": "hand"
         },
         "face_up": true
        }
@@ -50590,7 +50608,9 @@
       "source": "hand",
       "pos": "top",
       "target": {
-       "up_to": 1
+       "up_to": 1,
+       "side": "you",
+       "zone": "hand"
       }
      }
     ]
@@ -54457,13 +54477,19 @@
         4
        ]
       },
-      "from": "hand"
+      "from": "hand",
+      "as": "played"
      },
      {
       "op": "if",
       "cond": [
        {
-        "op": "did"
+        "op": "compare",
+        "left": {
+         "var": "played"
+        },
+        "cmp": ">=",
+        "right": 1
        }
       ],
       "then": [
@@ -54501,7 +54527,9 @@
        ],
        "cat": [
         "character"
-       ]
+       ],
+       "side": "you",
+       "zone": "hand"
       },
       "face_up": true
      },
@@ -59323,7 +59351,9 @@
        ],
        "cat": [
         "character"
-       ]
+       ],
+       "side": "you",
+       "zone": "hand"
       },
       "face_up": true
      }
@@ -59473,7 +59503,9 @@
        "cost": [
         "==",
         5
-       ]
+       ],
+       "side": "you",
+       "zone": "hand"
       },
       "face_up": true
      }
@@ -77974,7 +78006,9 @@
       "source": "hand",
       "pos": "top",
       "target": {
-       "up_to": 1
+       "up_to": 1,
+       "side": "you",
+       "zone": "hand"
       }
      }
     ]
@@ -105269,7 +105303,9 @@
         "source": "hand",
         "pos": "top",
         "target": {
-         "up_to": 1
+         "up_to": 1,
+         "side": "you",
+         "zone": "hand"
         }
        }
       ]
@@ -109033,7 +109069,9 @@
       "source": "hand",
       "pos": "top",
       "target": {
-       "up_to": 1
+       "up_to": 1,
+       "side": "you",
+       "zone": "hand"
       }
      }
     ]
@@ -109105,7 +109143,9 @@
       "source": "hand",
       "pos": "top",
       "target": {
-       "up_to": 1
+       "up_to": 1,
+       "side": "you",
+       "zone": "hand"
       }
      }
     ]
@@ -114468,7 +114508,9 @@
       "source": "hand",
       "pos": "top",
       "target": {
-       "up_to": 1
+       "up_to": 1,
+       "side": "you",
+       "zone": "hand"
       }
      }
     ]

@@ -519,7 +519,491 @@
     "2": {"leader": "ST02-001"}}},
    "act": [{"seat": 1, "do": "activate", "card": "karoo"}, {"seat": 1, "do": "number", "value": 0},
            {"seat": 1, "do": "number", "value": 1}],
-   "expect": [{"don": "1.given:karoo", "eq": 0}, {"don": "1.given:cobra", "eq": 1}]}
+   "expect": [{"don": "1.given:karoo", "eq": 0}, {"don": "1.given:cobra", "eq": 1}]},
+  {"name": "op06_106_offers_hand_cards_only",
+   "changed": "the hand card was picked on the field: a target without a zone reads the field",
+   "setup": {"turn": 5, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "life": [{"num": "OP01-010", "as": "top"}, {"num": "OP01-010", "as": "mid"}, {"num": "OP01-010", "as": "low"}], "characters": [{"num": "OP01-010", "as": "mine"}], "don": {"active": 10}, "hand": [{"num": "OP06-106", "as": "card"}, {"num": "OP01-010", "as": "mover"}]},
+    "2": {"leader": "ST02-001", "characters": [{"num": "OP01-010", "as": "theirs"}]}}},
+   "act": [
+    {"seat": 1, "do": "play", "card": "card"},
+    {"seat": 1, "do": "answer", "yes": true},
+    {"seat": 1, "do": "choose", "pick": ["top"]}],
+   "expect": [
+    {"pending": {"seat": 1, "kind": "choose"}},
+    {"offered": ["mover"]},
+    {"not_offered": ["mine", "theirs"]}]},
+  {"name": "op06_106_puts_the_hand_card_in_life",
+   "changed": "the hand card was picked on the field: a target without a zone reads the field",
+   "setup": {"turn": 5, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "life": [{"num": "OP01-010", "as": "top"}, {"num": "OP01-010", "as": "mid"}, {"num": "OP01-010", "as": "low"}], "characters": [{"num": "OP01-010", "as": "mine"}], "don": {"active": 10}, "hand": [{"num": "OP06-106", "as": "card"}, {"num": "OP01-010", "as": "mover"}]},
+    "2": {"leader": "ST02-001", "characters": [{"num": "OP01-010", "as": "theirs"}]}}},
+   "act": [
+    {"seat": 1, "do": "play", "card": "card"},
+    {"seat": 1, "do": "answer", "yes": true},
+    {"seat": 1, "do": "choose", "pick": ["top"]},
+    {"seat": 1, "do": "choose", "pick": ["mover"]}],
+   "expect": [
+    {"in": "1.life", "has": ["mover"], "count": 3},
+    {"in": "1.hand", "lacks": ["mover"]},
+    {"in": "1.characters", "has": ["mine"]},
+    {"in": "2.characters", "has": ["theirs"]},
+    {"face_up": "mover", "eq": false}]},
+  {"name": "op14_103_offers_hand_cards_only",
+   "changed": "the hand card was picked on the field: a target without a zone reads the field",
+   "setup": {"turn": 5, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "life": [{"num": "OP01-010", "as": "top"}, {"num": "OP01-010", "as": "mid"}, {"num": "OP01-010", "as": "low"}], "characters": [{"num": "OP01-010", "as": "mine"}], "don": {"active": 10}, "hand": [{"num": "OP14-103", "as": "card"}, {"num": "OP01-010", "as": "mover"}]},
+    "2": {"leader": "ST02-001", "characters": [{"num": "OP01-010", "as": "theirs"}]}}},
+   "act": [
+    {"seat": 1, "do": "play", "card": "card"},
+    {"seat": 1, "do": "answer", "yes": true},
+    {"seat": 1, "do": "choose", "pick": ["top"]}],
+   "expect": [
+    {"pending": {"seat": 1, "kind": "choose"}},
+    {"offered": ["mover"]},
+    {"not_offered": ["mine", "theirs"]}]},
+  {"name": "op14_103_puts_the_hand_card_in_life",
+   "changed": "the hand card was picked on the field: a target without a zone reads the field",
+   "setup": {"turn": 5, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "life": [{"num": "OP01-010", "as": "top"}, {"num": "OP01-010", "as": "mid"}, {"num": "OP01-010", "as": "low"}], "characters": [{"num": "OP01-010", "as": "mine"}], "don": {"active": 10}, "hand": [{"num": "OP14-103", "as": "card"}, {"num": "OP01-010", "as": "mover"}]},
+    "2": {"leader": "ST02-001", "characters": [{"num": "OP01-010", "as": "theirs"}]}}},
+   "act": [
+    {"seat": 1, "do": "play", "card": "card"},
+    {"seat": 1, "do": "answer", "yes": true},
+    {"seat": 1, "do": "choose", "pick": ["top"]},
+    {"seat": 1, "do": "choose", "pick": ["mover"]}],
+   "expect": [
+    {"in": "1.life", "has": ["mover"], "count": 3},
+    {"in": "1.hand", "lacks": ["mover"]},
+    {"in": "1.characters", "has": ["mine"]},
+    {"in": "2.characters", "has": ["theirs"]},
+    {"face_up": "mover", "eq": false}]},
+  {"name": "op10_103_offers_hand_cards_only",
+   "changed": "the hand card was picked on the field: a target without a zone reads the field",
+   "setup": {"turn": 5, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "life": [{"num": "OP01-010", "as": "top"}, {"num": "OP01-010", "as": "mid"}, {"num": "OP01-010", "as": "low"}], "characters": [{"num": "OP01-010", "as": "mine"}], "don": {"active": 10}, "hand": [{"num": "OP10-103", "as": "card"}, {"num": "OP10-101", "as": "mover"}, {"num": "OP01-010", "as": "misfit"}]},
+    "2": {"leader": "ST02-001", "characters": [{"num": "OP01-010", "as": "theirs"}]}}},
+   "act": [
+    {"seat": 1, "do": "play", "card": "card"},
+    {"seat": 1, "do": "answer", "yes": true},
+    {"seat": 1, "do": "choose", "pick": ["top"]}],
+   "expect": [
+    {"pending": {"seat": 1, "kind": "choose"}},
+    {"offered": ["mover"]},
+    {"not_offered": ["mine", "theirs", "misfit"]}]},
+  {"name": "op10_103_puts_the_hand_card_in_life",
+   "changed": "the hand card was picked on the field: a target without a zone reads the field",
+   "setup": {"turn": 5, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "life": [{"num": "OP01-010", "as": "top"}, {"num": "OP01-010", "as": "mid"}, {"num": "OP01-010", "as": "low"}], "characters": [{"num": "OP01-010", "as": "mine"}], "don": {"active": 10}, "hand": [{"num": "OP10-103", "as": "card"}, {"num": "OP10-101", "as": "mover"}, {"num": "OP01-010", "as": "misfit"}]},
+    "2": {"leader": "ST02-001", "characters": [{"num": "OP01-010", "as": "theirs"}]}}},
+   "act": [
+    {"seat": 1, "do": "play", "card": "card"},
+    {"seat": 1, "do": "answer", "yes": true},
+    {"seat": 1, "do": "choose", "pick": ["top"]},
+    {"seat": 1, "do": "choose", "pick": ["mover"]}],
+   "expect": [
+    {"in": "1.life", "has": ["mover"], "count": 3},
+    {"in": "1.hand", "lacks": ["mover"]},
+    {"in": "1.characters", "has": ["mine"]},
+    {"in": "2.characters", "has": ["theirs"]},
+    {"face_up": "mover", "eq": true}]},
+  {"name": "op10_107_offers_hand_cards_only",
+   "changed": "the hand card was picked on the field: a target without a zone reads the field",
+   "setup": {"turn": 5, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "life": [{"num": "OP01-010", "as": "top"}, {"num": "OP01-010", "as": "mid"}, {"num": "OP01-010", "as": "low"}], "characters": [{"num": "OP01-010", "as": "mine"}], "don": {"active": 10}, "hand": [{"num": "OP10-107", "as": "card"}, {"num": "OP10-101", "as": "mover"}, {"num": "OP01-010", "as": "misfit"}]},
+    "2": {"leader": "ST02-001", "characters": [{"num": "OP01-010", "as": "theirs"}]}}},
+   "act": [
+    {"seat": 1, "do": "play", "card": "card"},
+    {"seat": 1, "do": "answer", "yes": true},
+    {"seat": 1, "do": "choose", "pick": ["top"]}],
+   "expect": [
+    {"pending": {"seat": 1, "kind": "choose"}},
+    {"offered": ["mover"]},
+    {"not_offered": ["mine", "theirs", "misfit"]}]},
+  {"name": "op10_107_puts_the_hand_card_in_life",
+   "changed": "the hand card was picked on the field: a target without a zone reads the field",
+   "setup": {"turn": 5, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "life": [{"num": "OP01-010", "as": "top"}, {"num": "OP01-010", "as": "mid"}, {"num": "OP01-010", "as": "low"}], "characters": [{"num": "OP01-010", "as": "mine"}], "don": {"active": 10}, "hand": [{"num": "OP10-107", "as": "card"}, {"num": "OP10-101", "as": "mover"}, {"num": "OP01-010", "as": "misfit"}]},
+    "2": {"leader": "ST02-001", "characters": [{"num": "OP01-010", "as": "theirs"}]}}},
+   "act": [
+    {"seat": 1, "do": "play", "card": "card"},
+    {"seat": 1, "do": "answer", "yes": true},
+    {"seat": 1, "do": "choose", "pick": ["top"]},
+    {"seat": 1, "do": "choose", "pick": ["mover"]}],
+   "expect": [
+    {"in": "1.life", "has": ["mover"], "count": 3},
+    {"in": "1.hand", "lacks": ["mover"]},
+    {"in": "1.characters", "has": ["mine"]},
+    {"in": "2.characters", "has": ["theirs"]},
+    {"face_up": "mover", "eq": true}]},
+  {"name": "eb04_060_offers_hand_cards_only",
+   "changed": "the hand card was picked on the field: a target without a zone reads the field",
+   "setup": {"turn": 5, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "life": [{"num": "OP01-010", "as": "top"}, {"num": "OP01-010", "as": "mid"}, {"num": "OP01-010", "as": "low"}], "characters": [{"num": "OP01-010", "as": "mine"}], "don": {"active": 10}, "hand": [{"num": "EB04-060", "as": "card"}, {"num": "OP07-104", "as": "mover"}, {"num": "OP01-010", "as": "misfit"}]},
+    "2": {"leader": "ST02-001", "characters": [{"num": "OP01-010", "as": "theirs"}]}}},
+   "act": [
+    {"seat": 1, "do": "play", "card": "card"},
+    {"seat": 1, "do": "choose", "pick": ["top"]}],
+   "expect": [
+    {"pending": {"seat": 1, "kind": "choose"}},
+    {"offered": ["mover"]},
+    {"not_offered": ["mine", "theirs", "misfit"]}]},
+  {"name": "eb04_060_puts_the_hand_card_in_life",
+   "changed": "the hand card was picked on the field: a target without a zone reads the field",
+   "setup": {"turn": 5, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "life": [{"num": "OP01-010", "as": "top"}, {"num": "OP01-010", "as": "mid"}, {"num": "OP01-010", "as": "low"}], "characters": [{"num": "OP01-010", "as": "mine"}], "don": {"active": 10}, "hand": [{"num": "EB04-060", "as": "card"}, {"num": "OP07-104", "as": "mover"}, {"num": "OP01-010", "as": "misfit"}]},
+    "2": {"leader": "ST02-001", "characters": [{"num": "OP01-010", "as": "theirs"}]}}},
+   "act": [
+    {"seat": 1, "do": "play", "card": "card"},
+    {"seat": 1, "do": "choose", "pick": ["top"]},
+    {"seat": 1, "do": "choose", "pick": ["mover"]},
+    {"seat": 1, "do": "choose", "pick": []}],
+   "expect": [
+    {"in": "1.life", "has": ["mover"], "count": 3},
+    {"in": "1.hand", "lacks": ["mover"]},
+    {"in": "1.characters", "has": ["mine"]},
+    {"in": "2.characters", "has": ["theirs"]},
+    {"face_up": "mover", "eq": true}]},
+  {"name": "eb03_059_offers_hand_cards_only",
+   "changed": "the hand card was picked on the field: a target without a zone reads the field",
+   "setup": {"turn": 5, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "OP07-097", "life": [{"num": "OP01-010", "as": "top"}, {"num": "OP01-010", "as": "mid"}, {"num": "OP01-010", "as": "low"}], "characters": [{"num": "OP01-010", "as": "mine"}], "don": {"active": 10}, "hand": [{"num": "EB03-059", "as": "card"}, {"num": "OP07-104", "as": "mover"}, {"num": "OP01-010", "as": "misfit"}]},
+    "2": {"leader": "ST02-001", "characters": [{"num": "OP01-010", "as": "theirs"}]}}},
+   "act": [
+    {"seat": 1, "do": "play", "card": "card"}],
+   "expect": [
+    {"pending": {"seat": 1, "kind": "choose"}},
+    {"offered": ["mover"]},
+    {"not_offered": ["mine", "theirs", "misfit"]}]},
+  {"name": "eb03_059_puts_the_hand_card_in_life",
+   "changed": "the hand card was picked on the field: a target without a zone reads the field",
+   "setup": {"turn": 5, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "OP07-097", "life": [{"num": "OP01-010", "as": "top"}, {"num": "OP01-010", "as": "mid"}, {"num": "OP01-010", "as": "low"}], "characters": [{"num": "OP01-010", "as": "mine"}], "don": {"active": 10}, "hand": [{"num": "EB03-059", "as": "card"}, {"num": "OP07-104", "as": "mover"}, {"num": "OP01-010", "as": "misfit"}]},
+    "2": {"leader": "ST02-001", "characters": [{"num": "OP01-010", "as": "theirs"}]}}},
+   "act": [
+    {"seat": 1, "do": "play", "card": "card"},
+    {"seat": 1, "do": "choose", "pick": ["mover"]}],
+   "expect": [
+    {"in": "1.life", "has": ["mover"], "count": 4},
+    {"in": "1.hand", "lacks": ["mover"]},
+    {"in": "1.characters", "has": ["mine"]},
+    {"in": "2.characters", "has": ["theirs"]},
+    {"face_up": "mover", "eq": true}]},
+  {"name": "op09_104_offers_hand_cards_only",
+   "changed": "the hand card was picked on the field: a target without a zone reads the field",
+   "setup": {"turn": 5, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "life": [{"num": "OP01-010", "as": "top"}, {"num": "OP01-010", "as": "mid"}, {"num": "OP01-010", "as": "low"}], "characters": [{"num": "OP01-010", "as": "mine"}], "don": {"active": 10}, "hand": [{"num": "OP09-104", "as": "card"}, {"num": "OP09-113", "as": "mover"}, {"num": "OP01-010", "as": "misfit"}]},
+    "2": {"leader": "ST02-001", "characters": [{"num": "OP01-010", "as": "theirs"}]}}},
+   "act": [
+    {"seat": 1, "do": "play", "card": "card"}],
+   "expect": [
+    {"pending": {"seat": 1, "kind": "choose"}},
+    {"offered": ["mover"]},
+    {"not_offered": ["mine", "theirs", "misfit"]}]},
+  {"name": "op09_104_puts_the_hand_card_in_life",
+   "changed": "the hand card was picked on the field: a target without a zone reads the field",
+   "setup": {"turn": 5, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "life": [{"num": "OP01-010", "as": "top"}, {"num": "OP01-010", "as": "mid"}, {"num": "OP01-010", "as": "low"}], "characters": [{"num": "OP01-010", "as": "mine"}], "don": {"active": 10}, "hand": [{"num": "OP09-104", "as": "card"}, {"num": "OP09-113", "as": "mover"}, {"num": "OP01-010", "as": "misfit"}]},
+    "2": {"leader": "ST02-001", "characters": [{"num": "OP01-010", "as": "theirs"}]}}},
+   "act": [
+    {"seat": 1, "do": "play", "card": "card"},
+    {"seat": 1, "do": "choose", "pick": ["mover"]},
+    {"seat": 1, "do": "choose", "pick": ["low"]}],
+   "expect": [
+    {"in": "1.life", "has": ["mover"], "count": 3},
+    {"in": "1.hand", "lacks": ["mover"]},
+    {"in": "1.characters", "has": ["mine"]},
+    {"in": "2.characters", "has": ["theirs"]},
+    {"face_up": "mover", "eq": true}]},
+  {"name": "eb05_053_offers_hand_cards_only",
+   "changed": "the hand card was picked on the field: a target without a zone reads the field",
+   "setup": {"turn": 5, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "life": [{"num": "OP01-010", "as": "top"}, {"num": "OP01-010", "as": "mid"}, {"num": "OP01-010", "as": "low"}], "characters": [{"num": "EB05-053", "as": "card"}, {"num": "OP01-010", "as": "mine"}], "don": {"active": 10}, "hand": [{"num": "OP01-010", "as": "mover"}]},
+    "2": {"leader": "ST02-001", "characters": [{"num": "OP01-010", "as": "theirs"}], "hand": ["OP01-010", "OP01-010", "OP01-010", "OP01-010", "OP01-010", "OP01-010", "OP01-010", "OP01-010", "OP01-010"]}}},
+   "act": [
+    {"seat": 1, "do": "attack", "card": "card", "target": "ST02-001"}],
+   "expect": [
+    {"pending": {"seat": 1, "kind": "choose"}},
+    {"offered": ["mover"]},
+    {"not_offered": ["mine", "theirs"]}]},
+  {"name": "eb05_053_puts_the_hand_card_in_life",
+   "changed": "the hand card was picked on the field: a target without a zone reads the field",
+   "setup": {"turn": 5, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "life": [{"num": "OP01-010", "as": "top"}, {"num": "OP01-010", "as": "mid"}, {"num": "OP01-010", "as": "low"}], "characters": [{"num": "EB05-053", "as": "card"}, {"num": "OP01-010", "as": "mine"}], "don": {"active": 10}, "hand": [{"num": "OP01-010", "as": "mover"}]},
+    "2": {"leader": "ST02-001", "characters": [{"num": "OP01-010", "as": "theirs"}], "hand": ["OP01-010", "OP01-010", "OP01-010", "OP01-010", "OP01-010", "OP01-010", "OP01-010", "OP01-010", "OP01-010"]}}},
+   "act": [
+    {"seat": 1, "do": "attack", "card": "card", "target": "ST02-001"},
+    {"seat": 1, "do": "choose", "pick": ["mover"]}],
+   "expect": [
+    {"in": "1.life", "has": ["mover"], "count": 4},
+    {"in": "1.hand", "lacks": ["mover"]},
+    {"in": "1.characters", "has": ["mine"]},
+    {"in": "2.characters", "has": ["theirs"]},
+    {"face_up": "mover", "eq": false}]},
+  {"name": "st07_001_offers_hand_cards_only",
+   "changed": "the hand card was picked on the field: a target without a zone reads the field",
+   "setup": {"turn": 5, "active": 1, "phase": "main", "players": {
+    "1": {"leader": {"num": "ST07-001", "don": 2, "as": "card"}, "life": [{"num": "OP01-010", "as": "top"}, {"num": "OP01-010", "as": "mid"}], "characters": [{"num": "OP01-010", "as": "mine"}], "don": {"active": 8}, "hand": [{"num": "OP01-010", "as": "mover"}]},
+    "2": {"leader": "ST02-001", "characters": [{"num": "OP01-010", "as": "theirs"}]}}},
+   "act": [
+    {"seat": 1, "do": "attack", "card": "ST07-001", "target": "ST02-001"},
+    {"seat": 1, "do": "answer", "yes": true},
+    {"seat": 1, "do": "choose", "pick": ["top"]}],
+   "expect": [
+    {"pending": {"seat": 1, "kind": "choose"}},
+    {"offered": ["mover"]},
+    {"not_offered": ["mine", "theirs"]}]},
+  {"name": "st07_001_puts_the_hand_card_in_life",
+   "changed": "the hand card was picked on the field: a target without a zone reads the field",
+   "setup": {"turn": 5, "active": 1, "phase": "main", "players": {
+    "1": {"leader": {"num": "ST07-001", "don": 2, "as": "card"}, "life": [{"num": "OP01-010", "as": "top"}, {"num": "OP01-010", "as": "mid"}], "characters": [{"num": "OP01-010", "as": "mine"}], "don": {"active": 8}, "hand": [{"num": "OP01-010", "as": "mover"}]},
+    "2": {"leader": "ST02-001", "characters": [{"num": "OP01-010", "as": "theirs"}]}}},
+   "act": [
+    {"seat": 1, "do": "attack", "card": "ST07-001", "target": "ST02-001"},
+    {"seat": 1, "do": "answer", "yes": true},
+    {"seat": 1, "do": "choose", "pick": ["top"]},
+    {"seat": 1, "do": "choose", "pick": ["mover"]}],
+   "expect": [
+    {"in": "1.life", "has": ["mover"], "count": 2},
+    {"in": "1.hand", "lacks": ["mover"]},
+    {"in": "1.characters", "has": ["mine"]},
+    {"in": "2.characters", "has": ["theirs"]},
+    {"face_up": "mover", "eq": false}]},
+  {"name": "op04_117_offers_hand_cards_only",
+   "changed": "the hand card was picked on the field: a target without a zone reads the field",
+   "setup": {"turn": 4, "active": 2, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "life": [{"num": "OP04-117", "as": "card"}, {"num": "OP01-010", "as": "top"}, {"num": "OP01-010", "as": "mid"}, {"num": "OP01-010", "as": "low"}], "characters": [{"num": "OP01-010", "as": "mine"}], "don": {"active": 10}, "hand": [{"num": "OP01-010", "as": "mover"}]},
+    "2": {"leader": "ST02-001", "characters": [{"num": "OP06-105", "as": "attacker"}, {"num": "OP01-010", "as": "theirs"}]}}},
+   "act": [
+    {"seat": 2, "do": "attack", "card": "attacker", "target": "ST01-001"},
+    {"seat": 1, "do": "no_counter"},
+    {"seat": 1, "do": "trigger", "yes": true},
+    {"seat": 1, "do": "choose", "pick": ["top"]}],
+   "expect": [
+    {"pending": {"seat": 1, "kind": "choose"}},
+    {"offered": ["mover"]},
+    {"not_offered": ["mine", "theirs"]}]},
+  {"name": "op04_117_puts_the_hand_card_in_life",
+   "changed": "the hand card was picked on the field: a target without a zone reads the field",
+   "setup": {"turn": 4, "active": 2, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "life": [{"num": "OP04-117", "as": "card"}, {"num": "OP01-010", "as": "top"}, {"num": "OP01-010", "as": "mid"}, {"num": "OP01-010", "as": "low"}], "characters": [{"num": "OP01-010", "as": "mine"}], "don": {"active": 10}, "hand": [{"num": "OP01-010", "as": "mover"}]},
+    "2": {"leader": "ST02-001", "characters": [{"num": "OP06-105", "as": "attacker"}, {"num": "OP01-010", "as": "theirs"}]}}},
+   "act": [
+    {"seat": 2, "do": "attack", "card": "attacker", "target": "ST01-001"},
+    {"seat": 1, "do": "no_counter"},
+    {"seat": 1, "do": "trigger", "yes": true},
+    {"seat": 1, "do": "choose", "pick": ["top"]},
+    {"seat": 1, "do": "choose", "pick": ["mover"]}],
+   "expect": [
+    {"in": "1.life", "has": ["mover"], "count": 3},
+    {"in": "1.hand", "lacks": ["mover"]},
+    {"in": "1.characters", "has": ["mine"]},
+    {"in": "2.characters", "has": ["theirs"]},
+    {"face_up": "mover", "eq": false}]},
+  {"name": "op08_117_offers_hand_cards_only",
+   "changed": "the hand card was picked on the field: a target without a zone reads the field",
+   "setup": {"turn": 4, "active": 2, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "life": [{"num": "OP08-117", "as": "card"}, {"num": "OP01-010", "as": "top"}, {"num": "OP01-010", "as": "mid"}, {"num": "OP01-010", "as": "low"}], "characters": [{"num": "OP01-010", "as": "mine"}], "don": {"active": 10}, "hand": [{"num": "OP01-010", "as": "mover"}]},
+    "2": {"leader": "ST02-001", "characters": [{"num": "OP06-105", "as": "attacker"}, {"num": "OP01-010", "as": "theirs"}]}}},
+   "act": [
+    {"seat": 2, "do": "attack", "card": "attacker", "target": "ST01-001"},
+    {"seat": 1, "do": "no_counter"},
+    {"seat": 1, "do": "trigger", "yes": true}],
+   "expect": [
+    {"pending": {"seat": 1, "kind": "choose"}},
+    {"offered": ["mover"]},
+    {"not_offered": ["mine", "theirs"]}]},
+  {"name": "op08_117_puts_the_hand_card_in_life",
+   "changed": "the hand card was picked on the field: a target without a zone reads the field",
+   "setup": {"turn": 4, "active": 2, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "life": [{"num": "OP08-117", "as": "card"}, {"num": "OP01-010", "as": "top"}, {"num": "OP01-010", "as": "mid"}, {"num": "OP01-010", "as": "low"}], "characters": [{"num": "OP01-010", "as": "mine"}], "don": {"active": 10}, "hand": [{"num": "OP01-010", "as": "mover"}]},
+    "2": {"leader": "ST02-001", "characters": [{"num": "OP06-105", "as": "attacker"}, {"num": "OP01-010", "as": "theirs"}]}}},
+   "act": [
+    {"seat": 2, "do": "attack", "card": "attacker", "target": "ST01-001"},
+    {"seat": 1, "do": "no_counter"},
+    {"seat": 1, "do": "trigger", "yes": true},
+    {"seat": 1, "do": "choose", "pick": ["mover"]}],
+   "expect": [
+    {"in": "1.life", "has": ["mover"], "count": 3},
+    {"in": "1.hand", "lacks": ["mover"]},
+    {"in": "1.characters", "has": ["mine"]},
+    {"in": "2.characters", "has": ["theirs"]},
+    {"face_up": "mover", "eq": false}]},
+  {"name": "st13_017_offers_hand_cards_only",
+   "changed": "the hand card was picked on the field: a target without a zone reads the field",
+   "setup": {"turn": 4, "active": 2, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "life": [{"num": "ST13-017", "as": "card"}, {"num": "OP01-010", "as": "top"}, {"num": "OP01-010", "as": "mid"}, {"num": "OP01-010", "as": "low"}], "characters": [{"num": "OP01-010", "as": "mine"}], "don": {"active": 10}, "hand": [{"num": "OP01-010", "as": "mover"}]},
+    "2": {"leader": "ST02-001", "characters": [{"num": "OP06-105", "as": "attacker"}, {"num": "OP01-010", "as": "theirs"}]}}},
+   "act": [
+    {"seat": 2, "do": "attack", "card": "attacker", "target": "ST01-001"},
+    {"seat": 1, "do": "no_counter"},
+    {"seat": 1, "do": "trigger", "yes": true},
+    {"seat": 1, "do": "choose", "pick": ["top"]}],
+   "expect": [
+    {"pending": {"seat": 1, "kind": "choose"}},
+    {"offered": ["mover"]},
+    {"not_offered": ["mine", "theirs"]}]},
+  {"name": "st13_017_puts_the_hand_card_in_life",
+   "changed": "the hand card was picked on the field: a target without a zone reads the field",
+   "setup": {"turn": 4, "active": 2, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "life": [{"num": "ST13-017", "as": "card"}, {"num": "OP01-010", "as": "top"}, {"num": "OP01-010", "as": "mid"}, {"num": "OP01-010", "as": "low"}], "characters": [{"num": "OP01-010", "as": "mine"}], "don": {"active": 10}, "hand": [{"num": "OP01-010", "as": "mover"}]},
+    "2": {"leader": "ST02-001", "characters": [{"num": "OP06-105", "as": "attacker"}, {"num": "OP01-010", "as": "theirs"}]}}},
+   "act": [
+    {"seat": 2, "do": "attack", "card": "attacker", "target": "ST01-001"},
+    {"seat": 1, "do": "no_counter"},
+    {"seat": 1, "do": "trigger", "yes": true},
+    {"seat": 1, "do": "choose", "pick": ["top"]},
+    {"seat": 1, "do": "choose", "pick": ["mover"]}],
+   "expect": [
+    {"in": "1.life", "has": ["mover"], "count": 3},
+    {"in": "1.hand", "lacks": ["mover"]},
+    {"in": "1.characters", "has": ["mine"]},
+    {"in": "2.characters", "has": ["theirs"]},
+    {"face_up": "mover", "eq": false}]},
+  {"name": "st13_018_offers_hand_cards_only",
+   "changed": "the hand card was picked on the field: a target without a zone reads the field",
+   "setup": {"turn": 4, "active": 2, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "life": [{"num": "ST13-018", "as": "card"}, {"num": "OP01-010", "as": "top"}, {"num": "OP01-010", "as": "mid"}, {"num": "OP01-010", "as": "low"}], "characters": [{"num": "OP01-010", "as": "mine"}], "don": {"active": 10}, "hand": [{"num": "OP01-010", "as": "mover"}]},
+    "2": {"leader": "ST02-001", "characters": [{"num": "OP06-105", "as": "attacker"}, {"num": "OP01-010", "as": "theirs"}]}}},
+   "act": [
+    {"seat": 2, "do": "attack", "card": "attacker", "target": "ST01-001"},
+    {"seat": 1, "do": "no_counter"},
+    {"seat": 1, "do": "trigger", "yes": true},
+    {"seat": 1, "do": "choose", "pick": ["top"]}],
+   "expect": [
+    {"pending": {"seat": 1, "kind": "choose"}},
+    {"offered": ["mover"]},
+    {"not_offered": ["mine", "theirs"]}]},
+  {"name": "st13_018_puts_the_hand_card_in_life",
+   "changed": "the hand card was picked on the field: a target without a zone reads the field",
+   "setup": {"turn": 4, "active": 2, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "life": [{"num": "ST13-018", "as": "card"}, {"num": "OP01-010", "as": "top"}, {"num": "OP01-010", "as": "mid"}, {"num": "OP01-010", "as": "low"}], "characters": [{"num": "OP01-010", "as": "mine"}], "don": {"active": 10}, "hand": [{"num": "OP01-010", "as": "mover"}]},
+    "2": {"leader": "ST02-001", "characters": [{"num": "OP06-105", "as": "attacker"}, {"num": "OP01-010", "as": "theirs"}]}}},
+   "act": [
+    {"seat": 2, "do": "attack", "card": "attacker", "target": "ST01-001"},
+    {"seat": 1, "do": "no_counter"},
+    {"seat": 1, "do": "trigger", "yes": true},
+    {"seat": 1, "do": "choose", "pick": ["top"]},
+    {"seat": 1, "do": "choose", "pick": ["mover"]}],
+   "expect": [
+    {"in": "1.life", "has": ["mover"], "count": 3},
+    {"in": "1.hand", "lacks": ["mover"]},
+    {"in": "1.characters", "has": ["mine"]},
+    {"in": "2.characters", "has": ["theirs"]},
+    {"face_up": "mover", "eq": false}]},
+  {"name": "op08_116_offers_hand_cards_only",
+   "changed": "the hand card was picked on the field: a target without a zone reads the field",
+   "setup": {"turn": 4, "active": 2, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "life": [{"num": "OP01-010", "as": "top"}, {"num": "OP01-010", "as": "mid"}, {"num": "OP01-010", "as": "low"}], "characters": [{"num": "OP01-010", "as": "mine"}], "don": {"active": 10}, "hand": [{"num": "OP08-116", "as": "card"}, {"num": "OP06-105", "as": "mover"}, {"num": "OP01-010", "as": "misfit"}]},
+    "2": {"leader": "ST02-001", "characters": [{"num": "OP06-105", "as": "attacker"}, {"num": "OP01-010", "as": "theirs"}]}}},
+   "act": [
+    {"seat": 2, "do": "attack", "card": "attacker", "target": "ST01-001"},
+    {"seat": 1, "do": "counter", "card": "card"},
+    {"seat": 1, "do": "choose", "pick": ["ST01-001"]},
+    {"seat": 1, "do": "answer", "yes": true},
+    {"seat": 1, "do": "choose", "pick": ["top"]}],
+   "expect": [
+    {"pending": {"seat": 1, "kind": "choose"}},
+    {"offered": ["mover"]},
+    {"not_offered": ["mine", "theirs", "misfit"]}]},
+  {"name": "op08_116_puts_the_hand_card_in_life",
+   "changed": "the hand card was picked on the field: a target without a zone reads the field",
+   "setup": {"turn": 4, "active": 2, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "life": [{"num": "OP01-010", "as": "top"}, {"num": "OP01-010", "as": "mid"}, {"num": "OP01-010", "as": "low"}], "characters": [{"num": "OP01-010", "as": "mine"}], "don": {"active": 10}, "hand": [{"num": "OP08-116", "as": "card"}, {"num": "OP06-105", "as": "mover"}, {"num": "OP01-010", "as": "misfit"}]},
+    "2": {"leader": "ST02-001", "characters": [{"num": "OP06-105", "as": "attacker"}, {"num": "OP01-010", "as": "theirs"}]}}},
+   "act": [
+    {"seat": 2, "do": "attack", "card": "attacker", "target": "ST01-001"},
+    {"seat": 1, "do": "counter", "card": "card"},
+    {"seat": 1, "do": "choose", "pick": ["ST01-001"]},
+    {"seat": 1, "do": "answer", "yes": true},
+    {"seat": 1, "do": "choose", "pick": ["top"]},
+    {"seat": 1, "do": "choose", "pick": ["mover"]}],
+   "expect": [
+    {"in": "1.life", "has": ["mover"], "count": 3},
+    {"in": "1.hand", "lacks": ["mover"]},
+    {"in": "1.characters", "has": ["mine"]},
+    {"in": "2.characters", "has": ["theirs"]},
+    {"face_up": "mover", "eq": true}]},
+  {"name": "st29_007_offers_hand_cards_only",
+   "changed": "the hand card was picked on the field: a target without a zone reads the field",
+   "setup": {"turn": 4, "active": 2, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "life": [{"num": "OP01-010", "as": "top"}, {"num": "OP01-010", "as": "mid"}, {"num": "OP01-010", "as": "low"}], "characters": [{"num": "ST29-007", "as": "card", "rested": true}, {"num": "OP01-010", "as": "mine"}], "don": {"active": 10}, "hand": [{"num": "OP01-010", "as": "mover"}]},
+    "2": {"leader": "ST02-001", "characters": [{"num": "OP06-105", "as": "attacker"}, {"num": "OP01-010", "as": "theirs"}]}}},
+   "act": [
+    {"seat": 2, "do": "attack", "card": "attacker", "target": "card"},
+    {"seat": 1, "do": "no_counter"},
+    {"seat": 1, "do": "answer", "yes": true},
+    {"seat": 1, "do": "choose", "pick": ["top"]}],
+   "expect": [
+    {"pending": {"seat": 1, "kind": "choose"}},
+    {"offered": ["mover"]},
+    {"not_offered": ["mine", "theirs"]}]},
+  {"name": "st29_007_puts_the_hand_card_in_life",
+   "changed": "the hand card was picked on the field: a target without a zone reads the field",
+   "setup": {"turn": 4, "active": 2, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "life": [{"num": "OP01-010", "as": "top"}, {"num": "OP01-010", "as": "mid"}, {"num": "OP01-010", "as": "low"}], "characters": [{"num": "ST29-007", "as": "card", "rested": true}, {"num": "OP01-010", "as": "mine"}], "don": {"active": 10}, "hand": [{"num": "OP01-010", "as": "mover"}]},
+    "2": {"leader": "ST02-001", "characters": [{"num": "OP06-105", "as": "attacker"}, {"num": "OP01-010", "as": "theirs"}]}}},
+   "act": [
+    {"seat": 2, "do": "attack", "card": "attacker", "target": "card"},
+    {"seat": 1, "do": "no_counter"},
+    {"seat": 1, "do": "answer", "yes": true},
+    {"seat": 1, "do": "choose", "pick": ["top"]},
+    {"seat": 1, "do": "choose", "pick": ["mover"]}],
+   "expect": [
+    {"in": "1.life", "has": ["mover"], "count": 3},
+    {"in": "1.hand", "lacks": ["mover"]},
+    {"in": "1.characters", "has": ["mine"]},
+    {"in": "2.characters", "has": ["theirs"]},
+    {"face_up": "mover", "eq": false}]},
+  {"name": "op08_098_takes_a_life_card_after_playing",
+   "changed": "'If you do' read a yes/no answer that 'play up to 1' never asks",
+   "setup": {"turn": 5, "active": 1, "phase": "main", "players": {
+    "1": {"leader": {"num": "OP08-098", "don": 1}, "life": [{"num": "OP01-010", "as": "top"}, {"num": "OP01-010", "as": "mid"}, {"num": "OP01-010", "as": "low"}], "hand": [{"num": "OP06-105", "as": "mover"}], "don": {"active": 5}},
+    "2": {"leader": "ST02-001"}}},
+   "act": [
+    {"seat": 1, "do": "attack", "card": "OP08-098", "target": "ST02-001"},
+    {"seat": 1, "do": "choose", "pick": ["mover"]}],
+   "expect": [
+    {"in": "1.characters", "has": ["mover"]},
+    {"in": "1.life", "count": 2, "lacks": ["top"]},
+    {"in": "1.hand", "has": ["top"], "count": 1}]},
+  {"name": "op08_098_takes_nothing_when_none_is_played",
+   "changed": "'If you do' read a yes/no answer that 'play up to 1' never asks",
+   "setup": {"turn": 5, "active": 1, "phase": "main", "players": {
+    "1": {"leader": {"num": "OP08-098", "don": 1}, "life": [{"num": "OP01-010", "as": "top"}, {"num": "OP01-010", "as": "mid"}, {"num": "OP01-010", "as": "low"}], "hand": [{"num": "OP06-105", "as": "mover"}], "don": {"active": 5}},
+    "2": {"leader": "ST02-001"}}},
+   "act": [
+    {"seat": 1, "do": "attack", "card": "OP08-098", "target": "ST02-001"},
+    {"seat": 1, "do": "choose", "pick": []}],
+   "expect": [
+    {"in": "1.life", "count": 3},
+    {"in": "1.hand", "has": ["mover"], "count": 1}]},
+  {"name": "op09_103_draws_after_playing",
+   "changed": "'If you do' read a yes/no answer that 'play up to 1' never asks",
+   "setup": {"turn": 5, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "life": [{"num": "OP01-010", "as": "top"}, {"num": "OP01-010", "as": "mid"}, {"num": "OP01-010", "as": "low"}], "characters": [{"num": "OP01-010", "as": "mine"}], "don": {"active": 10}, "hand": [{"num": "OP09-103", "as": "card"}, {"num": "OP09-113", "as": "mover"}], "deck": [{"num": "OP01-010", "as": "drawn"}, "OP01-010", "OP01-010"]},
+    "2": {"leader": "ST02-001", "characters": [{"num": "OP01-010", "as": "theirs"}]}}},
+   "act": [
+    {"seat": 1, "do": "play", "card": "card"},
+    {"seat": 1, "do": "answer", "yes": true},
+    {"seat": 1, "do": "choose", "pick": ["top"]},
+    {"seat": 1, "do": "choose", "pick": ["mover"]}],
+   "expect": [
+    {"in": "1.characters", "has": ["mover"]},
+    {"in": "1.hand", "has": ["top", "drawn"], "count": 2}]},
+  {"name": "op09_103_draws_nothing_when_none_is_played",
+   "changed": "'If you do' read a yes/no answer that 'play up to 1' never asks",
+   "setup": {"turn": 5, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "life": [{"num": "OP01-010", "as": "top"}, {"num": "OP01-010", "as": "mid"}, {"num": "OP01-010", "as": "low"}], "characters": [{"num": "OP01-010", "as": "mine"}], "don": {"active": 10}, "hand": [{"num": "OP09-103", "as": "card"}, {"num": "OP09-113", "as": "mover"}], "deck": [{"num": "OP01-010", "as": "drawn"}, "OP01-010", "OP01-010"]},
+    "2": {"leader": "ST02-001", "characters": [{"num": "OP01-010", "as": "theirs"}]}}},
+   "act": [
+    {"seat": 1, "do": "play", "card": "card"},
+    {"seat": 1, "do": "answer", "yes": true},
+    {"seat": 1, "do": "choose", "pick": ["top"]},
+    {"seat": 1, "do": "choose", "pick": []}],
+   "expect": [
+    {"in": "1.hand", "has": ["top", "mover"], "lacks": ["drawn"], "count": 2},
+    {"in": "1.deck", "count": 3}]}
  ],
  "rules": [
   {"row": "3.1", "cr": "1-2-1-1-2, 1-2-2-2, 9-1-2, 9-2-1-2", "rule": "0 cards in deck is a defeat, judged at once", "status": "W",

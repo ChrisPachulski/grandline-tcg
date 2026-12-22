@@ -813,7 +813,7 @@ TEMPLATES = [
     ("to_life", r"add (?P<upto>up to )?" + N + r" cards? from the top of your deck to the top of your Life cards"
                 r"(?P<face> face-up)?", t("to_life", source="deck_top", pos="top")),
     ("to_life", r"add " + S + r" from your hand to the top of your Life cards(?P<face> face-up| face-down)?",
-     t("to_life", source="hand", pos="top")),
+     lambda m: from_hand(t("to_life", source="hand", pos="top")(m))),
     ("to_life", r"add " + S + r" to the top or bottom of (?P<whose>your|your opponent's|the owner's) Life cards"
                 r"(?P<face> face-up| face-down)?", t("to_life", pos="choose")),
     ("to_life", r"place " + S + r" at the top or bottom of (?P<whose>your|their|your opponent's|the owner's) "
@@ -1090,7 +1090,24 @@ def parse_body(body: str, hits: list[str]) -> list[dict] | None:
             continue
         steps += got
         open_if = got[0] if len(got) == 1 and got[0]["op"] == "if" and not got[0].get("seq") else None
-    return contextualise(steps)
+    return contextualise(if_you_do_play(steps))
+
+
+def from_hand(step: dict | None) -> dict | None:
+    """The picked cards are the player's own hand cards: the engine reads a target that names no zone as the field."""
+    if step and isinstance(step.get("target"), dict):
+        step["target"] |= {"side": "you", "zone": "hand"}
+    return step
+
+
+def if_you_do_play(steps: list[dict]) -> list[dict]:
+    """"Play up to 1 X. If you do, ...": true when a card was played. 'did' answers a yes/no, and a pick asks none."""
+    for st, nxt in zip(steps, steps[1:]):
+        if (st["op"] == "play" and "up_to" in st.get("target", {}) and nxt["op"] == "if"
+                and nxt["cond"] == [{"op": "did"}]):
+            st["as"] = "played"
+            nxt["cond"] = [{"op": "compare", "left": {"var": "played"}, "cmp": ">=", "right": 1}]
+    return steps
 
 
 def contextualise(steps: list[dict], looked: bool = False) -> list[dict]:
