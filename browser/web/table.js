@@ -513,7 +513,8 @@ const chooser=(()=>{
       part.inert=!!cover && middle<cover.bottom && middle>cover.top;
     }
   }
-  // The largest faces that show every card at once, but never smaller than the hand's: then the tray scrolls.
+  // The largest faces that show every card at once, up to 260px or the hand's own size. They stop shrinking at the hand's size,
+  // or at 166px (the hand at 1512 x 982) where the window is larger: then the tray scrolls.
   function size(){
     const area=/** @type {HTMLElement|null} */($('.trayCards'));
     if(!area)return;
@@ -523,14 +524,14 @@ const chooser=(()=>{
     const face=node=>/** @type {HTMLElement} */(node.firstElementChild), under=Math.max(...nodes.map(n=>n.offsetHeight-face(n).offsetHeight));
     // A pair of controls can be wider than the face above it.
     const column=parseFloat(getComputedStyle(nodes[0]).minWidth)||0;
-    const like=/** @type {HTMLElement|null} */($('.hand .card')||$('.board .card'));
+    const like=/** @type {HTMLElement|null} */($('.hand .card')||$('.board .card'))?.offsetWidth||66;
     let best=0;
     for(let across=1;across<=nodes.length;across++){
       const rows=Math.ceil(nodes.length/across);
       if(column && column*across+gap*(across-1)>wide)break;
       best=Math.max(best,Math.min((wide-gap*(across-1))/across,((high-gap*(rows-1))/rows-under)*.737));
     }
-    area.style.setProperty('--face',Math.floor(Math.max(like?.offsetWidth||66,Math.min(260,best)))+'px');
+    area.style.setProperty('--face',Math.floor(Math.max(Math.min(166,like),Math.min(Math.max(260,like),best)))+'px');
   }
   // After each drawing of the table: the tray over the mat, or the bar on the centre line, then what is picked and where
   // each control fits.

@@ -165,13 +165,23 @@ const motion = (() => {
   function battle(){
     const {battle:now,result}=match.view, mat=$('.mat');
     mat?.querySelector('.battleArrow:not(.live)')?.remove();
+    moved.disconnect();
     const a=now && fighter(now.attacker), b=now && fighter(now.target);
     if(result || !a || !b || !['attack','block','counter'].includes(now.step)){drawn='';return;}
     const incoming=!!a.closest('.opponent'), pair=now.attacker+'>'+now.target;
-    arrow((incoming?'incoming':'outgoing')+(pair===drawn?'':' fresh'),edge(a,!incoming),edge(b,incoming),slight(a)?11:18);
+    const [from,to]=ends(a,b);
+    arrow((incoming?'incoming':'outgoing')+(pair===drawn?'':' fresh'),from,to,slight(a)?11:18);
     drawn=pair;
+    shape=String([from,to]);
+    for(const node of [mat,a,b])moved.observe(node);
   }
-  window.addEventListener('resize',()=>{if(match && $('.mat'))battle();});
+  // A new window size reaches the cards over the next frames, so the cards themselves are watched.
+  let shape='';
+  const ends=(a,b)=>{const incoming=!!a.closest('.opponent');return [edge(a,!incoming),edge(b,incoming)];};
+  const moved=new ResizeObserver(()=>{
+    const {battle:now}=match?.view||{}, a=now && fighter(now.attacker), b=now && fighter(now.target);
+    if(a && b && $('.battleArrow:not(.live)') && String(ends(a,b))!==shape)battle();
+  });
   async function strike(a,b,result) {
     if(!a || !b || !speed()) return;
     const start=rect(a), end=rect(b), [x,y]=distance(end,start);
