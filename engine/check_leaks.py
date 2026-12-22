@@ -161,21 +161,21 @@ def decks_for(seed: int, catalog: list[dict]) -> list[dict]:
 ###############
 
 
-def tee_events(sink: list[dict]) -> None:
-    """Keep the raw events of every game.apply serve.py makes, without changing what it returns."""
-    if getattr(game.apply, "teed", None) is not None:
-        game.apply.teed = sink                                         # type: ignore[attr-defined]
-        return
-    inner = game.apply
+def tee_events(sink: list[dict], real: dict | None = None) -> None:
+    """Keep the raw events of every game.apply serve.py makes on the game state real, without changing what it
+    returns. A `try` request applies to a copy of the state: its events never happened and are not kept."""
+    if getattr(game.apply, "teed", None) is None:
+        inner = game.apply
 
-    def apply(state: dict, seat: int, action: dict) -> list[dict]:
-        """game.apply, with its events also kept for the check."""
-        events = inner(state, seat, action)
-        apply.teed.extend(events)                                      # type: ignore[attr-defined]
-        return events
+        def apply(state: dict, seat: int, action: dict) -> list[dict]:
+            """game.apply, with the events of the real game also kept for the check."""
+            events = inner(state, seat, action)
+            if state is apply.real:                                    # type: ignore[attr-defined]
+                apply.teed.extend(events)                              # type: ignore[attr-defined]
+            return events
 
-    apply.teed = sink                                                  # type: ignore[attr-defined]
-    game.apply = apply
+        game.apply = apply
+    game.apply.teed, game.apply.real = sink, real                      # type: ignore[attr-defined]
 
 
 def seen_now(state: dict, raw: list[dict]) -> dict[int, set[int]]:
@@ -316,11 +316,11 @@ def engine_act(ctx: dict, seat: int, pick: int | dict) -> str:
 def first_game(seed: int, decks: list[dict], begin: Callable[..., dict] = engine_start) -> dict:
     """Play a seed's game to its end (or the step cap) and keep each seat's lines, sightings and the answers given."""
     raw: list[dict] = []
-    tee_events(raw)
     rng = random.Random(f"check-leaks-play:{seed}")
     ctx = begin(decks, seed)
     started, g = ctx["started"], ctx["g"]
     state = g["state"]
+    tee_events(raw, state)
     rec = {"seed": seed, "decks": decks, "started": started, "lines": {1: [], 2: []}, "sights": [], "answers": [],
            "id_faults": [],
            "pending": [], "acts": {1: {}, 2: {}}, "shuffles": {}, "origin": {c["iid"]: p["seat"] for p in state["players"]
