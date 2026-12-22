@@ -32,11 +32,19 @@ PRIOR = json.loads((HERE / "ai_prior.json").read_text(encoding="utf-8"))   # {"l
 VALUE = json.loads((HERE / "ai_value.json").read_text(encoding="utf-8"))   # {"names": [...], "weights": [...], ...}
 COPIES = 4                                    # a deck holds at most 4 cards of one number
 LEADER_WEIGHT = 8                             # a card seen in a deck of this very Leader counts this many times
-WIN = 1000.0                                  # a won game in the value model's log-odds units
+WIN = 30.0                                    # the value model's log-odds are read within +/- WIN
+SLOPE = 0.001                                 # value per log-odds unit on top of the winning chance
+RAID_DON_PRICE = 300                          # what the probe's attacker asks of an attack per DON!! it takes
+CLOCK_CAP = 6.0                               # turns: a longer clock reads as this
+MEAN_COUNTER = 800                            # Counter value assumed for a hand card whose face the viewer cannot see
 PUBLIC = {**ai.LIMITS, "value": "hand"}       # the fix alone: full's search and evaluator, public samples
 ADMIRAL = {**ai.LIMITS, "value": "model"}
 PUBLIC_FAST = {**ai.FAST, **ai.NO_RUSH, "value": "hand"}  # count-bound and quick: the games the value model is fitted on
-LEVELS = {"public": PUBLIC, "public_fast": PUBLIC_FAST, "admiral": ADMIRAL}
+ADMIRAL_FAST = {**PUBLIC_FAST, "value": "model"}
+REPLY = {"reply_mix": 1.0, "reply_plans": 3, "reply_samples": 2}  # the reply probe at full search
+REPLY_FAST = {"reply_mix": 1.0, "reply_plans": 2, "reply_samples": 1}
+LEVELS = {"public": PUBLIC, "public_fast": PUBLIC_FAST, "admiral": ADMIRAL, "admiral_fast": ADMIRAL_FAST,
+          "reply": {**PUBLIC, **REPLY}, "reply_fast": {**PUBLIC_FAST, **REPLY_FAST}}
 POOLS: dict[str, tuple[list[str], list[int]]] = {}
 
 
@@ -111,28 +119,44 @@ def determinize(state: dict, seat: int, k: int = 0) -> dict:
 ###############
 
 
-def side_features(state: dict, seat: int, rows: list[dict], foe_rows: list[dict]) -> list[float]:
-    """One side's terms; FEATURES names them."""
-    p, foe = core.player(state, seat), core.player(state, core.other(seat))
-    life, chars = len(p["life"]), rows[1:]
-    walls = sum("Blocker" in r["kws"] and not r["obj"]["rested"] for r in chars)
-    return [life, life == 0, life <= 1, life <= 2,
-            len(p["hand"]), sum(core.info(c["num"])["counter"] or 0 for c in p["hand"]) / 1000,
+def hand_counter(state: dict, seat: int, viewer: int) -> float:
+    """The Counter total of seat's hand as viewer knows it: its own cards read, the opponent's at the mean."""
+    hand = core.player(state, seat)["hand"]
+    if seat != viewer:
+        return MEAN_COUNTER * len(hand)
+    return sum(core.info(c["num"])["counter"] or 0 for c in hand)
+
+
+def side_features(state: dict, seat: int, rows: list[dict], foe_rows: list[dict], viewer: int) -> list[float]:
+    """One side's terms; SIDE_NAMES names them."""
+    p = core.player(state, seat)
+    life, chars, cards = len(p["life"]), rows[1:], len(p["hand"])
+    walls = sum("Blocker" in r["kws"] for r in chars)
+    guard = hand_counter(state, seat, viewer)
+    # clock: the opponent's turns to finish this side, were every attack to land but those a [Blocker] or 2000 of
+    # Counter stops (hits needed over attackers per turn)
+    clock = min(CLOCK_CAP, (life + 1 + walls + guard / 2000) / len(foe_rows))
+    return [life, life == 0, life <= 1, life <= 2, cards, (guard - MEAN_COUNTER * cards) / 1000,
             len(chars), sum(r["power"] for r in chars) / 1000, sum(r["value"] for r in chars) / 1000,
-            sum(r["obj"]["rested"] for r in chars), sum("Blocker" in r["kws"] for r in chars),
-            rows[0]["power"] / 1000, sum(r["power"] >= foe_rows[0]["power"] for r in chars),
-            core.zone_count(state, seat, "don_field"), max(0, 5 - len(p["deck"])), len(p["stage"]),
-            max(0, len(foe["characters"]) + 1 - life - walls)]
+            sum(r["obj"]["rested"] for r in chars), walls,
+            sum(r["power"] >= foe_rows[0]["power"] for r in chars),
+            core.zone_count(state, seat, "don_field"), clock]
 
 
 SIDE_NAMES = ("life", "life0", "life_le1", "life_le2", "hand", "hand_counter", "chars", "char_power", "char_value",
-              "rested", "blockers", "leader_power", "threats", "don", "deck_low", "stage", "danger")
+              "rested", "blockers", "threats", "don", "clock")
 FEATURES = ["bias", "edge", "turn"] + [f"{role}_{n}" for role in ("act", "idle") for n in SIDE_NAMES]
 
 
-def features(state: dict) -> list[float]:
-    """The position as the active seat sees it if its turn ended now (FEATURES order). Reads both hands: on a
-    determinized sample the opponent's hand is a guess, on a recorded game (training, review) it is the truth."""
+def blind_side_value(state: dict, seat: int, rows: list[dict], viewer: int) -> float:
+    """ai.side_value with the hand's Counter total as viewer knows it (ai.py reads every hand card)."""
+    as_read = sum(core.info(c["num"])["counter"] or 0 for c in core.player(state, seat)["hand"])
+    return ai.side_value(state, seat, rows) + ai.AI_WEIGHTS["hand_counter"] * (hand_counter(state, seat, viewer) - as_read)
+
+
+def features(state: dict, viewer: int) -> list[float]:
+    """The position if the active seat's turn ended now, in FEATURES order, from what viewer knows: nothing here
+    depends on the cards in the other seat's hand, only on how many there are."""
     w, act = ai.AI_WEIGHTS, state["active"] or 1
     idle = core.other(act)
     rows = {s: ai.board(state, s) for s in (act, idle)}
@@ -141,33 +165,34 @@ def features(state: dict) -> list[float]:
     walls_idle = sum("Blocker" in r["kws"] for r in rows[idle][1:])
     soon = ai.threat(rows[idle], rows[act], walls_act) * (2 if lives[act] <= 2 else 1)
     later = ai.threat(rows[act], rows[idle], walls_idle) * (2 if lives[idle] <= 2 else 1)
-    edge = (ai.side_value(state, act, rows[act]) - ai.side_value(state, idle, rows[idle])
+    edge = (blind_side_value(state, act, rows[act], viewer) - blind_side_value(state, idle, rows[idle], viewer)
             + w["pressure"] * (w["later"] * later - soon))  # ai.evaluate's edge, from rows computed once
-    return ([1.0, edge / 10000, state["turn"] / 10] + side_features(state, act, rows[act], rows[idle])
-            + side_features(state, idle, rows[idle], rows[act]))
+    return ([1.0, edge / 10000, state["turn"] / 10] + side_features(state, act, rows[act], rows[idle], viewer)
+            + side_features(state, idle, rows[idle], rows[act], viewer))
 
 
-def log_odds(state: dict) -> float:
-    """The value model's log-odds that the active seat wins."""
-    return math.fsum(w * f for w, f in zip(VALUE["weights"], features(state)))
+def log_odds(state: dict, seat: int) -> float:
+    """The value model's log-odds that seat wins, from what seat knows, were the active seat's turn to end now."""
+    z = math.fsum(w * f for w, f in zip(VALUE["weights"], features(state, seat)))
+    return z if seat == (state["active"] or 1) else -z
 
 
 def win_chance(state: dict, seat: int) -> float:
-    """The value model's chance that seat wins from here, were the active seat's turn to end now."""
+    """The value model's chance that seat wins, from what seat knows, were the active seat's turn to end now."""
     if state["phase"] == "game_over":
         return 0.5 if state["draw"] else float(state["winner"] == seat)
-    z = log_odds(state)
-    return 1 / (1 + math.exp(-(z if seat == (state["active"] or 1) else -z)))
+    return 1 / (1 + math.exp(-max(-30.0, min(30.0, log_odds(state, seat)))))
 
 
 def score(state: dict, seat: int, lim: dict) -> float:
-    """seat's value of a position under the level's evaluator."""
+    """seat's value of a position under the level's evaluator: ai.py's, or the winning chance (0 to 1) plus a small
+    slope on the log-odds so that won and lost positions still rank."""
     if lim["value"] == "hand":
         return ai.evaluate(state, seat, lim.get("style", ""))
     if state["phase"] == "game_over":
-        return 0.0 if state["draw"] else (WIN if state["winner"] == seat else -WIN)
-    z = log_odds(state)
-    return z if seat == (state["active"] or 1) else -z
+        return 0.5 if state["draw"] else (1.0 + SLOPE * WIN if state["winner"] == seat else -SLOPE * WIN)
+    z = max(-WIN, min(WIN, log_odds(state, seat)))
+    return 1 / (1 + math.exp(-z)) + SLOPE * z
 
 
 def potential(state: dict, seat: int, lim: dict) -> float:
@@ -266,15 +291,75 @@ def settle(state: dict, seat: int, lim: dict) -> None:
         ai.sim_apply(state, pend["seat"], greedy(state, seat, lim) if own else ai.fast_answer(state, pend))
 
 
-def replay(sample: dict, seat: int, path: list[dict], lim: dict) -> float:
-    """seat's value after a copy of the sample plays a plan's main actions while they stay legal."""
+def follow(sample: dict, seat: int, path: list[dict], lim: dict) -> dict:
+    """A copy of the sample after seat plays a plan's main actions while they stay legal."""
     st = ai.copy_state(sample)
     for act in path:
         if not ai.my_main(st, seat) or not game.is_legal(st, seat, act):
             break
         ai.sim_apply(st, seat, act)
         settle(st, seat, lim)
-    return score(st, seat, lim)
+    return st
+
+
+def replay(sample: dict, seat: int, path: list[dict], lim: dict) -> float:
+    """seat's value after a copy of the sample plays a plan's main actions while they stay legal."""
+    return score(follow(sample, seat, path, lim), seat, lim)
+
+
+###############
+# The reply probe: what the opponent's attacks next turn do to the position a plan leaves
+###############
+
+
+def raid_attack(state: dict, foe: int) -> list[dict]:
+    """foe's next attack by rule: the attack the defender loses most to (ai.hit_loss) for the DON!! it takes to
+    reach the target's power, with one DON!! above that when one is spare. Empty when nothing is worth an attack."""
+    me, don = core.other(foe), core.zone_count(state, foe, "don_active")
+    best = (0.0, 0, None)
+    for i, act in enumerate(game.attack_actions(state, foe)):
+        a_hit, t_hit = core.find(state, act["iid"]), core.find(state, act["target"])
+        need = max(0, -(-(core.power_at(state, *t_hit) - core.power_at(state, *a_hit)) // 1000))
+        if need > don:
+            continue
+        kws = core.keywords_at(state, *a_hit)
+        gain = (ai.hit_loss(state, me, t_hit, 2 if "Double Attack" in kws else 1, "Banish" in kws)
+                - RAID_DON_PRICE * need)
+        if gain > best[0]:
+            best = (gain, -i, [{"kind": "give_don", "target": act["iid"]}] * min(don, need + 1) + [act])
+    return best[2] or []
+
+
+def raided(st: dict, seat: int) -> dict:
+    """st after seat ends its turn there and the opponent attacks by rule for a turn (seat defends with ai.py's
+    quick block and counter). The opponent's plays are left out: the probe asks what the position is exposed to."""
+    foe = core.other(seat)
+    ai.rollout(st, st["turn"])
+    if st["phase"] == "game_over" or not ai.my_main(st, seat):
+        return st
+    ai.sim_apply(st, seat, {"kind": "end_turn"})
+    turn = st["turn"]
+    for _ in range(ai.ROLLOUT_CAP):
+        pend = game.pending(st)
+        if pend["kind"] in ("game_over", "mulligan", "first_player") or st["turn"] != turn or st["active"] != foe:
+            break
+        if pend["kind"] != "main" or pend["seat"] != foe:
+            ai.sim_apply(st, pend["seat"], ai.fast_answer(st, pend))
+            continue
+        steps = raid_attack(st, foe)
+        if not steps:
+            break
+        for step in steps:
+            if not ai.my_main(st, foe) or not game.is_legal(st, foe, step):
+                break
+            ai.sim_apply(st, foe, step)
+    return st
+
+
+def reply_value(samples: list[dict], seat: int, path: list[dict], lim: dict) -> float:
+    """seat's mean value over the probe's samples after the plan and the opponent's attacks by rule."""
+    return statistics.fmean(score(raided(follow(s, seat, path, lim), seat), seat, lim)
+                            for s in samples[:lim["reply_samples"]])
 
 
 def beam(base: dict, seat: int, lim: dict, until: float) -> list[tuple[float, int, list[dict]]]:
@@ -312,7 +397,8 @@ def beam(base: dict, seat: int, lim: dict, until: float) -> list[tuple[float, in
 
 def rank_turn(state: dict, seat: int, lim: dict, start: float) -> list[tuple[float, list[dict]]]:
     """Beam over the turn on sample 0; the best plan per first action re-scored on every sample. (mean value, plan),
-    best first; the empty plan ends the turn."""
+    best first; the empty plan ends the turn. A level with a reply probe then re-ranks its best reply_plans plans by
+    reply_mix of the value after the opponent's attacks next turn and the rest of the value at the end of the turn."""
     samples = [determinize(state, seat, k) for k in range(lim["samples"])]
     firsts = {}
     for value, neg_len, path in beam(samples[0], seat, lim, start + lim["main_beam"]):
@@ -330,24 +416,38 @@ def rank_turn(state: dict, seat: int, lim: dict, start: float) -> list[tuple[flo
         if len(values) < len(samples):
             break  # out of time: only fully re-scored plans compete
         scored.append((statistics.fmean(values), neg_len, path))
-    return [(value, plan) for value, _, plan in sorted(scored or cands, key=lambda t: t[:2], reverse=True)]
+    order = sorted(scored or cands, key=lambda t: t[:2], reverse=True)
+    mix = lim.get("reply_mix", 0.0)
+    if mix and len(order) > 1:
+        probed = []
+        for value, neg_len, path in order[:lim["reply_plans"]]:
+            if probed and time.perf_counter() > start + lim["main_total"]:
+                break
+            probed.append(((1 - mix) * value + mix * reply_value(samples, seat, path, lim), neg_len, path))
+        order = sorted(probed, key=lambda t: t[:2], reverse=True)
+    return [(value, plan) for value, _, plan in order]
 
 
 def ranked(state: dict, seat: int, lim: dict) -> list[tuple[float, list[dict]]]:
     """seat's options at a decision with more than one answer as (value, plan), best first, within the level's
-    think time. A plan is the actions seat means to take, the first of them now; the empty plan ends the turn."""
-    start, kind = time.perf_counter(), game.pending(state)["kind"]
-    if kind == "main":
-        return rank_turn(state, seat, lim, start)
-    deadline = start + lim["sub_total"]
-    if kind == "block":  # exact block: each option, then its exact counter defence
-        options = [{"kind": "no_block"}] + [{"kind": "block", "iid": c["iid"]} for c in game.legal_blockers(state)]
-        return rank_defence(state, seat, [([o], "") for o in options], lim, deadline)
-    answers = [([a], "") for a in game.legal_actions(state, seat)[:lim["options"]]]
-    if ai.countering(state, seat):  # the counter itself, or an answer inside seat's own Counter Event
-        branches = ai.counter_branches(state, seat, lim, "") if kind == "counter" else answers
-        return rank_defence(state, seat, branches, lim, deadline)
-    return rank_plans(state, seat, [plan for plan, _ in answers], lim, deadline)
+    think time. A plan is the actions seat means to take, the first of them now; the empty plan ends the turn.
+    A level's own evaluator weights (lim weights) stand in for ai.AI_WEIGHTS while it thinks and are put back."""
+    start, kind, saved = time.perf_counter(), game.pending(state)["kind"], dict(ai.AI_WEIGHTS)
+    ai.AI_WEIGHTS.update(lim.get("weights", {}))
+    try:
+        if kind == "main":
+            return rank_turn(state, seat, lim, start)
+        deadline = start + lim["sub_total"]
+        if kind == "block":  # exact block: each option, then its exact counter defence
+            options = [{"kind": "no_block"}] + [{"kind": "block", "iid": c["iid"]} for c in game.legal_blockers(state)]
+            return rank_defence(state, seat, [([o], "") for o in options], lim, deadline)
+        answers = [([a], "") for a in game.legal_actions(state, seat)[:lim["options"]]]
+        if ai.countering(state, seat):  # the counter itself, or an answer inside seat's own Counter Event
+            branches = ai.counter_branches(state, seat, lim, "") if kind == "counter" else answers
+            return rank_defence(state, seat, branches, lim, deadline)
+        return rank_plans(state, seat, [plan for plan, _ in answers], lim, deadline)
+    finally:
+        ai.AI_WEIGHTS.update(saved)
 
 
 def choose(state: dict, seat: int, level: str | dict = "admiral") -> dict:
@@ -392,6 +492,6 @@ if os.environ.get("GRANDLINE_SKIP_CHECKS") != "1":
     assert max(collections.Counter(HIDDEN).values()) <= COPIES, "a guessed deck keeps the copy limit"
     ACT = choose(CHECK, SEAT, QUICK)
     assert game.is_legal(CHECK, SEAT, ACT) and choose(BLIND, SEAT, QUICK) == ACT, "the answer is blind too"
-    assert 0.0 < win_chance(CHECK, SEAT) < 1.0 and abs(win_chance(CHECK, 1) + win_chance(CHECK, 2) - 1) < 1e-9
+    assert 0.0 < win_chance(CHECK, SEAT) < 1.0
     print(f"engine2.ai_public: self-check passed; turn-2 answer {ACT['kind']} is the same with every hidden card of "
           f"the opponent replaced; {len(FEATURES)} value features, prior from {PRIOR.get('decks', 0)} decks")

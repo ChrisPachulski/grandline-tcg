@@ -4,10 +4,12 @@
       Write engine2/ai_prior.json: how often each card appears in the format decks whose index % 5 is 1 or 2, by Leader
       and by Leader colour. Decks with index % 5 == 0 are held out and never read past their position in the list;
       index % 5 in 3, 4 stay out of the prior so games on them measure play against decks the prior never saw.
-  ai_train.py fit <out.json> <transcript dir>...
+  ai_train.py fit <out.json> <transcript dir>... [ridge=30] [td=0.5]
       Replay every recorded game (arena_levels.py record=dir), take the position at each end of turn with
-      ai_public.features, label it with whether the seat ending the turn won, and fit a ridge logistic model by Newton
-      steps. One game in five is kept out of the fit and scored (log loss against ai.py's evaluator alone).
+      ai_public.features (once as each seat knows it), label it with whether the seat ending the turn won, and fit a
+      ridge logistic model by Newton steps; then refit twice on targets that lean td of the way to the model's own
+      reading of the next end of turn. One game in five is kept out of a first fit and scored (log loss against
+      ai.py's evaluator alone); the file written is fitted on every game.
 """
 
 ###############
@@ -30,9 +32,11 @@ from engine2 import ai_public, core, game
 FORMATS = ENGINE_DIR.parent / "browser" / "web" / "formats.json"
 PRIOR_PATH = ENGINE_DIR / "engine2" / "ai_prior.json"
 PRIOR_SPLIT = (1, 2)
-RIDGE = 3.0                                   # L2 penalty on standardized weights (the bias is free)
-NEWTON_STEPS = 12
-POTENTIAL = 0.25                              # beam ranking bonus per attack still open, in log-odds
+RIDGE = 30.0                                  # L2 penalty on standardized weights (the bias is free)
+TD = 0.5                                      # how far a target leans on the model's reading of the next position
+TD_ROUNDS = 2
+NEWTON_STEPS = 8
+POTENTIAL = 0.02                              # beam ranking bonus per attack still open, in winning chance
 
 
 ###############
@@ -72,8 +76,8 @@ def positions(transcript: dict) -> list[tuple[list[float], int]]:
                           transcript["first"])
     out = []
     for entry in transcript["actions"]:
-        if entry["action"]["kind"] == "end_turn":
-            out.append((ai_public.features(state), int(transcript["winner"] == entry["seat"])))
+        if entry["action"]["kind"] == "end_turn":  # once as each seat knows it: its own hand read, the other's not
+            out += [(ai_public.features(state, viewer), int(transcript["winner"] == entry["seat"])) for viewer in (1, 2)]
         game.apply(state, entry["seat"], entry["action"])
     return out
 
@@ -107,7 +111,7 @@ def solve(a: list[list[float]], b: list[float]) -> list[float]:
     return x
 
 
-def fit(xs: list[list[float]], ys: list[int], ridge: float) -> list[float]:
+def fit(xs: list[list[float]], ys: list[int] | list[float], ridge: float) -> list[float]:
     """Weights of a logistic model on raw features (column 0 is the constant 1), fitted on standardized columns."""
     n, k = len(xs), len(xs[0])
     mean = [0.0] + [sum(x[j] for x in xs) / n for j in range(1, k)]
@@ -143,20 +147,38 @@ def log_loss(w: list[float], xs: list[list[float]], ys: list[int]) -> float:
     return total / max(1, len(xs))
 
 
-def train(out: Path, dirs: list[str]) -> None:
+def soften(games: list[list[tuple[list[float], int]]], w: list[float], td: float) -> list[float]:
+    """Targets between each position's outcome and the model's own reading of the next end of turn (the other
+    seat's, so 1 minus it): td 0 keeps the outcomes, td 1 trusts the next position alone. Rows come in viewer pairs."""
+    out = []
+    for g in games:
+        seen = [1 / (1 + math.exp(-max(-30.0, min(30.0, sum(wj * xj for wj, xj in zip(w, x)))))) for x, _ in g]
+        out += [(1 - td) * y + td * (1 - seen[i + 2] if i + 2 < len(g) else y) for i, (_, y) in enumerate(g)]
+    return out
+
+
+def fit_td(games: list[list[tuple[list[float], int]]], ridge: float, td: float) -> list[float]:
+    """The outcome fit, then TD_ROUNDS refits on softened targets."""
+    xs, ys = [x for g in games for x, _ in g], [y for g in games for _, y in g]
+    w = fit(xs, ys, ridge)
+    for _ in range(TD_ROUNDS if td else 0):
+        w = fit(xs, soften(games, w, td), ridge)
+    return w
+
+
+def train(out: Path, dirs: list[str], ridge: float, td: float) -> None:
     """Fit, score on the games kept out, refit on every game and write the value file."""
     games = load_games(dirs)
     held = [g for i, g in enumerate(games) if i % 5 == 0]
     kept = [g for i, g in enumerate(games) if i % 5 != 0]
     flat = lambda gs: ([x for g in gs for x, _ in g], [y for g in gs for _, y in g])  # noqa: E731
-    (xk, yk), (xh, yh), (xa, ya) = flat(kept), flat(held), flat(games)
+    (xk, yk), (xh, yh) = flat(kept), flat(held)
     edge_only = lambda xs: [x[:2] for x in xs]  # noqa: E731 - bias and ai.py's evaluator
-    w_edge, w_part = fit(edge_only(xk), yk, RIDGE), fit(xk, yk, RIDGE)
-    report = {"games": len(games), "positions": len(xa), "held_games": len(held), "held_positions": len(xh),
-              "held_log_loss_constant": log_loss([math.log(max(1e-9, sum(yk) / max(1, len(yk) - sum(yk))))], [[1.0]] * len(xh), yh),
-              "held_log_loss_evaluator_only": log_loss(w_edge, edge_only(xh), yh),
-              "held_log_loss_model": log_loss(w_part, xh, yh), "ridge": RIDGE, "dirs": dirs}
-    weights = fit(xa, ya, RIDGE)
+    w_edge, w_part = fit(edge_only(xk), yk, ridge), fit_td(kept, ridge, td)
+    report = {"games": len(games), "positions": sum(len(g) for g in games), "held_games": len(held), "held_positions": len(xh),
+              "held_log_loss_coin": math.log(2), "held_log_loss_evaluator_only": log_loss(w_edge, edge_only(xh), yh),
+              "held_log_loss_model": log_loss(w_part, xh, yh), "ridge": ridge, "td": td, "dirs": dirs}
+    weights = fit_td(games, ridge, td)
     out.write_text(json.dumps({"names": ai_public.FEATURES, "weights": weights, "potential": POTENTIAL,
                                "fit": report}, indent=1), encoding="utf-8")
     print(json.dumps(report, indent=1))
@@ -171,6 +193,8 @@ if len(sys.argv) > 1 and sys.argv[1] == "prior":
     PRIOR_PATH.write_text(json.dumps(build_prior(), indent=0), encoding="utf-8")
     print(f"ai_train: wrote {PRIOR_PATH}")
 elif len(sys.argv) > 3 and sys.argv[1] == "fit":
-    train(Path(sys.argv[2]), sys.argv[3:])
+    OPTIONS = dict(a.split("=", 1) for a in sys.argv[3:] if "=" in a)
+    train(Path(sys.argv[2]), [a for a in sys.argv[3:] if "=" not in a], float(OPTIONS.get("ridge", RIDGE)),
+          float(OPTIONS.get("td", TD)))
 else:
     sys.exit(__doc__)

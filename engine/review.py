@@ -15,7 +15,6 @@ value model's reading of the true position at the end of each turn (both hands o
 ###############
 
 import json
-import math
 import os
 import statistics
 import sys
@@ -70,8 +69,8 @@ def describe(state: dict, action: dict) -> str:
 
 
 def chance(value: float) -> float:
-    """A value in log-odds as a winning chance."""
-    return 1 / (1 + math.exp(-max(-30.0, min(30.0, value))))
+    """An admiral value (winning chance plus a small slope) as a winning chance."""
+    return max(0.0, min(1.0, value))
 
 
 def value_played(state: dict, seat: int, action: dict) -> float:

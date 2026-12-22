@@ -366,7 +366,7 @@ declare namespace Wire {
     deck: DeckRef;
     opponent: DeckRef;
     first: "you" | "ai" | "roll";
-    level: Difficulty;
+    level: Difficulty | "admiral";   // admiral: outside Bot Match only, no rival style
     style?: RivalStyle;
     seed: number;
     mode: OpenString;      // a key of formats.MODES
