@@ -132,9 +132,11 @@ const motion = (() => {
     for(let n=node;n && !n.matches('.mat');n=/** @type {HTMLElement|null} */(n.offsetParent)){x+=n.offsetLeft;y+=n.offsetTop;}
     return {x,y,width:node.offsetWidth,height:node.offsetHeight};
   }
+  // Small cards get a small arrow, and so do the close rows of a landscape phone with the move list tucked away.
+  const slight=node=>node.offsetHeight<100 || !!node.closest('.tucked') && matchMedia('(orientation:landscape) and (max-height:620px)').matches;
   // The middle of the edge that faces up or down the mat, clear of the power and DON!! tags hanging over it.
   function edge(node,up){
-    const r=place(node), gap=r.height<100?8:14;
+    const r=place(node), gap=slight(node)?8:14;
     // Upright phones put the seat's name between the Leaders: pass beside it.
     const across=matchMedia('(orientation:portrait) and (max-width:800px)').matches?.86:.5;
     return [r.x+r.width*across,up?r.y-gap:r.y+r.height+gap];
@@ -166,7 +168,7 @@ const motion = (() => {
     const a=now && fighter(now.attacker), b=now && fighter(now.target);
     if(result || !a || !b || !['attack','block','counter'].includes(now.step)){drawn='';return;}
     const incoming=!!a.closest('.opponent'), pair=now.attacker+'>'+now.target;
-    arrow((incoming?'incoming':'outgoing')+(pair===drawn?'':' fresh'),edge(a,!incoming),edge(b,incoming),a.offsetHeight<100?11:18);
+    arrow((incoming?'incoming':'outgoing')+(pair===drawn?'':' fresh'),edge(a,!incoming),edge(b,incoming),slight(a)?11:18);
     drawn=pair;
   }
   window.addEventListener('resize',()=>{if(match && $('.mat'))battle();});
@@ -458,7 +460,7 @@ const motion = (() => {
       drag.ghost.classList.add('aiming');
       drag.ghost.classList.toggle('snapped',!!drag.over);
       const mat=rect($('.mat'));
-      arrow('outgoing live',edge(node,true),drag.over?edge(drag.over,false):[e.clientX-mat.x,e.clientY-mat.y],node.offsetHeight<100?11:18);
+      arrow('outgoing live',edge(node,true),drag.over?edge(drag.over,false):[e.clientX-mat.x,e.clientY-mat.y],slight(node)?11:18);
     }
   });
   document.addEventListener('pointerup',e=>{
