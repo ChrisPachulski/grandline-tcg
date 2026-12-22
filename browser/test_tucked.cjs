@@ -182,6 +182,119 @@ run(async ({reach,ready,leave,sent,resize,tidy})=>{
     assert((await sent(page,()=>page.click('.tray [data-picks=confirm]'))).ok);
     await leave(page);
   }
+  // A choice whose card lies in your Trash, or face up in your Life, marks the way to it. No card printed so far activates from
+  // there, so the decision is edited in the page.
+  {
+    const {page}=await reach('main');
+    await tuck(page);
+    const pose=(where,number)=>page.evaluate(([where,number])=>{
+      const {you}=match.view, card={id:777,number:number||you.hand[0].number};
+      window.kept??={trash:you.trash,life:you.life,ask:match.ask};
+      you.trash=where==='trash'?[card]:kept.trash;
+      you.life=where==='life'?[{...card,face_up:true},...kept.life.slice(1)]:kept.life;
+      const use={n:50,do:'activate_effect',card:777,number:card.number,label:'Use it'}, end={n:51,do:'end_turn',label:'End your turn'};
+      match.ask={...kept.ask,decision:match.ask.decision+1,choices:where?[use,end]:[end]};
+      render();
+    },[where,number]);
+    const marked=()=>page.locator('.mat .stats .legal').evaluateAll(n=>n.map(b=>b.dataset.trash||'Life'));
+    const docked=()=>page.locator('.dock .answers button').allTextContents();
+    await pose('');
+    assert.deepEqual(await marked(),[]);
+    for(const [w,h] of BESIDE){
+      await styled(page,w,h);
+      await pose('trash');
+      assert.deepEqual([await marked(),await page.isHidden('#moveList')],[['you'],true],'Trash at '+w+'x'+h);
+      await page.click('.you [data-trash]');
+      await page.click('dialog .card.legal');
+      assert.equal(await page.locator('dialog [data-move="50"]').count(),1);
+      await page.keyboard.press('Escape');
+      await pose('life');
+      assert.deepEqual(await marked(),['Life'],'Life at '+w+'x'+h);
+      await page.click('.you .lifeFace');
+      assert.equal(await page.locator('dialog [data-move="50"]').count(),1);
+      await page.keyboard.press('Escape');
+    }
+    // A card without a record opens no dialog: its choice stands in the dock.
+    await pose('trash','ZZ99-999');
+    assert.deepEqual([await marked(),await docked()],[[],['Use it','End your turn']]);
+    await page.close();
+  }
+  // The open list and a window that changes only in width: the dock keeps its size, what the list covers does not.
+  {
+    const {page}=await reach('main');
+    await tuck(page);
+    await page.evaluate(()=>{const {you}=match.view, [card]=you.character_area;while(you.character_area.length<5)you.character_area.push({...card,id:900+you.character_area.length});you.stage_area=[{id:950,number:card.number,rested:false,cost:1}];render();});
+    const miscovered=()=>{
+      const list=$('#moveList').getBoundingClientRect();
+      return [...document.querySelectorAll('.mat button')].filter(b=>{
+        const r=b.getBoundingClientRect(), x=r.left+r.width/2, y=r.top+r.height/2;
+        return r.width&&b.inert!==(x>list.left&&x<list.right&&y>list.top&&y<list.bottom);
+      }).map(b=>(b.inert?'dead: ':'covered: ')+(b.getAttribute('aria-label')||b.textContent));
+    };
+    for(const [height,narrow,wide] of [[900,900,1240],[1080,1720,2560]]){
+      await styled(page,narrow,height);
+      await page.click('[data-list=show]');
+      for(const w of [wide,narrow]){
+        await styled(page,w,height);
+        await tidy(page,'under the list at '+w+'x'+height,miscovered);
+      }
+      await page.click('.closeList');
+    }
+    // The battle log has the whole of its column on narrow landscape phones too.
+    await page.evaluate(()=>{match.history=Array.from({length:40},(_,i)=>'Line '+i);render();});
+    for(const [w,h] of [[667,375],[740,360],[844,390]]){
+      await resize(page,w,h);
+      if(await page.isHidden('#moveList'))await page.click('[data-list=show]');
+      await tidy(page,'battle log at '+w+'x'+h,()=>{
+        const gap=$('#moveList .history').getBoundingClientRect().bottom-$('#moveList .history ol').getBoundingClientRect().bottom;
+        return Math.abs(gap)>1?['left empty under the log: '+gap]:[];
+      });
+    }
+    await page.close();
+  }
+  // The focus. On a phone the tray lies over Moves: a list closed above it gives the focus to the tray.
+  for(const close of ['button','Escape']){
+    const {page}=await reach('looked',{viewport:{width:844,height:390}});
+    await tuck(page);
+    await page.evaluate(()=>{window.looking=match.ask;match.ask={kind:'main',decision:looking.decision-1,choices:[{n:0,do:'end_turn',label:'End your turn'}]};render();});
+    await page.click('[data-list=show]');
+    await page.evaluate(()=>{match.ask=looking;render();});
+    if(close==='Escape')await page.keyboard.press('Escape');
+    else await page.click('.closeList');
+    assert(await page.isHidden('#moveList')&&await focused(page,'.tray'),'the tray has the focus after '+close);
+    await page.close();
+  }
+  // An answer from the list that opens the tray: the focus belongs to the tray and does not jump to Moves once it is answered.
+  {
+    const {page}=await reach('nami');
+    await tuck(page);
+    await page.click('[data-list=show]');
+    await sent(page,()=>page.click('#moveList [data-move="0"]'));
+    await ready(page);
+    assert(await focused(page,'.tray'));
+    while(await page.locator('.tray').count()){
+      await sent(page,()=>page.evaluate(()=>update({op:'move',choice:match.ask.choices[0].n})));
+      await ready(page);
+    }
+    assert(!await focused(page,'[data-list=show]'),'Moves does not take the focus');
+    await leave(page);
+  }
+  // More DON!! stands clear of the hand and the centre line at the heights around a 900px window.
+  {
+    const {page,ask}=await reach('main');
+    await tuck(page);
+    await sent(page,()=>page.evaluate(n=>update({op:'move',choice:n}),ask.choices.find(c=>c.do==='give_don').n));
+    await ready(page);
+    for(const h of [850,861,870,880,896,920,941]){
+      await styled(page,1440,h);
+      await tidy(page,'more DON!! at 1440x'+h,()=>{
+        const under=$('.hand').getBoundingClientRect().top-$('.moreDon button').getBoundingClientRect().bottom;
+        return under<2?['the buttons are '+under+'px above the hand']:[];
+      });
+      await tidy(page,'the row at 1440x'+h,docked);
+    }
+    await leave(page);
+  }
   // An upright phone has the list under the hand either way, and the same page to the pixel.
   {
     const {page}=await reach('main');
@@ -216,4 +329,4 @@ run(async ({reach,ready,leave,sent,resize,tidy})=>{
     assert.match(await page.textContent('aside .moves p'),/^Lesson /);
     await leave(page);
   }
-},'The move list tucked away: setting, card sizes, dock, sheet, keyboard, tray, upright phone, result and lesson.').catch(error=>{console.error(error);process.exitCode=1;});
+},'The move list tucked away: setting, card sizes, dock, sheet, keyboard, tray, focus, marks on the Trash and Life, upright phone, result and lesson.').catch(error=>{console.error(error);process.exitCode=1;});
