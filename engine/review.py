@@ -4,8 +4,8 @@ Usage: review.py <transcript.json> <seat 1|2> [top=3] [out=path.json]
 
 At every decision the seat had more than one answer to, engine2/ai_public.py's `admiral` level ranks the answers from
 what that seat could see (the opponent's hidden cards are guessed, never read) and the value model turns each into a
-winning chance. A decision's loss is the best answer's chance minus the chance of the answer played; a turn's loss is
-the sum over its decisions. The review lists every turn, marks the `top` turns with the largest loss, and for each
+winning chance. A decision's loss is the best answer's chance minus the chance of the answer played, each taken with
+the best the seat could still do afterwards that turn; a turn's loss is the sum over its decisions. The review lists every turn, marks the `top` turns with the largest loss, and for each
 marked turn names the costliest decision: what was played and what the review would have played. `chance` is the
 value model's reading of the true position at the end of each turn (both hands open: the game is over).
 """
@@ -18,6 +18,7 @@ import json
 import os
 import statistics
 import sys
+import time
 from pathlib import Path
 
 os.environ.setdefault("GRANDLINE_SKIP_CHECKS", "1")
@@ -27,6 +28,7 @@ sys.path.insert(0, str(ENGINE_DIR))
 from engine2 import ai, ai_public, core, game
 
 REVIEW = {**ai_public.ADMIRAL, **ai.NO_RUSH, "plans": 12}  # count-bound: the same review on any machine
+NOISE_FLOOR = 0.01                            # a smaller gap between two answers is not counted as a loss
 MARK_FLOOR = 0.02                             # a turn is marked only if it lost at least this much winning chance
 WORDS = {"end_turn": "End the turn", "no_block": "Do not block", "no_counter": "Do not counter", "keep": "Keep the hand",
          "mulligan": "Take a mulligan"}
@@ -73,24 +75,38 @@ def chance(value: float) -> float:
     return max(0.0, min(1.0, value))
 
 
-def value_played(state: dict, seat: int, action: dict) -> float:
-    """The value of an answer the ranking did not hold: the mean over samples of playing it and stopping there."""
+def value_after(state: dict, seat: int, action: dict) -> float:
+    """The value of an answer with the best the seat can still do after it this turn: on each sample, play it, then
+    beam over the rest of the turn (a Main Phase answer) or roll the decision out (any other answer)."""
     main = game.pending(state)["kind"] == "main"
     samples = [ai_public.determinize(state, seat, k) for k in range(REVIEW["samples" if main else "sub_samples"])]
-    run = ai_public.replay if main else ai_public.trial
-    return statistics.fmean(run(s, seat, [action], REVIEW) for s in samples)
+    if not main:
+        return statistics.fmean(ai_public.trial(s, seat, [action], REVIEW) for s in samples)
+    if action["kind"] == "end_turn":  # the position as it stands, read as every plan's end is: the turn ends here
+        return statistics.fmean(ai_public.score(s, seat, REVIEW) for s in samples)
+    values = []
+    for sample in samples:
+        after = ai_public.follow(sample, seat, [action], REVIEW)
+        rest = ai_public.beam(after, seat, REVIEW, time.perf_counter() + REVIEW["main_beam"]) if ai.my_main(after, seat) else []
+        values.append(max([v for v, _, _ in rest] + [ai_public.score(after, seat, REVIEW)]))
+    return statistics.fmean(values)
 
 
 def judge(state: dict, seat: int, action: dict) -> dict:
-    """Best answer, played answer and the winning chance between them at one decision."""
-    options = ai_public.ranked(state, seat, REVIEW)
-    first = lambda plan: plan[0] if plan else {"kind": "end_turn"}  # noqa: E731
-    best_value, best_plan = options[0]
-    same = [v for v, plan in options if first(plan) == action]
-    played = min(best_value, max(same) if same else value_played(state, seat, action))
-    return {"kind": game.pending(state)["kind"], "played": describe(state, action),
-            "better": describe(state, first(best_plan)), "chance_best": chance(best_value),
-            "chance_played": chance(played), "lost": chance(best_value) - chance(played)}
+    """Best answer, played answer and the winning chance between them at one decision. The two are valued the same
+    way (value_after), so an answer that only starts a longer line is not charged for the line's later steps."""
+    options, saved = ai_public.ranked(state, seat, REVIEW), dict(ai.AI_WEIGHTS)
+    best = options[0][1][0] if options[0][1] else {"kind": "end_turn"}
+    row = {"kind": game.pending(state)["kind"], "played": describe(state, action), "better": describe(state, best)}
+    if best == action:
+        return {**row, "chance_best": chance(options[0][0]), "chance_played": chance(options[0][0]), "lost": 0.0}
+    ai.AI_WEIGHTS.update(REVIEW.get("weights", {}))
+    try:
+        top, played = value_after(state, seat, best), value_after(state, seat, action)
+    finally:
+        ai.AI_WEIGHTS.update(saved)
+    lost = chance(top) - chance(played)
+    return {**row, "chance_best": chance(top), "chance_played": chance(played), "lost": lost if lost >= NOISE_FLOOR else 0.0}
 
 
 def review(transcript: dict, seat: int, top: int = 3) -> dict:

@@ -712,11 +712,11 @@ def check_handlers() -> list[str]:
 
 
 def logic_modules() -> list[ModuleType]:
-    """core, ops, game, ai and every engine2/ext_*.py (a later lane's extension module included, grandline_program 4.2)."""
+    """core, ops, game, ai, ai_public and every engine2/ext_*.py (a later lane's extension module included,
+    grandline_program 4.2)."""
     package = Path(core.__file__).resolve().parent
-    return [core, ops, game, ai] + [importlib.import_module(f"engine2.{m.name}") for m in
-                                    sorted(pkgutil.iter_modules([str(package)]), key=lambda m: m.name)
-                                    if m.name.startswith("ext_")]
+    names = ["ai_public"] + sorted(m.name for m in pkgutil.iter_modules([str(package)]) if m.name.startswith("ext_"))
+    return [core, ops, game, ai] + [importlib.import_module(f"engine2.{name}") for name in names]
 
 
 def check_no_card_numbers() -> list[str]:

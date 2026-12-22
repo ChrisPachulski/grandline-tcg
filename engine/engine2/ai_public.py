@@ -34,17 +34,13 @@ COPIES = 4                                    # a deck holds at most 4 cards of 
 LEADER_WEIGHT = 8                             # a card seen in a deck of this very Leader counts this many times
 WIN = 30.0                                    # the value model's log-odds are read within +/- WIN
 SLOPE = 0.001                                 # value per log-odds unit on top of the winning chance
-RAID_DON_PRICE = 300                          # what the probe's attacker asks of an attack per DON!! it takes
 CLOCK_CAP = 6.0                               # turns: a longer clock reads as this
 MEAN_COUNTER = 800                            # Counter value assumed for a hand card whose face the viewer cannot see
 PUBLIC = {**ai.LIMITS, "value": "hand"}       # the fix alone: full's search and evaluator, public samples
 ADMIRAL = {**ai.LIMITS, "value": "model"}
 PUBLIC_FAST = {**ai.FAST, **ai.NO_RUSH, "value": "hand"}  # count-bound and quick: the games the value model is fitted on
 ADMIRAL_FAST = {**PUBLIC_FAST, "value": "model"}
-REPLY = {"reply_mix": 1.0, "reply_plans": 3, "reply_samples": 2}  # the reply probe at full search
-REPLY_FAST = {"reply_mix": 1.0, "reply_plans": 2, "reply_samples": 1}
-LEVELS = {"public": PUBLIC, "public_fast": PUBLIC_FAST, "admiral": ADMIRAL, "admiral_fast": ADMIRAL_FAST,
-          "reply": {**PUBLIC, **REPLY}, "reply_fast": {**PUBLIC_FAST, **REPLY_FAST}}
+LEVELS = {"public": PUBLIC, "public_fast": PUBLIC_FAST, "admiral": ADMIRAL, "admiral_fast": ADMIRAL_FAST}
 POOLS: dict[str, tuple[list[str], list[int]]] = {}
 
 
@@ -307,61 +303,6 @@ def replay(sample: dict, seat: int, path: list[dict], lim: dict) -> float:
     return score(follow(sample, seat, path, lim), seat, lim)
 
 
-###############
-# The reply probe: what the opponent's attacks next turn do to the position a plan leaves
-###############
-
-
-def raid_attack(state: dict, foe: int) -> list[dict]:
-    """foe's next attack by rule: the attack the defender loses most to (ai.hit_loss) for the DON!! it takes to
-    reach the target's power, with one DON!! above that when one is spare. Empty when nothing is worth an attack."""
-    me, don = core.other(foe), core.zone_count(state, foe, "don_active")
-    best = (0.0, 0, None)
-    for i, act in enumerate(game.attack_actions(state, foe)):
-        a_hit, t_hit = core.find(state, act["iid"]), core.find(state, act["target"])
-        need = max(0, -(-(core.power_at(state, *t_hit) - core.power_at(state, *a_hit)) // 1000))
-        if need > don:
-            continue
-        kws = core.keywords_at(state, *a_hit)
-        gain = (ai.hit_loss(state, me, t_hit, 2 if "Double Attack" in kws else 1, "Banish" in kws)
-                - RAID_DON_PRICE * need)
-        if gain > best[0]:
-            best = (gain, -i, [{"kind": "give_don", "target": act["iid"]}] * min(don, need + 1) + [act])
-    return best[2] or []
-
-
-def raided(st: dict, seat: int) -> dict:
-    """st after seat ends its turn there and the opponent attacks by rule for a turn (seat defends with ai.py's
-    quick block and counter). The opponent's plays are left out: the probe asks what the position is exposed to."""
-    foe = core.other(seat)
-    ai.rollout(st, st["turn"])
-    if st["phase"] == "game_over" or not ai.my_main(st, seat):
-        return st
-    ai.sim_apply(st, seat, {"kind": "end_turn"})
-    turn = st["turn"]
-    for _ in range(ai.ROLLOUT_CAP):
-        pend = game.pending(st)
-        if pend["kind"] in ("game_over", "mulligan", "first_player") or st["turn"] != turn or st["active"] != foe:
-            break
-        if pend["kind"] != "main" or pend["seat"] != foe:
-            ai.sim_apply(st, pend["seat"], ai.fast_answer(st, pend))
-            continue
-        steps = raid_attack(st, foe)
-        if not steps:
-            break
-        for step in steps:
-            if not ai.my_main(st, foe) or not game.is_legal(st, foe, step):
-                break
-            ai.sim_apply(st, foe, step)
-    return st
-
-
-def reply_value(samples: list[dict], seat: int, path: list[dict], lim: dict) -> float:
-    """seat's mean value over the probe's samples after the plan and the opponent's attacks by rule."""
-    return statistics.fmean(score(raided(follow(s, seat, path, lim), seat), seat, lim)
-                            for s in samples[:lim["reply_samples"]])
-
-
 def beam(base: dict, seat: int, lim: dict, until: float) -> list[tuple[float, int, list[dict]]]:
     """Every distinct plan the beam reached on one sample as (value if the turn ended there, -length, actions)."""
     done = [(score(base, seat, lim), 0, [])]
@@ -397,8 +338,7 @@ def beam(base: dict, seat: int, lim: dict, until: float) -> list[tuple[float, in
 
 def rank_turn(state: dict, seat: int, lim: dict, start: float) -> list[tuple[float, list[dict]]]:
     """Beam over the turn on sample 0; the best plan per first action re-scored on every sample. (mean value, plan),
-    best first; the empty plan ends the turn. A level with a reply probe then re-ranks its best reply_plans plans by
-    reply_mix of the value after the opponent's attacks next turn and the rest of the value at the end of the turn."""
+    best first; the empty plan ends the turn."""
     samples = [determinize(state, seat, k) for k in range(lim["samples"])]
     firsts = {}
     for value, neg_len, path in beam(samples[0], seat, lim, start + lim["main_beam"]):
@@ -416,16 +356,7 @@ def rank_turn(state: dict, seat: int, lim: dict, start: float) -> list[tuple[flo
         if len(values) < len(samples):
             break  # out of time: only fully re-scored plans compete
         scored.append((statistics.fmean(values), neg_len, path))
-    order = sorted(scored or cands, key=lambda t: t[:2], reverse=True)
-    mix = lim.get("reply_mix", 0.0)
-    if mix and len(order) > 1:
-        probed = []
-        for value, neg_len, path in order[:lim["reply_plans"]]:
-            if probed and time.perf_counter() > start + lim["main_total"]:
-                break
-            probed.append(((1 - mix) * value + mix * reply_value(samples, seat, path, lim), neg_len, path))
-        order = sorted(probed, key=lambda t: t[:2], reverse=True)
-    return [(value, plan) for value, _, plan in order]
+    return [(value, plan) for value, _, plan in sorted(scored or cands, key=lambda t: t[:2], reverse=True)]
 
 
 def ranked(state: dict, seat: int, lim: dict) -> list[tuple[float, list[dict]]]:

@@ -4,12 +4,13 @@
       Write engine2/ai_prior.json: how often each card appears in the format decks whose index % 5 is 1 or 2, by Leader
       and by Leader colour. Decks with index % 5 == 0 are held out and never read past their position in the list;
       index % 5 in 3, 4 stay out of the prior so games on them measure play against decks the prior never saw.
-  ai_train.py fit <out.json> <transcript dir>... [ridge=30] [td=0.5]
+  ai_train.py fit <out.json> <transcript dir>... [ridge=30] [td=0.5] [keep=part,part]
       Replay every recorded game (arena_levels.py record=dir), take the position at each end of turn with
       ai_public.features (once as each seat knows it), label it with whether the seat ending the turn won, and fit a
       ridge logistic model by Newton steps; then refit twice on targets that lean td of the way to the model's own
       reading of the next end of turn. One game in five is kept out of a first fit and scored (log loss against
-      ai.py's evaluator alone); the file written is fitted on every game.
+      ai.py's evaluator alone); the file written is fitted on every game. keep limits the model to the features
+      whose names hold one of the parts (bias and edge always stay).
 """
 
 ###############
@@ -166,19 +167,23 @@ def fit_td(games: list[list[tuple[list[float], int]]], ridge: float, td: float) 
     return w
 
 
-def train(out: Path, dirs: list[str], ridge: float, td: float) -> None:
-    """Fit, score on the games kept out, refit on every game and write the value file."""
-    games = load_games(dirs)
+def train(out: Path, dirs: list[str], ridge: float, td: float, keep: list[str]) -> None:
+    """Fit, score on the games kept out, refit on every game and write the value file. keep names the features the
+    model may use (by a part of their name; bias and edge always): the others get weight 0."""
+    cols = [i for i, n in enumerate(ai_public.FEATURES) if i < 2 or not keep or any(k in n for k in keep)]
+    games = [[([x[i] for i in cols], y) for x, y in g] for g in load_games(dirs)]
     held = [g for i, g in enumerate(games) if i % 5 == 0]
     kept = [g for i, g in enumerate(games) if i % 5 != 0]
     flat = lambda gs: ([x for g in gs for x, _ in g], [y for g in gs for _, y in g])  # noqa: E731
     (xk, yk), (xh, yh) = flat(kept), flat(held)
     edge_only = lambda xs: [x[:2] for x in xs]  # noqa: E731 - bias and ai.py's evaluator
     w_edge, w_part = fit(edge_only(xk), yk, ridge), fit_td(kept, ridge, td)
-    report = {"games": len(games), "positions": sum(len(g) for g in games), "held_games": len(held), "held_positions": len(xh),
-              "held_log_loss_coin": math.log(2), "held_log_loss_evaluator_only": log_loss(w_edge, edge_only(xh), yh),
-              "held_log_loss_model": log_loss(w_part, xh, yh), "ridge": ridge, "td": td, "dirs": dirs}
-    weights = fit_td(games, ridge, td)
+    report = {"games": len(games), "positions": sum(len(g) for g in games), "held_games": len(held),
+              "held_positions": len(xh), "held_log_loss_coin": math.log(2),
+              "held_log_loss_evaluator_only": log_loss(w_edge, edge_only(xh), yh),
+              "held_log_loss_model": log_loss(w_part, xh, yh), "ridge": ridge, "td": td, "keep": keep, "dirs": dirs}
+    fitted = dict(zip(cols, fit_td(games, ridge, td)))
+    weights = [fitted.get(i, 0.0) for i in range(len(ai_public.FEATURES))]
     out.write_text(json.dumps({"names": ai_public.FEATURES, "weights": weights, "potential": POTENTIAL,
                                "fit": report}, indent=1), encoding="utf-8")
     print(json.dumps(report, indent=1))
@@ -195,6 +200,6 @@ if len(sys.argv) > 1 and sys.argv[1] == "prior":
 elif len(sys.argv) > 3 and sys.argv[1] == "fit":
     OPTIONS = dict(a.split("=", 1) for a in sys.argv[3:] if "=" in a)
     train(Path(sys.argv[2]), [a for a in sys.argv[3:] if "=" not in a], float(OPTIONS.get("ridge", RIDGE)),
-          float(OPTIONS.get("td", TD)))
+          float(OPTIONS.get("td", TD)), [k for k in OPTIONS.get("keep", "").split(",") if k])
 else:
     sys.exit(__doc__)
