@@ -3,13 +3,14 @@
 const assert=require('node:assert/strict');
 const {run,docked,tuck,trayed}=require('./choices_harness.cjs');
 const {winningLine}=require('./gui_harness.cjs');
+const {steady}=require('./settle.cjs');
 
 const BESIDE=[[1512,982],[1440,900],[1024,768],[844,390]];
 // A new size's styles arrive over the next frames: the header's height tells when they have.
 const styled=async(page,w,h)=>{
   await page.setViewportSize({width:w,height:h});
   await page.waitForFunction(top=>$('.mat').getBoundingClientRect().top===top,h<=620?39:w<=800?58:74);
-  await page.waitForTimeout(200);
+  await page.evaluate(steady,[w,h]);
 };
 const width=page=>page.evaluate(()=>$('.you .board .card').getBoundingClientRect().width);
 const focused=(page,selector)=>page.evaluate(s=>document.activeElement.matches(s),selector);
