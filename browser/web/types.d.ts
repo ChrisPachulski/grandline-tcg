@@ -470,7 +470,7 @@ declare namespace Wire {
     decks: Record<string, { id: string; name: string; deck: DeckSpec; legal: boolean; version: number }>;
     rank: number; draftRank?: number; swap?: string; results: ProfileResult[];
     drafts?: Record<string, { edition: string; seed: number; picks: number[]; chosen: CardNumber[]; leader: CardNumber | null;
-      results: Record<string, boolean | null>; version: number }>;
+      results: Record<string, boolean | null>; version: number; rules?: number }>;
     used?: number;                    // seconds since 1970, the last change
   }
   // POST /desktop/captains and /desktop/reconnect: the Mac window only.

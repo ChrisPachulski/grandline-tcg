@@ -154,15 +154,15 @@ const decks = (() => {
     $('#lineup').hidden=view!=='list';
     $('#breakdown').hidden=view!=='breakdown';
     $('#hand').hidden=view!=='hand';
-    if(view==='breakdown') breakdown();
+    if(view==='breakdown') $('#breakdown').innerHTML=breakdown(working.deck.cards);
     if(view==='hand') deal();
   }
-  // Counts of the 50 main-deck cards. A card with no printed cost or counter is counted apart, never as 0.
-  function breakdown(){
+  // Counts of [card, copies] rows. A card with no printed cost or counter is counted apart, never as 0.
+  function breakdown(rows){
     const {kinds,counters}=traits();
     const curve=Array(9).fill(0), types={}, counted={};
     let costless=0;
-    for(const [n,q] of working.deck.cards){
+    for(const [n,q] of rows){
       const c=card(n);
       if(!c) continue;
       if(c.cost==null) costless+=q;
@@ -172,7 +172,7 @@ const decks = (() => {
     }
     const peak=Math.max(1,...curve);
     const cell=(label,value)=>'<div><dd>'+value+'</dd><dt>'+label+'</dt></div>';
-    $('#breakdown').innerHTML='<small>Cost curve</small><ol class="curve">'+curve.map((q,i)=>{
+    return '<small>Cost curve</small><ol class="curve">'+curve.map((q,i)=>{
       const cost=i<8?String(i):'8+';
       return '<li aria-label="Cost '+cost+': '+q+' card'+(q===1?'':'s')+'"><b>'+q+'</b><i style="height:'+
         Math.round(q/peak*100)+'%"></i><span>'+cost+'</span></li>';
@@ -531,5 +531,5 @@ const decks = (() => {
   });
   $('#decks').hidden=false;
   $('#decks').onclick=open;
-  return {open,load,remove,record:n=>library?.cards[n]||library?.held?.[n],specs,option,saved,thumbnail:thumb,colors:chips,dirty:()=>working?.dirty};
+  return {open,load,remove,record:n=>library?.cards[n]||library?.held?.[n],specs,option,saved,thumbnail:thumb,colors:chips,breakdown,dirty:()=>working?.dirty};
 })();

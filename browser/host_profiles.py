@@ -71,6 +71,11 @@ def roll(rng: secrets.SystemRandom, odds: dict[str, float]) -> str:
     return rarity
 
 
+def ruled(draft: dict[str, Any]) -> dict[str, int]:
+    """The rules a draft was dealt under, kept with it so it always replays the same; nothing for one saved before drafts had them."""
+    return {} if draft.get('rules') is None else dict(rules=draft['rules'])
+
+
 def named(currency: str) -> str:
     """A currency's name as players read it, from store.json."""
     return STORE['pearls']['name'] if currency=='pearls' else STORE['currency']
@@ -668,7 +673,7 @@ class Profiles:
         return sorted(rows.values(),key=lambda row:row['finished'])
 
     def drafts(self: 'Profiles', runs: Any) -> dict:
-        """Both drafts replayed from their seeds; picks, chosen cards and Leader must fit the pool."""
+        """Every draft replayed from its seed; picks, chosen cards and Leader must fit the pool."""
         if not isinstance(runs,dict):
             raise ValueError('unreadable record')
         kept={}
@@ -686,7 +691,7 @@ class Profiles:
                     or any(not text(k,64) or v not in (True,False,None) for k,v in results.items())):
                 raise ValueError('unreadable draft results')
             kept[edition]=dict(edition=edition,seed=run['seed'],picks=run['picks'],chosen=chosen,leader=leader,
-                               results=results,version=1)
+                               results=results,version=1,**ruled(run))
         return kept
 
     def untouched(self: 'Profiles', owner: str) -> bool:
@@ -788,11 +793,13 @@ class Profiles:
         version=prior['version'] if prior else 0
         if draft.get('version',0)!=version:
             raise ValueError('Draft changed on another device. Reload to continue.')
-        old=prior and prior['seed']==draft['seed']
+        old=prior and prior['seed']==draft['seed'] and ruled(prior)==ruled(draft)
         results=prior['results'] if old else {}
         if prior:
             outcomes=list(prior['results'].values())
             finished=outcomes.count(True)>=3 or outcomes.count(False)>=2
+            if not finished and not old and len(prior['picks'])==formats.DRAFT_PICKS:
+                finished=not formats.buildable(formats.draft(self.host.table,prior))
             if (finished and old and launch) or (not finished and not old):
                 raise ValueError('Complete the current draft before replacing it.')
         if old and draft['picks'][:len(prior['picks'])]!=prior['picks']:
@@ -809,7 +816,7 @@ class Profiles:
         if (old and len(draft['picks'])>len(prior['picks'])+1) or (not old and draft['picks']):
             raise ValueError('Choose one draft card at a time.')
         updated=dict(edition=edition,seed=draft['seed'],picks=draft['picks'],chosen=chosen,
-                     leader=draft.get('leader'),results=results,version=version)
+                     leader=draft.get('leader'),results=results,version=version,**ruled(draft))
         if updated!=prior:
             updated['version']+=1
             runs[edition]=updated

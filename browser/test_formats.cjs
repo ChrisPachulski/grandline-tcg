@@ -34,6 +34,38 @@ async function run(){
    await p.waitForSelector('main:not([inert])');
    return state;
   };
+  // Nothing on a draft screen runs past its box or the window, at the three sizes it is drawn for.
+  // A measurement right after a resize can still read the old layout, so each one waits for two frames.
+  const resize=async size=>{
+   await p.setViewportSize(size);
+   await p.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
+   await p.waitForFunction(({width,height})=>innerWidth===width&&innerHeight===height&&document.documentElement.clientHeight===height,size);
+  };
+  const fits=async (name,scrollers)=>{
+   const was=p.viewportSize();
+   for(const [width,height] of [[1440,900],[844,390],[390,844]]){
+    await resize({width,height});
+    const problems=await p.evaluate(boxes=>{
+     const out=[],page=document.documentElement;
+     boxes=[...boxes,document.querySelector('.eventPage')?'.eventPage':'.sailPage'];
+     if(page.scrollWidth>innerWidth||page.scrollHeight>innerHeight+1)out.push('page '+page.scrollWidth+'x'+page.scrollHeight);
+     for(const box of boxes){
+      const all=[...document.querySelectorAll(box)];
+      if(!all.length)out.push('no '+box);
+      for(const el of all){
+       if(el.scrollWidth>el.clientWidth+1)out.push(box+' '+el.scrollWidth+' wide in '+el.clientWidth);
+       const r=el.getBoundingClientRect();
+       if(r.left<-1||r.right>innerWidth+1)out.push(box+' off the side');
+      }
+     }
+     const gold=[...document.querySelectorAll('.setSail,.gold')].filter(b=>b.getClientRects().length).length;
+     if(gold!==1)out.push(gold+' gold buttons');
+     return out;
+    },scrollers);
+    assert.deepEqual(problems,[],name+' '+width+'x'+height);
+   }
+   await resize(was);
+  };
   await p.goto(url);
   await click('[data-solo]');
   await p.waitForSelector('#startDuel');
@@ -69,10 +101,21 @@ async function run(){
   await p.setViewportSize({width:844,height:390});
   await click('[data-group=events]');
   await shot('events');
-  assert(await p.locator('[data-event="OP-04"]').isVisible());
+  const sets=await p.evaluate(async()=>(await (await fetch('/catalog')).json()).formats.events);
+  assert(sets.length>2);
+  await p.waitForSelector('.eventShelf');
+  assert.deepEqual(await p.locator('[data-shelf]').evaluateAll(all=>all.map(b=>b.dataset.shelf)),sets);
+  await fits('events',['.draftEvents','.eventWindow','.eventInfo','.eventShelf button','#versusStage']);
+  for(const set of [sets[0],'OP-01']){
+   await click('[data-shelf="'+set+'"]');
+   assert.equal(await p.getAttribute('.eventWindow [data-event]','data-event'),set);
+   assert.equal(await p.locator('[data-shelf][aria-pressed=true]').count(),1);
+  }
   await click('[data-event="OP-01"]');
   await p.waitForSelector('[data-auto]');
   await shot('picks');
+  await click('[data-take="2"]');
+  await fits('pick',['.draftCards','.draftList','#eventFoot']);
   assert(await p.evaluate(()=>document.documentElement.scrollHeight<=innerHeight+1));
   for(let i=0;i<72;i++){
    if(i===4)await p.reload();
@@ -81,7 +124,23 @@ async function run(){
    const state=await response.json();
    assert.equal(state.pool.length,i+1);
   }
+  await p.waitForSelector('.breakdown .curve');
+  await fits('deck choices',['.draftCards','.draftList','.breakdown','#eventFoot']);
+  const saved=await p.evaluate(()=>JSON.parse(localStorage.getItem('grandline.draft.OP-01')));
+  assert.equal(saved.rules,2);
+  // Cost first, then name.
+  const order=await p.evaluate(async()=>{
+   const {cards}=await (await fetch('/catalog')).json();
+   return [...document.querySelectorAll('[data-include]')].map(b=>[cards[b.dataset.include].cost,cards[b.dataset.include].name]);
+  });
+  assert.deepEqual(order,order.slice().sort((a,b)=>a[0]-b[0]||a[1].localeCompare(b[1])));
   await click('[data-fill]');
+  await p.waitForSelector('#startDuel:enabled');
+  // The curve, the card types and the Counters each count the 30 chosen cards.
+  const tally=await p.evaluate(()=>[...document.querySelectorAll('.breakdown .curve,.breakdown .tally')].map(list=>
+   [...list.querySelectorAll('b,dd')].reduce((sum,n)=>sum+Number(n.textContent),0)));
+  assert.deepEqual(tally,[30,30,30]);
+  await fits('deck',['.draftCards','.draftList','.breakdown','#eventFoot']);
   await shot('deck');
   state=await play('new');
   assert.equal(state.settings.mode,'draft');
