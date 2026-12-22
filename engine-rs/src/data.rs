@@ -146,6 +146,9 @@ pub struct CardInfo {
     pub auto_tmask: u32,
     pub has_activate: bool,
     pub perm_mmask: u16,
+    pub banned: bool,
+    /// every ability of the card's record, in the record's order
+    pub all: Vec<&'static Ability>,
     /// what the scan lists need of this card: 1 permanent on the field, 2 permanent away, 4 auto on the field,
     /// 8 auto away, 16 replacement on the field, 32 replacement away, 64 activate
     pub scan: u8,
@@ -429,6 +432,8 @@ pub fn load(src: &Sources, engine_dir: PathBuf) {
             auto_tmask: 0,
             has_activate: false,
             perm_mmask: 0,
+            banned: raw.g("banned_note").t(),
+            all: Vec::new(),
             scan: 0,
         };
         info.keywords = info.data_keywords.clone();
@@ -470,6 +475,7 @@ pub fn load(src: &Sources, engine_dir: PathBuf) {
                 ability_map.insert(a.id, a);
                 let kind = KINDS.iter().position(|k| *k == a.kind).unwrap_or_else(|| panic!("ability kind {}", a.kind));
                 info.abil[kind].push(a);
+                info.all.push(a);
             }
             info.keywords = info.abil[K_KEYWORD].iter().map(|a| a.v.g("keyword").s()).collect();
             for a in info.abil[K_RULE].iter() {
@@ -520,6 +526,18 @@ pub fn load(src: &Sources, engine_dir: PathBuf) {
 pub fn deck_list(id: &str) -> Option<(Vec<Sym>, Sym)> {
     let d = db();
     let found = d.formats.g("decks").l().iter().find(|x| x.g("id").so() == id).cloned().or_else(|| d.decks.get(id).cloned())?;
+    let mut cards = Vec::new();
+    for pair in found.g("cards").l() {
+        for _ in 0..pair.l()[1].i() {
+            cards.push(pair.l()[0].s());
+        }
+    }
+    Some((cards, found.g("leader").s()))
+}
+
+/// A deck of engine/data/decks.json (the ids the wire protocol knows): (card numbers, Leader).
+pub fn local_deck(id: &str) -> Option<(Vec<Sym>, Sym)> {
+    let found = db().decks.get(id)?;
     let mut cards = Vec::new();
     for pair in found.g("cards").l() {
         for _ in 0..pair.l()[1].i() {

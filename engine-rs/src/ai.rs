@@ -337,7 +337,6 @@ fn keep_worth(num: u16) -> i64 {
 struct Facts {
     a_power: i64,
     t_power: i64,
-    t_seat: i64,
     t_zone: u8,
     t_iid: i64,
     double: bool,
@@ -350,7 +349,6 @@ fn battle_facts(st: &State) -> Facts {
     Facts {
         a_power: power_at(st, a.0, a.1, a.2, 0),
         t_power: power_at(st, t.0, t.1, t.2, 0),
-        t_seat: t.0,
         t_zone: t.1,
         t_iid: t.2.iid,
         double: has_keyword(st, a.0, a.1, a.2, 0, "Double Attack"),
@@ -634,39 +632,56 @@ fn settle(st: &mut State, seat: i64, lim: &Limits) {
 }
 
 /// A canonical position: which DON!! went where and hand order are ignored, so transposed plans meet.
-fn position_key(st: &State) -> String {
-    use std::fmt::Write;
-    let mut out = String::new();
+fn position_key(st: &State) -> Vec<u8> {
+    let mut out: Vec<u8> = Vec::with_capacity(1024);
+    let mut cards: Vec<(i64, bool, usize, bool, Vec<Sym>)> = Vec::new();
     for p in st.players.iter() {
         for z in [Z_LEADER, Z_CHARACTERS, Z_STAGE, Z_HAND, Z_TRASH] {
-            let mut cards: Vec<(i64, bool, usize, bool, Vec<Sym>)> = p
-                .z(z)
-                .iter()
-                .map(|c| {
-                    let mut opt: Vec<Sym> = c.opt.iter().map(|o| o.0).collect();
-                    opt.sort();
-                    (c.iid, c.rested, c.att.len(), c.face_up, opt)
-                })
-                .collect();
+            cards.clear();
+            for c in p.z(z).iter() {
+                let mut opt: Vec<Sym> = c.opt.iter().map(|o| o.0).collect();
+                opt.sort();
+                cards.push((c.iid, c.rested, c.att.len(), c.face_up, opt));
+            }
             cards.sort();
-            let _ = write!(out, "{:?};", cards);
+            for c in cards.iter() {
+                out.extend_from_slice(&(c.0 as u16).to_le_bytes());
+                out.push(c.1 as u8 | (c.3 as u8) << 1 | (c.2 as u8) << 2);
+                for o in c.4.iter() {
+                    out.extend_from_slice(&(o.as_ptr() as usize).to_le_bytes());
+                }
+                out.push(0xfe);
+            }
+            out.push(0xff);
         }
         for c in p.z(Z_LIFE).iter() {
-            let _ = write!(out, "{}{},", c.iid, if c.face_up { "u" } else { "d" });
+            out.extend_from_slice(&(c.iid as u16).to_le_bytes());
+            out.push(c.face_up as u8);
         }
-        out.push(';');
+        out.push(0xff);
         for c in p.z(Z_DECK).iter() {
-            let _ = write!(out, "{},", c.iid);
+            out.extend_from_slice(&(c.iid as u16).to_le_bytes());
         }
-        let _ = write!(out, ";{};{};{}|", p.z(Z_COST_AREA).iter().filter(|d| d.rested).count(), p.z(Z_COST_AREA).len(), p.z(Z_DON_DECK).len());
+        out.push(0xff);
+        out.push(p.z(Z_COST_AREA).iter().filter(|d| d.rested).count() as u8);
+        out.push(p.z(Z_COST_AREA).len() as u8);
+        out.push(p.z(Z_DON_DECK).len() as u8);
     }
-    let mut rows: Vec<String> = st
-        .effects
-        .iter()
-        .map(|r| dumps(&V::from(r.d().iter().filter(|(k, _)| *k != "id" && *k != "ctx").cloned().collect::<Vec<(Sym, V)>>())))
-        .collect();
-    rows.sort();
-    let _ = write!(out, "{}|{}|{}|{}", rows.join("\u{1}"), st.turn, st.phase, st.winner);
+    if !st.effects.is_empty() {
+        let mut rows: Vec<String> = st
+            .effects
+            .iter()
+            .map(|r| dumps(&V::from(r.d().iter().filter(|(k, _)| *k != "id" && *k != "ctx").cloned().collect::<Vec<(Sym, V)>>())))
+            .collect();
+        rows.sort();
+        for r in rows {
+            out.extend_from_slice(r.as_bytes());
+            out.push(0xff);
+        }
+    }
+    out.extend_from_slice(&st.turn.to_le_bytes());
+    out.extend_from_slice(&(st.phase.as_ptr() as usize).to_le_bytes());
+    out.push(st.winner as u8);
     out
 }
 
@@ -718,7 +733,7 @@ type Plan = (f64, i64, Vec<V>);
 fn beam(base: &State, seat: i64, lim: &Limits, until: f64) -> Vec<Plan> {
     let mut done: Vec<Plan> = vec![(evaluate(base, seat, lim.style), 0, Vec::new())];
     let mut frontier: Vec<(f64, Vec<V>, State)> = vec![(0.0, Vec::new(), copy_state(base))];
-    let mut seen: HashSet<String> = HashSet::new();
+    let mut seen: HashSet<Vec<u8>> = HashSet::new();
     seen.insert(position_key(base));
     let mut tried = 0;
     for _ in 0..lim.depth {

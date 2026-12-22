@@ -32,6 +32,8 @@ pub enum V {
     Bool(bool),
     Int(i64),
     Str(Sym),
+    /// only in replies (seconds spent); never in a game state
+    Float(f64),
     List(Rc<Vec<V>>),
     Dict(Rc<Vec<(Sym, V)>>),
 }
@@ -46,6 +48,7 @@ impl PartialEq for V {
             (V::Int(a), V::Int(b)) => a == b,
             (V::Bool(a), V::Int(b)) | (V::Int(b), V::Bool(a)) => (*a as i64) == *b,
             (V::Str(a), V::Str(b)) => a == b,
+            (V::Float(a), V::Float(b)) => a == b,
             (V::List(a), V::List(b)) => Rc::ptr_eq(a, b) || a == b,
             (V::Dict(a), V::Dict(b)) => {
                 Rc::ptr_eq(a, b) || (a.len() == b.len() && a.iter().all(|(k, v)| other.get(k) == Some(v)))
@@ -198,6 +201,7 @@ impl V {
             V::Bool(b) => *b,
             V::Int(i) => *i != 0,
             V::Str(s) => !s.is_empty(),
+            V::Float(f) => *f != 0.0,
             V::List(l) => !l.is_empty(),
             V::Dict(d) => !d.is_empty(),
         }
@@ -398,6 +402,18 @@ pub fn parse(text: &str) -> V {
     r.value()
 }
 
+/// One whole JSON value, or None when anything follows it. Malformed text panics: call it under catch_unwind.
+pub fn try_parse(text: &str) -> Option<V> {
+    let mut r = Reader { b: text.as_bytes(), p: 0 };
+    let v = r.value();
+    r.ws();
+    if r.p == r.b.len() {
+        Some(v)
+    } else {
+        None
+    }
+}
+
 // ---------- JSON writer: json.dumps(x, sort_keys=True, separators=(",", ":")) ----------
 
 fn write_str(s: &str, out: &mut String) {
@@ -423,8 +439,44 @@ fn write_str(s: &str, out: &mut String) {
     out.push('"');
 }
 
+/// How a dump lays out its JSON: canonical (sorted keys, compact), wire (insertion order, compact) or
+/// Python's default (insertion order, ", " and ": ").
+#[derive(Clone, Copy, PartialEq)]
+pub enum Style {
+    Sorted,
+    Wire,
+    Spaced,
+}
+
 pub fn dump_into(v: &V, out: &mut String) {
+    dump_style(v, out, Style::Sorted)
+}
+
+/// json.dumps(x, separators=(",", ":")): keys in insertion order.
+pub fn dumps_wire(v: &V) -> String {
+    let mut out = String::new();
+    dump_style(v, &mut out, Style::Wire);
+    out
+}
+
+/// json.dumps(x): keys in insertion order, a space after each comma and colon.
+pub fn dumps_spaced(v: &V) -> String {
+    let mut out = String::new();
+    dump_style(v, &mut out, Style::Spaced);
+    out
+}
+
+pub fn dump_style(v: &V, out: &mut String, style: Style) {
+    let comma = if style == Style::Spaced { ", " } else { "," };
+    let colon = if style == Style::Spaced { ": " } else { ":" };
     match v {
+        V::Float(f) => {
+            let text = format!("{}", f);
+            out.push_str(&text);
+            if !text.contains('.') && !text.contains('e') {
+                out.push_str(".0");
+            }
+        }
         V::Null => out.push_str("null"),
         V::Bool(true) => out.push_str("true"),
         V::Bool(false) => out.push_str("false"),
@@ -437,23 +489,25 @@ pub fn dump_into(v: &V, out: &mut String) {
             out.push('[');
             for (k, x) in l.iter().enumerate() {
                 if k > 0 {
-                    out.push(',');
+                    out.push_str(comma);
                 }
-                dump_into(x, out);
+                dump_style(x, out, style);
             }
             out.push(']');
         }
         V::Dict(d) => {
             let mut keys: Vec<usize> = (0..d.len()).collect();
-            keys.sort_by(|a, b| d[*a].0.cmp(d[*b].0));
+            if style == Style::Sorted {
+                keys.sort_by(|a, b| d[*a].0.cmp(d[*b].0));
+            }
             out.push('{');
             for (k, idx) in keys.iter().enumerate() {
                 if k > 0 {
-                    out.push(',');
+                    out.push_str(comma);
                 }
                 write_str(d[*idx].0, out);
-                out.push(':');
-                dump_into(&d[*idx].1, out);
+                out.push_str(colon);
+                dump_style(&d[*idx].1, out, style);
             }
             out.push('}');
         }

@@ -1,7 +1,9 @@
 //! Command line of the Rust rules core.
 //!
+//!   grandline-engine serve                  the JSON-lines protocol of engine/serve.py on stdin and stdout
 //!   grandline-engine compare FILE|- ...     replay recorded Python games (engine/corpus_gen.py), compare every step
 //!   grandline-engine bench --seeds 1-200 [--decks all|ID,ID] [--pair A:B]   random-legal games per second
+//!   grandline-engine bench --seeds 1-20 --ai fast|rookie|full[:style]       AI against AI (count-bound; --clocked keeps the level's clocks)
 //!   grandline-engine play --seeds 1-5 [--decks ...]                         final digest per seeded game
 
 use grandline_engine::ai;
@@ -100,7 +102,7 @@ fn first_of(seed: i64) -> Option<i64> {
 }
 
 /// One seeded random-legal game played alone: the same choices corpus_gen.py makes.
-fn play_alone(seed: i64, a: Sym, b: Sym, max_steps: usize, events: bool) -> (State, usize) {
+fn play_alone(seed: i64, a: Sym, b: Sym, max_steps: usize, events: bool, lim: &Option<ai::Limits>) -> (State, usize) {
     let (cards_a, lead_a) = data::deck_list(a).unwrap_or_else(|| panic!("unknown deck {a}"));
     let (cards_b, lead_b) = data::deck_list(b).unwrap_or_else(|| panic!("unknown deck {b}"));
     let mut st = game::new_game(&cards_a, &cards_b, lead_a, lead_b, seed, first_of(seed)).expect("deck");
@@ -109,9 +111,17 @@ fn play_alone(seed: i64, a: Sym, b: Sym, max_steps: usize, events: bool) -> (Sta
     let mut steps = 0;
     while st.phase != "game_over" && steps < max_steps {
         let seat = game::pending_seat(&st);
-        let legal = game::legal_actions(&mut st, seat);
-        let idx = rng.randbelow(legal.len());
-        game::apply_unchecked(&mut st, seat, &legal[idx]);
+        match lim {
+            Some(l) => {
+                let action = ai::ai_choose(&mut st, seat, l).expect("a decision");
+                game::apply(&mut st, seat, &action).expect("the AI's action is legal");
+            }
+            None => {
+                let legal = game::legal_actions(&mut st, seat);
+                let idx = rng.randbelow(legal.len());
+                game::apply_unchecked(&mut st, seat, &legal[idx]);
+            }
+        }
         steps += 1;
     }
     (st, steps)
@@ -294,12 +304,19 @@ fn cmd_bench(args: &[String], print_each: bool) -> i32 {
     let fixed = flag(args, "--pair", "");
     let max_steps: usize = flag(args, "--max-steps", "3000").parse().unwrap();
     let events = args.iter().any(|a| a == "--events");
+    let level = flag(args, "--ai", "");
+    let lim = if level.is_empty() {
+        None
+    } else {
+        let l = ai::level(&level).unwrap_or_else(|| panic!("unknown AI level {level}"));
+        Some(if args.iter().any(|a| a == "--clocked") { l } else { ai::no_rush(l) })
+    };
     let started = Instant::now();
     let cpu_started = cpu_seconds();
     let (mut games, mut steps) = (0usize, 0usize);
     for seed in seeds {
         let (a, b) = pairing(seed, &ids, &fixed);
-        let (st, n) = play_alone(seed, a, b, max_steps, events);
+        let (st, n) = play_alone(seed, a, b, max_steps, events, &lim);
         games += 1;
         steps += n;
         if print_each {
@@ -309,9 +326,10 @@ fn cmd_bench(args: &[String], print_each: bool) -> i32 {
     let secs = started.elapsed().as_secs_f64();
     let cpu = cpu_seconds() - cpu_started;
     println!(
-        "rust: {games} games, {steps} decisions, wall {secs:.3}s = {:.1} games/s, cpu {cpu:.2}s = {:.1} games/s per core",
+        "rust: {games} games, {steps} decisions, wall {secs:.3}s = {:.1} games/s, cpu {cpu:.2}s = {:.1} games/s per core ({:.4} cpu-s per game)",
         games as f64 / secs,
-        if cpu > 0.0 { games as f64 / cpu } else { 0.0 }
+        if cpu > 0.0 { games as f64 / cpu } else { 0.0 },
+        cpu / games as f64
     );
     0
 }
@@ -319,11 +337,17 @@ fn cmd_bench(args: &[String], print_each: bool) -> i32 {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let cmd = args.first().map(|s| s.as_str()).unwrap_or("");
-    if !matches!(cmd, "compare" | "bench" | "play") {
-        eprintln!("usage: grandline-engine compare FILE|- ... | bench --seeds A-B [--decks all|IDS] | play --seeds A-B");
+    if !matches!(cmd, "compare" | "bench" | "play" | "serve") {
+        eprintln!("usage: grandline-engine serve | compare FILE|- ... | bench --seeds A-B [--decks all|IDS] | play --seeds A-B");
         std::process::exit(2);
     }
     data::load_default();
+    if cmd == "serve" {
+        // a crash inside one request is that request's 'internal' reply; the server keeps serving
+        std::panic::set_hook(Box::new(|_| {}));
+        grandline_engine::serve::serve(std::io::stdin().lock(), std::io::stdout().lock());
+        return;
+    }
     let code = match cmd {
         "compare" => cmd_compare(&args[1..]),
         "bench" => cmd_bench(&args[1..], false),

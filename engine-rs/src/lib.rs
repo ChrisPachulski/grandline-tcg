@@ -10,5 +10,6 @@ pub mod flow;
 pub mod game;
 pub mod ops;
 pub mod pyrand;
+pub mod serve;
 pub mod state;
 pub mod value;

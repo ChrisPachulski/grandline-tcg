@@ -33,6 +33,11 @@ fn leader_rules(num: u16) -> Rules {
     out
 }
 
+/// The DON!! deck size a Leader's rules give.
+pub fn leader_don(num: u16) -> i64 {
+    leader_rules(num).don_deck_size
+}
+
 pub fn new_state(deck_a: &[Sym], deck_b: &[Sym], leader_a: &str, leader_b: &str, seed: i64) -> Result<State, String> {
     let d = db();
     let mut players: Vec<Player> = Vec::new();
