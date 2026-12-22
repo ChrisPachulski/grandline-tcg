@@ -71,6 +71,28 @@ function holds(count){
   return strip.scrollWidth<=strip.clientWidth+1;
 }
 
+// Runs in the page: a changed cost and a three-figure copy number stand apart. Where cards are too small for both at full size
+// the number also keeps under the printed power and off the name, which takes the last eighth of the card.
+function priced(){
+  const small=innerWidth<innerHeight||!$('.tucked')&&(innerWidth===1024||innerHeight===375);
+  const problems=[], box=n=>n.getBoundingClientRect(), cards=[...document.querySelectorAll('.board .card:has(.cost)')];
+  if(cards.length<6)problems.push('too few changed costs');
+  for(const card of cards){
+    const c=box(card), cost=box(card.querySelector('.cost')), number=box(card.querySelector('.identity'));
+    if(cost.right>number.left-.5&&cost.bottom>number.top-.5&&number.bottom>cost.top-.5)problems.push('cost and copy number meet on #'+card.dataset.card);
+    if(small&&(number.top<c.top+c.height*.1||number.bottom>c.bottom-c.height/8||cost.right>c.left+c.width*.45))problems.push('printed text covered on #'+card.dataset.card);
+  }
+  return problems;
+}
+// Runs in the page: the hand's two arrows show exactly when its cards do not all fit.
+function paged(){
+  const hand=$('.hand'), strip=$('.hand>div'), shown=hand.classList.contains('expanded');
+  hand.classList.remove('expanded');
+  const cut=strip.scrollWidth>strip.clientWidth+1;
+  hand.classList.toggle('expanded',shown);
+  return shown===cut&&[...hand.querySelectorAll('.scrollHand')].every(b=>b.hidden!==cut)?[]:['the arrows are '+(shown?'on':'off')+' and the cards '+(cut?'do not fit':'fit')];
+}
+
 run(async ({reach,ready,leave,sent,resize,tidy})=>{
   for(const layout of LAYOUTS){
     const at=(name,w,h)=>name+', '+layout+' at '+w+'x'+h;
@@ -96,6 +118,14 @@ run(async ({reach,ready,leave,sent,resize,tidy})=>{
         for(const count of [7,most]){
           assert(await page.evaluate(holds,count),at(count+' cards in hand',w,h));
           await tidy(page,at(count+' cards in hand',w,h),whole);
+        }
+      }
+      // The arrows follow a new window size.
+      for(const count of [5,7]){
+        await page.evaluate(holds,count);
+        for(const [w,h] of [[1512,982],[1024,768],[844,390],[1440,900],[1728,1117]]){
+          await resize(page,w,h);
+          await tidy(page,at('arrows of '+count+' cards',w,h),paged);
         }
       }
       await page.evaluate(holds,5);
@@ -126,6 +156,17 @@ run(async ({reach,ready,leave,sent,resize,tidy})=>{
         await resize(page,w,h);
         await page.evaluate(()=>render());
         await tidy(page,at('DON!! tags',w,h),clear);
+      }
+      await page.evaluate(()=>{
+        const {you,opponent}=match.view, plain=you.character_area.find(c=>c.id===905), cost=match.cards[plain.number].cost+10;
+        you.character_area=[[188],[888,{rested:true}],[903,{don:[1,2]}],[804,{rested:true,don:[3,4,5,6,7,8,9,10,11,12]}],[905,{cost:9}]].map(([id,extra])=>({...plain,id,cost,...extra}));
+        opponent.character_area=[[606],[688,{don:[13]}]].map(([id,extra])=>({...plain,id,cost,...extra}));
+        match.view.battle=null;
+      });
+      for(const [w,h] of [[1512,982],[1440,900],[1024,768],[844,390],[667,375],[667,320],[390,844],[360,780]]){
+        await resize(page,w,h);
+        await page.evaluate(()=>render());
+        await tidy(page,at('changed costs',w,h),priced);
       }
       await page.close();
     }
@@ -181,6 +222,8 @@ run(async ({reach,ready,leave,sent,resize,tidy})=>{
     assert(await page.evaluate(()=>$('.hand').inert),'the tray covers the hand of an upright tablet');
     for(let turn=1;turn<=3;turn++){
       await resize(page,1133,744);
+      // The first turn of a new page can take the browser longer than that to lay out: wait for the hand to be in the window.
+      await page.waitForFunction(()=>$('.hand .card').getBoundingClientRect().bottom<=innerHeight&&$('.tray').getBoundingClientRect().bottom<$('.hand .card').getBoundingClientRect().top);
       const card=await page.locator('.hand .card').first().boundingBox();
       await page.mouse.move(3,3);
       await page.mouse.move(card.x+card.width/2,card.y+card.height/2);
@@ -189,7 +232,7 @@ run(async ({reach,ready,leave,sent,resize,tidy})=>{
       await page.waitForSelector('dialog[open] .inspect');
       await page.keyboard.press('Escape');
       await resize(page,744,1133);
-      assert(await page.evaluate(()=>$('.hand').inert),'covered again after turn '+turn);
+      await page.waitForFunction(()=>$('.hand').inert,null,{timeout:2000}).catch(()=>assert.fail('not covered again after turn '+turn));
     }
     await leave(page);
   }
