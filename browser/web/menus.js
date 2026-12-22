@@ -142,6 +142,7 @@ const hub = (() => {
     $('#notice').hidden=true;
     app.innerHTML='';
     if(!app.hidden) $('#game').replaceChildren();
+    window.motion?.clear();
     scrollTo(0,0);
   }
   function mast(){

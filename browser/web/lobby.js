@@ -386,7 +386,7 @@ const lobby=(()=>{
     const awaited=location.hash==='#duel'&&match?.players&&!room?.finished&&(held?.state||match).ask.kind==='waiting';
     if(seat && ['#lobby','#duel','#friends'].includes(location.hash)) clock=setTimeout(poll,document.hidden?2400:awaited?250:650);
   }
-  async function present(state){
+  async function present(state,origin){
     if(!state || location.hash!=='#duel')return;
     const previous=match?.players && match.token===state.token?match:null;
     const positions=motion.snapshot();
@@ -396,7 +396,7 @@ const lobby=(()=>{
     hub.record(state);
     render();audioDeck.events(state);
     if(previous)duelFX.resolve(state.events);
-    if(previous||state.ask.kind==='mulligan')await motion.settle(positions,previous);
+    if(previous||state.ask.kind==='mulligan')await motion.settle(positions,previous,origin);
   }
   async function apply({state,...meta}){
     const changed=JSON.stringify(room)!==JSON.stringify(meta);
@@ -453,7 +453,7 @@ const lobby=(()=>{
       report(error);
     }finally{if(flight===mine){flight=null;schedule();}}
   }
-  async function change(op,data={}){
+  async function change(op,data={},origin){
     if(changing)return;
     stop();
     const current=version;
@@ -471,7 +471,7 @@ const lobby=(()=>{
       controls();
       if(op==='leave'&&state&&location.hash==='#duel')await present(state);
       else if(op==='start'||(op==='cancel'&&room.started)||(op==='leave'&&room.finished)||(op==='rematch'&&!room.finished))location.hash='duel';
-      else if(op==='move')await present(state);
+      else if(op==='move')await present(state,origin);
       else waiting();
     }catch(error){report(error);}
     finally{changing=false;schedule();}
@@ -486,13 +486,13 @@ const lobby=(()=>{
     $('#game').innerHTML='<div class="quiet">Joining table…</div>';
     poll();
   }
-  async function move(choice){
+  async function move(choice,origin){
     if(!match?.players || changing || match.ask.kind==='waiting')return;
     dialog.close();busy=true;
     $('#game').inert=true;
     try{
       const selection=typeof choice==='number'?{choice}:{answer:choice};
-      await change('move',{...selection,decision:match.ask.decision,token:match.token,since:match.view.seq});
+      await change('move',{...selection,decision:match.ask.decision,token:match.token,since:match.view.seq},origin);
     }finally{busy=false;$('#game').inert=false;}
   }
   return {remember:id=>{remembered=id;},open,stop,depart,resume,move,find,available:async()=> (await send('available')).waiting,active:()=>!!seat};

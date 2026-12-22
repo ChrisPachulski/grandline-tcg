@@ -319,6 +319,45 @@ tag. None of these covers the copy tag, the DON!! tag, the power or the Rested s
 A Life card turned face up is a small picture with a gold edge under the Life count, top card first, and its pip is gold.
 It opens the close-up and the inspection dialog like any card. Face-down Life is only ever a pip.
 
+## Choosing on the cards
+
+A decision about cards can be answered on them; the side panel's list stays complete beside it. Every card on offer carries
+one **Choose** control, wherever it is drawn: control fill, a mint edge because it is legal, 28px tall for a mouse. It sits
+between the card's tags, as near the middle as they leave room for, and never on the copy, power, cost, DON!! or keyword
+tags. A legal control never looks disabled: on a rested card it keeps its full colour and stays off the Rested stamp, which
+moves up under the top tags when the card is too crowded for both. A lower label comes next, then a label on the card's top
+edge. For a Life Trigger the control reads **Use**. By touch and on phone-sized
+screens a 40px band of the card takes the tap while only the label is drawn. Anywhere else on the card opens it as before.
+
+For a pick of several, Choose turns into **Chosen**: the selected fill, gold edge and gold text, with the 3px gold outline
+round the card. Once there is no room for one more, the other controls go away until one is taken back. What belongs to no
+single card sits at the right end of the centre line (on a row of its own on a portrait phone): the count in gold
+("1 of 2"), **Choose none** where the engine offers it, and **Confirm**, which is then the table's one gold button and is
+enabled only for an answer the engine can take. The controls fade while cards are still moving.
+
+### The tray
+
+Cards that are not on the board or in the hand (looked at from a deck, in a Trash, Life, DON!!, and every order or top or
+bottom decision) are laid out large in the tray: an ink panel with the panel edge and radius over the two boards, with the
+hand left in view. On phone-sized screens it takes the whole mat. It never covers the side panel. The heading and the rule
+text stand above the faces, what to do next in gold after them. Faces are as large as fit at once, up to 260px wide and never
+smaller than a card in the hand; more than that scroll inside the tray. Each has its control under it, full width, so nothing
+of the face is covered, and the copy tag keeps off the printed power. A card the seat may not see is the captain's sleeve.
+DON!! cards say Active, Rested or who they were given to, and the two ends of a Life pile say which is which.
+
+An order puts a gold number on the top edge of each chosen card. Top or bottom gives each card two controls and shows the
+result in two lanes under the faces, as small numbered pictures; 1 is always nearest the top. Both have Reset beside Confirm.
+**Show table**, or Escape, puts the tray away and leaves **Show cards** on the centre line with the picks kept. The tray
+opens once the table has settled and takes the focus once; Tab passes through it into the side panel.
+
+## More DON!! for one card
+
+A card that just got a DON!! wears two plain buttons under its power tag while the engine still offers it another: **+1 DON!!**
+and, when at least two are left, **All**. They are control-coloured with the mint edge of a legal move, never gold, because
+End your turn is the gold button here. Each gift flies as the first one did, the repeats at Quick speed, one reply at a time.
+Anything else the player does takes the buttons away. On phone-sized screens your row makes room for them, so they stand on
+no tag and no hand card.
+
 ## Card close-up
 
 Pointing at any card drawn smaller than 300px (table, opening hand, trash, deck builder, collection, draft) opens
@@ -335,7 +374,9 @@ Buttons ease fill and edge in 150ms and sink 1px on press. Menu doors slide 5px 
 the duel motion and the setup entrances; `prefers-reduced-motion` stops everything.
 
 Each turn opens with a gold Georgia banner on the centre line ("Your turn", "Opponent’s turn", 1.1s, it never holds
-up play). A Life hit flashes the losing side's board in the Life colour and shakes it (your side harder), a played
+up play). The end of a match is announced once in the same place for 1.6s: "Victory" in gold, "Defeat" and "Draw" in frost,
+with the result's own sound; then the line reads "Match complete", which is all there is with motion off or reduced. A banner never outlives its table:
+it goes when the player leaves or a new match is drawn. A Life hit flashes the losing side's board in the Life colour and shakes it (your side harder), a played
 card lands with a gold ring, and each hit, block, K.O., counter, Life loss, draw, play, DON!! and turn start has its
 own sound, cued by `motion.js` as its motion lands; with motion off, `sound.js` cues once per reply instead.
 

@@ -93,7 +93,7 @@ h1:after{transform:rotate(180deg)}
 .divide:after{transform:rotate(180deg)}
 .hand{min-width:0;text-align:center;background:#0514229c;border-top:1px solid var(--line);padding:6px 0}
 .hand>div{height:calc(100% - 20px);padding:10px 12px;align-items:center;overflow-x:auto;justify-content:safe center}
-.hand .card{height:96%;max-width:165px}
+.hand :is(.card,.pick){height:96%;max-width:165px}
 aside{background:#071825ef;border-left:1px solid var(--line);display:grid;grid-template-rows:minmax(0,2fr) minmax(0,1fr);padding:22px;gap:22px}
 .actions,.history{display:flex;flex-direction:column;gap:12px;min-height:0}
 h2{font-size:29px;color:var(--gold)}
@@ -156,7 +156,7 @@ input,select{color:var(--frost);width:100%}
  .pips{display:flex;flex:1;gap:2px}.pips i{flex:1;height:10px}
  .resources>b{font-size:15px}.divide{font-size:13px;padding:5px}
  .hand>div{height:clamp(110px,17vh,175px);gap:9px}
- .hand .card{height:auto;width:min(16vw,10vh)}
+ .hand :is(.card,.pick){height:auto;width:min(16vw,10vh)}
  aside{border-left:none;grid-template-rows:auto auto;gap:16px}
  .actions{gap:9px}.moves{max-height:37vh}.history ol{max-height:25vh}
  .actions h2{font-size:22px}.moves p{margin-bottom:8px}
@@ -207,7 +207,7 @@ body{background:radial-gradient(ellipse at center,#19536a,#081d2e) fixed}
  .hand small,.resources small{display:none}
  .hand{padding:0}
  .hand>div{height:clamp(84px,15dvh,175px);gap:7px;padding:7px}
- .hand .card{width:min(17vw,9.8dvh)}
+ .hand :is(.card,.pick){width:min(17vw,9.8dvh)}
  .board>*{width:min(100%,8.5dvh)}
  .side{gap:3px;padding-block:4px}
  .resources{justify-content:center;gap:14px}
@@ -268,7 +268,7 @@ body{background:radial-gradient(ellipse at center,#19536a,#081d2e) fixed}
  .power{bottom:-5px}.card .given{top:14px;font-size:9px}
  .hand{padding:0}
  .hand>div{height:100%;padding:4px 8px;gap:9px}
- .hand .card{height:96%;width:auto}
+ .hand :is(.card,.pick){height:96%;width:auto}
  .hand .identity{top:14%;right:2px}
  .hand small{display:none}
  aside{display:block;padding:9px;min-height:0;border-left:1px solid var(--line)}

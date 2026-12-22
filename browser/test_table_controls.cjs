@@ -195,6 +195,38 @@ async function run(){
     await idle.p.waitForSelector('#notice',{state:'hidden'});
     console.log('Deferred: '+moves+' moves behind a dialog, the newest shown on closing without another poll.');
 
+    // More DON!! against a person: the repeats fly from the stack at Quick speed, as they do in solo.
+    [idle,active]=await sides();
+    const stacked=()=>active.p.evaluate(()=>match.ask.kind==='main'&&match.view.you.don_active>=3);
+    for(let i=0;i<10&&!await stacked();i++){
+      if(await kind(active)==='main'){
+        const reply=active.p.waitForResponse(r=>r.url().endsWith('/room')&&r.request().postDataJSON().op==='move');
+        await active.p.click('main [data-action=end_turn]');
+        assert((await reply).ok());
+        await active.p.waitForFunction(()=>!busy);
+      }else await act(active);
+      [idle,active]=await sides();
+    }
+    assert(await stacked(),'a main phase with three active DON!!');
+    await active.p.evaluate(()=>{
+      const {settle}=motion;
+      window.origins=[];
+      motion.settle=(positions,previous,origin)=>{
+        if(origin)origins.push([!!origin.quick,!!origin.don,origin.box.width>0]);
+        return settle(positions,previous,origin);
+      };
+    });
+    const ready=await active.p.evaluate(()=>match.view.you.don_active);
+    await active.p.click('#don');
+    await active.p.locator('.you .board .leader').click({position:{x:20,y:40}});
+    await active.p.waitForSelector('.moreDon');
+    await active.p.waitForFunction(()=>!busy);
+    await active.p.click('[data-give=all]');
+    await active.p.waitForFunction(()=>!busy&&match.view.you.don_active===0);
+    assert.equal(await active.p.evaluate(()=>match.view.you.leader.don.length),ready);
+    assert.deepEqual(await active.p.evaluate(()=>origins),Array(ready-1).fill([true,true,true]),'every repeat knows where it came from');
+    console.log('More DON!! against a person: '+(ready-1)+' repeats from the stack.');
+
     // Concede, asked at the table by the side that is waiting; Cancel changes nothing.
     // The hands are random: play on until the deciding side has a card with a move of its own.
     [idle,active]=await sides();

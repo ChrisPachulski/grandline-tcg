@@ -641,6 +641,8 @@ Option card: `{"id", "number" (null when this seat may not see it), "seat" (owne
 | `game_over` | `result` | none |
 | `waiting` | another seat decides: `deciding_seat`, `waiting_on` | none |
 
+With purpose `life_top_or_bottom` the two `options` are the ends of a Life pile, the top card first.
+
 Paying costs: playing a card rests that many active DON!! with no further question (`cost` on the `play_card` choice
 says how many). Effect costs that need a choice arrive as `pick_cards` with `paying_cost: true` (which DON!! to
 return for DON!! -1, which card to trash); an optional cost arrives as `yes_no` with purpose `optional_cost`.
