@@ -28,6 +28,18 @@ if TYPE_CHECKING:
 ROOT = Path(__file__).resolve().parent
 WEB = ROOT / 'web'
 ART = ROOT.parent / 'assets' / 'cards'
+# The abilities whose options had no words up to client 0.4.1: mode_texts was null and a choice read "Modes [0]".
+UNWORDED_MODES = frozenset(('EB05-043#1', 'OP04-043#1', 'OP05-096#2', 'OP07-097#2', 'OP09-084#1', 'OP11-050#1',
+                            'OP14-062#1', 'OP14-104#1', 'OP15-023#2', 'OP17-020#1', 'OP18-085#1', 'OP18-101#2',
+                            'OP18-109#2', 'ST38-015#1'))
+
+
+def older_form(ask: dict[str, Any]) -> dict[str, Any] | None:
+    """A decision as client 0.4.1 wrote it, when it wrote this one differently; saves are compared with both forms."""
+    if ask.get('kind') != 'pick_modes' or ask.get('ability') not in UNWORDED_MODES:
+        return None
+    choices = [{**c, 'label': f"Modes {c['modes']}"} if 'label' in c else c for c in ask['choices']]
+    return {**ask, 'mode_texts': None, 'choices': choices}
 
 
 class Table:
@@ -82,7 +94,8 @@ class Table:
                     raise RuntimeError('Recovered actions differ. Restart the app to restore the solo save.')
             for (query,seat),proof in game['observed'].items():
                 state=play.call(candidate,self.ids,query,game=gid,seat=seat)
-                if self.action_proof(state)!=proof:
+                older=older_form(state) if query=='decision' else None
+                if self.action_proof(state)!=proof and (older is None or self.action_proof(older)!=proof):
                     raise RuntimeError('Recovered board differs from the last visible state.')
             mapping[key]=gid
         for key,gid in mapping.items():
@@ -280,7 +293,9 @@ class Table:
             choice=saved['moves'][index]
             move={'answer':choice} if isinstance(choice,dict) else {'choice':choice}
             state=self.step(dict(op='move',token=self.token,decision=state['ask']['decision'],**move))
-        if self.fingerprint(state)!=saved['fingerprint']:
+        older=older_form(state['ask'])
+        if self.fingerprint(state)!=saved['fingerprint'] and (
+                older is None or self.fingerprint(dict(state,ask=older))!=saved['fingerprint']):
             raise ValueError('The engine replay differs from the saved table')
         self.moves=saved['moves']
         self.finished=bool(state['view']['result'])
