@@ -1,0 +1,34 @@
+// Shared by the browser scenarios: waits for the page itself instead of for a fixed time.
+
+// Runs in the page. Resolves once the window has the given size (when one is given), the layout box of every element is
+// the same on three frames in a row, and no animation that ends is still running. A new size's styles arrive over the
+// next frames: the resize listeners and observers have then run and changed nothing more. Looping animations (the
+// water) and transforms do not count as layout. After five seconds it resolves anyway, as the fixed wait it replaces
+// did, and the assertions that follow decide.
+function steady(size){
+  return new Promise(done=>{
+    const late=performance.now()+5000;
+    let last='',same=0;
+    const tick=()=>{
+      if(performance.now()>late)return done(false);
+      if(size&&(innerWidth!==size[0]||innerHeight!==size[1]))return requestAnimationFrame(tick);
+      const now=[...document.body.querySelectorAll('*')].map(n=>n.offsetLeft+','+n.offsetTop+','+n.offsetWidth+','+n.offsetHeight).join(';');
+      same=now===last?same+1:0;
+      last=now;
+      const moving=document.getAnimations().some(a=>a.playState==='running'&&Number.isFinite(Number(a.effect?.getComputedTiming().endTime)));
+      if(same>=2&&!moving)done(true);else requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+}
+
+// The page once its layout has stopped changing.
+const settled=page=>page.evaluate(steady,null);
+
+// Gives the window a new size and returns once the page has drawn it.
+async function resized(page,width,height){
+  await page.setViewportSize({width,height});
+  await page.evaluate(steady,[width,height]);
+}
+
+module.exports={resized,settled,steady};
