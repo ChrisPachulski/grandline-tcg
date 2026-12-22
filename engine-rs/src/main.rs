@@ -1,0 +1,258 @@
+//! Command line of the Rust rules core.
+//!
+//!   grandline-engine compare FILE|- ...     replay recorded Python games (engine/corpus_gen.py), compare every step
+//!   grandline-engine bench --seeds 1-200 [--decks all|ID,ID] [--pair A:B]   random-legal games per second
+//!   grandline-engine play --seeds 1-5 [--decks ...]                         final digest per seeded game
+
+use grandline_engine::data;
+use grandline_engine::game;
+use grandline_engine::pyrand::PyRandom;
+use grandline_engine::state::State;
+use grandline_engine::value::{dumps, intern, parse, Sym, V};
+use std::io::BufRead;
+use std::time::Instant;
+
+fn flag(args: &[String], name: &str, default: &str) -> String {
+    match args.iter().position(|a| a == name) {
+        Some(i) if i + 1 < args.len() => args[i + 1].clone(),
+        _ => default.to_string(),
+    }
+}
+
+fn seed_list(text: &str) -> Vec<i64> {
+    let mut out = Vec::new();
+    for part in text.split(',') {
+        let (low, high) = match part.split_once('-') {
+            Some((a, b)) => (a.parse::<i64>().unwrap(), b.parse::<i64>().unwrap()),
+            None => (part.parse::<i64>().unwrap(), part.parse::<i64>().unwrap()),
+        };
+        out.extend(low..=high);
+    }
+    out
+}
+
+fn crc32(bytes: &[u8]) -> u32 {
+    let mut crc = 0xffff_ffffu32;
+    for b in bytes {
+        crc ^= *b as u32;
+        for _ in 0..8 {
+            crc = if crc & 1 != 0 { (crc >> 1) ^ 0xedb8_8320 } else { crc >> 1 };
+        }
+    }
+    !crc
+}
+
+/// random.Random(seed).sample(ids, 2) as CPython 3.13 draws it.
+fn sample2(seed: &str, n: usize) -> (usize, usize) {
+    let mut rng = PyRandom::from_str(seed);
+    if n <= 21 {
+        let mut pool: Vec<usize> = (0..n).collect();
+        let j = rng.randbelow(n);
+        let a = pool[j];
+        pool[j] = pool[n - 1];
+        let j = rng.randbelow(n - 1);
+        (a, pool[j])
+    } else {
+        let a = rng.randbelow(n);
+        let mut b = rng.randbelow(n);
+        while b == a {
+            b = rng.randbelow(n);
+        }
+        (a, b)
+    }
+}
+
+fn deck_ids(wanted: &str) -> Vec<Sym> {
+    if wanted != "all" {
+        return wanted.split(',').map(intern).collect();
+    }
+    let d = data::db();
+    let mut ids: Vec<Sym> = d
+        .formats
+        .g("decks")
+        .l()
+        .iter()
+        .filter(|x| d.by_num.contains_key(x.g("leader").s()) && x.g("cards").l().iter().all(|c| d.by_num.contains_key(c.l()[0].s())))
+        .map(|x| x.g("id").s())
+        .collect();
+    ids.sort();
+    ids
+}
+
+fn pairing(seed: i64, ids: &[Sym], fixed: &str) -> (Sym, Sym) {
+    if !fixed.is_empty() {
+        let (a, b) = fixed.split_once(':').expect("--pair A:B");
+        return (intern(a), intern(b));
+    }
+    if ids.len() == 1 {
+        return (ids[0], ids[0]);
+    }
+    let (a, b) = sample2(&format!("pair:{seed}"), ids.len());
+    (ids[a], ids[b])
+}
+
+fn first_of(seed: i64) -> Option<i64> {
+    [None, Some(1), Some(2)][seed.rem_euclid(3) as usize]
+}
+
+/// One seeded random-legal game played alone: the same choices corpus_gen.py makes.
+fn play_alone(seed: i64, a: Sym, b: Sym, max_steps: usize, events: bool) -> (State, usize) {
+    let (cards_a, lead_a) = data::deck_list(a).unwrap_or_else(|| panic!("unknown deck {a}"));
+    let (cards_b, lead_b) = data::deck_list(b).unwrap_or_else(|| panic!("unknown deck {b}"));
+    let mut st = game::new_game(&cards_a, &cards_b, lead_a, lead_b, seed, first_of(seed)).expect("deck");
+    st.want_events = events;
+    let mut rng = PyRandom::from_str(&format!("rl:{seed}"));
+    let mut steps = 0;
+    while st.phase != "game_over" && steps < max_steps {
+        let seat = game::pending_seat(&st);
+        let legal = game::legal_actions(&mut st, seat);
+        let idx = rng.randbelow(legal.len());
+        game::apply_unchecked(&mut st, seat, &legal[idx]);
+        steps += 1;
+    }
+    (st, steps)
+}
+
+struct Mismatch {
+    step: usize,
+    what: String,
+}
+
+fn compare_game(rec: &V) -> Result<usize, Mismatch> {
+    let decks = rec.g("decks").l();
+    let cards = |d: &V| -> Vec<Sym> { d.g("cards").l().iter().map(|c| c.s()).collect() };
+    let first = match rec.g("first") {
+        V::Null => None,
+        v => Some(v.i()),
+    };
+    let mut st = game::new_game(&cards(&decks[0]), &cards(&decks[1]), decks[0].g("leader").s(), decks[1].g("leader").s(), rec.g("seed").i(), first)
+        .map_err(|e| Mismatch { step: 0, what: e })?;
+    st.want_events = false;
+    if rec.g("start").so() != "" && st.digest() != rec.g("start").s() {
+        return Err(Mismatch { step: 0, what: format!("start digest {} != {}", st.digest(), rec.g("start").s()) });
+    }
+    let steps = rec.g("steps").l();
+    for (k, step) in steps.iter().enumerate() {
+        let s = step.l();
+        let (seat, action, nlegal, idx, crc, digest) = (s[0].i(), &s[1], s[2].i() as usize, s[3].i() as usize, s[4].i() as u32, s[5].so());
+        let fail = |what: String| Mismatch { step: k, what: format!("{what}; action {}", dumps(action)) };
+        if game::pending_seat(&st) != seat {
+            return Err(fail(format!("pending seat {} != {}", game::pending_seat(&st), seat)));
+        }
+        let legal = game::legal_actions(&mut st, seat);
+        if digest != "" {
+            if legal.len() != nlegal {
+                return Err(fail(format!("legal count {} != {}; ours {}", legal.len(), nlegal, dumps(&V::from(legal.clone())))));
+            }
+            if legal[idx] != *action {
+                return Err(fail(format!("legal[{idx}] is {}", dumps(&legal[idx]))));
+            }
+            if crc32(dumps(&V::from(legal.clone())).as_bytes()) != crc {
+                return Err(fail(format!("legal list differs (crc); ours {}", dumps(&V::from(legal.clone())))));
+            }
+        }
+        game::apply(&mut st, seat, action).map_err(|e| fail(e))?;
+        if digest != "" && st.digest() != digest {
+            return Err(fail(format!("digest {} != {}", st.digest(), digest)));
+        }
+    }
+    if st.digest() != rec.g("final").s() {
+        return Err(Mismatch { step: steps.len(), what: format!("final digest {} != {}", st.digest(), rec.g("final").s()) });
+    }
+    Ok(steps.len())
+}
+
+fn cmd_compare(args: &[String]) -> i32 {
+    let show: usize = flag(args, "--show", "5").parse().unwrap();
+    let dump = args.iter().any(|a| a == "--dump");
+    let files: Vec<&String> = args.iter().filter(|a| !a.starts_with("--") && a.parse::<usize>().is_err()).collect();
+    let (mut games, mut steps, mut bad) = (0usize, 0usize, 0usize);
+    let started = Instant::now();
+    for file in files {
+        let reader: Box<dyn BufRead> = if file == "-" {
+            Box::new(std::io::BufReader::new(std::io::stdin()))
+        } else {
+            Box::new(std::io::BufReader::new(std::fs::File::open(file).unwrap_or_else(|e| panic!("{file}: {e}"))))
+        };
+        for line in reader.lines() {
+            let line = line.unwrap();
+            if line.trim().is_empty() {
+                continue;
+            }
+            let rec = parse(&line);
+            games += 1;
+            let seed = rec.g("seed").i();
+            let ids = dumps(rec.g("ids"));
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| compare_game(&rec)));
+            match result {
+                Ok(Ok(n)) => steps += n,
+                Ok(Err(m)) => {
+                    bad += 1;
+                    if bad <= show {
+                        println!("MISMATCH seed {seed} decks {ids} step {}: {}", m.step, m.what);
+                        if dump {
+                            println!("{}", line);
+                        }
+                    }
+                }
+                Err(_) => {
+                    bad += 1;
+                    if bad <= show {
+                        println!("PANIC seed {seed} decks {ids}");
+                    }
+                }
+            }
+        }
+    }
+    println!(
+        "compare: {games} games, {steps} matching steps, {bad} games with a mismatch, {:.1}s",
+        started.elapsed().as_secs_f64()
+    );
+    if bad == 0 {
+        0
+    } else {
+        1
+    }
+}
+
+fn cmd_bench(args: &[String], print_each: bool) -> i32 {
+    let seeds = seed_list(&flag(args, "--seeds", "1-100"));
+    let ids = deck_ids(&flag(args, "--decks", "all"));
+    let fixed = flag(args, "--pair", "");
+    let max_steps: usize = flag(args, "--max-steps", "3000").parse().unwrap();
+    let events = args.iter().any(|a| a == "--events");
+    let started = Instant::now();
+    let (mut games, mut steps) = (0usize, 0usize);
+    for seed in seeds {
+        let (a, b) = pairing(seed, &ids, &fixed);
+        let (st, n) = play_alone(seed, a, b, max_steps, events);
+        games += 1;
+        steps += n;
+        if print_each {
+            println!("{seed} {a} {b} steps={n} phase={} winner={} reason={} turn={} digest={}", st.phase, st.winner, st.reason, st.turn, st.digest());
+        }
+    }
+    let secs = started.elapsed().as_secs_f64();
+    println!(
+        "bench: {games} games, {steps} decisions, {secs:.3}s, {:.1} games/s, {:.0} decisions/s",
+        games as f64 / secs,
+        steps as f64 / secs
+    );
+    0
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let cmd = args.first().map(|s| s.as_str()).unwrap_or("");
+    if !matches!(cmd, "compare" | "bench" | "play") {
+        eprintln!("usage: grandline-engine compare FILE|- ... | bench --seeds A-B [--decks all|IDS] | play --seeds A-B");
+        std::process::exit(2);
+    }
+    data::load_default();
+    let code = match cmd {
+        "compare" => cmd_compare(&args[1..]),
+        "bench" => cmd_bench(&args[1..], false),
+        _ => cmd_bench(&args[1..], true),
+    };
+    std::process::exit(code);
+}
