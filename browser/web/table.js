@@ -167,8 +167,10 @@ const keywordTags=c=>c.keywords?.length?'<b class="keywords">'+c.keywords.map(wo
 
 function card(c, zone='') {
   const {ask,view} = match;
-  // DON!! comes to a card from the stack, so being able to receive it is no move of the card's own.
+  // DON!! comes to a card from the stack, so being able to receive it is no move of the card's own. A lesson offers only
+  // the move it asks for, so there the card that is to receive it is marked too.
   const active = ask.choices?.some(m => m.do !== 'give_don' && (m.card === c.id || m.cards?.includes(c.id)));
+  const receives = !active && !!ask.lesson && ask.choices?.some(m => m.card === c.id);
   const battle = view.battle;
   const state = c.id === battle?.attacker ? 'attacking' : c.id === battle?.target ? 'defending' : '';
   let badges = view.turn && zone !== 'source' ? '<b class="identity">#'+c.id+'</b>' : '';
@@ -183,7 +185,7 @@ function card(c, zone='') {
   badges += keywordTags(c);
   if (c.rested) badges += '<b class="rest">Rested</b>';
   if (c.don?.length) badges += '<i class="underlay"></i><b class="given">+'+c.don.length+' DON!!</b>';
-  return '<button data-card="'+c.id+'" class="card '+zone+' '+state+(active?' legal':'')+
+  return '<button data-card="'+c.id+'" class="card '+zone+' '+state+(active?' legal':receives?' legal receives':'')+
     '" aria-label="Inspect '+title(c)+' #'+c.id+(c.keywords||[]).map(k=>', '+esc(k)).join('')+'">'+image(c)+badges+'</button>';
 }
 

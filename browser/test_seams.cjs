@@ -68,6 +68,38 @@ run(async({reach,ready,sent,resize,leave})=>{
     console.log('Ring and pointer: '+(state.board.length-1)+' cards with a move, one that can only receive DON!!; stack, keyboard, dialog and follow-up give it.');
   }
 
+  // The guided first game points at one move at a time: its card is ringed even when the step is to give it a DON!!, and no other.
+  {
+    const {page}=await reach('first');
+    await page.evaluate(()=>update({op:'new',mode:'guided'}));
+    const gifts=[];
+    let steps=0;
+    for(;;){
+      await page.waitForFunction(()=>!busy&&(match.ask.kind!=='waiting'||match.view.result),null,{timeout:20000});
+      const step=await page.evaluate(()=>match.view.result?null:({lesson:match.ask.lesson,move:match.ask.choices[0],count:match.ask.choices.length,
+        board:[...document.querySelectorAll('.you .board .card')].map(n=>({id:+(/** @type {HTMLElement} */(n)).dataset.card,
+          ring:n.classList.contains('legal')&&getComputedStyle(n).boxShadow!=='none',cursor:getComputedStyle(n).cursor}))}));
+      if(!step)break;
+      assert(++steps<80);
+      assert.deepEqual([step.lesson,step.count],[steps,1]);
+      const {move}=step, gift=move.do==='give_don', named=[move.card,...(move.cards||[])];
+      for(const {id,ring,cursor} of step.board){
+        assert.equal(ring,named.includes(id),'lesson '+steps+', '+move.do+': card '+id);
+        // Nothing is dragged from a card that takes a DON!!, so only its ring says it is meant.
+        if(!ring||gift)assert.equal(cursor,'pointer','lesson '+steps+': card '+id);
+      }
+      if(gift){
+        assert(step.board.some(c=>c.ring)&&step.board.some(c=>!c.ring));
+        gifts.push(steps);
+        await shot(page,'seams-lesson-'+steps+'-1512x982');
+      }
+      await page.evaluate(()=>update({op:'move',choice:match.ask.choices[0].n}));
+    }
+    assert.deepEqual(gifts,[36,50]);
+    await leave(page);
+    console.log('Lesson: '+steps+' steps, each ringing only the card it names; DON!! steps '+gifts.join(' and ')+' included.');
+  }
+
   // One name for the opponent: board, centre line, log, dock and Trash.
   {
     const {page}=await reach('first');

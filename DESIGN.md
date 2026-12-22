@@ -309,7 +309,8 @@ Starboard (a star field on night blue).
 
 Legal: mint ring and glow, on a card with a move of its own: to be played, attack, activate, block, counter or be picked.
 Being able to receive a DON!! is not one, since DON!! comes from the stack: such a card has no ring and an ordinary pointer,
-its dialog still offers **+1 DON!!**, and pressing or dragging the stack marks every card that can take one.
+its dialog still offers **+1 DON!!**, and pressing or dragging the stack marks every card that can take one. The guided game
+rings the card its step names even then, with the ordinary pointer.
 Preview: 3px gold outline. Picked in the draft: 3px gold outline. Attacking: coral outline (#ff897c); defending: sky outline (#85dcff). Rested: turned 7 degrees, desaturated. Power and counts sit on
 dark tags (#061522) with a thin grey edge.
 
