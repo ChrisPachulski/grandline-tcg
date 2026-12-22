@@ -12,7 +12,7 @@ use grandline_engine::data;
 use grandline_engine::game;
 use grandline_engine::pyrand::PyRandom;
 use grandline_engine::state::State;
-use grandline_engine::value::{dumps, intern, parse, Sym, V};
+use grandline_engine::value::{dumps, dumps_wire, intern, parse, Sym, V};
 use std::io::BufRead;
 use std::time::Instant;
 
