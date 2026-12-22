@@ -19,6 +19,8 @@ async function run(){
       window.$=s=>document.querySelector(s);
       window.match={view:{seat:1}};
       window.duelFX={arrival(){},life(){}};
+      window.rival='Rin';
+      window.playerName=()=>rival;
       window.traces=[];
       window.audioDeck={cue:s=>traces.push(s)};
       const native=Element.prototype.animate;
@@ -54,19 +56,21 @@ async function run(){
     assert.deepEqual(await replay([attack,{...result,attacker_power:6000,attacker_won:true},ko]),
       ['trail:126','floating:100','strike','floating:127.5','ko','floating:165']);
     assert.equal(await page.locator('[data-card="2"]').isVisible(),false);
-    for(const [width,height] of [[390,844],[667,320],[1440,900]]){
+    // The rival's name, and the longest a captain can have.
+    for(const rival of ['Rin','W'.repeat(18)])for(const [width,height] of [[390,844],[667,320],[1440,900]]){
       await page.setViewportSize({width,height});
-      const fit=await page.evaluate(async()=>{
+      const fit=await page.evaluate(async rival=>{
+        window.rival=rival;
         traces.length=0;
         match.events=[{kind:'turn_started',seat:2}];
         await motion.settle(motion.snapshot(),{ask:{kind:'main'}});
         const label=$('.turnBanner');
         const box=label.getBoundingClientRect();
-        return traces.join()==='turn' && label.textContent==='Opponent’s turn' &&
+        return traces.join()==='turn' && label.textContent===rival+'’s turn' &&
           label.scrollWidth<=label.clientWidth+1 && box.left>=-1 && box.right<=innerWidth+1 &&
           getComputedStyle(label).pointerEvents==='none';
-      });
-      assert(fit,'turn banner at '+width+'x'+height);
+      },rival);
+      assert(fit,rival+': turn banner at '+width+'x'+height);
     }
     await page.waitForFunction(()=>!document.querySelector('.trail,.turnBanner,.impact,.spark'),null,{timeout:3000});
     assert.deepEqual(errors,[]);

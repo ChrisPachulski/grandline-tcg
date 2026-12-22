@@ -185,6 +185,8 @@ input,select{color:var(--frost);width:100%}
 /* Keep the chart as the fallback for devices without WebGL. */
 body{background:radial-gradient(ellipse at center,#19536a,#081d2e) fixed}
 .short{display:none}
+/* What an Activate does, in two lines at most. */
+.short .ability{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;color:var(--muted)}
 @media (max-width:800px), (orientation:landscape) and (max-height:620px) {
  .moves .long,.extra,.moves p:has(.extra),aside .history,.hint{display:none}
  #log:not([hidden]){display:inline-flex}

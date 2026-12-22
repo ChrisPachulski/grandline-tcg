@@ -28,12 +28,16 @@ function inspect(){
     const walk=document.createTreeWalker(b,NodeFilter.SHOW_TEXT);
     for(let t=walk.nextNode();t;t=walk.nextNode()){
       if(!t.textContent.trim()||!shown(t.parentElement))continue;
-      // Badges placed on purpose across a card's edge are positioned, and an ellipsis is a deliberate cut;
-      // any other text must sit inside its button.
+      // Badges placed on purpose across a card's edge are positioned, and an ellipsis is a deliberate cut, after one line or
+      // after a clamped few (whose box must fit); any other text must sit inside its button.
       let el=t.parentElement,meant=false;
       for(;el&&el!==b;el=el.parentElement){
         const style=getComputedStyle(el);
         if(style.position==='absolute'||style.textOverflow==='ellipsis'&&style.overflowX!=='visible')meant=true;
+        if(style.webkitLineClamp!=='none'&&style.overflowY==='hidden'){
+          const r=el.getBoundingClientRect();
+          if(r.left>=box.left-1&&r.right<=box.right+1&&r.top>=box.top-1&&r.bottom<=box.bottom+1)meant=true;
+        }
       }
       if(meant)continue;
       const range=document.createRange();range.selectNodeContents(t);
