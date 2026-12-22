@@ -6,7 +6,11 @@ table, in the trash, revealed) plus a prior over the cards decks of that Leader'
 engine/ai_train.py from the format decks it may use). The seat's own deck and Life are redealt from its own list, which
 a player knows. Level `public` is ai.py's search and evaluator on these samples (the fix alone); level `admiral`
 scores positions with the value model in ai_value.json (a logistic model of "the seat that just ended its turn wins",
-fitted on end-of-turn positions) and reads no card number.
+fitted on end-of-turn positions) and reads no card number. A position's score is then a winning chance, so a plan
+that wins on one sample in three counts as a third of a win. The file shipped keeps to ai.py's evaluator plus terms
+for 2, 1 and 0 Life, DON!! and the turn (engine/ai_train.py fit ... keep=life0,life_le1,life_le2,_don,turn): the
+other features are computed and carry weight 0, because fitted freely on a few hundred games they predicted better
+and played no better.
 """
 
 ###############
@@ -414,8 +418,10 @@ if os.environ.get("GRANDLINE_SKIP_CHECKS") != "1":
     SEAT = game.pending(CHECK)["seat"]
     BLIND = ai.copy_state(CHECK)
     FOE, OWN = core.player(BLIND, core.other(SEAT)), core.player(BLIND, SEAT)
+    KNOWN = ai.kept_ids(CHECK, SEAT)
     for CARD in FOE["hand"] + FOE["deck"] + FOE["life"]:
-        CARD["num"] = OWN["leader"][0]["num"] if not CARD["face_up"] else CARD["num"]  # any other card at all
+        if not CARD["face_up"] and CARD["iid"] not in KNOWN:
+            CARD["num"] = OWN["leader"][0]["num"]  # any other card at all
     BLIND["seed"] += 1
     assert determinize(CHECK, SEAT) == determinize(BLIND, SEAT), "a sample never depends on the opponent's hidden cards"
     assert determinize(CHECK, SEAT, 1) != determinize(CHECK, SEAT, 0), "samples differ"
