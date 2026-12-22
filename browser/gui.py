@@ -140,10 +140,6 @@ class Table:
         if self.restart is None:
             return play.call(self.process,self.ids,op,**args)
         key=args.pop('game',None)
-        if op=='start' and 'seed' not in args:
-            # The host keeps the seed to replay the game in a fresh worker. The engine never sends it back, and no seat
-            # is ever told it. 128 bits: the card ids are shuffled from it and must not let anyone search for it.
-            args['seed']=random.SystemRandom().getrandbits(128)
         def request():
             if key is None:
                 return play.call(self.process,self.ids,op,**args)
@@ -159,7 +155,7 @@ class Table:
             result=request()
         if op=='start':
             key='g'+str(next(self.next_game))
-            self.games[key]=dict(engine_id=result['game'],setup=dict(args),moves=[],observed={})
+            self.games[key]=dict(engine_id=result['game'],setup=dict(args,seed=result['seed']),moves=[],observed={})
         elif op in ('act','ai'):
             if op=='ai' and 'trace' in result:
                 args=dict(trace=result['trace'])

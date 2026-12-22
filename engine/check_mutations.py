@@ -60,9 +60,9 @@ MUTANTS: tuple[tuple[str, str, str, str, tuple[str, ...], str], ...] = (
      "if False:",
      ("selfplay.py", "0", "fast", "fuzz"), "1"),
     # The leaks the paired-game check found, each put back: it must fail on every one.
-    ("serve_seed_in_start_reply", "serve.py",
-     'return {"game": gid, "seats": seats, "first_seat"',
-     'return {"game": gid, "seed": seed, "seats": seats, "first_seat"',
+    ("serve_seed_in_first_event", "serve.py",
+     'began = {"kind": "game_started", "seats": seats,',
+     'began = {"kind": "game_started", "seed": seed, "seats": seats,',
      LEAK_CHECK, "1"),
     ("game_counter_step_skipped", "engine2/game.py",
      'or (state.get("sealed") and core.player(state, core.other(battle["seat"]))["hand"])):',

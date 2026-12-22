@@ -353,7 +353,7 @@ def first_game(seed: int, decks: list[dict], begin: Callable[..., dict] = engine
         rec["lines"][seat][-1] += ctx["observe"](ctx, seat, 0, -1)[0][:3]
     told = [f"seat {seat} step {k} {name}" for seat in (1, 2) for k, lines in enumerate(rec["lines"][seat])
             for name, line in lines if str(SEED_BASE + seed) in line]
-    told += ["the start reply"] if str(SEED_BASE + seed) in started else []
+    told += ["the first answer a seat got"] if str(SEED_BASE + seed) in started and "started_for" in ctx else []
     rec["seed_told"] = told
     return rec
 

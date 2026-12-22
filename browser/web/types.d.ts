@@ -113,9 +113,10 @@ declare namespace Wire {
     legal: boolean; leader: CardNumber | null; size: number; needs: number; don: number; problems: DeckProblem[];
   }
 
-  // The seed is never in the reply: whoever holds it can recompute every deck order.
+  // seed: for the host alone, never sent to a seat: whoever holds it can recompute every deck order. A seed the engine
+  // drew has 128 bits, more than a JavaScript number holds.
   // Between two people a CardId belongs to one seat and lasts while that seat can see or know the card (PROTOCOL.md 2).
-  interface Started { game: string; seats: [SeatKind, SeatKind]; first_seat: Seat | null; seq: number }
+  interface Started { game: string; seed: number; seats: [SeatKind, SeatKind]; first_seat: Seat | null; seq: number }
   interface ActResult { decision: number; seq: number; events: WireEvent[] }
   interface TryResult { accepted: boolean; error: string | null }
   interface AiTrace { seat: Seat; decision: number; answer: Answer }

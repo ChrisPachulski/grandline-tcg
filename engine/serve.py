@@ -724,13 +724,13 @@ def apply_and_check(g: dict, seat: int, action: dict) -> None:
 
 
 def start(server: dict, req: dict) -> dict:
-    """A new game: two decks, who plays each seat, a seed, who goes first (null: a rolled seat chooses). The reply never
-    carries the seed: whoever holds it can recompute every deck order."""
+    """A new game: two decks, who plays each seat, a seed, who goes first (null: a rolled seat chooses). The reply tells
+    the caller the seed so a host can replay the game; nothing addressed to a seat ever carries it."""
     decks, seats = req.get("decks", ["ST-01", "ST-02"]), req.get("seats", ["human", "ai"])
     if not (isinstance(decks, list) and len(decks) == 2 and isinstance(seats, list) and len(seats) == 2
             and all(s in SEAT_KINDS for s in seats)):
         fail("bad_request", f"decks: two decks; seats: two of {json.dumps(list(SEAT_KINDS))}")
-    # a seed the caller did not choose is never told to anyone, and is too large to find by trying every seed
+    # a seed the caller did not choose is too large to find from the card ids by trying every seed
     seed = req.get("seed", random.SystemRandom().getrandbits(SECRET_SEED_BITS))
     first = req.get("first", 1)
     if not isinstance(seed, int) or first not in (1, 2, None):
@@ -768,7 +768,7 @@ def start(server: dict, req: dict) -> dict:
     g["seq"] = 1
     g["events"].append({"seq": 1, 1: began, 2: began})
     server["games"][gid] = g
-    return {"game": gid, "seats": seats, "first_seat": state["first"] or None, "seq": g["seq"]}
+    return {"game": gid, "seed": seed, "seats": seats, "first_seat": state["first"] or None, "seq": g["seq"]}
 
 
 def game_of(server: dict, req: dict) -> dict:

@@ -230,14 +230,13 @@ with. Each problem has a `code` for programs, a `message` for people and the car
 ### start
 `decks`: two decks, each a deck id or `{"leader": number, "cards": [number or [number, copies], ...]}` (default
 `["ST-01", "ST-02"]`). `seats`: `["human"|"ai", "human"|"ai"]` (default `["human", "ai"]`). `seed`: an integer
-(default: 128 random bits, never returned: the reply does not carry the seed, so a caller that wants to replay a game
-chooses the seed itself and keeps it). `first`: `1`, `2` or `null` (default `1`; `null`: a rolled seat gets a
+(default: 128 random bits, returned in the reply so a host can replay the game; it is for the host alone). `first`: `1`, `2` or `null` (default `1`; `null`: a rolled seat gets a
 `first_player` decision). `allow_truth`: `true` only for tests (see `truth`). `check_decks`: `true` refuses a deck
 that `check_deck` would not call legal (error `illegal_deck`); without it only the Leader and the card categories
 are checked, which the tests use to play decks built to reach one effect.
 ```json
 {"id":4,"op":"start","decks":["ST-01","ST-02"],"seats":["human","ai"],"seed":7}
-{"id":4,"ok":true,"result":{"game":"g1","seats":["human","ai"],"first_seat":1,"seq":1}}
+{"id":4,"ok":true,"result":{"game":"g1","seed":7,"seats":["human","ai"],"first_seat":1,"seq":1}}
 ```
 
 ### view
@@ -1051,9 +1050,9 @@ Captured examples (`card_moved:hidden` and `cards_looked_at:theirs` are the same
 - That an id means the same card to the other seat, or that a card keeps its id after it left this seat's sight
   (between two people it does not: section 2).
 - That a seed is harmless. Anyone holding the seed and this engine can recompute every deck order, and the card ids
-  are shuffled from it. No reply carries it. A host that seats two people lets the engine draw the seed, or draws at
-  least 128 random bits itself, and never sends it to a client: a short seed could be found from the card ids by trying
-  every seed.
+  are shuffled from it. Only the `start` reply carries it, for the host: no view, decision, event or error does. A
+  host that seats two people lets the engine draw the seed (128 random bits), or draws at least as many itself, and
+  never sends it to a client: a short seed could be found from the card ids by trying every seed.
 - That `truth` exists in a real game. It is a test request, refused unless the game opted in.
 - That `choices` lists every legal answer: `pick_cards`, `order` and `top_or_bottom` are capped (section 5).
 - That a choice number means the same thing in a later decision. Send `decision` with every `act`.
