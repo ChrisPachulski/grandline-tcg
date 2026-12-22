@@ -909,6 +909,7 @@ function battleText() {
 function handPaging(){
   const hand=$('.hand'), strip=$('.hand>div');
   if(!strip) return;
+  const at=strip.scrollLeft;
   hand.classList.remove('expanded');
   const expanded=strip.scrollWidth>strip.clientWidth+1;
   hand.classList.toggle('expanded',expanded);
@@ -916,8 +917,12 @@ function handPaging(){
     button.hidden=!expanded;
     button.onclick=()=>strip.scrollBy((button.classList.contains('back')?-1:1)*strip.clientWidth*.65,0);
   }
+  // Taking the padding away and back can move a strip that was scrolled to its end.
+  strip.scrollLeft=at;
 }
-window.addEventListener('resize',handPaging);
+// A new window size reaches the strip and its cards a frame later, so their own sizes are what is watched. The arrows change
+// the strip's padding, which its border box leaves out.
+const paged=new ResizeObserver(handPaging);
 
 let onTable='';
 function render() {
@@ -944,6 +949,8 @@ function render() {
   chooser.mount();
   tucked.mount();
   handPaging();
+  paged.disconnect();
+  for(const node of document.querySelectorAll('.hand>div,.hand>div>:first-child'))paged.observe(node,{box:'border-box'});
   if($('.hand>div')) $('.hand>div').scrollLeft=scroll;
   gifts.place();
   window.motion?.battle();
