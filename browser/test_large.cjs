@@ -74,7 +74,7 @@ function holds(count){
 // Runs in the page: a changed cost and a three-figure copy number stand apart. Where cards are too small for both at full size
 // the number also keeps under the printed power and off the name, which takes the last eighth of the card.
 function priced(){
-  const small=innerWidth<innerHeight||!$('.tucked')&&(innerWidth===1024||innerHeight===375);
+  const small=$('.board .card').offsetWidth<66&&(innerHeight>620||!$('.tucked')&&innerHeight===375);
   const problems=[], box=n=>n.getBoundingClientRect(), cards=[...document.querySelectorAll('.board .card:has(.cost)')];
   if(cards.length<6)problems.push('too few changed costs');
   for(const card of cards){
@@ -163,7 +163,7 @@ run(async ({reach,ready,leave,sent,resize,tidy})=>{
         opponent.character_area=[[606],[688,{don:[13]}]].map(([id,extra])=>({...plain,id,cost,...extra}));
         match.view.battle=null;
       });
-      for(const [w,h] of [[1512,982],[1440,900],[1024,768],[844,390],[667,375],[667,320],[390,844],[360,780]]){
+      for(const [w,h] of [[1512,982],[1440,900],[1024,768],[844,390],[667,375],[667,320],[390,844],[360,780],[320,568],[360,640],[768,1024],[820,1180],[834,1194],[1024,1366]]){
         await resize(page,w,h);
         await page.evaluate(()=>render());
         await tidy(page,at('changed costs',w,h),priced);

@@ -739,6 +739,8 @@ const tucked=(()=>{
   const resized=new ResizeObserver(()=>{if(measure() && measure()!==size){mount();window.motion?.battle();}});
   // The dock keeps its width over long ranges of the window's, so what the open list covers follows the list and the mat.
   const covered=new ResizeObserver(cover);
+  // So do the cards of a hand that scrolls beside it. A scroll event does not bubble.
+  document.addEventListener('scroll',e=>{if(shown && e.target===$('.hand>div'))cover();},{capture:true,passive:true});
   // Fills the dock after each drawing. An answer that would be left to the list alone opens the list.
   function mount(){
     const node=$('.dock'), {ask}=match, now=match.token+' '+ask.decision;

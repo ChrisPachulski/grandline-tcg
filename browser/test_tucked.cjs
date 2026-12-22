@@ -252,6 +252,40 @@ run(async ({reach,ready,leave,sent,resize,tidy})=>{
     }
     await page.close();
   }
+  // A hand that scrolls beside the open list: a card is out of reach exactly while the list lies over it.
+  {
+    const {page}=await reach('main');
+    await tuck(page);
+    const count=10;
+    await page.evaluate(count=>{const {you}=match.view, own=you.hand;you.hand=Array.from({length:count},(_,i)=>own[i]||{...own[i%own.length],id:8000+i});you.hand_count=count;render();},count);
+    const miscovered=()=>{
+      const list=$('#moveList').getBoundingClientRect();
+      return [...document.querySelectorAll('.hand button')].filter(b=>{
+        const r=b.getBoundingClientRect(), x=r.left+r.width/2, y=r.top+r.height/2;
+        return r.width&&b.inert!==(x>list.left&&x<list.right&&y>list.top&&y<list.bottom);
+      }).map(b=>(b.inert?'dead: ':'covered: ')+b.getAttribute('aria-label'));
+    };
+    const scrolled=()=>page.evaluate(()=>$('.hand>div').scrollLeft);
+    for(const [w,h] of [[1024,768],[1512,982]]){
+      await styled(page,w,h);
+      await page.evaluate(()=>{$('.hand>div').scrollLeft=0;});
+      await page.click('[data-list=show]');
+      const strip=await page.locator('.hand>div').boundingBox();
+      await page.mouse.move(strip.x+60,strip.y+60);
+      for(const turn of [200,200,-150]){
+        const before=await scrolled();
+        await page.mouse.wheel(turn,0);
+        await page.waitForFunction(at=>$('.hand>div').scrollLeft!==at,before);
+        await tidy(page,'hand scrolled by '+turn+' at '+w+'x'+h,miscovered);
+      }
+      const before=await scrolled();
+      await page.click('.scrollHand.back');
+      await page.waitForFunction(at=>$('.hand>div').scrollLeft<at,before);
+      await tidy(page,'hand paged back at '+w+'x'+h,miscovered);
+      await page.click('.closeList');
+    }
+    await page.close();
+  }
   // The focus. On a phone the tray lies over Moves: a list closed above it gives the focus to the tray.
   for(const close of ['button','Escape']){
     const {page}=await reach('looked',{viewport:{width:844,height:390}});
