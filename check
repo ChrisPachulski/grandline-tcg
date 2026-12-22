@@ -58,6 +58,7 @@ step() {
 # queued, and fails if any step failed. Every queued step runs even when an earlier one fails, so one run names every
 # failure. A step that must not share the machine (a timing gate) stays a plain command. Plain bash 3.2.
 JOBS="${GRANDLINE_CHECK_JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)}"
+[[ "$JOBS" =~ ^[1-9][0-9]*$ ]] || JOBS=4
 PAR_DIR=""
 PAR_NAMES=()
 PAR_PIDS=()
@@ -81,6 +82,7 @@ par() {
   read -r -u 9 slot
   (
     trap - EXIT
+    set +e  # nothing below may end this subshell before it hands its slot back
     started="$SECONDS"
     code=0
     "$@" >"$PAR_DIR/$n.log" 2>&1 </dev/null || code=$?
