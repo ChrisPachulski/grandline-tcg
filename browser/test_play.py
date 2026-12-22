@@ -30,7 +30,7 @@ class TerminalTests(unittest.TestCase):
         run = session("0\n" * 400, "--deck", "ST-02", "--first", "ai", "--level", "fast")
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertIn("you play ST-02", run.stdout)
-        self.assertIn("turn started: 1 (seat 2)", run.stdout)
+        self.assertIn("Turn 1 · AI's turn", run.stdout)
         self.assertEqual(run.stdout.count("Game over"), 1)
 
     def test_trigger_without_purpose_and_blind_pick(self):
@@ -50,7 +50,7 @@ class TerminalTests(unittest.TestCase):
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertIn("Cannot pass", run.stdout)
         self.assertIn("Your trash", run.stdout)
-        self.assertIn("turn started: 2 (seat 2)", run.stdout)
+        self.assertIn("Turn 2 · AI's turn", run.stdout)
 
     def test_roll_starts_before_deal(self):
         run = session("0\nq\n", "--first", "roll", "--level", "fast", seed=1)

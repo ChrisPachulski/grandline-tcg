@@ -635,7 +635,7 @@ Option card: `{"id", "number" (null when this seat may not see it), "seat" (owne
 | `order` | order `cards`, or simultaneous effects (purpose `effects`: `effects`, each `{"effect", "ability", "text", "card"}`) | `order` (`order`: card ids, or effect numbers) |
 | `top_or_bottom` | split `cards` between top and bottom; `one_end_for_all`: all go to one end | `top_or_bottom` (`top`, `bottom`: ids, top first) |
 | `pick_number` | a number from `min` to `max` | `pick_number` (`value`) |
-| `pick_modes` | choose `pick` of the `count` options of a "choose one"; `mode_texts`: each option in the card's words, or null when the card does not print them as a list | `pick_modes` (`modes`: indices from 0) |
+| `pick_modes` | choose `pick` of the `count` options of a "choose one"; `mode_texts`: `count` strings, one per option, never null: the card's own words, else a short description of the option, else `Option 1`, `Option 2` | `pick_modes` (`modes`: indices from 0) |
 | `yes_no` | "you may"; a replacement adds `target` and `process` | `yes`, `no` |
 | `trigger` | use the [Trigger] of the Life card `card` (shown to its owner) | `use_trigger`, `skip_trigger` |
 | `game_over` | `result` | none |
@@ -1042,8 +1042,7 @@ Captured examples (`card_moved:hidden` and `cards_looked_at:theirs` are the same
 
 - Saving, loading or replaying a game from a file; undo; concede; rematch; time limits.
 - Which effect caused a move or a K.O. (`card_moved` has a `reason`, not the causing card).
-- The words of an option the card prints inline ("K.O. or rest", "the top or bottom"), or of a second choice inside
-  one ability: `mode_texts` is null there and a client can only number the options.
+- The words of a second choice inside one ability: `mode_texts` only numbers the options there (`Option 1`, `Option 2`).
 - The exact limit behind `set_rule` on a `pick_cards` (the engine checks it; the client only learns one exists).
 - A hand card revealed by an effect shows in the events, not in the view; Life cards a seat looked at stay hidden in
   the view.

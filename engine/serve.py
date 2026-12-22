@@ -108,34 +108,94 @@ def option_card(g: dict, viewer: int, iid: int) -> dict:
             "zone": ZONE_OUT.get(zone, zone)}
 
 
+def printed_text(ab_id: str, ab: dict) -> str:
+    """The card text an ability is printed in: its card's [Trigger] or its effect."""
+    return core.CARDS.get(ab_id.split("#")[0], {}).get("trigger" if ab.get("source") == "trigger" else "effect") or ""
+
+
 def ability_text(ab_id: str | None) -> str:
     """The printed line an ability comes from ('' when the engine has no such ability)."""
     ab = core.ABILITY.get(ab_id) if ab_id else None
-    if ab is None:
+    if not ab_id or ab is None:
         return ""
-    text = core.CARDS.get(ab_id.split("#")[0], {}).get("trigger" if ab.get("source") == "trigger" else "effect") or ""
+    text = printed_text(ab_id, ab)
     lines = text.split("\n")
     line = ab.get("line")
     return lines[line] if isinstance(line, int) and 0 <= line < len(lines) else text
 
 
-def mode_ops(node: object) -> int:
-    """How many 'choose one' steps an ability record holds, nested ones included."""
+def mode_steps(node: object) -> list[dict]:
+    """Every 'choose one' step an ability record holds, nested ones included."""
     if isinstance(node, dict):
-        return (node.get("op") == "mode") + sum(mode_ops(v) for v in node.values())
-    return sum(mode_ops(v) for v in node) if isinstance(node, list) else 0
+        return ([node] if node.get("op") == "mode" else []) + [m for v in node.values() for m in mode_steps(v)]
+    return [m for v in node for m in mode_steps(v)] if isinstance(node, list) else []
 
 
-def mode_texts(ab_id: str | None, count: int) -> list[str] | None:
-    """The printed words of each option of a 'choose one' (None unless the card prints exactly count options)."""
-    ab = core.ABILITY.get(ab_id) if ab_id else None
-    line = ab.get("line") if ab else None
-    if not isinstance(line, int) or mode_ops(ab) != 1:  # a second or nested choice could not be told from the first
+def option_steps(option: list[dict]) -> list[dict]:
+    """The steps of one option; an option that only tests whether its price can be paid stands for what it does."""
+    return option[0]["then"] if len(option) == 1 and option[0]["op"] == "if" else option
+
+
+def step_words(step: dict) -> str | None:
+    """One effect step as a sentence, for the steps cards offer inline; 'it' is the card already chosen."""
+    op, to, n = step["op"], step.get("target") or {}, step.get("n")
+    if "ref" in to or "in" in to:
+        spot = step.get("pos")
+        face = " face-up" if step.get("face_up") else ""
+        return {"ko": "K.O. it.", "rest": "Rest it.", "bounce": "Return it to the owner's hand.", "play": "Play it.",
+                "to_deck": f"Place it at the {spot} of the owner's deck." if spot else None,
+                "to_life": f"Add it to the {spot} of your Life cards{face}."
+                if spot and step.get("side", "you") == "you" else None}.get(op)
+    if op == "discard" and step.get("side") == "you":
+        return f"Trash {n} card{'' if n == 1 else 's'} from your hand."
+    if op == "rest" and to.get("side") == "you" and to.get("cat") == ["don"] and to.get("n"):
+        return f"Rest {to['n']} of your DON!! cards."
+    if op == "don_give" and step["to"].get("cat") == ["leader", "character"] and step["to"].get("n") == 1:
+        source = "your opponent's" if step.get("source_side") == "opponent" else "your"
+        side = "your opponent's" if step["to"]["side"] == "opponent" else "your"
+        return (f"Give {'up to ' if step.get('up_to') else ''}{n} of {source} DON!! cards to {side} Leader "
+                f"or 1 of {'their' if side != 'your' else side} Characters.")
+    return None
+
+
+def inline_words(text: str, options: list[list[dict]]) -> list[str] | None:
+    """Options a card prints inside one sentence ("K.O. or rest up to 1 ...", "gains [A] or [B] ..."), in option order."""
+    if any(len(option) != 1 for option in options):
         return None
-    text = core.CARDS.get(ab_id.split("#")[0], {}).get("trigger" if ab.get("source") == "trigger" else "effect") or ""
-    rest = text.split("\n")[line + 1:]
-    end = next((i for i, row in enumerate(rest) if not row.startswith(BULLETS)), len(rest))
-    return [row.lstrip("\u2022- ").strip() for row in rest[:end]] if end == count else None
+    verbs = [{"ko": "K.O.", "rest": "Rest"}.get(option[0]["op"], "") for option in options]
+    hit = re.search(rf"{' or '.join(map(re.escape, verbs))} (.+)$", text, re.IGNORECASE) if all(verbs) else None
+    if hit:
+        return [f"{verb} {hit.group(1)}" for verb in verbs]
+    gains = [f"[{option[0].get('keyword')}]" for option in options]
+    hit = re.search(r"([^:,.]+ gains) ((?:\[[^\]]+\](?:, | or )?)+)( [^.]+\.|\.)", text)
+    if hit and re.findall(r"\[[^\]]+\]", hit.group(2)) == gains:
+        who = hit.group(1).strip()
+        return [f"{who[0].upper()}{who[1:]} {gain}{hit.group(3)}" for gain in gains]
+    return None
+
+
+def mode_texts(ab_id: str | None, count: int) -> list[str]:
+    """Words for each option of a 'choose one': the card's bullets, else its sentence, else what the option does, else
+    'Option 1', 'Option 2' (also when a second or nested choice could not be told from the first)."""
+    numbered = [f"Option {i + 1}" for i in range(count)]
+    ab = core.ABILITY.get(ab_id) if ab_id else None
+    modes = mode_steps(ab)
+    if not ab_id or ab is None or len(modes) != 1 or len(modes[0]["options"]) != count:
+        return numbered
+    line = ab.get("line")
+    if isinstance(line, int):
+        rest = printed_text(ab_id, ab).split("\n")[line + 1:]
+        end = next((i for i, row in enumerate(rest) if not row.startswith(BULLETS)), len(rest))
+        if end == count:
+            return [row.lstrip("\u2022- ").strip() for row in rest[:end]]
+    options = [option_steps(option) for option in modes[0]["options"]]
+    inline = inline_words(ability_text(ab_id), options)
+    if inline:
+        return inline
+    # a step every option shares does not tell them apart: only the rest is worded
+    words = [[step_words(s) for s in option if not all(s in other for other in options)] for option in options]
+    told = [" ".join(w for w in row if w) for row in words]
+    return told if all(row and None not in row for row in words) and len(set(told)) == count else numbered
 
 
 def card_info(num: str) -> dict:
@@ -896,9 +956,12 @@ if os.environ.get("GRANDLINE_SKIP_CHECKS") != "1":
                 if any(r["bad"] is None for r in leader_deck_rules(n))], "a Leader deck rule the check cannot read"
     assert ask(CHECK, {"id": 22, "op": "start", "decks": [DECK_CHECKS["size"]["deck"], "ST-02"], "check_decks": True}
                )["error"]["code"] == "illegal_deck"
-    MODES = [mode_texts("OP06-093#1", 2), mode_texts("ST07-010#1", 2), mode_texts("OP05-096#2", 2), mode_texts(None, 2)]
-    assert MODES[0] and MODES[0][0] == "Your opponent trashes 1 card from their hand." and len(MODES[0]) == 2, MODES
-    assert MODES[1] and MODES[1][0].startswith("Trash 1 card") and MODES[2] is None and MODES[3] is None, MODES
+    MODES = {i: mode_texts(i, len(m["options"])) for i, a in core.ABILITY.items() for m in mode_steps(a)}
+    assert MODES["OP06-093#1"][0] == "Your opponent trashes 1 card from their hand." and len(MODES["OP06-093#1"]) == 2
+    assert MODES["ST07-010#1"][0].startswith("Trash 1 card"), MODES["ST07-010#1"]
+    assert MODES["OP05-096#2"] == ["K.O. it.", "Return it to the owner's hand."], MODES["OP05-096#2"]
+    assert not [i for i, words in MODES.items() if "Option 1" in words], "a choice whose options have no words"
+    assert mode_texts(None, 2) == ["Option 1", "Option 2"]
     print(f"serve: self-check passed; protocol {PROTOCOL_VERSION}, {HELLO['result']['cards']} cards; seat 1 main "
           f"decision {len(MAIN['choices'])} choices all accepted; {len(EVENTS_1)} events to seat 1 after the mulligans; "
           f"fast AI game over in {AI_RUN['played']} decisions ({AI_RUN['seconds']} s), result {AI_OVER['result']}",

@@ -262,7 +262,7 @@ declare namespace Wire {
   };
   type PickNumberDecision = Yours<"pick_number", PickNumberChoice> & EffectContext & { min: number; max: number };
   type PickModesDecision = Yours<"pick_modes", PickModesChoice> & EffectContext & {
-    count: number; pick: number; mode_texts: string[] | null;
+    count: number; pick: number; mode_texts: string[];
   };
   type YesNoDecision = Yours<"yes_no", YesNoChoice> & EffectContext & { target?: OptionCard; process?: string | null };
   type TriggerDecision = Yours<"trigger", TriggerChoice> & EffectContext & { card: OptionCard };
