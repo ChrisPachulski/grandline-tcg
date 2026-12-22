@@ -148,17 +148,33 @@ function portrait(side) {
     '</small><strong>'+title(c)+'</strong></div></div>';
 }
 
+// The engine's current keywords, granted ones included. A keyword with no icon keeps its first letters.
+const keywordIcons={Blocker:'blocker',Rush:'rush','Double Attack':'double',Banish:'banish',Unblockable:'unblockable'};
+const keywordTags=c=>c.keywords?.length?'<b class="keywords">'+c.keywords.map(word=>{
+  // Rush: Character attacks Characters only, so it keeps a letter beside the Rush mark.
+  const partial=word==='Rush: Character', mark=keywordIcons[partial?'Rush':word];
+  return '<i role="img" title="'+esc(word)+'" aria-label="'+esc(word)+'">'+(mark?icon('kw-'+mark):esc(word.slice(0,7)))+(partial?'C':'')+'</i>';
+}).join('')+'</b>':'';
+
 function card(c, zone='') {
   const {ask,view} = match;
   const active = ask.choices?.some(m => m.card === c.id || m.cards?.includes(c.id));
   const battle = view.battle;
   const state = c.id === battle?.attacker ? 'attacking' : c.id === battle?.target ? 'defending' : '';
   let badges = view.turn && zone !== 'source' ? '<b class="identity">#'+c.id+'</b>' : '';
-  if (c.power != null) badges += '<b class="power">'+c.power+'</b>';
+  const printed = info(c);
+  if (c.power != null) {
+    const shift = printed?.power == null ? 0 : c.power-printed.power;
+    badges += '<b class="power'+(shift>0?' raised':shift<0?' lowered':'')+'">'+c.power+'</b>';
+  }
+  // Only a card on the board has a rested state; its live cost differs from a hand card's price to play.
+  if (c.rested != null && c.cost != null && printed?.cost != null && c.cost !== printed.cost)
+    badges += '<b class="cost" title="Cost '+c.cost+', printed '+printed.cost+'">'+c.cost+'</b>';
+  badges += keywordTags(c);
   if (c.rested) badges += '<b class="rest">Rested</b>';
   if (c.don?.length) badges += '<i class="underlay"></i><b class="given">+'+c.don.length+' DON!!</b>';
   return '<button data-card="'+c.id+'" class="card '+zone+' '+state+(active?' legal':'')+
-    '" aria-label="Inspect '+title(c)+' #'+c.id+'">'+image(c)+badges+'</button>';
+    '" aria-label="Inspect '+title(c)+' #'+c.id+(c.keywords||[]).map(k=>', '+esc(k)).join('')+'">'+image(c)+badges+'</button>';
 }
 
 function move(m, label, style='') {
@@ -207,9 +223,12 @@ function side(key) {
   const active=!match.view.result && match.view.active_seat===(key==='you'?match.view.seat:3-match.view.seat);
   const capacity=Math.max(s.life_count,info(leader)?.life||0);
   const track='<i class="lifeTrack" aria-hidden="true">'+Array.from({length:capacity},(_,i)=>
-    '<i'+(i>=s.life_count?' class="spent"':'')+'></i>').join('')+'</i>';
+    '<i'+(i>=s.life_count?' class="spent"':s.life[i]?.face_up?' class="shown"':'')+'></i>').join('')+'</i>';
+  // Top card first, as the engine lists them. A face-down Life card has no number here and never gets a picture.
+  const shown=s.life.flatMap((c,i)=>c.face_up?['<i><button data-card="'+c.id+'" class="card lifeFace" aria-label="Inspect '+title(c)+
+    ' #'+c.id+', face-up Life card '+(i+1)+' from the top">'+image(c)+'</button></i>']:[]).join('');
   return '<section class="side '+key+(active?' inTurn':'')+'"><div class="stats"><strong>'+
-    playerLabel(key==='you')+'</strong><span class="life'+(!s.life_count?' empty':'')+'"><svg aria-hidden="true" style="width:1em;height:1em;fill:currentColor;align-self:center" viewBox="0 0 24 24"><path d="M12 21 3 12C-3 4 7 0 12 6C17 0 27 4 21 12Z"/></svg>'+track+' '+s.life_count+' Life</span>'+
+    playerLabel(key==='you')+'</strong><span class="life'+(!s.life_count?' empty':'')+'"><svg aria-hidden="true" style="width:1em;height:1em;fill:currentColor;align-self:center" viewBox="0 0 24 24"><path d="M12 21 3 12C-3 4 7 0 12 6C17 0 27 4 21 12Z"/></svg>'+track+' '+s.life_count+' Life</span>'+(shown?'<div class="lifeFaces">'+shown+'</div>':'')+
     '<span>Hand <b>'+s.hand_count+'</b></span><span>Deck <b>'+s.deck_count+'</b></span>'+
     '<button data-trash="'+key+'">Trash <b>'+s.trash.length+'</b></button></div>'+
     '<div class="board">'+card(leader,'leader')+slots+
@@ -395,7 +414,34 @@ const duelFX=(()=>{
       $('.board [data-card="'+id+'"] .power')?.classList.add('powerSurge');
     }
   }
-  return {life,arrival,resolve};
+  // The face of an Event, Trigger or Counter as it is used. Only the card the event itself names; null shows nothing.
+  // It hangs on the page, not the mat, because the next computer step redraws the mat before the card has been read.
+  function reveal(events){
+    if(!window.motion?.active() || !$('.mat') || match.view.result)return;
+    const cards=new Map();
+    for(const e of events)if(e.card?.number && Number.isInteger(e.card.id) && match.cards[e.card.number])cards.set(e.card.id,e);
+    for(const own of [true,false]){
+      const used=[...cards.values()].filter(e=>(e.seat===match.view.seat)===own).slice(-2);
+      if(!used.length)continue;
+      const node=document.createElement('div');
+      node.className='resolved'+(own?'':' fromRival');
+      node.setAttribute('aria-hidden','true');
+      node.innerHTML=used.map(e=>image(e.card)).join('');
+      Promise.all([...node.querySelectorAll('img')].map(img=>img.decode())).then(()=>{
+        const line=$('.divide')?.getBoundingClientRect(), half=$(own?'.side.you':'.side.opponent')?.getBoundingClientRect();
+        if(!line?.width || !half || !window.motion?.active())return;
+        $('.resolved'+(own?':not(.fromRival)':'.fromRival'))?.remove();
+        node.style.left=line.left+line.width*.74+'px';
+        node.style.top=half.top+4+'px';
+        node.style.setProperty('--tall',Math.min(half.height-8,250)+'px');
+        document.body.append(node);
+        node.addEventListener('animationend',()=>node.remove(),{once:true});
+        setTimeout(()=>node.remove(),1500);
+      },()=>{ /* no picture, nothing to show */ });
+    }
+  }
+  for(const event of ['resize','hashchange'])window.addEventListener(event,()=>document.querySelectorAll('.resolved').forEach(n=>{n.remove();}));
+  return {life,arrival,resolve,reveal};
 })();
 
 function battleText() {
@@ -405,11 +451,14 @@ function battleText() {
     (ours?'Your turn':playerLabel(false)+'’s turn')+'</b></span>';
   const a=lookup(battle.attacker), b=lookup(battle.target);
   if(!a || !b || a.power==null || b.power==null)return 'Battle';
+  // Ties go to the attacker, so a defender needs 1000 more than the difference.
+  const defending=['block','counter'].includes(battle.step) && field(match.view.you).some(c=>c.id===battle.target);
   // Keep the public attack and defense totals readable even when both names are long.
   return '<span class="duelScore"><span class="fighter">'+title(a)+'</span>'+
     '<b class="attackValue'+(a.power>=b.power?' edge':'')+'">'+a.power+'</b><i>vs</i>'+
     '<b class="defenseValue'+(b.power>a.power?' edge':'')+'">'+b.power+'</b>'+
-    '<span class="fighter">'+title(b)+'</span></span>';
+    '<span class="fighter">'+title(b)+'</span>'+
+    (defending?'<em class="'+(a.power>=b.power?'need">Need +'+(a.power-b.power+1000):'holding">Holding')+'</em>':'')+'</span>';
 }
 
 function handPaging(){
@@ -444,6 +493,7 @@ function render() {
     match.history.slice().reverse().map(line=>'<li>'+esc(line)+'</li>').join('')+'</ol></section></aside></div>';
   handPaging();
   if($('.hand>div')) $('.hand>div').scrollLeft=scroll;
+  window.motion?.battle();
 }
 
 function show(content) {
