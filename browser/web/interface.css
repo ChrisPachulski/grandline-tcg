@@ -615,6 +615,18 @@ body[data-screen=home] #app{background:linear-gradient(180deg,#02182942,transpar
 /* The cost tag keeps to the printed cost, so beside one the DON!! tag rises clear of it. A short landscape screen has no
    room above the card and keeps the DON!! tag under both. */
 @media(orientation:portrait),(min-height:621px){.card:has(.cost) .given{top:auto;bottom:calc(100% - 2px)}}
+/* Given DON!! takes the middle of the top edge, so the copy number moves down below it. A raised DON!! tag is already clear. */
+@media(orientation:portrait),(min-height:621px){.board .card:has(.given):not(:has(.cost)) .identity{top:calc(clamp(10px,1vw,14px)*1.45 - 5px)}}
+@media(orientation:portrait) and (max-width:800px){
+ .board .card .given{padding:1px 0;font-size:9px;line-height:1.1;letter-spacing:-.03em}
+ .board .card:has(.given):not(:has(.cost)) .identity{top:5px}
+}
+/* Here the DON!! tag lies on the card, and the copy number moves up off it instead. */
+@media(orientation:landscape) and (max-height:620px){
+ .board .card .given{padding:0 1px;letter-spacing:-.03em}
+ .board .card:has(.given) .identity{top:-2px}
+}
+@media(orientation:landscape) and (max-height:340px){.board .card:has(.given) .identity{top:-5px}}
 .card .keywords{bottom:20%;display:flex;align-items:center;justify-content:center;gap:3px;width:max-content;max-width:112%;padding:1px 3px;font-size:9px;line-height:1.3}
 .keywords i{display:flex;align-items:center;font-style:normal;color:var(--frost)}
 .keywords svg{width:11px;height:11px;stroke-width:2.8}
@@ -850,13 +862,15 @@ main .tray .pick>.card{height:auto;min-height:0;align-self:center;width:var(--fa
 /* A row of the mat is 34% of the table less the centre line. A card leaves 52px above and below it for its tags and for
    more DON!!; on low windows the default's own share of the height is the larger of the two. */
 .tucked .mat .board>*{width:min(100%,max(14.4vh,25dvh - 105px))}
-@media(min-height:621px){
- /* As tall as the strip allows, like the default's, but never cropped to a fixed width on tall windows. */
+@media(min-height:621px) and (max-height:982px){
+ /* As tall as the strip allows, like the default's. */
  .tucked .hand :is(.card,.pick){width:min(max(165px,11vw),22.6dvh - 56px);height:auto;max-width:none}
 }
 @media(min-width:801px) and (min-height:983px){
- /* From here the strip is tall enough for cards wider than 165px: with the panel beside the mat they grow whole too. */
- .hand :is(.card,.pick){width:min(max(165px,11vw),22.6dvh - 56px);height:auto;max-width:none}
+ /* From here the strip is tall enough for cards wider than 165px, in both layouts. They are always whole, and a fuller hand
+    makes them smaller, down to 165px, before the strip scrolls. */
+ .hand>div{--gap:clamp(8px,1.25vw,26px)}
+ .hand>div>:is(.card,.pick){width:max(165px,min(11vw,22.6dvh - 56px,(100% - (var(--cards) - 1)*var(--gap))/var(--cards)));height:auto;max-width:none}
 }
 /* Cards that fill their seventh of a wide row: given DON!! stands out less to the left, off the copy number beside it. */
 @media(min-width:1700px){.tucked .board .underlay{transform:translate(-2%,-7%) rotate(-8deg)}}

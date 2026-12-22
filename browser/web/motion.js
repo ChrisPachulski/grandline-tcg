@@ -139,7 +139,9 @@ const motion = (() => {
     const r=place(node), gap=slight(node)?8:14;
     // Upright phones put the seat's name between the Leaders: pass beside it.
     const across=matchMedia('(orientation:portrait) and (max-width:800px)').matches?.86:.5;
-    return [r.x+r.width*across,up?r.y-gap:r.y+r.height+gap];
+    // Given DON!! stands on the top edge, higher beside a cost tag: stay clear of it, the corners of the arrow's head too.
+    const given=up&&/** @type {HTMLElement|null} */(node.querySelector('.given'));
+    return [r.x+r.width*across,up?r.y-Math.max(gap,given?8-given.offsetTop:0):r.y+r.height+gap];
   }
   function arrow(style,from,to,size){
     const mat=$('.mat');

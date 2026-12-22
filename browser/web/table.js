@@ -504,7 +504,7 @@ const chooser=(()=>{
     }
   }
   // A new window size reaches the cards and their tags a frame later, so their own sizes are what is watched.
-  const fitted=new ResizeObserver(()=>{arrange();size();if($('.dock'))shade();});
+  const fitted=new ResizeObserver(()=>{arrange();size();shade();});
   // What the tray covers cannot be reached with Tab until the table shows again.
   function shade(){
     const cover=$('.tray')?.getBoundingClientRect();
@@ -937,7 +937,7 @@ function render() {
     '<div class="table'+(away?' tucked':'')+'"><div class="mat">'+side('opponent')+'<div class="divide" role="status"><span>'+
     (view.result?'Match complete':battleText())+'</span></div>'+side('you')+
     '<section class="hand"><button class="scrollHand back" aria-label="Previous cards" hidden>‹</button>'+
-    '<button class="scrollHand forward" aria-label="Next cards" hidden>›</button><small>Your hand · '+view.you.hand_count+'</small><div>'+
+    '<button class="scrollHand forward" aria-label="Next cards" hidden>›</button><small>Your hand · '+view.you.hand_count+'</small><div style="--cards:'+view.you.hand.length+'">'+
     (view.you.hand.map(c=>chooser.seat(c,card(c))).join('')||'No cards in hand')+'</div></section>'+(away?tucked.dock():'')+'</div>'+
     (away?tucked.panel():'<aside>')+'<div class="actions '+(view.result?'finish':'')+'">'+(view.result?'<div class="laurel">'+icon('helm')+'</div>':'')+actions()+'</div><section class="history"><h3>Battle log</h3><ol>'+
     match.history.slice().reverse().map(line=>'<li>'+esc(line)+'</li>').join('')+'</ol></section></aside></div>';

@@ -182,8 +182,10 @@ Header 74px (58px at 800px and narrower); menu bar (`.mast`) 76px; page body min
 window without scrolling: format list, matchup and deck list side by side above 900px, the deck list as an overlay
 below that. Breakpoints stay where the files put them: width steps from 1210 down to 410, short-landscape steps
 from 775 down to 340 high. Windows taller than 982px let hand cards grow past 165px at the card's own proportions, up to 11%
-of the window's width, with the move list beside the table or tucked away. From 1700px wide the Life pips stay beside the heart
-however long the row, and with the list tucked away given DON!! keeps off the copy number of the card before it. Below 1280px the menu bar's brand shows only its helm, so every menu label keeps one line.
+of the window's width, with the move list beside the table or tucked away; a fuller hand makes them smaller, down to 165px,
+before the strip scrolls. From 1700px wide the Life pips stay beside the heart
+however long the row, and with the list tucked away given DON!! keeps off the copy number of the card before it. Below 1280px
+the menu bar's brand shows only its helm, so every menu label keeps one line.
 
 ## Buttons
 
@@ -312,8 +314,9 @@ dark tags (#061522) with a thin grey edge.
 The tags show what the engine reports now, not what is printed. Power is mint above the printed power, `--warn` below it
 and frost when unchanged. A Character or Stage whose cost has changed gets a gold cost tag over its printed cost, with or
 without given DON!!, so only one cost ever shows; an unchanged cost gets none. The +N DON!! tag hangs on the card's top
-edge; beside a cost tag it rises to sit clear above the card, and on short landscape screens, where there is no room
-above, it stays on the art under the cost and copy tags. Each keyword the card has now, granted ones included, is a mark
+edge and the copy tag moves down below it; beside a cost tag it rises to sit clear above the card instead, and on short
+landscape screens, where there is no room above, it stays on the art under the cost and copy tags. The battle arrow stops
+short of it. Each keyword the card has now, granted ones included, is a mark
 on the same dark tag above the power: shield (Blocker), double chevron (Rush, with a C for Rush: Character), crossed swords (Double Attack), flame
 (Banish), struck-out shield (Unblockable). Any other keyword shows its first letters. On small cards the marks share one
 tag. None of these covers the copy tag, the DON!! tag, the power or the Rested stamp.
