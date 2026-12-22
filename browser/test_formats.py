@@ -41,6 +41,13 @@ RULES_2=dict(edition='OP-13',seed=424242,picks=RECORDED[1]['picks'],pod='d62f0ae
              pool=('059 111 087 034 096 115 013 078 039 021 031 104 106 086 091 095 093 078 033 057 115 069 058 034 036 069 081 '
          '096 034 116 103 036 038 039 104 097 081 102 052 094 085 060 059 112 117 027 106 078 118 051 008 077 027 060 '
          '058 112 035 116 026 104 052 010 062 059 106 112 105 104 023 078 024 113'))
+# Pods of seeds 0-19 in each set drafted before bots could share a Leader (commit 77c6fe7): packs dealt, crews, Leaders.
+PODS_BEFORE_SHARING={
+    'OP-18':'7abfffd7f08cace1','OP-15':'b6c45ac9e1824309','OP-13':'23df41a548805f34','OP-12':'1ef2071715c7fe3a',
+    'OP-11':'7187b72b5191c01b','OP-10':'06b4031d3f0af841','OP-09':'3e5d6f004c079772','OP-08':'31682698f38d79d3',
+    'OP-06':'f44a77abb2ba31ba','OP-05':'7cc5955782ff6e75','OP-04':'830ca33fa8d2897a','OP-02':'efe1ac7b94ad60f9',
+    'OP-01':'3cea002ac69a15db'}
+SHARED=('OP-16','OP-14','OP-03')  # two two-color Leaders for three bots
 
 
 def digest(value: Any) -> str:
@@ -137,6 +144,44 @@ class Formats(unittest.TestCase):
         _,crews,captains=formats.pod(self.table,run['edition'],run['seed'],run['picks'])
         self.assertEqual(digest([crews,captains]),RULES_2['pod'])
 
+    def test_sharing_leaves_the_other_sets_alone(self):
+        real=formats.draft_pack
+        for edition,before in PODS_BEFORE_SHARING.items():
+            seen: list[Any]=[]
+            for seed in range(20):
+                dealt: list[list[str]]=[]
+                def deal(*args: Any, dealt: list[list[str]] = dealt) -> list[str]:
+                    """The real pack, noted before anyone picks from it."""
+                    dealt.append(real(*args))
+                    return list(dealt[-1])
+                rng=random.Random(seed)
+                picks=[rng.randrange(12-i%12) for i in range(72)]
+                with mock.patch.object(formats,'draft_pack',deal):
+                    _,crews,captains=formats.pod(self.table,edition,seed,picks)
+                self.assertEqual((len(dealt),len(set(captains))),(24,3))
+                seen.append([dealt,crews,captains])
+            self.assertEqual(digest(seen),before,edition)
+
+    def test_bots_share_a_leader_only_when_none_is_free(self):
+        cards=self.table.library
+        for edition in SHARED:
+            pairs=formats.two_color(cards,formats.split(cards,edition)[0])
+            self.assertEqual(len(pairs),2)
+            for seed in range(20):
+                rng=random.Random(seed)
+                picks=[rng.randrange(12-i%12) for i in range(72)]
+                _,crews,captains=formats.pod(self.table,edition,seed,picks)
+                self.assertEqual(set(captains[:2]),set(pairs))
+                self.assertIn(captains[2],pairs)
+                twin=captains.index(captains[2])
+                decks=[formats.crew_deck(self.table,edition,seed,crews[i+1],captains[i]) for i in (twin,2)]
+                self.assertNotEqual(Counter(decks[0]),Counter(decks[1]))
+                for i,deck in zip((twin,2),decks):
+                    legal=set(formats.playable(self.table,captains[i],crews[i+1]))
+                    own=Counter(n for n in crews[i+1] if n in legal)
+                    # A deck leaves its own picks only when the bot drafted too few it may play.
+                    self.assertEqual(sum((Counter(deck)-own).values()),max(0,30-own.total()))
+
     def test_draft_records_are_checked(self):
         run=dict(edition='OP-13',seed=1,picks=[],rules=2)
         self.assertEqual(len(formats.draft(self.table,run)['pack']),12)
@@ -149,12 +194,13 @@ class Formats(unittest.TestCase):
         sets=formats.events(self.table)
         cards=self.table.library
         self.assertTrue(set(formats.FIRST_EVENTS)<=set(sets))
+        self.assertEqual(set(sets),{*PODS_BEFORE_SHARING,*SHARED})
         self.assertEqual(json.loads(self.table.catalog)['formats']['events'],sets)
         for edition in self.table.shop['packs']:
             leaders,pool=formats.split(cards,edition)
             wide=[n for n in leaders if len(cards[n]['colors'])==2
                   and len([k for k in pool if set(cards[k]['colors'])&set(cards[n]['colors'])])>=30]
-            self.assertEqual(edition in sets,len(wide)>=3,edition)
+            self.assertEqual(edition in sets,len(wide)>=2,edition)
 
     def test_packs_follow_the_store_slots(self):
         cards=self.table.library
@@ -190,9 +236,11 @@ class Formats(unittest.TestCase):
             state=formats.draft(self.table,run)
             able=lambda lead,state=state:[n for n in state['pool'] if n in state['playable'][lead]]
             leader=max(state['leaders'],key=lambda n:len(able(n)))
-            pool=set(formats.split(cards,edition)[1])
+            leaders,packed=formats.split(cards,edition)
+            pool=set(packed)
+            self.assertEqual(state['leaders'],leaders)
             _,crews,captains=formats.pod(self.table,edition,run['seed'],run['picks'])
-            self.assertEqual(len(set(captains)),3)
+            self.assertEqual((len(captains),len(set(captains))),(3,2 if edition in SHARED else 3))
             for crew in crews:
                 self.assertEqual(len(crew),72)
                 self.assertTrue(set(crew)<=pool)
@@ -236,9 +284,10 @@ class Formats(unittest.TestCase):
                 self.assertEqual(len(set(captains)),3)
                 for crew,captain in zip(crews[1:],captains):
                     self.assertEqual(len(formats.crew_deck(self.table,'OP-13',run['seed'],crew,captain)),30)
-        # Counted by what the Leader may play: a set left with two usable Leaders is not offered.
-        with mock.patch.object(formats,'playable',lambda table,n,numbers:real(table,n,numbers) if n in barred[:2] else []):
-            self.assertFalse(formats.draftable(self.table,'OP-13'))
+        # Counted by what the Leader may play: a set left with one usable Leader is not offered.
+        for usable in (1,2):
+            with mock.patch.object(formats,'playable',lambda table,n,numbers,usable=usable:real(table,n,numbers) if n in barred[:usable] else []):
+                self.assertEqual(formats.draftable(self.table,'OP-13'),usable==2)
 
     def test_leader_deck_rules_hold_in_draft(self):
         """A Leader whose own rule bars cards is offered none of them."""

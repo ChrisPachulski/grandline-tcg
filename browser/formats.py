@@ -26,6 +26,7 @@ DRAFT_PICKS = 72
 DRAFT_DECK = 30
 OPEN_PICKS = 8                    # a bot stays open this many picks, then commits to a Leader
 CURVE = (9,10,7,4)                # cards wanted at cost 0-2, 3-4, 5-6 and 7 or more
+CAPTAINS = 2                      # two-color Leaders a set needs; with fewer than the bots, bots share
 SUPPORT = 5                       # Events and Stages a crew looks for
 RARITY_WORTH = {'UC':1,'R':2,'SR':4,'SEC':5}
 # A draft deck has its own size and holds whatever was picked; the ban and pair lists are for constructed play.
@@ -123,12 +124,12 @@ def events(table: Any) -> list[str]:
 
 
 def draftable(table: Any, edition: Any) -> bool:
-    """A set the Store sells with a different two-color Leader for each bot, each able to play a deck of different cards."""
+    """A set the Store sells with enough two-color Leaders that can each play a deck of different cards."""
     if edition not in table.shop['packs']:
         return False
     leaders, pool = split(table.library,edition)
     pairs=two_color(table.library,leaders)
-    return len(pairs)>=SEATS-1 and sum(len(able)>=DRAFT_DECK for able in decks_open(table,pairs,pool).values())>=SEATS-1
+    return len(pairs)>=CAPTAINS and sum(len(able)>=DRAFT_DECK for able in decks_open(table,pairs,pool).values())>=CAPTAINS
 
 
 def split(cards: dict[str, dict[str, Any]], edition: str) -> tuple[list[str], list[str]]:
@@ -241,7 +242,8 @@ def pod(table: Any, edition: str, seed: int, picks: list[int]) -> tuple[list[str
         if turn+1==OPEN_PICKS:
             able=decks_open(table,two_color(cards,leaders),pool)
             for i in range(1,SEATS):
-                captains.append(captain_for(cards,{n:k for n,k in able.items() if n not in captains},crews[i]))
+                free={n:k for n,k in able.items() if n not in captains}
+                captains.append(captain_for(cards,free or able,crews[i]))
                 legal[i]=able[captains[-1]]
         direction=1 if (turn//PACK_SIZE)%2==0 else -1
         packs=packs[direction:]+packs[:direction]
