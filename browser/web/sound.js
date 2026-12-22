@@ -102,18 +102,25 @@ const audioDeck=(()=>{
     try{localStorage.setItem('grandline.mix',JSON.stringify(mix));}catch{}
     unlock();sync();
   }
-  function screen(){
+  // The Audio page and the table's settings show the same controls over the same mix.
+  function mixer(){
     const tracks={volume:'Master volume',music:'Music',surf:'Ocean ambience',effects:'Card & menu effects'};
-    $('#pageBody').innerHTML='<div class="pageTitle crewHeading"><h1>Audio</h1><a href="#settings">‹ Settings</a></div>'+
-      '<section class="soundPanel"><div class="soundTitle"><h3>'+icon('music')+' Sound</h3><label class="toggle"><input id="enableAudio" type="checkbox" '+(mix.enabled?'checked':'')+'>Enable audio</label></div>'+
-      '<div class="tracks">'+Object.entries(tracks).map(([key,title])=>'<label>'+title+'<output>'+mix[key]+'%</output><input type="range" min="0" max="100" value="'+mix[key]+'" data-track="'+key+'"></label>').join('')+'</div>'+
-      '<div class="testSounds">'+['deal','don','strike','victory'].map(k=>'<button data-preview-sound="'+k+'">'+(k==='don'?'DON!!':k)+'</button>').join('')+'</div></section>';
+    return '<div class="soundTitle"><h3>'+icon('music')+' Sound</h3><label class="toggle"><input id="enableAudio" type="checkbox" '+(mix.enabled?'checked':'')+'>Enable audio</label></div>'+
+      '<div class="tracks">'+Object.entries(tracks).map(([key,title])=>'<label>'+title+'<output>'+mix[key]+'%</output><input type="range" min="0" max="100" value="'+mix[key]+'" data-track="'+key+'"></label>').join('')+'</div>';
+  }
+  function wire(){
     $('#enableAudio').onchange=e=>{mix.enabled=e.target.checked;save();cue('don');};
     $('.tracks').oninput=e=>{
       mix[e.target.dataset.track]=+e.target.value;
       e.target.previousElementSibling.textContent=e.target.value+'%';
       save();
     };
+  }
+  function screen(){
+    $('#pageBody').innerHTML='<div class="pageTitle crewHeading"><h1>Audio</h1><a href="#settings">‹ Settings</a></div>'+
+      '<section class="soundPanel">'+mixer()+
+      '<div class="testSounds">'+['deal','don','strike','victory'].map(k=>'<button data-preview-sound="'+k+'">'+(k==='don'?'DON!!':k)+'</button>').join('')+'</div></section>';
+    wire();
     $('.testSounds').onclick=e=>{
       const kind=e.target.dataset.previewSound;
       if(!kind)return;
@@ -137,6 +144,7 @@ const audioDeck=(()=>{
     else if(kinds.has('don_given')) cue('don');
     else if(kinds.has('card_played')||kinds.has('counter_used'))cue('play');
   }
-  return {cue,screen,events,sync,button:()=>'<button data-mute aria-label="'+(mix.enabled?'Mute audio':'Enable audio')+'" aria-pressed="'+mix.enabled+'">'+icon('music')+'</button>'};
+  sync();
+  return {cue,screen,events,sync,mixer,wire,button:()=>'<button data-mute aria-label="'+(mix.enabled?'Mute audio':'Enable audio')+'" aria-pressed="'+mix.enabled+'">'+icon('music')+'</button>'};
 })();
 window.audioDeck=audioDeck;
