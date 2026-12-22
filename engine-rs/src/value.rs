@@ -402,15 +402,207 @@ pub fn parse(text: &str) -> V {
     r.value()
 }
 
-/// One whole JSON value, or None when anything follows it. Malformed text panics: call it under catch_unwind.
+/// One whole JSON value read strictly, as Python's json.loads reads a request line: None for anything else.
 pub fn try_parse(text: &str) -> Option<V> {
-    let mut r = Reader { b: text.as_bytes(), p: 0 };
-    let v = r.value();
+    let mut r = Strict { b: text.as_bytes(), p: 0 };
+    r.ws();
+    let v = r.value(0)?;
     r.ws();
     if r.p == r.b.len() {
         Some(v)
     } else {
         None
+    }
+}
+
+struct Strict<'a> {
+    b: &'a [u8],
+    p: usize,
+}
+
+impl Strict<'_> {
+    fn ws(&mut self) {
+        while self.p < self.b.len() && matches!(self.b[self.p], b' ' | b'\t' | b'\n' | b'\r') {
+            self.p += 1;
+        }
+    }
+
+    fn word(&mut self, word: &str, v: V) -> Option<V> {
+        if self.b[self.p..].starts_with(word.as_bytes()) {
+            self.p += word.len();
+            Some(v)
+        } else {
+            None
+        }
+    }
+
+    fn hex4(&mut self) -> Option<u32> {
+        let h = std::str::from_utf8(self.b.get(self.p..self.p + 4)?).ok()?;
+        if !h.bytes().all(|c| c.is_ascii_hexdigit()) {
+            return None;
+        }
+        self.p += 4;
+        u32::from_str_radix(h, 16).ok()
+    }
+
+    fn string(&mut self) -> Option<String> {
+        self.p += 1; // the opening quote
+        let mut out: Vec<u8> = Vec::new();
+        loop {
+            let c = *self.b.get(self.p)?;
+            self.p += 1;
+            match c {
+                b'"' => return String::from_utf8(out).ok(),
+                b'\\' => {
+                    let e = *self.b.get(self.p)?;
+                    self.p += 1;
+                    let ch = match e {
+                        b'"' => '"',
+                        b'\\' => '\\',
+                        b'/' => '/',
+                        b'b' => '\u{8}',
+                        b'f' => '\u{c}',
+                        b'n' => '\n',
+                        b'r' => '\r',
+                        b't' => '\t',
+                        b'u' => {
+                            let mut u = self.hex4()?;
+                            if (0xd800..0xdc00).contains(&u) && self.b[self.p..].starts_with(b"\\u") {
+                                let back = self.p;
+                                self.p += 2;
+                                match self.hex4() {
+                                    Some(low) if (0xdc00..0xe000).contains(&low) => u = 0x10000 + ((u - 0xd800) << 10) + (low - 0xdc00),
+                                    _ => self.p = back,
+                                }
+                            }
+                            char::from_u32(u).unwrap_or('\u{fffd}')
+                        }
+                        _ => return None,
+                    };
+                    out.extend(ch.encode_utf8(&mut [0u8; 4]).as_bytes());
+                }
+                c if c < 0x20 => return None,
+                c => out.push(c),
+            }
+        }
+    }
+
+    fn number(&mut self) -> Option<V> {
+        let start = self.p;
+        let digits = |r: &mut Self| {
+            let from = r.p;
+            while r.p < r.b.len() && r.b[r.p].is_ascii_digit() {
+                r.p += 1;
+            }
+            r.p - from
+        };
+        if self.b.get(self.p) == Some(&b'-') {
+            self.p += 1;
+        }
+        if self.b[self.p..].starts_with(b"Infinity") {
+            self.p += 8;
+            return Some(V::Float(if self.b[start] == b'-' { f64::NEG_INFINITY } else { f64::INFINITY }));
+        }
+        let lead = self.p;
+        let whole = digits(self);
+        if whole == 0 || (whole > 1 && self.b[lead] == b'0') {
+            return None;
+        }
+        let mut float = false;
+        if self.b.get(self.p) == Some(&b'.') && self.b.get(self.p + 1).is_some_and(|c| c.is_ascii_digit()) {
+            self.p += 1;
+            digits(self);
+            float = true;
+        }
+        if matches!(self.b.get(self.p), Some(b'e' | b'E')) {
+            let back = self.p;
+            self.p += 1;
+            if matches!(self.b.get(self.p), Some(b'+' | b'-')) {
+                self.p += 1;
+            }
+            if digits(self) == 0 {
+                self.p = back;
+            } else {
+                float = true;
+            }
+        }
+        let text = std::str::from_utf8(&self.b[start..self.p]).ok()?;
+        match text.parse::<i64>() {
+            Ok(n) if !float => Some(V::Int(n)),
+            _ => text.parse::<f64>().ok().map(V::Float),
+        }
+    }
+
+    fn value(&mut self, depth: usize) -> Option<V> {
+        if depth > 900 {
+            return None; // json.loads gives up on such nesting too
+        }
+        match *self.b.get(self.p)? {
+            b'{' => {
+                self.p += 1;
+                let mut d: Vec<(Sym, V)> = Vec::new();
+                self.ws();
+                if self.b.get(self.p) == Some(&b'}') {
+                    self.p += 1;
+                    return Some(V::Dict(Rc::new(d)));
+                }
+                loop {
+                    self.ws();
+                    if self.b.get(self.p) != Some(&b'"') {
+                        return None;
+                    }
+                    let k = intern(&self.string()?);
+                    self.ws();
+                    if self.b.get(self.p) != Some(&b':') {
+                        return None;
+                    }
+                    self.p += 1;
+                    self.ws();
+                    let v = self.value(depth + 1)?;
+                    match d.iter_mut().find(|e| e.0 == k) {
+                        Some(e) => e.1 = v,
+                        None => d.push((k, v)),
+                    }
+                    self.ws();
+                    match self.b.get(self.p) {
+                        Some(b',') => self.p += 1,
+                        Some(b'}') => {
+                            self.p += 1;
+                            return Some(V::Dict(Rc::new(d)));
+                        }
+                        _ => return None,
+                    }
+                }
+            }
+            b'[' => {
+                self.p += 1;
+                let mut l = Vec::new();
+                self.ws();
+                if self.b.get(self.p) == Some(&b']') {
+                    self.p += 1;
+                    return Some(V::List(Rc::new(l)));
+                }
+                loop {
+                    self.ws();
+                    l.push(self.value(depth + 1)?);
+                    self.ws();
+                    match self.b.get(self.p) {
+                        Some(b',') => self.p += 1,
+                        Some(b']') => {
+                            self.p += 1;
+                            return Some(V::List(Rc::new(l)));
+                        }
+                        _ => return None,
+                    }
+                }
+            }
+            b'"' => self.string().map(|s| V::Str(intern(&s))),
+            b't' => self.word("true", V::Bool(true)),
+            b'f' => self.word("false", V::Bool(false)),
+            b'n' => self.word("null", V::Null),
+            b'N' => self.word("NaN", V::Float(f64::NAN)),
+            _ => self.number(),
+        }
     }
 }
 
@@ -470,6 +662,8 @@ pub fn dump_style(v: &V, out: &mut String, style: Style) {
     let comma = if style == Style::Spaced { ", " } else { "," };
     let colon = if style == Style::Spaced { ": " } else { ":" };
     match v {
+        V::Float(f) if f.is_nan() => out.push_str("NaN"),
+        V::Float(f) if f.is_infinite() => out.push_str(if *f > 0.0 { "Infinity" } else { "-Infinity" }),
         V::Float(f) => {
             let text = format!("{}", f);
             out.push_str(&text);

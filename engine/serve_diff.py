@@ -116,8 +116,15 @@ def catalogue(pair: tuple, counts: dict) -> None:
     both(pair, counts, op="start", seed="x")
     both(pair, counts, op="start", decks=["ST-01", {"leader": "ST01-002", "cards": ["ST01-003"]}], seed=5)
     both(pair, counts, op="start", decks=["ST-01", "ST-02"], check_decks=True, seed=5)
-    both(pair, counts, line="[1, 2]")
-    both(pair, counts, line="{nope")
+    both(pair, counts, op="check_deck", deck={"leader": "ST01-001", "cards": [["ST01-002", "2"], ["ST01-003", 1.9]]})
+    both(pair, counts, op="check_deck", deck={"leader": "ST01-001", "cards": [["ST01-002"]]})
+    both(pair, counts, op="check_deck", deck={"leader": "ST01-001", "cards": [["ST01-002", "x"]]})
+    both(pair, counts, op="check_deck", deck={"leader": None, "cards": [7, None, "ST01-002"]})
+    both(pair, counts, op="start", seed=1.5)
+    for line in ("[1, 2]", "{nope", "[1 2]", '{"id":1,"op":"hello",}', '{"id":1.5,"op":"hello"}', ' {"id":7,"op":"hello"} ',
+                 '{"id":"a\\u00e9\\ud83d\\ude00\\n","op":"hello"}', '{"op":"hello"} x', "01", '{"id":-0.0,"op":"nope"}',
+                 '{"id":[1,{"a":null}],"op":"hello","id":3}', '{"id":1e3,"op":"hello"}', "tru", '"\\x"', "{'id':1}"):
+        both(pair, counts, line=line)
 
 
 def human_game(pair: tuple, counts: dict, seed: int, kind: str) -> None:

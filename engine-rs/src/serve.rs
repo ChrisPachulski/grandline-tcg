@@ -112,6 +112,17 @@ fn py_repr(v: &V) -> String {
     }
 }
 
+/// Python's int() of a JSON value: None where it raises.
+fn py_int(v: &V) -> Option<i64> {
+    match v {
+        V::Int(n) => Some(*n),
+        V::Bool(b) => Some(*b as i64),
+        V::Float(f) if f.is_finite() => Some(f.trunc() as i64),
+        V::Str(s) => s.trim().replace('_', "").parse::<i64>().ok(),
+        _ => None,
+    }
+}
+
 fn str_list(items: &[Sym]) -> V {
     V::from(items.iter().map(|s| V::Str(s)).collect::<Vec<V>>())
 }
@@ -823,16 +834,23 @@ fn deck_of(spec: &V, need_leader: bool) -> Result<(Vec<V>, V), PErr> {
     let mut cards: Vec<V> = Vec::new();
     for c in spec.g("cards").l() {
         match c {
-            V::List(pair) if pair.len() >= 2 && pair[1].is_int() => {
-                for _ in 0..pair[1].i() {
-                    cards.push(pair[0].clone());
+            V::List(pair) => match pair.get(1).and_then(py_int) {
+                Some(copies) if !pair[0].is_list() && !pair[0].is_dict() => {
+                    for _ in 0..copies {
+                        cards.push(pair[0].clone());
+                    }
                 }
-            }
-            V::List(_) => return fail("internal", "a deck row is [number, copies]".to_string()),
+                // as serve.py: a row it cannot read is an error inside the request, not a refused request
+                _ => return fail("internal", "a deck row is [number, copies]".to_string()),
+            },
+            V::Dict(_) => return fail("internal", "a deck row is [number, copies]".to_string()),
             other => cards.push(other.clone()),
         }
     }
     let leader = spec.g("leader").clone();
+    if leader.is_list() || leader.is_dict() {
+        return fail("internal", "a leader is a card number".to_string());
+    }
     let mut all = cards.clone();
     if leader.t() || need_leader {
         all.push(leader.clone());
