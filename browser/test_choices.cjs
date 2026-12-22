@@ -325,6 +325,19 @@ async function run(){
       }
       await leave(page);
     }
+    // Opened at a size, the faces are as large as after a resize to it.
+    for(const name of ['looked','split'])for(const [width,height] of SIZES){
+      const {page}=await reach(name,{viewport:{width,height}});
+      const face=()=>page.locator('.tray .pick>.card').first().evaluate(n=>n.offsetWidth);
+      await tidy(page,name+' opened at '+width+'x'+height,trayed);
+      await page.waitForTimeout(100);
+      const opened=await face();
+      await resize(page,width-60,height-20);
+      await resize(page,width,height);
+      await page.waitForTimeout(150);
+      assert.equal(opened,await face(),name+' opened at '+width+'x'+height);
+      await leave(page);
+    }
     // An order beyond the engine's 24 examples, numbered in the tray.
     {
       const {page,ask}=await reach('bottom');

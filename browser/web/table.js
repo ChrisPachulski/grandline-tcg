@@ -499,7 +499,7 @@ const chooser=(()=>{
     const high=area.clientHeight-parseFloat(style.paddingTop)-parseFloat(style.paddingBottom);
     const face=node=>/** @type {HTMLElement} */(node.firstElementChild), under=Math.max(...nodes.map(n=>n.offsetHeight-face(n).offsetHeight));
     // A pair of controls can be wider than the face above it.
-    const column=nodes[0].offsetWidth>face(nodes[0]).offsetWidth?nodes[0].offsetWidth:0;
+    const column=parseFloat(getComputedStyle(nodes[0]).minWidth)||0;
     const like=/** @type {HTMLElement|null} */($('.hand .card')||$('.board .card'));
     let best=0;
     for(let across=1;across<=nodes.length;across++){

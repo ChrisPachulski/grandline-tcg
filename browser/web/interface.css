@@ -737,6 +737,8 @@ main .pick>.card:is(:hover,:focus-visible){transform:none}
 main .tray .pick>.card{height:auto;min-height:0;align-self:center;width:var(--face,120px);box-shadow:0 4px 12px #0007}
 /* Off the printed power and Counter, like the hand's. */
 .tray .identity{top:14%;right:3px}
+/* Sized and measured in one step, like the tags on the table. */
+.tray :is(.pick,.card){transition:none!important}
 .tray .choose{position:static;transform:none;display:block;width:100%;max-width:none;min-width:0;height:auto}
 .tray .choose>span{width:100%;height:32px;padding:0 4px;font-size:14px;box-shadow:none}
 .tray .ends{display:flex;gap:6px}
@@ -823,7 +825,7 @@ main .tray .pick>.card{height:auto;min-height:0;align-self:center;width:var(--fa
  .tray header p{max-height:4.1em;overflow:auto}
  .tray:has(.lanes){display:grid;grid-template:auto minmax(0,1fr) auto/minmax(0,1fr) auto;gap:6px 12px}
  .tray:has(.lanes)>:is(header,.trayCards){grid-column:1/-1}
- .tray .pick:has(.ends){width:max(var(--face,108px),108px)}
+ .tray .pick:has(.ends){min-width:108px}
 }
 @media(pointer:coarse){
  .moreDon button{height:40px}
