@@ -307,8 +307,11 @@ Starboard (a star field on night blue).
 
 ## Card states
 
-Legal: mint ring and glow. Preview: 3px gold outline. Picked in the draft: 3px gold outline. Attacking: coral
-outline (#ff897c); defending: sky outline (#85dcff). Rested: turned 7 degrees, desaturated. Power and counts sit on
+Legal: mint ring and glow, on a card with a move of its own: to be played, attack, activate, block, counter or be picked.
+Being able to receive a DON!! is not one, since DON!! comes from the stack: such a card has no ring and an ordinary pointer,
+its dialog still offers **+1 DON!!**, and pressing or dragging the stack marks every card that can take one. The guided game
+rings the card its step names even then, with the ordinary pointer.
+Preview: 3px gold outline. Picked in the draft: 3px gold outline. Attacking: coral outline (#ff897c); defending: sky outline (#85dcff). Rested: turned 7 degrees, desaturated. Power and counts sit on
 dark tags (#061522) with a thin grey edge.
 
 The tags show what the engine reports now, not what is printed. Power is mint above the printed power, `--warn` below it
@@ -317,7 +320,8 @@ without given DON!!, so only one cost ever shows; an unchanged cost gets none. T
 edge and the copy tag moves down below it; beside a cost tag it rises to sit clear above the card instead, and on short
 landscape screens, where there is no room above, it stays on the art under the cost and copy tags. The battle arrow stops
 short of it. Where cards are too small for a cost tag and a three-figure copy number side by side, both draw in their edges,
-the number goes under the printed power and the DON!! tag rises above the card. Each keyword the card has now, granted ones included, is a mark
+the number goes under the printed power and the DON!! tag rises above the card. Where "+10 DON!!" would meet the tag beside it,
+the same words are set closer, and 8 to 9px small. Each keyword the card has now, granted ones included, is a mark
 on the same dark tag above the power: shield (Blocker), double chevron (Rush, with a C for Rush: Character), crossed swords (Double Attack), flame
 (Banish), struck-out shield (Unblockable). Any other keyword shows its first letters. On small cards the marks share one
 tag. None of these covers the copy tag, the DON!! tag, the power or the Rested stamp.
@@ -410,9 +414,9 @@ Buttons ease fill and edge in 150ms and sink 1px on press. Menu doors slide 5px 
 `motion.js` (roughly 330 to 610ms per step, 1.1s for the opening deal), halved by the Quick setting. Motion off stops
 the duel motion and the setup entrances; `prefers-reduced-motion` stops everything.
 
-Each turn opens with a gold Georgia banner on the centre line ("Your turn", "Opponent’s turn", 1.1s, it never holds
-up play). The end of a match is announced once in the same place for 1.6s: "Victory" in gold, "Defeat" and "Draw" in frost,
-with the result's own sound; then the line reads "Match complete", which is all there is with motion off or reduced. A banner never outlives its table:
+Each turn opens with a gold Georgia banner on the centre line ("Your turn", "Rin’s turn", 1.1s, it never holds up play; a
+long captain name takes smaller letters). The end of a match is announced once in the same place for 1.6s: "Victory" in
+gold, "Defeat" and "Draw" in frost, with the result's own sound; then the line reads "Match complete", which is all there is with motion off or reduced. A banner never outlives its table:
 it goes when the player leaves or a new match is drawn. A Life hit flashes the losing side's board in the Life colour and shakes it (your side harder), a played
 card lands with a gold ring, and each hit, block, K.O., counter, Life loss, draw, play, DON!! and turn start has its
 own sound, cued by `motion.js` as its motion lands; with motion off, `sound.js` cues once per reply instead.
@@ -448,6 +452,16 @@ with 8px to spare at the sides of the window.
 On a portrait phone the moves are two columns of buttons. A row is as tall as its longest label, and an attack puts its
 target on a line of its own under the attacker: a label never leaves its button and never loses a name or copy number.
 
+Every short label of an Activate says what the ability does under the card's name, in muted type and two lines at most,
+without the tags printed before it. The card's dialog has the whole text.
+
+## One name for the opponent
+
+The opponent has one name on the table, the one beside their Life: the rival's in Bot Match, the friend's captain name, else
+"Computer". The centre line, the turn banner, the battle log, the dock and the title of their Trash all use it. Two captains
+with the same name, or a friend called "You", read "Opponent". The log is written by the server and the board by the page, so
+`RIVALS` in `gui.py` and `rival_name` in `rooms.py` follow `rivals` in `play.js` and `playerName` in `table.js`.
+
 ## The table's header
 
 Beside the settings button sits the sound toggle: the same square, fill and edge, the note struck through while audio is
@@ -461,6 +475,10 @@ play keeps New match there instead.
 Where the Mac shares its table (opponent search, friends, an invite code) each address is a row: which network it is
 for, the address, which wraps rather than being cut, and a plain **Copy** button at its right. Copy says "Copied"; when
 the clipboard refuses, the address is left selected and the notice says so.
+
+The addresses of a private table carry its code (`/?code=ABC234#friends`). A friend who opens one lands on **Private code**
+with the code filled in and focused, and **Join friend** is the gold button there. A plain `#friends` address opens on the
+Friends tab.
 
 ## Events
 

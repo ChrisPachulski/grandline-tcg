@@ -208,7 +208,7 @@ def event_text(e: dict, names: dict[Any, str], cards: dict[str, dict], seats: di
     label = event_card(e.get("card"), names, cards)
     line = None
     if k == "turn_started":
-        line = f"Turn {e['turn']} · {whose[:1].upper()}{whose[1:]} turn"
+        line = f"Turn {e['turn']} · {'Your' if who == 'You' else whose} turn"
     elif k == "mulligan":
         line = f"{does('redraw' if e['redraw'] else 'keep')} the opening hand."
     elif k == "card_moved":
@@ -255,7 +255,8 @@ def event_text(e: dict, names: dict[Any, str], cards: dict[str, dict], seats: di
         line = f"{does('turn')} a Life card " + (f"face-up: {label}." if e["face_up"] else "face-down.")
     elif k == "replacement_applied":
         line = f"An effect changes what happens to {label}."
-    return line and line[:1].upper() + line[1:]
+    # A captain's name keeps its own spelling at the start of a line.
+    return line if not line or (who and line.startswith(who)) else line[:1].upper() + line[1:]
 
 
 def log_text(events: list[dict], names: dict[int, str], cards: dict[str, dict],

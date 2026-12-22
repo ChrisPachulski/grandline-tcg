@@ -205,6 +205,8 @@ def test_schema_one_saves_load_and_continue() -> None:
             state = table.update(dict(op='state'))
             assert table.recovery == 'restored' and 'saveWarning' not in state, (name, table.recovery)
             assert table.fingerprint(state) == old['fingerprint'], name
+            # The log is written again as the save replays, and is no part of its fingerprint.
+            assert not [line for line in state['history'] if line.startswith('AI ')], state['history']
             assert (table.moves, table.ai_turns) == (old['moves'], old['ai_turns']), name
             for _ in range(3):
                 state = settle(table, move(table, state))

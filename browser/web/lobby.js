@@ -41,6 +41,8 @@ const lobby=(()=>{
   function store(value){
     seat=value;
     try{sessionStorage.setItem(key,JSON.stringify(value));}catch{}
+    // Once a seat is taken an invitation in the address has done its work.
+    if(value)history.replaceState(null,'',location.pathname+location.hash);
   }
   function depart(){
     if(!seat||!room?.queue||changing)return;
@@ -95,6 +97,12 @@ const lobby=(()=>{
       box.append(back);
     }
   }
+  // A private table's address carries its code: /?code=ABC234#friends. It stays there until this device takes a seat, so a
+  // friend can reload or name their captain first.
+  function invitation(){
+    const code=new URLSearchParams(location.search).get('code')||'';
+    return /^[A-HJ-NP-Z2-9]{6}$/i.test(code)?code.toUpperCase():'';
+  }
   function friendBook(deck){
     const root=document.createElement('section');
     root.className='friendBook';
@@ -119,7 +127,7 @@ const lobby=(()=>{
     }
     $('#contactsTab').onclick=()=>choose(true);
     $('#codesTab').onclick=()=>choose(false);
-    choose(true);
+    choose(!invitation());
     if(library.desktop){
       const connect=document.createElement('button');
       connect.type='button';connect.textContent='Share this table';
@@ -211,6 +219,7 @@ const lobby=(()=>{
     if(device)sync();
   }
   function form(){
+    const invited=invitation();
     const eligible=library.formats.decks.filter(d=>!d.problems.length);
     const options=eligible.map(s=>decks.option(s.id,s.id+' · '+library.cards[s.leader].name))
       .concat(decks.specs().map(d=>decks.option(d.id,d.name))).join('');
@@ -219,9 +228,9 @@ const lobby=(()=>{
       '<div class="roomPanel"><section><img id="roomArt" alt=""><div><label>Your deck<select id="roomDeck">'+options+
       '</select></label><p id="roomStatus" role="status">Private challenge · Extra</p></div></section>'+
       '<form class="roomActions"><div><h3>Invite a friend</h3><label>First turn<select id="roomFirst">'+decks.option('roll','Roll for choice')+
-      decks.option('host','Host')+decks.option('guest','Guest')+'</select></label><button type="button" class="gold" id="hostRoom">Get friend code</button></div>'+
-      '<div><h3>Accept invitation</h3><label>Friend code<input id="roomCode" required maxlength="6" placeholder="6 letters or digits" autocomplete="off"></label>'+
-      '<button id="joinRoom">Join friend</button></div></form></div>';
+      decks.option('host','Host')+decks.option('guest','Guest')+'</select></label><button type="button" '+(invited?'':'class="gold" ')+'id="hostRoom">Get friend code</button></div>'+
+      '<div><h3>Accept invitation</h3><label>Friend code<input id="roomCode" required maxlength="6" placeholder="6 letters or digits" autocomplete="off" value="'+invited+'"></label>'+
+      '<button '+(invited?'class="gold" ':'')+'id="joinRoom">Join friend</button></div></form></div>';
     const deck=()=>{
       const id=$('#roomDeck').value;
       const preset=eligible.find(d=>d.id===id);
@@ -240,6 +249,7 @@ const lobby=(()=>{
       e.preventDefault();
       change('join',{...crew.identity(),deck:deck(),code:$('#roomCode').value.trim().toUpperCase()});
     };
+    if(invited)$('#roomCode').focus();
   }
   async function share(){
     const response=await fetch('/desktop/share',{method:'POST',headers:{'Content-Type':'application/json'}});
@@ -351,8 +361,8 @@ const lobby=(()=>{
       note.textContent='For your Wi-Fi and your Tailscale network. Sharing ends when you quit Grandline.';
       function showAddress(){
         button.hidden=true;
-        note.textContent='Open one of these addresses and enter '+room.code+'.';
-        note.insertAdjacentHTML('afterend',addresses('#friends'));
+        note.textContent='Your friend opens one of these addresses and joins with code '+room.code+'.';
+        note.insertAdjacentHTML('afterend',addresses('?code='+room.code+'#friends'));
       }
       button.onclick=async()=>{
         button.disabled=true;
@@ -414,7 +424,7 @@ const lobby=(()=>{
       }
       const notice=$('#notice');
       if(!room.finished&&room.players.some(p=>!p.online)){
-        notice.hidden=false;notice.textContent='Opponent disconnected. Waiting for them to return…';
+        notice.hidden=false;notice.textContent=(match?.players?playerName(false):'Opponent')+' disconnected. Waiting for them to return…';
       }else notice.hidden=true;
     }else if(started&&!room.finished){location.hash='duel';}
     else if(changed||!$('.seats'))waiting();
