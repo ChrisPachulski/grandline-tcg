@@ -14,7 +14,7 @@ declare namespace Wire {
   type SeatKind = "human" | "ai";
   type Difficulty = "rookie" | "fast" | "full";
   type RivalStyle = "pressure" | "control" | "guard";
-  type AiLevel = Difficulty | "lesson" | `${Difficulty}:${RivalStyle}`;
+  type AiLevel = Difficulty | "lesson" | "admiral" | `${Difficulty}:${RivalStyle}`;
   type CardId = number;
   type CardNumber = string;
 

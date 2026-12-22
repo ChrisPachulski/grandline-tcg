@@ -367,6 +367,8 @@ decision) or `"fast"` (bounded search) or `"rookie"` (one step without multi-act
 An optional suffix selects a preference for Leader damage, board control or preserving Life and Blockers.
 For example, `"fast:pressure"`, `"full:control"` and `"rookie:guard"` use the same legal moves and visibility
 as the plain levels. All three suffixes work with all three levels. `"lesson"` is reserved for the scripted tutorial.
+`"admiral"` plays from public information only: it guesses the opponent's hidden cards from the cards it has seen
+and never reads them, and scores positions with a value model fitted on recorded games (`engine2/ai_public.py`).
 Read the complete supported list from `hello.ai_levels`. The reply says how many
 decisions were played and nothing about them: read them as events, filtered for your seat.
 ```json
