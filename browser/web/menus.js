@@ -39,8 +39,8 @@ $('#preferences').onclick=()=>{
   show('<small>Table settings</small><h2 id="title">Motion</h2><label>Card movement<select id="pace">'+
     '<option value="cinematic">Cinematic</option><option value="quick">Quick</option><option value="off">Off</option></select></label>'+
     '<label class="toggle"><input type="checkbox" id="still"> Still water</label>'+
-    '<p><a href="#audio" id="audioRoute">Audio settings →</a></p><p>Reduced motion on your device pauses both effects.</p><p id="stored" role="status"></p>');
-  $('#audioRoute').onclick=()=>dialog.close();
+    '<p>Reduced motion on your device pauses both effects.</p><p id="stored" role="status"></p>'+audioDeck.mixer());
+  audioDeck.wire();
   $('#pace').value=document.body.dataset.motion;
   $('#still').checked=document.body.classList.contains('calm');
   $('#pace').onchange=$('#still').onchange=()=>{
