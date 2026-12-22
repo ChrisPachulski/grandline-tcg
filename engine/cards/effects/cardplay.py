@@ -67,15 +67,12 @@ def fits(card: dict, want: dict) -> bool:
         elif key == "not_colors":
             if value in card["colors"]:
                 return False
-        elif key == "vanilla":
-            if card["has_text"] is value:
-                return False
-        elif key == "trigger":
-            if bool(card.get("trigger")) is not value:
-                return False
-        elif key == "exclude":
-            if card["number"] in value or card["name"] in value:
-                return False
+        elif key == "vanilla" and card["has_text"] is value:
+            return False
+        elif key == "trigger" and bool(card.get("trigger")) is not value:
+            return False
+        elif key == "exclude" and (card["number"] in value or card["name"] in value):
+            return False
     return True
 
 
@@ -469,7 +466,8 @@ def run_scene(record: dict | None, num: str, scene: str, policy: str = "max", wo
         trace["events"] = ev
         trace["fired"] = fired(ev, num)
         trace["state"] = state
-    except Exception as err:  # a crash is this scene's result, reported with its place
+    except (KeyError, ValueError, TypeError, IndexError, AssertionError, RuntimeError, AttributeError,
+            StopIteration) as err:                                  # a crash is this scene's result, with its place
         tb = err.__traceback__
         while tb and tb.tb_next:
             tb = tb.tb_next
@@ -499,7 +497,7 @@ def scenes_for(num: str) -> list[str]:
     """The scenes that can reach this card's abilities: by its tags, plus the watcher scenes for 'when' wording."""
     text = text_of(num)
     tags = header_tags(text)
-    out = list(ALWAYS_SCENES)
+    out: list[str] = list(ALWAYS_SCENES)
     cat = core.CARDS[num]["category"]
     for tag, scenes in TAG_SCENES.items():
         if tag in tags:

@@ -1,7 +1,7 @@
 """Behavioural tests from card text alone: claims_for(number) reads the printed text with its own small patterns
 (it never looks at a record and shares no parsing code with the compilers beyond line splitting) and returns claims
 such as "a Character of cost 3 can be K.O.'d, one of cost 4 cannot", "with one DON!! given this line does nothing",
-"draws exactly 2". check_card(record, number) plays the record in the engine (behave.py) on boards built for each
+"draws exactly 2". check_card(record, number) plays the record in the engine (cardplay.py) on boards built for each
 claim and returns what disagreed with the text. export_tests turns passing claims into scenario tests in the
 engine's own format (engine2/scenario.py), so a record can carry them as its "tests". Importing writes nothing.
 
@@ -20,9 +20,9 @@ from pathlib import Path
 
 EFFECTS_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(EFFECTS_DIR))
-import behave
+import cardplay
 import compiler
-from behave import core, scenario
+from cardplay import core, scenario
 
 KEYWORDS = ("Rush: Character", "Rush", "Blocker", "Double Attack", "Banish", "Unblockable")
 TIMING_TAGS = ("On Play", "When Attacking", "On K.O.", "On Block", "End of Your Turn", "End of Your Opponent's Turn",
@@ -84,8 +84,8 @@ def lines_of(num: str) -> list[dict]:
 def scene_of(line: dict) -> str | None:
     """The stimulus that reaches a line, by its timing tag; None when the text names no tag the harness can cause."""
     for tag in line["tags"]:
-        if tag in behave.TAG_SCENES and tag not in KEYWORDS:
-            return behave.TAG_SCENES[tag][0]
+        if tag in cardplay.TAG_SCENES and tag not in KEYWORDS:
+            return cardplay.TAG_SCENES[tag][0]
     return None
 
 
@@ -114,12 +114,12 @@ def target_cards(m: re.Match) -> list[dict] | None:
     verb = m.groupdict().get("verb") or "give"
     rested_in = state == "rested" or (state == "" and verb.lower() != "rest")
     if bound is None:
-        inside, outside = behave.filler(3), None
+        inside, outside = cardplay.filler(3), None
     else:
         stat, value, cmp = bound
         step = 1 if stat == "cost" else 1000
         out_value = value + step if cmp in ("<=", "==") else value - step
-        inside, outside = behave.filler(**{stat: value}), behave.filler(**{stat: out_value})
+        inside, outside = (cardplay.filler(v) if stat == "cost" else cardplay.filler(None, v) for v in (value, out_value))
         if core.CARDS[inside][stat] != value or core.CARDS[outside][stat] != out_value or out_value < 0:
             return None
     cards = [{"num": inside, "as": "t_in", "rested": rested_in}]
@@ -127,24 +127,24 @@ def target_cards(m: re.Match) -> list[dict] | None:
         cards.append({"num": outside, "as": "t_out", "rested": rested_in})
     if state and not (state == "rested" and re.search(r"[Rr]est (?:up to|\d|all|your opponent)", m.string)):
         cards.append({"num": inside, "as": "t_wrong", "rested": not rested_in})
-    return cards + [{"num": behave.filler(2), "as": "o2", "rested": True}]
+    return cards + [{"num": cardplay.filler(2), "as": "o2", "rested": True}]
 
 
 def pick_cards(m: re.Match, num: str) -> list[dict] | None:
     """Cards for a matched 'up to N <description>': one inside it, and one outside per printed limit (cost, type, name)."""
     types = re.findall(r"\{([^}]+)\}", m["types"] or "")
-    pools = {"Character": behave.CHARS, "Event": behave.EVENTS, "Stage": behave.STAGES}
+    pools = {"Character": cardplay.CHARS, "Event": cardplay.EVENTS, "Stage": cardplay.STAGES}
     noun = m["noun"].split()[0]
-    pool = pools.get(noun, behave.CHARS)
+    pool = pools.get(noun, cardplay.CHARS)
     skip = (m["not"] or "", core.CARDS[num]["name"])
     want: dict = {"exclude": skip} | ({"types": types[0]} if types else {})
     cost = int(m["v"]) if m["v"] else None
     if cost is not None:
         over = cost + 1 if m["cmp"] != " or more" else cost - 1
-        inside = behave.find_card(pool, **want, cost=cost)
-        outside = behave.find_card(pool, **want, cost=over) if over >= 0 else None
+        inside = cardplay.find_card(pool, **want, cost=cost)
+        outside = cardplay.find_card(pool, **want, cost=over) if over >= 0 else None
     else:
-        inside, outside = behave.find_card(pool, **want), None
+        inside, outside = cardplay.find_card(pool, **want), None
     if not inside:
         return None
     cards = [{"num": inside, "as": "p_in"}]
@@ -152,15 +152,15 @@ def pick_cards(m: re.Match, num: str) -> list[dict] | None:
         cards.append({"num": outside, "as": "p_cost"})
     if types:
         plain_want = {"exclude": skip, "vanilla": True} | ({"cost": cost} if cost is not None else {})
-        other = next((c["number"] for c in pool if behave.fits(c, plain_want) and not set(types) & set(c["types"])), None)
+        other = next((c["number"] for c in pool if cardplay.fits(c, plain_want) and not set(types) & set(c["types"])), None)
         if other:
             cards.append({"num": other, "as": "p_type"})
     if noun in pools and noun != "Character":
-        wrong = behave.filler(cost) if cost is not None else behave.filler(2)
+        wrong = cardplay.filler(cost) if cost is not None else cardplay.filler(2)
         if not types or set(types) & set(core.CARDS[wrong]["types"]):
             cards.append({"num": wrong, "as": "p_kind"})
     if m["not"]:
-        named = behave.find_card(behave.CHARS + behave.EVENTS + behave.STAGES, name=m["not"])
+        named = cardplay.find_card(cardplay.CHARS + cardplay.EVENTS + cardplay.STAGES, name=m["not"])
         fits_rest = named and (not types or set(types) & set(core.CARDS[named]["types"])) and (
             cost is None or (core.CARDS[named]["cost"] or 0) <= cost) and (noun not in pools or core.CARDS[named]["category"] == noun.lower())
         if named and fits_rest:
@@ -171,7 +171,7 @@ def pick_cards(m: re.Match, num: str) -> list[dict] | None:
 def check_pick(record: dict, num: str, claim: dict) -> dict:
     """A card inside the description can be taken; one over the cost, of another type, kind or the excluded name cannot."""
     world = {claim["zone_key"]: claim["cards"], "don": claim["don"]}
-    runs = {c["as"]: behave.run_scene(record, num, claim["scene"], "max", world, {"want": [c["as"]]}, follow=False)
+    runs = {c["as"]: cardplay.run_scene(record, num, claim["scene"], "max", world, {"want": [c["as"]]}, follow=False)
             for c in claim["cards"]}
     inside = runs["p_in"]
     if inside["error"]:
@@ -246,7 +246,7 @@ def claims_for(num: str) -> list[dict]:
             if cards is None:
                 continue
             if m["what"] == "cost" and boundary(m) is None:        # a cost cannot go below 0: start above the cut
-                roomy = behave.filler(cost=min(9, 1 - int(m["amt"])))
+                roomy = cardplay.filler(cost=min(9, 1 - int(m["amt"])))
                 cards[0] = cards[0] | {"num": roomy}
                 if core.CARDS[roomy]["cost"] + int(m["amt"]) < 0:
                     continue
@@ -368,7 +368,7 @@ def check_target(record: dict, num: str, claim: dict) -> dict:
     world = {"opp_chars": claim["cards"], "don": claim["don"]}
     runs = {}
     for card in claim["cards"][:-1]:
-        runs[card["as"]] = behave.run_scene(record, num, claim["scene"], "max", world, {"want": [card["as"]]},
+        runs[card["as"]] = cardplay.run_scene(record, num, claim["scene"], "max", world, {"want": [card["as"]]},
                                             follow=claim["where"] in ("power", "cost"))
     inside = runs["t_in"]
     if inside["error"]:
@@ -405,7 +405,7 @@ def check_target(record: dict, num: str, claim: dict) -> dict:
 
 def idle_digest(record: dict, num: str, scene: str, don: int) -> dict:
     """The digest of the card sitting in play on its own or the opponent's turn with don DON!! given."""
-    return behave.run_scene(record, num, scene, "max", {"don": don}, follow=False)
+    return cardplay.run_scene(record, num, scene, "max", {"don": don}, follow=False)
 
 
 def check_self(record: dict, num: str, claim: dict) -> dict:
@@ -451,21 +451,21 @@ def check_gate(record: dict, num: str, claim: dict) -> dict:
     without = ablated(record, claim)
     if claim["family"] == "don_gate":
         closed, opened = [{"don": claim["don"] - 1}], [{"don": claim["don"]}]
-        scenes = behave.scenes_for(num)
+        scenes = cardplay.scenes_for(num)
     elif claim["family"] == "turn_gate":
         closed = opened = [{"don": claim["don"]}]
         scenes = ["opp_idle"] if claim["turn"] == "Your Turn" else ["idle"]
     else:
         want = {"types": claim["type"]} if claim["type"] else {"name": claim["name"]}
-        other = next((c["number"] for c in behave.LEADERS if not behave.fits(c, want)), None)
-        match = behave.find_card(behave.LEADERS, **want)
+        other = next((c["number"] for c in cardplay.LEADERS if not cardplay.fits(c, want)), None)
+        match = cardplay.find_card(cardplay.LEADERS, **want)
         if not other or not match:
             return result(claim, "unexercised")
         closed, opened = [{"leader": other, "don": claim["don"]}], [{"leader": match, "don": claim["don"]}]
-        scenes = behave.scenes_for(num)
+        scenes = cardplay.scenes_for(num)
     for world in closed:
         for scene in scenes:
-            full, less = (behave.run_scene(r, num, scene, "max", world, follow=False) for r in (record, without))
+            full, less = (cardplay.run_scene(r, num, scene, "max", world, follow=False) for r in (record, without))
             if seen_state(full) != seen_state(less):
                 return result(claim, "fail", "gate_open", f"{claim['says']}, but with the gate closed ({world}) scene {scene} "
                               f"differs from the card without this line", full)
@@ -473,7 +473,7 @@ def check_gate(record: dict, num: str, claim: dict) -> dict:
         ["opp_idle"] if claim["family"] == "turn_gate" else scenes)
     for world in opened:
         for scene in open_scenes:
-            full, less = (behave.run_scene(r, num, scene, "max", world, follow=False) for r in (record, without))
+            full, less = (cardplay.run_scene(r, num, scene, "max", world, follow=False) for r in (record, without))
             if seen_state(full) != seen_state(less):
                 return result(claim, "pass")
     return result(claim, "unexercised")
@@ -481,7 +481,7 @@ def check_gate(record: dict, num: str, claim: dict) -> dict:
 
 def check_counted(record: dict, num: str, claim: dict) -> dict:
     """Counts the text fixes: cards drawn, DON!! rested as a cost, DON!! returned, the trigger's play, once per turn."""
-    trace = behave.run_scene(record, num, claim["scene"] or "idle", "max", {"don": claim["don"]}, follow=False)
+    trace = cardplay.run_scene(record, num, claim["scene"] or "idle", "max", {"don": claim["don"]}, follow=False)
     if trace["error"]:
         return result(claim, "fail", "crash", trace["error"], trace)
     ev = trace["events"]
@@ -507,9 +507,8 @@ def check_counted(record: dict, num: str, claim: dict) -> dict:
         spot = place_of(after, "card")
         if not spot or spot[1] not in ("characters", "stage"):
             return result(claim, "fail", "trigger_did_not_play", f"the card is in {spot}", trace)
-    elif family == "once_per_turn":
-        if trace.get("again"):
-            return result(claim, "fail", "once_per_turn_ignored", "the ability could be activated again in the same turn", trace)
+    elif family == "once_per_turn" and trace.get("again"):
+        return result(claim, "fail", "once_per_turn_ignored", "the ability could be activated again in the same turn", trace)
     return result(claim, "pass", trace=trace)
 
 
@@ -524,8 +523,8 @@ def tally(dig: dict, what: str) -> int:
 def check_count(record: dict, num: str, claim: dict) -> dict:
     """A printed count: the zone ends exactly that many cards off where the card without a record leaves it."""
     world = {"don": claim["don"]}
-    trace = behave.run_scene(record, num, claim["scene"], "max", world, follow=False)
-    plain_run = behave.run_scene(ablated(record, claim), num, claim["scene"], "max", world, follow=False)
+    trace = cardplay.run_scene(record, num, claim["scene"], "max", world, follow=False)
+    plain_run = cardplay.run_scene(ablated(record, claim), num, claim["scene"], "max", world, follow=False)
     if trace["error"]:
         return result(claim, "fail", "crash", trace["error"], trace)
     starts = sum(1 for e in trace["events"] if e["type"] == "effect" and e.get("what") == "start")
@@ -550,12 +549,12 @@ def check_count(record: dict, num: str, claim: dict) -> dict:
 
 def check_grant(record: dict, num: str, claim: dict) -> dict:
     """A printed +N power: some card of the controller gains exactly N, for exactly as long as the text says."""
-    trace = behave.run_scene(record, num, claim["scene"], "max", {"don": claim["don"]})
+    trace = cardplay.run_scene(record, num, claim["scene"], "max", {"don": claim["don"]})
     if trace["error"]:
         return result(claim, "fail", "crash", trace["error"], trace)
     if not trace["fired"] or claim["scene"] in ("counter", "life", "block"):
         return result(claim, "unexercised")
-    plain_run = behave.run_scene(behave.inert(num), num, claim["scene"], "max", {"don": claim["don"]})
+    plain_run = cardplay.run_scene(cardplay.inert(num), num, claim["scene"], "max", {"don": claim["don"]})
     gained = {a: row[0] - plain_run["after"]["1"]["derived"][a][0] for a, row in trace["after"]["1"]["derived"].items()
               if a in plain_run["after"]["1"]["derived"]}
     if claim["amount"] not in gained.values():
