@@ -717,6 +717,12 @@ main .pick>.card:is(:hover,:focus-visible){transform:none}
 .pickBar{position:relative;z-index:5;display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:2px 1.4vw 4px 10px}
 .pickBar button{min-height:32px;padding:4px 14px;font-size:14px}
 .count{color:var(--gold);font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+/* More DON!! for the card that just got one, hung under its power tag. */
+.gifted{position:relative;display:block}
+.board .gifted>.card{width:100%;height:100%}
+.moreDon{position:absolute;z-index:6;top:calc(100% + 15px);left:50%;transform:translateX(-50%);display:flex;gap:5px}
+.moreDon button{height:30px;padding:0 12px;font-size:13px;white-space:nowrap;color:var(--frost);background:var(--control);border-color:var(--mint);box-shadow:0 3px 10px #0009}
+.moreDon button:hover{background:var(--control-hover);border-color:var(--mint)}
 /* The tray: cards that are not on the table, large, over the mat and never over the side panel. It opens over the two boards
    and leaves the hand in view; on phone-sized screens it takes the whole mat. */
 .tray{position:absolute;grid-area:1/1/4/-1;inset:8px 10px;z-index:20;display:flex;flex-direction:column;gap:12px;min-width:0;padding:16px 20px;outline:none;background:var(--ink);border:1px solid var(--panel-edge);border-radius:var(--panel-radius);box-shadow:var(--panel-shadow)}
@@ -749,8 +755,8 @@ main .tray .pick>.card{height:auto;min-height:0;align-self:center;width:var(--fa
 .tray footer:empty{display:none}
 .tray footer button{min-height:34px;padding:5px 18px;font-size:15px}
 /* Cards still in flight are not answered: the controls come up once the table takes input again. */
-.choose,.pickBar,.tray{transition:opacity .15s}
-#game[inert] :is(.choose,.pickBar,.tray){opacity:0}
+.choose,.pickBar,.tray,.moreDon{transition:opacity .15s}
+#game[inert] :is(.choose,.pickBar,.tray,.moreDon){opacity:0}
 @media(orientation:portrait) and (max-width:800px),(orientation:landscape) and (max-height:620px){
  /* Small cards: the whole band of the card takes the tap, and only the label between the tags is drawn. */
  .pick .choose{width:100%;height:40px}
@@ -765,11 +771,20 @@ main .tray .pick>.card{height:auto;min-height:0;align-self:center;width:var(--fa
  .mat.picking>.pickBar{grid-area:3/1;justify-content:center}
  .mat.picking>.side.you{grid-area:4/1}
  .mat.picking>.hand{grid-area:5/1}
+ .side:has(.moreDon) .board{margin-bottom:56px}
  /* A label on a card's top edge needs room under the seat's name. */
  .side:has(.choose.above) .board{margin-top:20px}
  .actions #composeAnswer{grid-column:1/-1;margin:0}
 }
+@media(orientation:portrait) and (max-width:800px),(orientation:landscape) and (max-height:620px){
+ .moreDon{top:calc(100% + 11px)}
+ .moreDon button{height:40px;padding:0 10px;font-size:12px}
+}
 @media(orientation:landscape) and (max-height:620px){
+ /* Room under your cards for the buttons, taken from the hand's row. */
+ .mat:has(.moreDon){grid-template-rows:minmax(0,1fr) 5% minmax(0,1.32fr) 27%}
+ .side:has(.moreDon) .board{padding-bottom:40px}
+ .moreDon{top:calc(100% + 8px)}
  .mat.picking{grid-template-rows:1fr 42px 1fr 32%;padding-top:8px}
  .pickBar{padding-block:0}
 }
@@ -810,9 +825,10 @@ main .tray .pick>.card{height:auto;min-height:0;align-self:center;width:var(--fa
  .tray .pick:has(.ends){width:max(var(--face,108px),108px)}
 }
 @media(pointer:coarse){
+ .moreDon button{height:40px}
  .tray .choose>span{height:40px}
  .tray :is(header,footer) button{min-height:40px}
  span.pick .choose{height:40px}
  .pickBar button{min-height:40px}
 }
-@media(prefers-reduced-motion:reduce){.choose,.pickBar,.tray{transition:none}}
+@media(prefers-reduced-motion:reduce){.choose,.pickBar,.tray,.moreDon{transition:none}}

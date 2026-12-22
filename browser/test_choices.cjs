@@ -34,6 +34,8 @@ const DECISIONS={
   life:{deck:YELLOW,seed:1,line:[0,0,0]},
   // Bao Huang (OP01-105): two cards of the opponent's hand, all face down.
   hidden:{deck:PURPLE,seed:4,line:[0,2,3]},
+  // A main phase with five active DON!! and three Characters.
+  main:{starter:'ST-01',seed:4,line:[0,0,2,3,0,4,1,4]},
   // Who's.Who (OP17-071): which DON!! to return.
   don:{deck:PURPLE,seed:3,line:[0,0,0,0,0,0,0,2,3,0]},
 };
@@ -465,8 +467,89 @@ async function run(){
       assert(await page.evaluate(()=>!$('.tray')||+getComputedStyle($('.tray')).opacity<1),'not over cards in flight');
       await leave(page);
     }
+    // More DON!! for the card that just got one, first with the pointer's drag, then All, one reply at a time.
+    {
+      const {page,view}=await reach('main',{reducedMotion:'no-preference'});
+      const [first,second]=view.you.character_area, more=page.locator('.moreDon'), card=c=>page.locator('.you .board [data-card="'+c.id+'"]');
+      const attached=(state,c)=>state.view.you.character_area.find(o=>o.id===c.id).don.length;
+      const offered=(ask,c)=>ask.choices.find(m=>m.do==='give_don'&&m.card===c.id).n;
+      assert.equal(view.you.don_active,5);
+      assert.equal(await more.count(),0,'nothing before the first gift');
+      const from=await page.locator('#don').boundingBox(), to=await card(first).boundingBox();
+      let reply=await sent(page,async()=>{
+        await page.mouse.move(from.x+20,from.y+15);await page.mouse.down();
+        await page.mouse.move(to.x+40,to.y+60,{steps:6});await page.mouse.up();
+      });
+      assert(reply.ok);
+      await ready(page);
+      assert.equal(await page.locator('.gifted .moreDon').evaluate(n=>+n.parentElement.firstElementChild.dataset.card),first.id);
+      assert.equal(await more.locator('[data-give=one]').getAttribute('aria-label'),'+1 DON!! to '+await page.evaluate(id=>info(lookup(id)).name,first.id));
+      for(const [width,height] of SIZES){
+        await resize(page,width,height);
+        await tidy(page,'+1 DON!! at '+width+'x'+height,()=>{
+          const node=$('.moreDon'),r=node.getBoundingClientRect(),mat=$('.mat').getBoundingClientRect(),problems=[];
+          if(r.left<mat.left||r.right>mat.right)problems.push('leaves the mat');
+          if(r.top<node.parentElement.querySelector('.power').getBoundingClientRect().bottom)problems.push('covers the power');
+          if(r.bottom>$('.hand').getBoundingClientRect().top+1)problems.push('covers the hand');
+          for(const other of document.querySelectorAll('.you .resources>*')){
+            const o=other.getBoundingClientRect();
+            if(o.width&&r.left<o.right-1&&o.left<r.right-1&&r.top<o.bottom-1&&o.top<r.bottom-1)problems.push('covers '+other.tagName+' '+other.className);
+          }
+          for(const b of node.children)if(b.getBoundingClientRect().height<28)problems.push('too small to press');
+          if(document.documentElement.scrollWidth>innerWidth||document.documentElement.scrollHeight>innerHeight+1)problems.push('page overflow');
+          return problems;
+        });
+      }
+      await resize(page,1512,982);
+      const wanted=offered(reply.body.ask,first);
+      reply=await sent(page,()=>more.locator('[data-give=one]').click());
+      assert.deepEqual([reply.ok,reply.choice,attached(reply.body,first)],[true,wanted,2],'the engine counts two');
+      await ready(page);
+      assert(await page.evaluate(()=>document.activeElement.matches('[data-give=one]')),'the control keeps the focus');
+      // Anything else ends the offer: here, opening another card.
+      await card(second).click({position:{x:20,y:40}});
+      await page.waitForSelector('dialog[open] .inspect');
+      await page.keyboard.press('Escape');
+      assert.equal(await more.count(),0);
+      // Tap the stack, then the other card; All gives it the rest without two requests at once.
+      await page.click('#don');
+      reply=await sent(page,()=>card(second).click({position:{x:20,y:40}}));
+      await ready(page);
+      assert.deepEqual([attached(reply.body,second),reply.body.view.you.don_active],[1,2]);
+      let flying=0,most=0,moves=0;
+      page.on('request',r=>{if(r.url()===url+'table'){flying++;moves++;most=Math.max(most,flying);}});
+      page.on('requestfinished',r=>{if(r.url()===url+'table')flying--;});
+      const began=Date.now();
+      await more.locator('[data-give=all]').click();
+      await page.waitForFunction(()=>match.view.you.don_active===0&&!busy&&!$('#game').inert);
+      const took=Date.now()-began, end=await page.evaluate(()=>match.view);
+      assert.deepEqual([moves,most,attached({view:end},second),attached({view:end},first)],[2,1,3,2],'two more gifts, one at a time');
+      assert(took>500&&took<1700,'each gift is drawn, at Quick speed: '+took+' ms');
+      assert.equal(await more.count(),0,'nothing left to give');
+      await leave(page);
+    }
+    // All stops as soon as the engine offers the gift no longer. The second reply is changed on its way to the page.
+    {
+      const {page,view}=await reach('main');
+      const leader=page.locator('.you .board .leader');
+      await page.click('#don');
+      await sent(page,()=>leader.click({position:{x:20,y:40}}));
+      await ready(page);
+      let moves=0;
+      await page.route('**/table',async route=>{
+        if(route.request().postDataJSON().op!=='move')return route.continue();
+        const response=await route.fetch(), body=await response.json();
+        if(++moves===2)body.ask.choices=body.ask.choices.filter(c=>c.do!=='give_don'||c.card!==view.you.leader.id);
+        return route.fulfill({response,json:body});
+      });
+      await page.click('[data-give=all]');
+      await page.waitForFunction(()=>!busy&&!$('.moreDon'));
+      await page.waitForTimeout(300);
+      assert.deepEqual([moves,await page.evaluate(()=>[match.view.you.leader.don.length,match.view.you.don_active])],[2,[3,2]]);
+      await leave(page);
+    }
     assert.deepEqual(errors,[]);
-    console.log('Choose on the board, in the hand and in the gallery, by mouse, key and touch: one pick, toggled pairs, composed sets, and the tray with orders, lanes and sleeves.');
+    console.log('Choose on the board, in the hand and in the gallery, by mouse, key and touch: one pick, toggled pairs, composed sets, the tray with orders, lanes and sleeves, and more DON!! for one card.');
   }finally{
     await browser?.close();
     if(server.exitCode===null&&server.signalCode===null){const done=once(server,'exit');server.kill('SIGINT');await done;}

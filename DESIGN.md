@@ -350,6 +350,14 @@ result in two lanes under the faces, as small numbered pictures; 1 is always nea
 **Show table**, or Escape, puts the tray away and leaves **Show cards** on the centre line with the picks kept. The tray
 opens once the table has settled and takes the focus once; Tab passes through it into the side panel.
 
+## More DON!! for one card
+
+A card that just got a DON!! wears two plain buttons under its power tag while the engine still offers it another: **+1 DON!!**
+and, when at least two are left, **All**. They are control-coloured with the mint edge of a legal move, never gold, because
+End your turn is the gold button here. Each gift flies as the first one did, the repeats at Quick speed, one reply at a time.
+Anything else the player does takes the buttons away. On phone-sized screens your row makes room for them, so they stand on
+no tag and no hand card.
+
 ## Card close-up
 
 Pointing at any card drawn smaller than 300px (table, opening hand, trash, deck builder, collection, draft) opens

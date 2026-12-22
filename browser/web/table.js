@@ -73,10 +73,14 @@ const computerTurn = () => match?.ask.kind==='waiting' && !match.view.result && 
   (!window.hub || location.hash==='#table');
 
 async function update(data, origin) {
-  if(location.hash==='#duel' && data.op==='move') return lobby.move(data.answer??data.choice);
+  if(location.hash==='#duel' && data.op==='move'){
+    gifts.chosen(data);
+    return lobby.move(data.answer??data.choice);
+  }
   // A new match waits for a computer step still in flight instead of being dropped.
   if (busy && data.op==='new') await idle;
   if (busy) return;
+  gifts.chosen(data);
   busy = true;
   let release;
   idle = new Promise(resolve=>{release=resolve;});
@@ -218,7 +222,11 @@ function opening() {
 
 function side(key) {
   const s = match.view[key], leader = s.leader;
-  const slots = s.character_area.map(c=>chooser.seat(c,card(c))).join('') +
+  const drawn=(c,zone='')=>{
+    const html=chooser.seat(c,card(c,zone));
+    return key==='you'?gifts.seat(c,html):html;
+  };
+  const slots = s.character_area.map(c=>drawn(c)).join('') +
     '<div class="slot"></div>'.repeat(Math.max(0,5-s.character_area.length));
   const active=!match.view.result && match.view.active_seat===(key==='you'?match.view.seat:3-match.view.seat);
   const capacity=Math.max(s.life_count,info(leader)?.life||0);
@@ -231,8 +239,8 @@ function side(key) {
     playerLabel(key==='you')+'</strong><span class="life'+(!s.life_count?' empty':'')+'"><svg aria-hidden="true" style="width:1em;height:1em;fill:currentColor;align-self:center" viewBox="0 0 24 24"><path d="M12 21 3 12C-3 4 7 0 12 6C17 0 27 4 21 12Z"/></svg>'+track+' '+s.life_count+' Life</span>'+(shown?'<div class="lifeFaces">'+shown+'</div>':'')+
     '<span>Hand <b>'+s.hand_count+'</b></span><span>Deck <b>'+s.deck_count+'</b></span>'+
     '<button data-trash="'+key+'">Trash <b>'+s.trash.length+'</b></button></div>'+
-    '<div class="board">'+chooser.seat(leader,card(leader,'leader'))+slots+
-    (s.stage_area.length?chooser.seat(s.stage_area[0],card(s.stage_area[0])):'<div class="slot stage">Stage</div>')+'</div>'+
+    '<div class="board">'+drawn(leader,'leader')+slots+
+    (s.stage_area.length?drawn(s.stage_area[0]):'<div class="slot stage">Stage</div>')+'</div>'+
     '<div class="resources">'+(key==='you' && match.ask.choices?.some(m=>m.do==='give_don')
       ? '<button id="don" aria-label="Attach DON!!" title="Drag to a Leader or Character" aria-pressed="false">DON!!</button>'
       : '<b>DON!!</b>')+'<strong>'+s.don_active+' active</strong><span>'+s.don_rested+
@@ -564,6 +572,54 @@ const chooser=(()=>{
   return {seat,mount,press,reset,confirm,show,confirms};
 })();
 
+// More DON!! for the card that just got one. Each press sends the engine's own give_don for that card again, and All repeats
+// it one reply at a time for as long as the engine offers it.
+const gifts=(()=>{
+  let card=0, giving=false;
+  const offer=()=>card && match.ask.kind==='main' && match.ask.choices.find(c=>c.do==='give_don'&&c.card===card);
+  // Called with every command on its way to the table: anything but another DON!! ends the offer.
+  function chosen(data){
+    const made=data.op==='move' && match?.ask.choices?.find(c=>c.n===data.choice);
+    card=made && made.do==='give_don'?made.card:0;
+  }
+  function seat(c,html){
+    if(c.id!==card || !offer())return html;
+    const left=match.view.you.don_active;
+    return '<span class="gifted">'+html+'<span class="moreDon"><button type="button" data-give="one" aria-label="+1 DON!! to '+title(c)+'">+1 DON!!</button>'+
+      (left>1?'<button type="button" data-give="all" aria-label="All '+left+' DON!! to '+title(c)+'">All</button>':'')+'</span></span>';
+  }
+  // Centred under its card, but never past the edge of the mat.
+  function place(){
+    const node=/** @type {HTMLElement|null} */($('.moreDon')), mat=$('.mat');
+    if(!node || !mat)return;
+    node.style.translate='';
+    const r=node.getBoundingClientRect(), edge=mat.getBoundingClientRect();
+    node.style.translate=Math.max(0,edge.left+4-r.left)-Math.max(0,r.right-edge.right+4)+'px';
+  }
+  async function give(all){
+    if(giving || busy)return;
+    giving=true;
+    const table=location.hash;
+    try{
+      do{
+        const choice=offer(), asked=match.ask.decision;
+        if(!choice)break;
+        await update({op:'move',choice:choice.n},{don:true,box:($('#don')||$('.you .resources')).getBoundingClientRect(),quick:true});
+        if(match.ask.decision===asked)break; // refused: the notice says why
+      }while(all && location.hash===table);
+    }finally{giving=false;}
+    /** @type {HTMLElement|null} */($('.moreDon button'))?.focus({preventScroll:true});
+  }
+  document.addEventListener('click',e=>{
+    // The click that ends a drag comes after the gift is already on its way.
+    if(!card || busy || giving || /** @type {Element} */(e.target).closest('.moreDon'))return;
+    card=0;
+    $('.moreDon')?.remove();
+  },true);
+  window.addEventListener('resize',()=>requestAnimationFrame(place));
+  return {chosen,seat,place,give};
+})();
+
 // The computer's most recent action, in the words of the battle log.
 function latest(){
   const line=!match.players&&match.history.at(-1);
@@ -749,6 +805,7 @@ function render() {
   chooser.mount();
   handPaging();
   if($('.hand>div')) $('.hand>div').scrollLeft=scroll;
+  gifts.place();
   window.motion?.battle();
 }
 
@@ -874,6 +931,7 @@ document.addEventListener('click', e=>{
   if (b.id==='composeAnswer')composeAnswer(match.ask);
   if (d.move!==undefined) update({op:'move',choice:Number(d.move)});
   if (d.answer!==undefined) update({op:'move',choice:Number(d.answer)});
+  if (d.give) gifts.give(d.give==='all');
   if (d.choose) chooser.press(Number(d.choose),d.end);
   if (d.picks==='confirm') chooser.confirm();
   if (d.picks==='reset') chooser.reset();

@@ -4,8 +4,10 @@
 // decision number and applies the move before any board state is replaced.
 const motion = (() => {
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+  // A repeated gift of DON!! plays at Quick speed whatever the setting.
+  let hurry=false;
   const speed=()=>reduced.matches || document.body.dataset.motion==='off' ? 0 :
-    document.body.dataset.motion==='quick' ? .5 : 1;
+    hurry || document.body.dataset.motion==='quick' ? .5 : 1;
   const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms*speed()));
   const rect=node=>node?.getBoundingClientRect();
   const element=id=>$('.mat [data-card="'+id+'"]');
@@ -290,6 +292,10 @@ const motion = (() => {
     await animate(carrier,[{transform:'scale(.95)'},{transform:'scale(1.09)'},{transform:'none'}],220);
   }
   async function settle(positions,previous,origin) {
+    hurry=!!origin?.quick;
+    try{await arrive(positions,previous,origin);}finally{hurry=false;}
+  }
+  async function arrive(positions,previous,origin) {
     reset();
     if(!speed()) return;
     const fan=[...document.querySelectorAll('.fan .card')];
