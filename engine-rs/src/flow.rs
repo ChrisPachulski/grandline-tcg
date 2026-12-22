@@ -748,9 +748,10 @@ pub fn play_card(st: &mut State, ev: &mut Vec<V>, fi: usize, iid: i64, rested: b
         }
     }
     let rested = rested || (kind == "character" && has_rule(st, seat, "play_characters_rested"));
+    // read before the move: a play of the deck's last card ends the game and clears the frames
+    let cause = if by_effect { cause_of(&st.frames[fi]) } else { V::Null };
     let new = mv(st, ev, iid, if kind == "stage" { Z_STAGE } else { Z_CHARACTERS }, "play", false, rested, false, NULL);
     card_mut(st, iid).unwrap().played = st.turn;
-    let cause = if by_effect { cause_of(&st.frames[fi]) } else { V::Null };
     if wants(st, "play") {
 emit(st, ev, dict! {"type" => "play", "seat" => seat, "iid" => iid, "num" => info(new.num).number, "from" => zname(src),
     "by_effect" => by_effect, "cause" => cause});

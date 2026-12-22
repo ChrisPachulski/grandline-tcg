@@ -10,6 +10,7 @@ use crate::pyrand::PyRandom;
 use crate::state::*;
 use crate::value::*;
 use std::collections::HashSet;
+#[cfg(not(target_arch = "wasm32"))]
 use std::time::Instant;
 
 const TERMINAL: f64 = 1_000_000.0;
@@ -93,12 +94,21 @@ pub const LEVEL_NAMES: [&str; 13] = [
     "rookie:control", "rookie:guard", "rookie:pressure",
 ];
 
+#[cfg(not(target_arch = "wasm32"))]
 thread_local! {
     static CLOCK: Instant = Instant::now();
 }
 
-fn now() -> f64 {
+/// Seconds on a clock that only moves forward.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn now() -> f64 {
     CLOCK.with(|c| c.elapsed().as_secs_f64())
+}
+
+/// WebAssembly without a host has no clock: the search is bound by its counts alone, as at the count-bound levels.
+#[cfg(target_arch = "wasm32")]
+pub fn now() -> f64 {
+    0.0
 }
 
 /// Python's sum() over floats (compensated since 3.12).

@@ -12,7 +12,6 @@ use crate::state::*;
 use crate::value::*;
 use regex::Regex;
 use std::collections::{HashMap, HashSet};
-use std::time::Instant;
 
 const ID_BASE: i64 = 101;
 const DECK_SIZE: usize = 50;
@@ -679,7 +678,7 @@ fn shown(st: &State, ids: &mut Ids, viewer: i64, iids: &[i64]) -> Vec<V> {
 /// One engine event as viewer may see it; None for a timing window that changes nothing.
 fn event_out(st: &State, ids: &mut Ids, viewer: i64, e: &V) -> Option<V> {
     let t = e.g("type").s();
-    let mut p = |ids: &mut Ids, key: &str| if e.g(key).t() { V::Int(pid(ids, e.g(key).i())) } else { V::Null };
+    let p = |ids: &mut Ids, key: &str| if e.g(key).t() { V::Int(pid(ids, e.g(key).i())) } else { V::Null };
     Some(match t {
         "start_of_turn" | "start_of_main" | "end_phase" | "battles" => return None,
         "zone_move" => {
@@ -1004,10 +1003,17 @@ fn apply_and_check(g: &mut Game, seat: i64, action: &V) -> Result<(), PErr> {
     Ok(())
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn random_seed() -> i64 {
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(1);
     let mixed = (nanos as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ (std::process::id() as u64) << 32;
     1 + ((mixed >> 16) % ((1u64 << 31) - 1)) as i64
+}
+
+/// WebAssembly without a host has no clock and no randomness: the page sends a seed with every start.
+#[cfg(target_arch = "wasm32")]
+fn random_seed() -> i64 {
+    1
 }
 
 fn start(server: &mut Server, req: &V) -> Result<V, PErr> {
@@ -1164,7 +1170,7 @@ fn ai_play(g: &mut Game, req: &V) -> Result<V, PErr> {
     };
     let capture = matches!(req.g("capture"), V::Bool(true));
     let mut trace: Vec<V> = Vec::new();
-    let (mut played, started) = (0i64, Instant::now());
+    let (mut played, started) = (0i64, ai::now());
     let mut pend;
     loop {
         pend = game::pending(&g.state);
@@ -1185,7 +1191,7 @@ fn ai_play(g: &mut Game, req: &V) -> Result<V, PErr> {
     if played == 0 && pend.g("kind").s() != "game_over" {
         return fail("not_ai_seat", format!("seat {} is deciding and is not an AI seat", pend.g("seat").i()));
     }
-    let seconds = (started.elapsed().as_secs_f64() * 1000.0).round() / 1000.0;
+    let seconds = ((ai::now() - started) * 1000.0).round() / 1000.0;
     let mut out = dict! {"played" => played, "decision" => g.step, "seq" => g.seq, "game_over" => pend.g("kind").s() == "game_over",
     "seconds" => V::Float(seconds)};
     if capture {

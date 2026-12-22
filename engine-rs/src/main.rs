@@ -1,6 +1,7 @@
 //! Command line of the Rust rules core.
 //!
 //!   grandline-engine serve                  the JSON-lines protocol of engine/serve.py on stdin and stdout
+//!   grandline-engine bundle                 every data file as one JSON document, for the WebAssembly build
 //!   grandline-engine compare FILE|- ...     replay recorded Python games (engine/corpus_gen.py), compare every step
 //!   grandline-engine bench --seeds 1-200 [--decks all|ID,ID] [--pair A:B]   random-legal games per second
 //!   grandline-engine bench --seeds 1-20 --ai fast|rookie|full[:style]       AI against AI (count-bound; --clocked keeps the level's clocks)
@@ -158,7 +159,7 @@ fn compare_game(rec: &V) -> Result<usize, Mismatch> {
             return Err(fail(format!("pending seat {} != {}", game::pending_seat(&st), seat)));
         }
         let legal = game::legal_actions(&mut st, seat);
-        if digest != "" {
+        if !digest.is_empty() {
             if legal.len() != nlegal {
                 return Err(fail(format!("legal count {} != {}; ours {}", legal.len(), nlegal, dumps(&V::from(legal.clone())))));
             }
@@ -170,13 +171,13 @@ fn compare_game(rec: &V) -> Result<usize, Mismatch> {
             }
         }
         if let Some(l) = &lim {
-            let ours = ai::ai_choose(&mut st, seat, l).map_err(|e| fail(e))?;
+            let ours = ai::ai_choose(&mut st, seat, l).map_err(&fail)?;
             if ours != *action {
                 return Err(fail(format!("the AI chose {}", dumps(&ours))));
             }
         }
-        game::apply(&mut st, seat, action).map_err(|e| fail(e))?;
-        if digest != "" && st.digest() != digest {
+        game::apply(&mut st, seat, action).map_err(&fail)?;
+        if !digest.is_empty() && st.digest() != digest {
             return Err(fail(format!("digest {} != {}", st.digest(), digest)));
         }
     }
@@ -337,9 +338,18 @@ fn cmd_bench(args: &[String], print_each: bool) -> i32 {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let cmd = args.first().map(|s| s.as_str()).unwrap_or("");
-    if !matches!(cmd, "compare" | "bench" | "play" | "serve") {
-        eprintln!("usage: grandline-engine serve | compare FILE|- ... | bench --seeds A-B [--decks all|IDS] | play --seeds A-B");
+    if !matches!(cmd, "compare" | "bench" | "play" | "serve" | "bundle") {
+        eprintln!("usage: grandline-engine serve | bundle | compare FILE|- ... | bench --seeds A-B [--decks all|IDS] | play --seeds A-B");
         std::process::exit(2);
+    }
+    if cmd == "bundle" {
+        // every data file the engine reads, as one JSON document for web::gl_load
+        let src = data::read_sources(&data::find_engine_dir());
+        let specs: Vec<V> = src.specs.iter().map(|s| V::Str(intern(s))).collect();
+        let doc = grandline_engine::dict! {"cards" => intern(&src.cards), "decks" => intern(&src.decks),
+        "formats" => intern(&src.formats), "census" => intern(&src.census), "specs" => specs};
+        println!("{}", dumps_wire(&doc));
+        return;
     }
     data::load_default();
     if cmd == "serve" {

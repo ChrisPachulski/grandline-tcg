@@ -13,3 +13,4 @@ pub mod pyrand;
 pub mod serve;
 pub mod state;
 pub mod value;
+pub mod web;

@@ -615,6 +615,9 @@ emit(st, ev, dict! {"type" => "reveal", "seat" => me, "iids" => ids.clone()});
                 {
                     return R::Wait;
                 }
+                if fi >= st.frames.len() {
+                    return R::Stop; // the play ended the game: nothing of this effect is left to run
+                }
                 st.frames[fi].gm("answers").set("_done", k as i64 + 1);
             }
             bind(st, fi, step, &ids, true);
