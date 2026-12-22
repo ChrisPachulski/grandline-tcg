@@ -981,6 +981,13 @@ dialog .motionTitle{margin-top:14px}
  .dock :is(.answers,.pickBar) button{min-height:clamp(28px,8.8dvh,36px);padding:2px 6px;font-size:13px}
  .dock .pickBar{gap:5px}
  .dock:has(.count):has([data-tray=show]) p{display:none}
+ /* No line is free here: the count, and what fits of the text after it, take the heading's place beside Moves. */
+ .dock:has(.count):has([data-tray=show]):has(.amount){display:grid;grid-template:auto minmax(0,1fr)/minmax(0,1fr) auto;column-gap:6px}
+ .dock:has(.count):has([data-tray=show]):has(.amount)>header{display:contents}
+ .dock:has(.count):has([data-tray=show]):has(.amount) h2{display:none}
+ .dock:has(.count):has([data-tray=show]):has(.amount) header button{grid-area:1/2;align-self:start}
+ .dock:has(.count):has([data-tray=show]):has(.amount) .asked{--lines:2;display:-webkit-box;grid-area:1/1;align-self:start;line-height:1.1}
+ .dock:has(.count):has([data-tray=show]):has(.amount) .pickBar{grid-area:2/1/auto/-1;align-self:end}
  .dock .pickBar:has([data-tray]):has(.count) button{min-height:clamp(24px,8dvh,34px)}
  /* Your row is 38.7% of the table while a card offers more DON!!, less the 40px its buttons take. */
  .tucked .side:has(.moreDon) .board{padding-bottom:40px}

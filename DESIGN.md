@@ -374,11 +374,13 @@ of the window's height, or more on tall windows as long as 52px stay free above 
 its row but for 6px. Hand cards keep their height and are never cropped on a tall window. More DON!! under your Leader starts at the card's left edge, clear of the Trash count.
 
 **The dock** stands at the right end of the hand's row, never over a card, the hand or the centre line: the phase in gold
-Georgia with **Moves** and the count of legal moves at its right, the rule text of a decision (cut with an ellipsis; the list
-has it whole), the newest line of the battle log, and the answers at the foot. The gold button is the one the panel would
+Georgia with **Moves** and the count of legal moves at its right, the text of a decision, the count
+first ("Choose 0–1 to pay the cost.") and then the rule text (cut with an ellipsis; the list has it whole), so the count is
+never cut, the newest line of the battle log, and the answers at the foot. The gold button is the one the panel would
 show. Yes and no, numbers and options stand there too, at most four (two on a landscape phone) and only while every label
 fits; sentences get a row each. The count, Choose none and Confirm for cards stand in the dock instead of on the centre line.
-On the shortest phones the log line gives way to the rule text, and both give way while the tray is put away.
+On the shortest phones the log line gives way to the rule text, and both give way while the tray is put away, except that the
+text of a pick of several takes the heading's place there, on two lines.
 
 **Moves** opens the panel itself as a sheet over the right of the mat: the same list, buttons and order, and the battle log,
 on opaque ink. Its close button or Escape puts it away and Moves has the focus again; so does an answer, so the cards are
