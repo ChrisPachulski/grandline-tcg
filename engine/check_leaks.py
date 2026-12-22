@@ -467,8 +467,8 @@ def other_copy(g: dict, viewer: int, swap: dict[int, int], rng: random.Random) -
     if not twins:
         return 0
     i, j = rng.choice(twins)
-    one, two = hand[i]["iid"], hand[j]["iid"]
-    back = {new: old for old, new in swap.items()}
+    one, two = int(hand[i]["iid"]), int(hand[j]["iid"])
+    back: dict[int, int] = {new: old for old, new in swap.items()}
     swap[back.get(one, one)], swap[back.get(two, two)] = two, one
     hand[i], hand[j] = hand[j], hand[i]
     return 1
