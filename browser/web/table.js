@@ -75,7 +75,7 @@ const computerTurn = () => match?.ask.kind==='waiting' && !match.view.result && 
 async function update(data, origin) {
   if(location.hash==='#duel' && data.op==='move'){
     gifts.chosen(data);
-    return lobby.move(data.answer??data.choice);
+    return lobby.move(data.answer??data.choice,origin);
   }
   // A new match waits for a computer step still in flight instead of being dropped.
   if (busy && data.op==='new') await idle;
@@ -383,10 +383,13 @@ const chooser=(()=>{
     return '<button type="button" class="choose" data-choose="'+c.id+'" aria-label="'+(use?'Use the Trigger of '+esc(called(c)):'Choose '+name)+
       '"><span>'+(use?'Use':'Choose')+'</span></button>';
   }
+  // The engine lists the largest sets first, so a list it cut short has lost its empty set. Taking none is still allowed.
+  const none=ask=>ask.kind==='pick_cards' && ask.min===0 && cutShort(ask) && !ask.choices.some(c=>!c.cards.length);
   // Answers that belong to no single card.
   function controls(ask){
     const pass=ask.choices.filter(c=>c.cards?.length===0||['no','skip_trigger'].includes(c.do))
-      .map(c=>'<button type="button" data-answer="'+c.n+'">'+(c.cards?'Choose none':esc(c.label))+'</button>').join('');
+      .map(c=>'<button type="button" data-answer="'+c.n+'">'+(c.cards?'Choose none':esc(c.label))+'</button>').join('')+
+      (none(ask)?'<button type="button" data-picks="none">Choose none</button>':'');
     return (confirms(ask)?'<span class="count" role="status"></span>':'')+pass+(sorting(ask)?'<button type="button" data-picks="reset">Reset</button>':'')+
       (confirms(ask)?'<button type="button" class="gold" data-picks="confirm">Confirm</button>':'');
   }
@@ -412,7 +415,7 @@ const chooser=(()=>{
     return '<div class="pick" data-pick="'+c.id+'">'+face+(sorting(ask)?'<span class="rank" hidden></span>':'')+(note?'<p class="note">'+note+'</p>':'')+ends+'</div>';
   }
   function tray(ask){
-    const how=split(ask)?'Send each card to the top or the bottom. 1 is nearest the top.':
+    const how=split(ask)?(ask.one_end_for_all?'All the cards go to one end, the top or the bottom.':'Send each card to the top or the bottom.')+' 1 is nearest the top.':
       ask.effects?'Choose them in order: 1 happens first.':sorting(ask)?'Choose them in order: 1 ends up nearest the top.':'';
     return '<section class="tray" tabindex="-1" aria-labelledby="trayTitle"><header><div><h2 id="trayTitle">'+prompts[ask.kind]+'</h2><p>'+
       (ask.lesson?lessonHint(ask)+' ':'')+brief(ask)+(how?' <b>'+how+'</b>':'')+'</p></div><button type="button" data-tray="hide">Show table</button></header>'+
@@ -565,11 +568,12 @@ const chooser=(()=>{
     arrange();
   }
   function reset(){picked=[];low=[];paint();}
-  function confirm(){
+  function send(){
     const reply=answer(current());
     if(reply)update({op:'move',...reply});
   }
-  return {seat,mount,press,reset,confirm,show,confirms};
+  function skip(){if(none(current()))update({op:'move',answer:{do:'pick_cards',cards:[]}});}
+  return {seat,mount,press,reset,send,skip,show,confirms};
 })();
 
 // More DON!! for the card that just got one. Each press sends the engine's own give_don for that card again, and All repeats
@@ -785,9 +789,13 @@ function handPaging(){
 }
 window.addEventListener('resize',handPaging);
 
+let onTable='';
 function render() {
   closeup.hide();
   const {view,ask} = match;
+  // A banner belongs to the match it announced.
+  if(match.token!==onTable)window.motion?.clear();
+  onTable=match.token;
   const scroll=$('.hand>div')?.scrollLeft||0;
   const setup = ['first_player','mulligan'].includes(ask.kind);
   $('#log').hidden = setup;
@@ -821,7 +829,7 @@ function inspect(id) {
   const d=info(c);
   const moves=(match.ask.choices||[]).filter(m=>m.card===id || m.cards?.includes(id) || m.target===id);
   const stats=['cost','power','counter','life'].filter(k=>(c[k]??d[k])!=null).map(k=>k+' '+(c[k]??d[k]));
-  show('<section class="inspect">'+image(c)+'<div><small>'+d.number+' · #'+id+' · '+esc(d.category)+
+  show('<section class="inspect">'+image(c)+'<div><small>'+(d.number?d.number+' · ':'')+'#'+id+' · '+esc(d.category)+
     '</small><h2 id="title">'+title(c)+'</h2><strong>'+stats.join(' · ')+'</strong>'+
     (c.keywords?.length?'<p>'+esc(c.keywords.join(' · '))+'</p>':'')+'<p>'+
     esc(d.effect||'')+'</p><p>'+esc(d.trigger||'')+'</p>'+
@@ -933,7 +941,8 @@ document.addEventListener('click', e=>{
   if (d.answer!==undefined) update({op:'move',choice:Number(d.answer)});
   if (d.give) gifts.give(d.give==='all');
   if (d.choose) chooser.press(Number(d.choose),d.end);
-  if (d.picks==='confirm') chooser.confirm();
+  if (d.picks==='confirm') chooser.send();
+  if (d.picks==='none') chooser.skip();
   if (d.picks==='reset') chooser.reset();
   if (d.tray) chooser.show(d.tray==='show');
   if (d.card) inspect(Number(d.card));

@@ -84,6 +84,8 @@ const motion = (() => {
       {opacity:1,transform:'translate(-50%,-50%)',offset:.72},
       {opacity:0,transform:'translate(-50%,-50%) scaleY(.7)'}],ms,0,'linear').then(()=>label.remove());
   }
+  // The banner hangs on the page, so it has to go when the table does.
+  function clear(){$('.turnBanner')?.remove();}
   function burst(r, color) {
     if(!speed()) return;
     const [x,y]=center(r);
@@ -502,6 +504,6 @@ const motion = (() => {
       if(move){e.stopImmediatePropagation();update({op:'move',choice:move.n});}
     }
   },true);
-  return {snapshot,combat,settle,battle,pause:delay,active:()=>speed()>0};
+  return {snapshot,combat,settle,clear,battle,pause:delay,active:()=>speed()>0};
 })();
 window.motion=motion;
