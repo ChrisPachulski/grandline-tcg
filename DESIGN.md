@@ -319,6 +319,20 @@ tag. None of these covers the copy tag, the DON!! tag, the power or the Rested s
 A Life card turned face up is a small picture with a gold edge under the Life count, top card first, and its pip is gold.
 It opens the close-up and the inspection dialog like any card. Face-down Life is only ever a pip.
 
+## Choosing on the cards
+
+A decision about cards can be answered on them; the side panel's list stays complete beside it. Every card on offer carries
+one **Choose** control, wherever it is drawn: control fill, a mint edge because it is legal, 28px tall for a mouse. It sits
+between the card's tags, as near the middle as they leave room for, and never on the copy, power, cost, DON!! or keyword
+tags; a label too tall for the gap takes a lower one, and the Rested stamp gives way last. By touch and on phone-sized
+screens a 40px band of the card takes the tap while only the label is drawn. Anywhere else on the card opens it as before.
+
+For a pick of several, Choose turns into **Chosen**: the selected fill, gold edge and gold text, with the 3px gold outline
+round the card. Once there is no room for one more, the other controls go away until one is taken back. What belongs to no
+single card sits at the right end of the centre line (on a row of its own on a portrait phone): the count in gold
+("1 of 2"), **Choose none** where the engine offers it, and **Confirm**, which is then the table's one gold button and is
+enabled only for an answer the engine can take. The controls fade while cards are still moving.
+
 ## Card close-up
 
 Pointing at any card drawn smaller than 300px (table, opening hand, trash, deck builder, collection, draft) opens

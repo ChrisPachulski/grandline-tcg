@@ -308,7 +308,7 @@ body[data-sleeve="2"] .hand .card img{box-shadow:0 0 0 2px #aa8fff}
  .testSounds{padding-top:6px}
  .mat .board>*{width:min(100%,15dvh)}
  .mat .board{gap:5px}
- .hand .card{height:91%}
+ .hand :is(.card,.pick){height:91%}
 }
 .friendBook{margin:18px 0;padding:20px;background:linear-gradient(130deg,#12394ded,#071b2af7);border:1px solid #d9bd835c;border-radius:8px}
 .friendTop,.friendTools,#friendList article,#friendRequest{display:flex;flex-wrap:wrap;align-items:center;gap:10px}

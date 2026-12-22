@@ -65,7 +65,7 @@ const cardsOf = s => [...field(s), ...(s.hand || []), ...s.trash, ...s.resolving
 function lookup(id) {
   const {view,ask} = match;
   return [...cardsOf(view.you), ...cardsOf(view.opponent), ...(ask.options||[]), ...(ask.cards||[]),
-    ask.source, ask.target].find(c => c?.id === id && c.number);
+    ask.source, ask.target, ask.card].find(c => c?.id === id && c.number);
 }
 
 // The computer's turn arrives one decision at a time, so each of its actions is drawn on the board it happened on.
@@ -218,7 +218,7 @@ function opening() {
 
 function side(key) {
   const s = match.view[key], leader = s.leader;
-  const slots = s.character_area.map(c=>card(c)).join('') +
+  const slots = s.character_area.map(c=>chooser.seat(c,card(c))).join('') +
     '<div class="slot"></div>'.repeat(Math.max(0,5-s.character_area.length));
   const active=!match.view.result && match.view.active_seat===(key==='you'?match.view.seat:3-match.view.seat);
   const capacity=Math.max(s.life_count,info(leader)?.life||0);
@@ -231,8 +231,8 @@ function side(key) {
     playerLabel(key==='you')+'</strong><span class="life'+(!s.life_count?' empty':'')+'"><svg aria-hidden="true" style="width:1em;height:1em;fill:currentColor;align-self:center" viewBox="0 0 24 24"><path d="M12 21 3 12C-3 4 7 0 12 6C17 0 27 4 21 12Z"/></svg>'+track+' '+s.life_count+' Life</span>'+(shown?'<div class="lifeFaces">'+shown+'</div>':'')+
     '<span>Hand <b>'+s.hand_count+'</b></span><span>Deck <b>'+s.deck_count+'</b></span>'+
     '<button data-trash="'+key+'">Trash <b>'+s.trash.length+'</b></button></div>'+
-    '<div class="board">'+card(leader,'leader')+slots+
-    (s.stage_area.length?card(s.stage_area[0]):'<div class="slot stage">Stage</div>')+'</div>'+
+    '<div class="board">'+chooser.seat(leader,card(leader,'leader'))+slots+
+    (s.stage_area.length?chooser.seat(s.stage_area[0],card(s.stage_area[0])):'<div class="slot stage">Stage</div>')+'</div>'+
     '<div class="resources">'+(key==='you' && match.ask.choices?.some(m=>m.do==='give_don')
       ? '<button id="don" aria-label="Attach DON!!" title="Drag to a Leader or Character" aria-pressed="false">DON!!</button>'
       : '<b>DON!!</b>')+'<strong>'+s.don_active+' active</strong><span>'+s.don_rested+
@@ -309,6 +309,136 @@ function composeAnswer(ask){
   paint();
 }
 
+// What the decision asks, above its choices in the side panel.
+function brief(ask){
+  let text=esc(ask.text);
+  if(ask.kind==='main') text='<span class="extra">Drag to play, attack or attach DON!!</span>';
+  if(ask.kind==='pick_cards') text += ' Choose '+ask.min+'–'+ask.max+(ask.paying_cost?' to pay the cost.':'.');
+  if(ask.target?.number && info(ask.target)) text += ' Target: '+title(ask.target)+' #'+ask.target.id;
+  return text;
+}
+
+// The list the engine sends is cut at these lengths. Only then may an answer be put together that it does not hold.
+const listCaps={order:24,pick_cards:256,top_or_bottom:256};
+const cutShort=ask=>ask.choices?.length>=listCaps[ask.kind] && !ask.lesson;
+
+// A second way to give the same answers: a Choose control on every card a decision offers. It sends the choice the engine
+// listed for that card, or for the cards picked so far.
+const chooser=(()=>{
+  let decision='', picked=[];
+  // The picks belong to one decision. Drawing the same one again keeps them.
+  function current(){
+    const now=match.token+' '+match.ask.decision;
+    if(now!==decision){decision=now;picked=[];}
+    return match.ask;
+  }
+  const several=ask=>ask.kind==='pick_cards' && ask.max>1;
+  // Every card the decision offers, and what taking just that one means.
+  function offers(ask){
+    if(ask.kind==='pick_cards')return ask.options;
+    if(ask.kind==='yes_no' && ask.target)return [ask.target];
+    if(ask.kind==='trigger' && ask.card)return [ask.card];
+    return [];
+  }
+  const single=(ask,id)=>ask.choices.find(c=>ask.kind==='pick_cards'?c.cards.length===1&&c.cards[0]===id:['yes','use_trigger'].includes(c.do));
+  // Whether this card can join the picks: a listed set holds them all, or the list was cut and there is room for one more.
+  const open=(ask,id)=>cutShort(ask)?picked.length<ask.max:ask.choices.some(c=>[...picked,id].every(i=>c.cards.includes(i)));
+  function answer(ask){
+    if(!picked.length)return null;
+    const listed=ask.choices.find(c=>c.cards.length===picked.length&&picked.every(i=>c.cards.includes(i)));
+    if(listed)return {choice:listed.n};
+    return cutShort(ask)&&picked.length>=ask.min&&picked.length<=ask.max?{answer:{do:'pick_cards',cards:[...picked]}}:null;
+  }
+  const called=c=>info(c)?.name||c.number||'face-down card';
+  // The card as drawn, with its control beside it: a button cannot hold another button.
+  function seat(c,html,zone=''){
+    const ask=current(), offer=offers(ask).find(o=>o.id===c.id);
+    if(!offer)return html;
+    return '<span class="pick '+zone+'" data-pick="'+c.id+'">'+html+'<button type="button" class="choose" data-choose="'+c.id+
+      '" aria-label="Choose '+esc(called(c))+' #'+c.id+'"><span>Choose</span></button></span>';
+  }
+  // Answers that belong to no single card.
+  function controls(ask){
+    const pass=ask.choices.filter(c=>c.cards?.length===0||['no','skip_trigger'].includes(c.do))
+      .map(c=>'<button type="button" data-answer="'+c.n+'">'+(c.cards?'Choose none':esc(c.label))+'</button>').join('');
+    return (several(ask)?'<span class="count" role="status"></span>':'')+pass+
+      (several(ask)?'<button type="button" class="gold" data-picks="confirm">Confirm</button>':'');
+  }
+  function paint(){
+    const ask=current();
+    for(const node of /** @type {NodeListOf<HTMLElement>} */(document.querySelectorAll('main .pick'))){
+      const id=Number(node.dataset.pick), button=/** @type {HTMLButtonElement} */(node.querySelector('.choose')), on=picked.includes(id);
+      node.classList.toggle('chosen',on);
+      button.disabled=several(ask)?!on&&!open(ask,id):!single(ask,id);
+      if(!several(ask))continue;
+      button.setAttribute('aria-pressed',String(on));
+      button.firstElementChild.innerHTML=on?icon('check')+'Chosen':'Choose';
+    }
+    const count=$('main .count'), confirm=/** @type {HTMLButtonElement|null} */($('main [data-picks=confirm]'));
+    if(count)count.textContent=picked.length+' of '+ask.max;
+    if(confirm)confirm.disabled=!answer(ask);
+  }
+  // Between the tags of its card, as near the middle as they leave room for: a lower label first, and only then over the
+  // Rested stamp, whose card is dimmed and tilted as well.
+  function arrange(){
+    for(const node of /** @type {NodeListOf<HTMLElement>} */(document.querySelectorAll('main .pick'))){
+      const face=/** @type {HTMLElement} */(node.firstElementChild), button=/** @type {HTMLElement} */(node.querySelector('.choose'));
+      const tall=face.offsetHeight, middle=tall/2;
+      const tags=/** @type {HTMLElement[]} */([...face.querySelectorAll('b')]).map(b=>({stamp:b.classList.contains('rest'),from:b.offsetTop,to:b.offsetTop+b.offsetHeight}));
+      const gaps=(/** @type {typeof tags} */ taken,/** @type {boolean} */ tight)=>{
+        button.classList.toggle('tight',tight);
+        const need=/** @type {HTMLElement} */(button.firstElementChild).offsetHeight+2, rooms=[];
+        let from=2;
+        for(const tag of [...taken].sort((a,b)=>a.from-b.from)){
+          if(tag.from-from>=need)rooms.push([from,tag.from]);
+          from=Math.max(from,tag.to);
+        }
+        if(tall-2-from>=need)rooms.push([from,tall-2]);
+        return rooms.map(([a,b])=>Math.max(a+need/2,Math.min(b-need/2,middle)));
+      };
+      const plain=tags.filter(t=>!t.stamp);
+      let rooms=gaps(tags,false);
+      if(!rooms.length)rooms=gaps(tags,true);
+      if(!rooms.length)rooms=gaps(plain,false);
+      if(!rooms.length)rooms=gaps(plain,true);
+      if(!rooms.length)rooms=[middle];
+      const at=rooms.reduce((a,b)=>Math.abs(b-middle)<Math.abs(a-middle)?b:a);
+      button.style.top=at-button.offsetHeight/2+'px';
+    }
+  }
+  // A new window size reaches the cards a frame later, so their own size is what is watched.
+  const fitted=new ResizeObserver(()=>arrange());
+  // After each drawing of the table: the bar on the centre line, then what is picked and where each control fits.
+  function mount(){
+    const ask=current(), mat=$('.mat');
+    if(!mat || !ask.choices)return;
+    const bar=offers(ask).length?controls(ask):'';
+    mat.classList.toggle('picking',!!bar);
+    if(bar)mat.insertAdjacentHTML('beforeend','<div class="pickBar">'+bar+'</div>');
+    paint();
+    arrange();
+    fitted.disconnect();
+    for(const face of document.querySelectorAll('main .pick>.card'))fitted.observe(face);
+  }
+  function press(id){
+    const ask=current();
+    if(!several(ask)){
+      const choice=single(ask,id);
+      if(choice)update({op:'move',choice:choice.n});
+      return;
+    }
+    if(picked.includes(id))picked=picked.filter(i=>i!==id);
+    else if(open(ask,id))picked.push(id);
+    paint();
+    arrange();
+  }
+  function confirm(){
+    const reply=answer(current());
+    if(reply)update({op:'move',...reply});
+  }
+  return {seat,mount,press,confirm,several};
+})();
+
 // The computer's most recent action, in the words of the battle log.
 function latest(){
   const line=!match.players&&match.history.at(-1);
@@ -329,16 +459,13 @@ function actions() {
       esc(r.reason.replaceAll('_',' '))+'</p>'+verdict+medal+(match.earned?'<a class="earned" href="#store">+'+match.earned+' XP · '+(harbor.profile?(harbor.profile.captain.paid?.[match.token]||0).toLocaleString()+' Berries':'1 pack')+' →</a>':'')+voyage.receipt()+(match.players?'<a class="roomReturn" href="#lobby">'+(match.settings.mode?'Play again':'Back to friends')+'</a>':match.settings.mode==='draft'?'':(medal&&next?'<button class="gold" id="nextRival">Play '+rivals.levels[next]+'</button><button id="rematch">Rematch</button>':'<button class="gold" id="rematch">Play again</button>'));
   }
   if(ask.kind==='waiting') return '<h2>Waiting</h2><p role="status">'+latest()+'</p>';
-  const source = ask.source?.number && info(ask.source) ? card(ask.source,'source') : '';
-  let detail = esc(ask.text);
-  if(ask.kind==='main') detail='<span class="extra">Drag to play, attack or attach DON!!</span>';
-  if(ask.kind==='pick_cards') detail += ' Choose '+ask.min+'–'+ask.max+(ask.paying_cost?' to pay the cost.':'.');
-  if(ask.target?.number && info(ask.target)) detail += ' Target: '+title(ask.target)+' #'+ask.target.id;
+  const source = ask.source?.number && info(ask.source) ? chooser.seat(ask.source,card(ask.source,'source'),'source') : '';
+  let detail = brief(ask);
   for(const e of ask.effects||[]) detail += '<br>Effect '+e.effect+' · '+esc(e.text);
   if(ask.lesson) detail=lessonHint(ask)+' '+(ask.text?esc(ask.text):'');
-  const cap={order:24,pick_cards:256,top_or_bottom:256}[ask.kind];
-  const custom=cap&&ask.choices.length>=cap&&!ask.lesson?
-    '<button id="composeAnswer" class="gold">'+(ask.kind==='pick_cards'?'Choose a different set':'Choose a different order')+'</button>':'';
+  // The Confirm beside the cards is the gold button when there is one.
+  const custom=cutShort(ask)?
+    '<button id="composeAnswer"'+(chooser.several(ask)?'':' class="gold"')+'>'+(ask.kind==='pick_cards'?'Choose a different set':'Choose a different order')+'</button>':'';
   const moves = [...ask.choices];
   if (ask.kind === 'counter') {
     // Keep counters for the current defender together, above other legal targets.
@@ -354,7 +481,7 @@ function actions() {
 function choiceGallery(ask) {
   const options=(ask.options||ask.cards||[]).filter(c=>c.number && info(c));
   if (!options.length) return '';
-  return '<div class="choices">'+options.map(c=>card(c,'option')).join('')+'</div>';
+  return '<div class="choices">'+options.map(c=>chooser.seat(c,card(c,'option'))).join('')+'</div>';
 }
 
 // The mat only illustrates public engine events. No lookup in either hand or Life pile.
@@ -491,9 +618,10 @@ function render() {
     (view.result?'Match complete':battleText())+'</span></div>'+side('you')+
     '<section class="hand"><button class="scrollHand back" aria-label="Previous cards" hidden>‹</button>'+
     '<button class="scrollHand forward" aria-label="Next cards" hidden>›</button><small>Your hand · '+view.you.hand_count+'</small><div>'+
-    (view.you.hand.map(c=>card(c)).join('')||'No cards in hand')+'</div></section></div>'+
+    (view.you.hand.map(c=>chooser.seat(c,card(c))).join('')||'No cards in hand')+'</div></section></div>'+
     '<aside><div class="actions '+(view.result?'finish':'')+'">'+(view.result?'<div class="laurel">'+icon('helm')+'</div>':'')+actions()+'</div><section class="history"><h3>Battle log</h3><ol>'+
     match.history.slice().reverse().map(line=>'<li>'+esc(line)+'</li>').join('')+'</ol></section></aside></div>';
+  chooser.mount();
   handPaging();
   if($('.hand>div')) $('.hand>div').scrollLeft=scroll;
   window.motion?.battle();
@@ -620,6 +748,9 @@ document.addEventListener('click', e=>{
   const d=b.dataset;
   if (b.id==='composeAnswer')composeAnswer(match.ask);
   if (d.move!==undefined) update({op:'move',choice:Number(d.move)});
+  if (d.answer!==undefined) update({op:'move',choice:Number(d.answer)});
+  if (d.choose) chooser.press(Number(d.choose));
+  if (d.picks==='confirm') chooser.confirm();
   if (d.card) inspect(Number(d.card));
   if (d.trash) show('<h2 id="title">'+(d.trash==='you'?'Your':'Computer')+' trash</h2><div class="pile">'+
     (match.view[d.trash].trash.map(c=>card(c)).join('')||'No cards here yet.')+'</div>');
