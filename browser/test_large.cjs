@@ -84,6 +84,29 @@ function priced(){
   }
   return problems;
 }
+// Runs in the page: two cards side by side with 10 DON!! each, and with 9, with and without changed costs. Their tags keep a
+// pixel apart and off every cost and copy number, and hold all their words.
+function paired(){
+  const problems=[], {you}=match.view, plain=you.character_area.find(c=>c.id===905), {cost}=match.cards[plain.number];
+  const meet=(a,b,apart)=>a.left<b.right+apart&&b.left<a.right+apart&&a.top<b.bottom-.5&&b.top<a.bottom-.5;
+  const kept=[you.character_area,you.leader.don], many=n=>Array.from({length:n},(_,i)=>500+i);
+  you.leader.don=many(10);
+  for(const changed of [()=>false,()=>true,i=>i%2===1]){
+    you.character_area=[10,2,10,9,9].map((n,i)=>({...plain,id:884+i,rested:i===1,don:many(n),cost:changed(i)?cost+10:cost}));
+    render();
+    const tags=[...document.querySelectorAll('.you .board .card b:is(.given,.cost,.identity)')].map(n=>({n,r:n.getBoundingClientRect()}));
+    const given=tags.filter(t=>t.n.matches('.given'));
+    if(given.length!==6)problems.push('six cards should carry DON!!');
+    for(const a of given){
+      if(a.n.scrollWidth>a.n.clientWidth+1||!/^\+\d+ DON!!$/.test(a.n.textContent))problems.push('cut tag '+a.n.textContent);
+      for(const b of tags)if(a!==b&&meet(a.r,b.r,b.n.matches('.given')?1:-.5))
+        problems.push(a.n.textContent+' of #'+a.n.closest('.card').dataset.card+' meets '+b.n.className+' of #'+b.n.closest('.card').dataset.card);
+    }
+  }
+  [you.character_area,you.leader.don]=kept;
+  render();
+  return problems;
+}
 // Runs in the page: the hand's two arrows show exactly when its cards do not all fit.
 function paged(){
   const hand=$('.hand'), strip=$('.hand>div'), shown=hand.classList.contains('expanded');
@@ -167,7 +190,9 @@ run(async ({reach,ready,leave,sent,resize,tidy})=>{
         await resize(page,w,h);
         await page.evaluate(()=>render());
         await tidy(page,at('changed costs',w,h),priced);
+        await tidy(page,at('DON!! side by side',w,h),paired);
       }
+      for(const [w,h] of LARGE){await resize(page,w,h);await tidy(page,at('DON!! side by side',w,h),paired);}
       await page.close();
     }
     {

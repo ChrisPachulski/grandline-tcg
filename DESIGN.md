@@ -317,7 +317,8 @@ without given DON!!, so only one cost ever shows; an unchanged cost gets none. T
 edge and the copy tag moves down below it; beside a cost tag it rises to sit clear above the card instead, and on short
 landscape screens, where there is no room above, it stays on the art under the cost and copy tags. The battle arrow stops
 short of it. Where cards are too small for a cost tag and a three-figure copy number side by side, both draw in their edges,
-the number goes under the printed power and the DON!! tag rises above the card. Each keyword the card has now, granted ones included, is a mark
+the number goes under the printed power and the DON!! tag rises above the card. Where "+10 DON!!" would meet the tag beside it,
+the same words are set closer, and 8 to 9px small. Each keyword the card has now, granted ones included, is a mark
 on the same dark tag above the power: shield (Blocker), double chevron (Rush, with a C for Rush: Character), crossed swords (Double Attack), flame
 (Banish), struck-out shield (Unblockable). Any other keyword shows its first letters. On small cards the marks share one
 tag. None of these covers the copy tag, the DON!! tag, the power or the Rested stamp.
