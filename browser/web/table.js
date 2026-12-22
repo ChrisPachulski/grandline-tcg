@@ -140,12 +140,15 @@ async function update(data, origin) {
   if(match===shown && !busy && computerTurn()) return update({op:'advance'});
 }
 
-function playerLabel(you){
+// The name each seat goes by everywhere on the table. The battle log is written with the same one (gui.py, rooms.py).
+function playerName(you){
   if(!match.players)return you?'You':rivals.profile(match.settings)?.name||'Computer';
-  if(match.players[0].name===match.players[1].name) return you?'You':'Opponent';
-  const player=match.players[(you?match.view.seat:3-match.view.seat)-1];
-  return esc(player.name);
+  const {seat}=match.view, [own,other]=[seat,3-seat].map(n=>match.players[n-1].name);
+  // "You" is what the log calls this player, so a friend by that name is the opponent.
+  if(own===other||other.toLowerCase()==='you')return you?'You':'Opponent';
+  return you?own:other;
 }
+const playerLabel=you=>esc(playerName(you));
 
 function portrait(side) {
   const you = side === 'you', c = match.view[side].leader;
@@ -164,7 +167,10 @@ const keywordTags=c=>c.keywords?.length?'<b class="keywords">'+c.keywords.map(wo
 
 function card(c, zone='') {
   const {ask,view} = match;
-  const active = ask.choices?.some(m => m.card === c.id || m.cards?.includes(c.id));
+  // DON!! comes to a card from the stack, so being able to receive it is no move of the card's own. A lesson offers only
+  // the move it asks for, so there the card that is to receive it is marked too.
+  const active = ask.choices?.some(m => m.do !== 'give_don' && (m.card === c.id || m.cards?.includes(c.id)));
+  const receives = !active && !!ask.lesson && ask.choices?.some(m => m.card === c.id);
   const battle = view.battle;
   const state = c.id === battle?.attacker ? 'attacking' : c.id === battle?.target ? 'defending' : '';
   let badges = view.turn && zone !== 'source' ? '<b class="identity">#'+c.id+'</b>' : '';
@@ -179,7 +185,7 @@ function card(c, zone='') {
   badges += keywordTags(c);
   if (c.rested) badges += '<b class="rest">Rested</b>';
   if (c.don?.length) badges += '<i class="underlay"></i><b class="given">+'+c.don.length+' DON!!</b>';
-  return '<button data-card="'+c.id+'" class="card '+zone+' '+state+(active?' legal':'')+
+  return '<button data-card="'+c.id+'" class="card '+zone+' '+state+(active?' legal':receives?' legal receives':'')+
     '" aria-label="Inspect '+title(c)+' #'+c.id+(c.keywords||[]).map(k=>', '+esc(k)).join('')+'">'+image(c)+badges+'</button>';
 }
 
@@ -197,9 +203,11 @@ function move(m, label, style='') {
   if (short && m.card && lookup(m.card) && info(lookup(m.card))) {
     const c=lookup(m.card);
     const target=m.target && lookup(m.target);
+    // What the ability does: the printed line without the tags before it, which the dialog keeps.
+    const ability=m.do==='activate_effect' && m.text ? '<span class="ability">'+esc(m.text.replace(/^(\[[^\]]+\][ /]*)+/,''))+'</span>' : '';
     const line=target && info(target) ? ' <span class="aimed">→ '+title(target)+' #'+target.id+'</span>' : '';
     label = '<span class="long">'+esc(m.label)+'</span><span class="short">'+image(c)+
-      '<span><strong>'+short+'</strong><br>'+title(c)+' #'+c.id+line+'</span></span>';
+      '<span><strong>'+short+'</strong><br>'+title(c)+' #'+c.id+line+ability+'</span></span>';
   }
   const refs = [m.card,m.target,...(m.cards||[])].filter(Boolean).join(' ');
   return '<button data-refs="'+refs+'" class="move '+style+'" data-move="'+m.n+'" data-action="'+m.do+'">'+
@@ -1107,7 +1115,7 @@ document.addEventListener('click', e=>{
   if (d.tray) chooser.show(d.tray==='show');
   if (d.list) tucked.show(d.list==='show');
   if (d.card) inspect(Number(d.card));
-  if (d.trash) show('<h2 id="title">'+(d.trash==='you'?'Your':'Computer')+' trash</h2><div class="pile">'+
+  if (d.trash) show('<h2 id="title">'+(d.trash==='you'?'Your':playerLabel(false)+'’s')+' trash</h2><div class="pile">'+
     (match.view[d.trash].trash.map(c=>card(c)).join('')||'No cards here yet.')+'</div>');
   if (b.id==='nextRival'&&rivals.profile(match.settings)&&match.view.result?.winner===match.view.seat){
     const level=rivals.nextLevel(match.settings);

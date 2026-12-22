@@ -79,6 +79,8 @@ const motion = (() => {
     animate(divider,[{opacity:0},{opacity:0,offset:.84},{opacity:1}],ms,0,'linear');
     // Keep the backdrop full width even during the entrance.
     document.body.append(label);
+    // A long captain name takes smaller letters.
+    if(label.scrollWidth>label.clientWidth)label.style.fontSize=parseFloat(label.style.fontSize)*label.clientWidth/label.scrollWidth+'px';
     animate(label,[{opacity:0,transform:'translate(-50%,-50%) scaleY(.35)'},
       {opacity:1,transform:'translate(-50%,-50%)',offset:.19},
       {opacity:1,transform:'translate(-50%,-50%)',offset:.72},
@@ -348,7 +350,7 @@ const motion = (() => {
     // Announce on the new divider so the previous text never shows through.
     const turn=match.events?.find(e=>e.kind==='turn_started');
     if(turn && !match.view.result){
-      banner(turn.seat===match.view.seat?'Your turn':'Opponent’s turn');
+      banner(turn.seat===match.view.seat?'Your turn':playerName(false)+'’s turn');
       cue('turn');
     }
     let dealt=0, played=0, drawn=0;

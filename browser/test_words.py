@@ -168,9 +168,48 @@ class WordsTests(unittest.TestCase):
         lines = state["history"]
         self.assertGreater(len(lines), 60)
         self.assertEqual([line for line in lines if not line.endswith(".") and not re.match(r"Turn \d+ · ", line)], [])
-        for wanted in (r"^You look at 2 cards: .+\.$", r"^You reveal .+\.$", r" goes to (your|AI's) (hand|Trash)\.$"):
+        for wanted in (r"^You look at 2 cards: .+\.$", r"^You reveal .+\.$", r" goes to (your|Computer's) (hand|Trash)\.$"):
             self.assertTrue([line for line in lines if re.search(wanted, line)], wanted)
         self.assertEqual([line for line in lines if re.search(r"A Character|^You draw|\bseat\b", line)], [])
+
+    def test_a_solo_log_names_the_opponent_as_the_board_does(self):
+        script = (ROOT / "browser" / "web" / "play.js").read_text(encoding="utf-8")
+        shown = dict(re.findall(r"^    (\w+):\{name:'(\w+)'", script, re.MULTILINE))
+        self.assertEqual(gui.RIVALS, shown, "the names of the rivals in web/play.js")
+        table = self.table()
+        state = table.update({"op": "state"})
+        send = lambda op, **args: table.update(dict(op=op, token=state["token"], decision=state["ask"]["decision"], **args))
+        for style, name in [*gui.RIVALS.items(), (None, "Computer")]:
+            state = send("new", first="ai", level="fast", seed=21, **({"style": style} if style else {}))
+            while state["view"]["turn"] < 4:
+                last = state["ask"].get("choices", [{}])[-1]
+                state = send("advance") if state["ask"]["kind"] == "waiting" else send("move", choice=last["n"])
+            with self.subTest(name):
+                self.assertIn(f"Turn 1 · {name}’s turn", state["history"])
+                self.assertTrue([line for line in state["history"] if line.startswith(f"{name} plays ")], state["history"])
+                self.assertEqual([line for line in state["history"] if re.search(r"\bAI\b|\bOpponent\b", line)], [])
+
+    def test_a_room_log_names_each_captain(self):
+        table = self.table()
+        for guest, host, seen_by_host, seen_by_guest in (("driftwood", "Reef", "driftwood", "Reef"), ("Reef", "Reef", "Opponent", "Opponent"),
+                                                         ("You", "Reef", "Opponent", "Reef")):
+            with self.subTest(guest):
+                logs = self.opening_logs(table, host, guest)
+                self.assertEqual(logs[0], ["You keep the opening hand.", f"{seen_by_host} keeps the opening hand.", "Turn 1 · Your turn"])
+                self.assertEqual(logs[1], [f"{seen_by_guest} keeps the opening hand.", "You keep the opening hand.",
+                                           f"Turn 1 · {seen_by_guest}'s turn"])
+
+    def opening_logs(self, table: Any, host: str, guest: str) -> list[list[str]]:
+        """The first three lines each seat reads once both captains kept their hands."""
+        room = table.rooms.update
+        made = room(dict(op="create", first="host", deck=deck("ST-03"), name=host))
+        keys = [made["key"], room(dict(op="join", code=made["code"], deck=deck("ST-03"), name=guest))["key"]]
+        ask = lambda i, op, **args: room(dict(op=op, code=made["code"], key=keys[i], **args)).get("state")
+        ask(0, "start")
+        for i in (0, 1):
+            state = ask(i, "poll")
+            ask(i, "move", token=state["token"], decision=state["ask"]["decision"], choice=0)
+        return [ask(i, "poll")["history"][:3] for i in (0, 1)]
 
     def test_a_room_keeps_the_name_of_an_attacker_that_left(self):
         table = self.table()

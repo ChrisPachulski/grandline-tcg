@@ -39,7 +39,9 @@ function spilled(){
   if(!moves.some(([b])=>b.dataset.action==='attack'))problems.push('no attack to measure');
   moves.forEach(([b,r],i)=>{
     const range=document.createRange();range.selectNodeContents(b);
-    if([...range.getClientRects()].some(t=>t.width>1&&(t.left<r.left-.5||t.right>r.right+.5||t.top<r.top-.5||t.bottom>r.bottom+.5)))
+    // An ability's text ends after two lines: what is laid out below its box is not drawn.
+    const cut=b.querySelector('.ability')?.getBoundingClientRect().bottom??Infinity;
+    if([...range.getClientRects()].some(t=>t.width>1&&t.top<cut-.5&&(t.left<r.left-.5||t.right>r.right+.5||t.top<r.top-.5||t.bottom>r.bottom+.5)))
       problems.push('text leaves '+b.textContent);
     for(const [other,q] of moves.slice(i+1))
       if(r.left<q.right-.5&&q.left<r.right-.5&&r.top<q.bottom-.5&&q.top<r.bottom-.5)problems.push(b.textContent+' overlaps '+other.textContent);

@@ -33,6 +33,7 @@ dialog .tracks{gap:14px 26px;padding:8px 0 4px;border:0}
 #status{max-width:19%;text-align:center}
 .mat .card,#don{user-select:none;-webkit-touch-callout:none}
 .board .card.legal,#don{touch-action:none;cursor:grab}
+.board .card.receives{touch-action:auto;cursor:pointer}
 .hand .card.legal{touch-action:none;cursor:grab}
 .hand{position:relative}
 .hand .scrollHand{position:absolute;top:50%;transform:translateY(-50%);padding:0;width:32px;height:48px;background:#071827eb;color:var(--gold);font:26px var(--head);z-index:4}

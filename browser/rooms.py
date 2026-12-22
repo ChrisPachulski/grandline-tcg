@@ -14,6 +14,12 @@ QUEUE_TTL = 15
 MAX_ROOMS = 512
 
 
+def rival_name(players: list[dict[str, Any]], seat: int) -> str:
+    """The other captain's name as the board shows it (playerName in web/table.js): 'You' and a shared name are 'Opponent'."""
+    own, other = players[seat-1]['name'], players[2-seat]['name']
+    return 'Opponent' if other==own or other.lower()=='you' else other
+
+
 class Rooms:
     def __init__(self, table, friend_file=None):
         self.friends = friends.Book(self,friend_file)
@@ -260,7 +266,7 @@ class Rooms:
         for choice in ask.get('choices',[]):
             choice['label']=play.choice_text(choice,names,cards,ask)
         events = self.table.call('events', **args, since=0)['events']
-        history,_ = play.log_text(events,names,self.table.library,{seat:'You',3-seat:'Opponent'})
+        history,_ = play.log_text(events,names,self.table.library,{seat:'You',3-seat:rival_name(players,seat)})
         since = data.get('since')
         cues = [e for e in events if e['seq']>since] if type(since) is int else []
         # An Event, Trigger or Counter card can leave the public zones at once; its cue still shows its face.

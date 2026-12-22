@@ -28,6 +28,8 @@ if TYPE_CHECKING:
 ROOT = Path(__file__).resolve().parent
 WEB = ROOT / 'web'
 ART = ROOT.parent / 'assets' / 'cards'
+# The captain behind each Bot Match style: the names the board shows, from rivals in web/play.js.
+RIVALS = {'pressure': 'Rin', 'control': 'Mako', 'guard': 'Nori'}
 # The abilities whose options had no words up to client 0.4.1: mode_texts was null and a choice read "Modes [0]".
 UNWORDED_MODES = frozenset(('EB05-043#1', 'OP04-043#1', 'OP05-096#2', 'OP07-097#2', 'OP09-084#1', 'OP11-050#1',
                             'OP14-062#1', 'OP14-104#1', 'OP15-023#2', 'OP17-020#1', 'OP18-085#1', 'OP18-101#2',
@@ -378,12 +380,13 @@ class Table:
         for choice in ask.get('choices', []):
             choice['label'] = play.choice_text(choice, names, self.cards, ask)
         self.names = {**self.names, **names}
+        rival = RIVALS.get(self.settings.get('style', ''), 'Computer')
         for event in news['events']:
             if event['kind'] == 'turn_started':
-                side = 'Your turn' if event['seat'] == 1 else 'Computer’s turn'
+                side = 'Your turn' if event['seat'] == 1 else f'{rival}’s turn'
                 self.history.append(f"Turn {event['turn']} · {side}")
                 continue
-            lines, self.names = play.log_text([event], self.names, self.cards)
+            lines, self.names = play.log_text([event], self.names, self.cards, {1: 'You', 2: rival})
             self.history += lines
         return dict(token=self.token, settings=self.settings, view=view, ask=ask,
                     history=self.history[-150:], cards=self.cards, events=news['events'] if op in ('move','advance') else [])
@@ -510,8 +513,8 @@ class Handler(BaseHTTPRequestHandler):
                 except (OSError,ValueError,RuntimeError):
                     ok=False
             return self.send(json.dumps(dict(ready=ok)).encode(),status=200 if ok else 503)
-        # A shared matchmaking link can preselect a format. The engine checks the deck on find.
-        if self.path.startswith('/?format='):
+        # A shared matchmaking link can preselect a format, and a private table's address carries its code. The page reads both.
+        if self.path.startswith(('/?format=','/?code=')):
             self.path='/'
         files = {'/': ('index.html', 'text/html; charset=utf-8'), '/table.css': ('table.css', 'text/css'),
                  '/table.js': ('table.js', 'text/javascript'), '/chart.svg': ('chart.svg', 'image/svg+xml')}
