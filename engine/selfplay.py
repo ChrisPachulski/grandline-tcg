@@ -13,6 +13,7 @@ import itertools
 import json
 import os
 import random
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -42,7 +43,9 @@ def open_server() -> tuple[subprocess.Popen, Path]:
     """serve.py as a child process; its stderr (engine self-checks) goes to a temp log."""
     log = Path(tempfile.mkstemp(prefix="selfplay-serve-", suffix=".log")[1])
     env = {**os.environ, "GRANDLINE_SKIP_CHECKS": "1"}
-    proc = subprocess.Popen([sys.executable, str(SERVE)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+    # GRANDLINE_SERVE_CMD points the same checks at another server of the protocol (the Rust engine's)
+    cmd = shlex.split(os.environ.get("GRANDLINE_SERVE_CMD", "")) or [sys.executable, str(SERVE)]
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                             stderr=log.open("w", encoding="utf-8"), text=True, bufsize=1, env=env)
     return proc, log
 
