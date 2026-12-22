@@ -675,6 +675,9 @@ body[data-screen=home] #app{background:linear-gradient(180deg,#02182942,transpar
 .lifeFaces>i:last-child{flex:none}
 .stats .lifeFace{display:block;width:var(--face);padding:0;border:0;box-shadow:0 0 0 1px var(--gold)}
 .stats .lifeFace:hover,.stats .lifeFace:focus-visible{z-index:3}
+/* The list tucked away: a card in this Trash, or this Life card, can be used now. Marked like a card that can be played. */
+.stats :is([data-trash],.lifeFace).legal{box-shadow:0 0 0 2px var(--mint),0 0 13px color-mix(in srgb,var(--mint) 53%,transparent)}
+.stats [data-trash].legal{padding-inline:4px;border-bottom-color:transparent;border-radius:4px;color:var(--mint)}
 @media(orientation:portrait) and (max-width:800px){.lifeFaces{--face:17px;flex:0 1 auto;padding:0}}
 
 /* The attack being decided. Coral comes at you, sky is yours; text on the centre line stays on top. */
@@ -927,9 +930,9 @@ dialog .layoutTitle{margin-bottom:12px}
  .dock .asked{--lines:2}
  .dock:has(.asked) .newest{--lines:1}
  .dock :is(.answers,.pickBar) button{min-height:38px}
- /* The rows are closer here: your cards make room for the buttons under them. */
- .tucked .side:has(.moreDon) .board{padding-bottom:22px}
 }
+/* The rows are closer here: your cards make room for the buttons under them. */
+@media(max-height:940px){.tucked .side:has(.moreDon) .board{padding-bottom:22px}}
 @media(max-height:760px){
  .dock:has([data-tray=show]) .asked{--lines:1}
  .dock .pickBar:has([data-tray]) button{min-height:32px}
@@ -961,6 +964,7 @@ dialog .layoutTitle{margin-bottom:12px}
  .tucked>aside{width:min(74%,560px);display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);grid-template-rows:minmax(0,1fr);gap:12px}
  .tucked>aside .history{display:flex;border-top:0;border-left:1px solid var(--line);padding:2px 0 0 12px}
  .tucked>aside .history h3{font-size:16px}
+ .tucked>aside .history ol{max-height:none}
  .tucked>aside .history li{font-size:12px;padding:5px 0}
  .tucked>aside .actions h2{padding-right:0}
  .closeList{right:8px;top:6px;padding:7px}

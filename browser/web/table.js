@@ -709,12 +709,22 @@ const tucked=(()=>{
   }
   const close='<button type="button" class="closeList" data-list="hide" aria-label="Close the move list">'+icon('close')+'</button>';
   const panel=()=>'<aside id="moveList" role="dialog" aria-label="Moves and battle log" tabindex="-1" hidden>'+close;
-  // Whether an answer can be given without the list: by a control on the cards, or from the dialog (or by dragging) of a card
-  // that is on the table or in a Trash.
-  function reached(ask,m){
-    const {you,opponent}=match.view, piles=[...you.trash,...opponent.trash];
-    return chooser.gives(ask,m) || [m.card,m.target,...(m.cards||[])].some(id=>id &&
-      ($('.mat .card[data-card="'+id+'"]') || piles.some(c=>c.id===id)));
+  // The controls through which a choice's cards open their dialogs: the cards on the table, and the Trash button of a pile
+  // that holds one. A card without a record has no dialog.
+  const doors=m=>[m.card,m.target,...(m.cards||[])].flatMap(id=>{
+    const c=id&&lookup(id), pile=['you','opponent'].find(key=>match.view[key].trash.some(t=>t.id===id));
+    if(!c || !info(c))return [];
+    return [...document.querySelectorAll('.mat .card[data-card="'+id+'"]'+(pile?',[data-trash='+pile+']':''))];
+  });
+  // Whether an answer can be given without the list: by a control on the cards, or from such a dialog (or by dragging).
+  const reached=(ask,m)=>chooser.gives(ask,m) || doors(m).length>0;
+  // With no list in view, a Trash or a face-up Life card that holds a choice is marked like a card that can be played.
+  function mark(ask){
+    const open=new Set((ask.choices||[]).filter(m=>!chooser.gives(ask,m)).flatMap(doors));
+    for(const button of /** @type {NodeListOf<HTMLElement>} */(document.querySelectorAll('.tucked .stats :is([data-trash],.lifeFace)'))){
+      button.classList.toggle('legal',open.has(button));
+      button.title=open.has(button)?'You can use a card here':'';
+    }
   }
   // Up to four answers without a card stand in the dock, two on a phone, and only while every label fits.
   function fits(node,rest){
@@ -727,6 +737,8 @@ const tucked=(()=>{
   let size='';
   const measure=()=>{const node=$('.dock');return node?node.clientWidth+' '+node.clientHeight:'';};
   const resized=new ResizeObserver(()=>{if(measure() && measure()!==size){mount();window.motion?.battle();}});
+  // The dock keeps its width over long ranges of the window's, so what the open list covers follows the list and the mat.
+  const covered=new ResizeObserver(cover);
   // Fills the dock after each drawing. An answer that would be left to the list alone opens the list.
   function mount(){
     const node=$('.dock'), {ask}=match, now=match.token+' '+ask.decision;
@@ -739,6 +751,9 @@ const tucked=(()=>{
     size=measure();
     resized.disconnect();
     resized.observe(node);
+    covered.disconnect();
+    for(const part of [$('.mat'),sheet()])covered.observe(part);
+    mark(ask);
     const choices=ask.choices||[], rest=choices.filter(m=>!closing(m)&&!reached(ask,m)), box=node.querySelector('.answers');
     const last=choices.filter(closing).map(m=>move(m,null,'gold')).join('');
     let alone=cutShort(ask)&&!chooser.confirms(ask);
@@ -775,7 +790,9 @@ const tucked=(()=>{
     needed=false;
     dismissed=!open;
     paint();
-    (open?sheet():/** @type {HTMLElement} */($('[data-list=show]'))).focus({preventScroll:true});
+    // On a phone the tray lies over the dock, and Moves with it.
+    const moves=/** @type {HTMLElement} */($('[data-list=show]'));
+    (open?sheet():moves.closest('[inert]')?/** @type {HTMLElement} */($('.tray')):moves)?.focus({preventScroll:true});
   }
   // An answer puts the list away, so the cards are seen moving. The computer's own steps leave it open.
   function chosen(data){
@@ -784,11 +801,13 @@ const tucked=(()=>{
     returning=true;
     paint();
   }
-  // The list takes the focus when it opens by itself, and Moves gets it back after an answer from the list.
+  // The list takes the focus when it opens by itself, and Moves gets it back after an answer from the list, unless a tray took it.
   function greet(){
-    if($('#game').inert || dialog.open || document.activeElement!==document.body || !sheet())return;
-    if(shown)sheet().focus({preventScroll:true});
-    else if(returning)/** @type {HTMLElement} */($('[data-list=show]')).focus({preventScroll:true});
+    if($('#game').inert || dialog.open || !sheet())return;
+    if(document.activeElement===document.body){
+      if(shown)sheet().focus({preventScroll:true});
+      else if(returning)/** @type {HTMLElement} */($('[data-list=show]')).focus({preventScroll:true});
+    }
     returning=false;
   }
   new MutationObserver(greet).observe($('#game'),{attributes:true,attributeFilter:['inert']});

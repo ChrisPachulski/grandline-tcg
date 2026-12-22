@@ -27,6 +27,8 @@ const DECISIONS={
   // Nami (OP01-016): one of five looked-at cards, and in another match all five in order to the bottom of the deck.
   looked:{starter:'ST-01',swap:['ST01-002','OP01-016'],seed:8,line:[0,0]},
   bottom:{starter:'ST-01',swap:['ST01-002','OP01-016'],seed:4,line:[0,1,2]},
+  // The main phase in which Nami, choice 0, can be played: her cards open the tray.
+  nami:{starter:'ST-01',swap:['ST01-002','OP01-016'],seed:8,line:[0]},
   // Perona (OP01-077): five cards to the top or the bottom.
   split:{deck:BLUE,seed:3,line:[0,0]},
   // Buggy (ST17-003): three cards back on top, in an order the engine lists.

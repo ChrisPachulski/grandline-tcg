@@ -382,7 +382,8 @@ seen moving. The computer's own steps leave it open. What it covers is out of Ta
 
 **Nothing is ever only in a closed list.** For each decision `tucked.mount()` takes every choice the engine offered and asks
 whether it can be given by a button in the dock, by a control on the cards, in the tray or beside them, or from the dialog of
-a card on the table or in a Trash (which is also what can be dragged). It never asks what kind of decision it is. If a single
+a card on the table or in a Trash (which is also what can be dragged). The Trash button and a face-up Life card wear the mint
+ring of a legal card while a card there can be used. It never asks what kind of decision it is. If a single
 choice fails that, the sheet opens by itself, and the player may still close it. A new kind of decision therefore needs no
 work here to stay playable.
 
