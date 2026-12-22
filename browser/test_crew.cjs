@@ -82,8 +82,9 @@ async function run(){
   await p.waitForFunction(()=>window.peak()>.002);
   const peak=await p.evaluate(()=>window.peak());
   await p.uncheck('#enableAudio');
-  await p.waitForTimeout(550);
-  assert(await p.evaluate(()=>window.peak()<.0001));
+  // The mix fades in audio time, which a busy machine can run behind the clock: wait for the silence itself. While audio is
+  // on the music never stops, so a mute that did nothing still fails here.
+  await p.waitForFunction(()=>window.peak()<.0001,null,{timeout:3000});
   await p.locator('[data-track=volume]').press('Home');
   await p.reload();
   assert.equal(await p.inputValue('[data-track=volume]'),'0');
