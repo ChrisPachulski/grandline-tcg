@@ -96,7 +96,7 @@ MUTANTS: tuple[tuple[str, str, str, str, tuple[str, ...], str], ...] = (
      'ids, n = [c["iid"] for c in p[step.get("zone", "hand")]], step["n"]',
      ('ids, n = sorted((c["iid"] for c in p[step.get("zone", "hand")]), '
       'key=lambda i: (core.info(core.find(state, i)[2]["num"]).get("cost") or 0, i)), step["n"]'),
-     ("check_leaks.py", "19", "1", "4", "engine"), "1"),
+     ("check_leaks.py", "2656", "1", "4", "engine"), "1"),  # a seed whose decks pick from a hand blind
 )
 
 
