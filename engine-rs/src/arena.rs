@@ -520,16 +520,17 @@ pub fn cmd_drill(args: &[String]) {
     println!("drill {i}: won {wins} of {against} against the others, {old_wins} of {old_games} against the old level, {:.0}s", cpu_now());
 }
 
-/// `blind PLAYER DECKS SEEDS`: at every decision of the player's own, a twin of the game in which every card it
+/// `blind PLAYER DECKS SEEDS [sealed=N]`: at every decision of the player's own, a twin of the game in which every card it
 /// cannot see is another card (the opponent's hand, deck and face-down Life at random from all cards; its own deck
 /// and face-down Life in another order; another seed). The answer and what the networks read must not change.
-pub fn blind(p: &Player, ids: &[Sym], seeds: &[i64]) -> (usize, usize) {
+/// sealed names the sealed seats as State does (1, 2 or 3 for both): a solo match in the client seals seat 2.
+pub fn blind(p: &Player, ids: &[Sym], seeds: &[i64], sealed: u8) -> (usize, usize) {
     let all: Vec<u16> = (0..data::db().cards.len() as u16).filter(|k| matches!(data::info(*k).category, "character" | "event" | "stage")).collect();
     let (mut asked, mut differ) = (0, 0);
     for seed in seeds {
         let (x, y) = two_of(&format!("arena-levels:{seed}"), ids.len());
         let ((a, la), (b, lb)) = (data::deck_list(ids[x]).unwrap(), data::deck_list(ids[y]).unwrap());
-        let mut st = game::new_game(&a, &b, la, lb, *seed, Some(1 + (seed & 1)), 0).expect("deck");
+        let mut st = game::new_game(&a, &b, la, lb, *seed, Some(1 + (seed & 1)), sealed).expect("deck");
         st.want_events = false;
         let mut rng = strong::Rng::new(*seed as u64);
         while st.phase != "game_over" && st.turn <= TURN_CAP {
@@ -549,7 +550,7 @@ pub fn blind(p: &Player, ids: &[Sym], seeds: &[i64]) -> (usize, usize) {
 }
 
 pub fn cmd_blind(args: &[String]) {
-    let (asked, differ) = blind(&player(&args[0]), &decks(&args[1]), &seeds(&args[2]));
+    let (asked, differ) = blind(&player(&args[0]), &decks(&args[1]), &seeds(&args[2]), flag(args, "sealed", "0").parse().unwrap());
     println!("blind: {asked} decisions asked twice, {differ} answers changed with the hidden cards");
     if differ > 0 {
         std::process::exit(1);

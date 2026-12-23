@@ -271,6 +271,8 @@ pub struct Config {
     pub sure: f64,
     /// the play-outs know the [Trigger] card the seat is asked about (else it is dealt again like the rest)
     pub trigger: bool,
+    /// settle answers the search rates the same by what a person would expect (tidier)
+    pub tidy: bool,
     /// 0 full search, 1 the policy's first choice alone
     pub bare: bool,
 }
@@ -296,6 +298,7 @@ impl Config {
             sub_most: 0,
             sure: 2.0,
             trigger: false,
+            tidy: false,
             bare: false,
         };
         for part in text.split(',').filter(|p| !p.is_empty()) {
@@ -319,6 +322,7 @@ impl Config {
                 "most" => c.most = n(),
                 "sub_most" => c.sub_most = n(),
                 "sure" => c.sure = v.parse().unwrap(),
+                "tidy" => c.tidy = n() != 0,
                 "trigger" => c.trigger = n() != 0,
                 "bare" => c.bare = n() != 0,
                 _ => panic!("strong: unknown option {k}"),
@@ -628,5 +632,36 @@ pub fn choose(st: &State, seat: i64, cfg: &Config) -> Result<V, String> {
     if cfg.bare || kind == "mulligan" {
         return Ok(net::best_of(mind_of(cfg).quick, st, seat));
     }
-    Ok(judge_seen(st, seat, cfg, None).swap_remove(0).act)
+    let mut rows = judge_seen(st, seat, cfg, None);
+    let pick = if cfg.tidy { tidier(st, seat, &rows) } else { 0 };
+    Ok(rows.swap_remove(pick).act)
+}
+
+/// The quick policy's favourite of the answers the game itself lists.
+pub fn fallback(st: &mut State, seat: i64, cfg: &Config) -> V {
+    net::best_of(mind_of(cfg).quick, st, seat)
+}
+
+/// Two answers this close over the same deals are the same to the search.
+const EVEN: f64 = 0.0005;
+
+/// Between answers the search rates the same, the one a person would expect: a Blocker used against an attack that
+/// ends the game, and no DON!! for a card that can do nothing with it this turn. The place of the answer to give.
+fn tidier(st: &State, seat: i64, rows: &[Judged]) -> usize {
+    let best = &rows[0];
+    let even = |r: &Judged| r.chances.len() == best.chances.len() && (r.mean() - best.mean()).abs() <= EVEN;
+    let last = || st.p(seat).z(Z_LIFE).is_empty() && *st.battle.g("target") == V::Int(st.p(seat).leader().iid);
+    let idle = |r: &Judged| {
+        r.act.g("kind").s() == "give_don" && {
+            let to = r.act.g("target").i();
+            let text = st.p(seat).field().find(|c| c.iid == to).map_or("", |c| info(c.num).record.g("effect").so());
+            !text.contains("DON!! x") && !game::attackers(st, seat).iter().any(|a| a.0 == to)
+        }
+    };
+    let better = match best.act.g("kind").s() {
+        "no_block" if last() => rows.iter().position(|r| r.act.g("kind").s() == "block" && even(r)),
+        "give_don" if idle(best) => rows.iter().position(|r| even(r) && !idle(r)),
+        _ => None,
+    };
+    better.unwrap_or(0)
 }

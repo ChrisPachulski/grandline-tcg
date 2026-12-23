@@ -1388,6 +1388,12 @@ fn ai_play(g: &mut Game, req: &V) -> Result<V, PErr> {
             None => ai::ai_choose(&mut g.state, seat, &lim),
         }
         .map_err(|e| ("internal", e))?;
+        // the learned player reasons on dealt cards: should an answer of its ever not hold in the real game, its quick
+        // policy picks among the real ones
+        let action = match &mind {
+            Some(c) if !game::is_legal(&mut g.state, seat, &action) => strong::fallback(&mut g.state, seat, c),
+            _ => action,
+        };
         if !game::is_legal(&mut g.state, seat, &action) {
             return fail("internal", format!("the AI chose an illegal action {}", dumps(&action)));
         }
