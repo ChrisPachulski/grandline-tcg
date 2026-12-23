@@ -2989,6 +2989,7 @@
      {
       "op": "restrict",
       "what": "become_active",
+      "by": "refresh",
       "until": "opponents_next_refresh",
       "target": {
        "up_to": 1,
@@ -3338,6 +3339,7 @@
      {
       "op": "restrict",
       "what": "become_active",
+      "by": "refresh",
       "until": "your_next_refresh",
       "target": {
        "ref": "it"
@@ -5190,6 +5192,7 @@
      {
       "op": "don_return",
       "side": "you",
+      "active": true,
       "n": 2
      }
     ],
@@ -7234,33 +7237,68 @@
       "then": [
        {
         "op": "play",
-        "from": "hand_or_trash",
         "target": {
          "all_of": [
           {
            "up_to": 1,
-           "types": [
-            "Thriller Bark Pirates"
-           ],
-           "cat": [
-            "character"
-           ],
-           "cost": [
-            "<=",
-            6
+           "any_of": [
+            {
+             "types": [
+              "Thriller Bark Pirates"
+             ],
+             "cat": [
+              "character"
+             ],
+             "cost": [
+              "<=",
+              6
+             ],
+             "zone": "hand"
+            },
+            {
+             "types": [
+              "Thriller Bark Pirates"
+             ],
+             "cat": [
+              "character"
+             ],
+             "cost": [
+              "<=",
+              6
+             ],
+             "zone": "trash"
+            }
            ]
           },
           {
            "up_to": 1,
-           "types": [
-            "Thriller Bark Pirates"
-           ],
-           "cat": [
-            "character"
-           ],
-           "cost": [
-            "<=",
-            4
+           "any_of": [
+            {
+             "types": [
+              "Thriller Bark Pirates"
+             ],
+             "cat": [
+              "character"
+             ],
+             "cost": [
+              "<=",
+              4
+             ],
+             "zone": "hand"
+            },
+            {
+             "types": [
+              "Thriller Bark Pirates"
+             ],
+             "cat": [
+              "character"
+             ],
+             "cost": [
+              "<=",
+              4
+             ],
+             "zone": "trash"
+            }
            ]
           }
          ]
@@ -11807,6 +11845,7 @@
      {
       "op": "restrict",
       "what": "become_active",
+      "by": "refresh",
       "until": "opponents_next_refresh",
       "target": {
        "up_to": 1,
@@ -12684,6 +12723,7 @@
      {
       "op": "don_return",
       "side": "you",
+      "active": true,
       "n": 1
      }
     ],
@@ -21508,9 +21548,6 @@
     "line": 0,
     "kind": "auto",
     "timing": "attacks_or_attacked",
-    "event": {
-     "target": "self"
-    },
     "optional": true,
     "steps": [
      {
@@ -27206,7 +27243,12 @@
     "kind": "auto",
     "timing": "played",
     "event": {
-     "side": "opponent"
+     "side": "opponent",
+     "filter": {
+      "cat": [
+       "character"
+      ]
+     }
     },
     "conditions": [
      {
@@ -27559,6 +27601,7 @@
      {
       "op": "restrict",
       "what": "become_active",
+      "by": "refresh",
       "until": "opponents_next_refresh",
       "target": {
        "up_to_total": 3,
@@ -29934,6 +29977,7 @@
      {
       "op": "restrict",
       "what": "become_active",
+      "by": "refresh",
       "until": "your_next_refresh",
       "target": {
        "ref": "self"
@@ -37092,7 +37136,8 @@
         "by": "battle",
         "target": {
          "ref": "self"
-        }
+        },
+        "until": "start_of_your_next_turn"
        },
        {
         "op": "power",
@@ -41773,6 +41818,7 @@
      {
       "op": "restrict",
       "what": "become_active",
+      "by": "refresh",
       "until": "opponents_next_refresh",
       "target": {
        "any_of": [
@@ -41787,6 +41833,7 @@
          "cat": [
           "don"
          ],
+         "rested": true,
          "side": "opponent"
         }
        ],
@@ -42292,6 +42339,11 @@
     "timing": "removed",
     "event": {
      "side": "any",
+     "filter": {
+      "cat": [
+       "character"
+      ]
+     },
      "by": "your effect"
     },
     "conditions": [
@@ -46727,6 +46779,7 @@
        {
         "op": "restrict",
         "what": "become_active",
+        "by": "refresh",
         "until": "opponents_next_refresh",
         "target": {
          "up_to": 2,
@@ -46764,6 +46817,7 @@
      {
       "op": "restrict",
       "what": "become_active",
+      "by": "refresh",
       "until": "opponents_next_refresh",
       "target": {
        "up_to": 1,
@@ -46798,6 +46852,7 @@
      {
       "op": "restrict",
       "what": "become_active",
+      "by": "refresh",
       "until": "opponents_next_refresh",
       "target": {
        "up_to": 1,
@@ -46832,6 +46887,7 @@
      {
       "op": "restrict",
       "what": "become_active",
+      "by": "refresh",
       "until": "opponents_next_refresh",
       "target": {
        "up_to": 1,
@@ -46872,6 +46928,7 @@
      {
       "op": "restrict",
       "what": "become_active",
+      "by": "refresh",
       "until": "opponents_next_refresh",
       "target": {
        "up_to": 1,
@@ -47230,6 +47287,7 @@
      {
       "op": "restrict",
       "what": "become_active",
+      "by": "refresh",
       "until": "opponents_next_refresh",
       "target": {
        "all": true,
@@ -47583,6 +47641,11 @@
     "timing": "removed",
     "event": {
      "side": "any",
+     "filter": {
+      "cat": [
+       "character"
+      ]
+     },
      "by": "your effect"
     },
     "conditions": [
@@ -52771,6 +52834,9 @@
         {
          "types": [
           "Cross Guild"
+         ],
+         "not_names": [
+          "Mr.3(Galdino)"
          ]
         },
         {
@@ -54087,6 +54153,7 @@
           "character"
          ]
         },
+        "until": "end_of_opponents_next_turn",
         "seq": "then"
        },
        {
@@ -56639,6 +56706,7 @@
        {
         "op": "restrict",
         "what": "become_active",
+        "by": "refresh",
         "until": "opponents_next_refresh",
         "target": {
          "up_to": 1,
@@ -61137,22 +61205,26 @@
      "target": "self",
      "by": "opponent_effect"
     },
-    "optional": true,
     "steps": [
      {
-      "op": "discard",
-      "side": "you",
-      "n": 1
-     },
-     {
-      "op": "rest",
-      "target": {
-       "n": 1,
-       "side": "you",
-       "cat": [
-        "don"
-       ]
-      }
+      "op": "may",
+      "steps": [
+       {
+        "op": "discard",
+        "side": "you",
+        "n": 1
+       },
+       {
+        "op": "rest",
+        "target": {
+         "n": 1,
+         "side": "you",
+         "cat": [
+          "don"
+         ]
+        }
+       }
+      ]
      },
      {
       "op": "if",
@@ -61276,6 +61348,7 @@
      {
       "op": "restrict",
       "what": "become_active",
+      "by": "refresh",
       "until": "opponents_next_refresh",
       "target": {
        "up_to": 1,
@@ -61544,17 +61617,21 @@
      "target": "self",
      "by": "opponent_effect"
     },
-    "optional": true,
     "steps": [
      {
-      "op": "rest",
-      "target": {
-       "n": 1,
-       "side": "you",
-       "cat": [
-        "don"
-       ]
-      }
+      "op": "may",
+      "steps": [
+       {
+        "op": "rest",
+        "target": {
+         "n": 1,
+         "side": "you",
+         "cat": [
+          "don"
+         ]
+        }
+       }
+      ]
      },
      {
       "op": "if",
@@ -65540,6 +65617,7 @@
      {
       "op": "restrict",
       "what": "become_active",
+      "by": "refresh",
       "until": "opponents_next_refresh",
       "target": {
        "up_to": 1,
@@ -70610,6 +70688,7 @@
      {
       "op": "restrict",
       "what": "become_active",
+      "by": "refresh",
       "until": "opponents_next_refresh",
       "target": {
        "up_to": 2,
@@ -74486,13 +74565,17 @@
       "op": "your_turn"
      }
     ],
-    "optional": true,
     "steps": [
      {
-      "op": "life_to_hand",
-      "pos": "top",
-      "n": 1,
-      "side": "you"
+      "op": "may",
+      "steps": [
+       {
+        "op": "life_to_hand",
+        "pos": "top",
+        "n": 1,
+        "side": "you"
+       }
+      ]
      },
      {
       "op": "if",
@@ -74505,6 +74588,7 @@
        {
         "op": "restrict",
         "what": "become_active",
+        "by": "refresh",
         "until": "opponents_next_refresh",
         "target": {
          "up_to": 1,
@@ -75149,6 +75233,7 @@
      {
       "op": "restrict",
       "what": "become_active",
+      "by": "refresh",
       "until": "opponents_next_refresh",
       "target": {
        "up_to": 1,
@@ -75703,6 +75788,7 @@
     "kind": "auto",
     "timing": "hand_trashed",
     "event": {
+     "side": "you",
      "by": "effect"
     },
     "steps": [
@@ -75866,6 +75952,7 @@
     "kind": "auto",
     "timing": "hand_trashed",
     "event": {
+     "side": "you",
      "by": "effect"
     },
     "steps": [
@@ -76098,6 +76185,7 @@
     "kind": "auto",
     "timing": "hand_trashed",
     "event": {
+     "side": "you",
      "by": "effect"
     },
     "steps": [
@@ -76733,14 +76821,18 @@
     "timing": "rested",
     "event": {
      "target": "self",
-     "by": "opponent_effect"
+     "by": "opponent_character_effect"
     },
-    "optional": true,
     "steps": [
      {
-      "op": "don_return",
-      "side": "you",
-      "n": 1
+      "op": "may",
+      "steps": [
+       {
+        "op": "don_return",
+        "side": "you",
+        "n": 1
+       }
+      ]
      },
      {
       "op": "if",
@@ -78934,18 +79026,43 @@
     ],
     "steps": [
      {
-      "op": "don_give",
-      "n": 1,
-      "to": {
-       "n": 1,
-       "side": "owner",
-       "cat": [
-        "leader",
-        "character"
+      "op": "mode",
+      "pick": 1,
+      "options": [
+       [
+        {
+         "op": "don_give",
+         "n": 1,
+         "to": {
+          "n": 1,
+          "side": "you",
+          "cat": [
+           "leader",
+           "character"
+          ]
+         },
+         "up_to": true,
+         "rested": true
+        }
+       ],
+       [
+        {
+         "op": "don_give",
+         "n": 1,
+         "to": {
+          "n": 1,
+          "side": "opponent",
+          "cat": [
+           "leader",
+           "character"
+          ]
+         },
+         "up_to": true,
+         "rested": true,
+         "source_side": "opponent"
+        }
        ]
-      },
-      "up_to": true,
-      "rested": true
+      ]
      }
     ]
    }
@@ -79167,18 +79284,43 @@
     "once_per_turn": true,
     "steps": [
      {
-      "op": "don_give",
-      "n": 1,
-      "to": {
-       "n": 1,
-       "side": "owner",
-       "cat": [
-        "leader",
-        "character"
+      "op": "mode",
+      "pick": 1,
+      "options": [
+       [
+        {
+         "op": "don_give",
+         "n": 1,
+         "to": {
+          "n": 1,
+          "side": "you",
+          "cat": [
+           "leader",
+           "character"
+          ]
+         },
+         "up_to": true,
+         "rested": true
+        }
+       ],
+       [
+        {
+         "op": "don_give",
+         "n": 1,
+         "to": {
+          "n": 1,
+          "side": "opponent",
+          "cat": [
+           "leader",
+           "character"
+          ]
+         },
+         "up_to": true,
+         "rested": true,
+         "source_side": "opponent"
+        }
        ]
-      },
-      "up_to": true,
-      "rested": true
+      ]
      }
     ]
    }
@@ -79275,18 +79417,43 @@
     "timing": "when_attacking",
     "steps": [
      {
-      "op": "don_give",
-      "n": 1,
-      "to": {
-       "n": 1,
-       "side": "owner",
-       "cat": [
-        "leader",
-        "character"
+      "op": "mode",
+      "pick": 1,
+      "options": [
+       [
+        {
+         "op": "don_give",
+         "n": 1,
+         "to": {
+          "n": 1,
+          "side": "you",
+          "cat": [
+           "leader",
+           "character"
+          ]
+         },
+         "up_to": true,
+         "rested": true
+        }
+       ],
+       [
+        {
+         "op": "don_give",
+         "n": 1,
+         "to": {
+          "n": 1,
+          "side": "opponent",
+          "cat": [
+           "leader",
+           "character"
+          ]
+         },
+         "up_to": true,
+         "rested": true,
+         "source_side": "opponent"
+        }
        ]
-      },
-      "up_to": true,
-      "rested": true
+      ]
      }
     ]
    },
@@ -79440,18 +79607,43 @@
     ],
     "steps": [
      {
-      "op": "don_give",
-      "n": 1,
-      "to": {
-       "n": 1,
-       "side": "owner",
-       "cat": [
-        "leader",
-        "character"
+      "op": "mode",
+      "pick": 1,
+      "options": [
+       [
+        {
+         "op": "don_give",
+         "n": 1,
+         "to": {
+          "n": 1,
+          "side": "you",
+          "cat": [
+           "leader",
+           "character"
+          ]
+         },
+         "up_to": true,
+         "rested": true
+        }
+       ],
+       [
+        {
+         "op": "don_give",
+         "n": 1,
+         "to": {
+          "n": 1,
+          "side": "opponent",
+          "cat": [
+           "leader",
+           "character"
+          ]
+         },
+         "up_to": true,
+         "rested": true,
+         "source_side": "opponent"
+        }
        ]
-      },
-      "up_to": true,
-      "rested": true
+      ]
      }
     ]
    }
@@ -80085,6 +80277,7 @@
      {
       "op": "restrict",
       "what": "become_active",
+      "by": "refresh",
       "until": "opponents_next_refresh",
       "target": {
        "up_to": 1,
@@ -81073,6 +81266,7 @@
        {
         "op": "don_return",
         "side": "opponent",
+        "active": true,
         "n": 1,
         "chooser": "opponent"
        }
@@ -81932,6 +82126,7 @@
      {
       "op": "restrict",
       "what": "become_active",
+      "by": "refresh",
       "until": "opponents_next_refresh",
       "target": {
        "up_to": 1,
@@ -84815,6 +85010,7 @@
      {
       "op": "restrict",
       "what": "become_active",
+      "by": "refresh",
       "until": "opponents_next_refresh",
       "target": {
        "up_to": 1,
@@ -85170,6 +85366,7 @@
        {
         "op": "restrict",
         "what": "become_active",
+        "by": "refresh",
         "until": "opponents_next_refresh",
         "target": {
          "up_to": 1,
@@ -94017,6 +94214,7 @@
        {
         "op": "restrict",
         "what": "become_active",
+        "by": "refresh",
         "until": "your_next_refresh",
         "target": {
          "ref": "self"
@@ -94330,6 +94528,7 @@
      {
       "op": "restrict",
       "what": "become_active",
+      "by": "refresh",
       "until": "your_next_refresh",
       "target": {
        "ref": "self"
@@ -94457,6 +94656,7 @@
      {
       "op": "restrict",
       "what": "become_active",
+      "by": "refresh",
       "until": "opponents_next_refresh",
       "target": {
        "up_to": 1,
@@ -99384,6 +99584,7 @@
        {
         "op": "restrict",
         "what": "become_active",
+        "by": "refresh",
         "until": "opponents_next_refresh",
         "target": {
          "up_to": 2,
@@ -113123,6 +113324,7 @@
      {
       "op": "restrict",
       "what": "become_active",
+      "by": "refresh",
       "until": "opponents_next_refresh",
       "target": {
        "ref": "it"
@@ -115271,6 +115473,7 @@
      {
       "op": "restrict",
       "what": "become_active",
+      "by": "refresh",
       "until": "opponents_next_refresh",
       "target": {
        "up_to": 1,

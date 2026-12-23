@@ -165,6 +165,7 @@ NOUNS = [
     (r"DON!! cards?", ["don"]),
     (r"cards?", []),
 ]
+QUANTITY = ("up_to", "n", "all", "up_to_total", "any_number")
 NOUN_RE = "|".join(f"(?:{p})" for p, _ in NOUNS)
 
 REFS = {"it": "it", "them": "it", "that card": "it", "that Character": "it", "the chosen card": "it",
@@ -271,6 +272,11 @@ def parse_union(text: str) -> dict | None:
             continue
         right_text = text[m.end():]
         right = parse_one(right_text)
+        if right is not None and not {"ref", "side", *QUANTITY} & set(right):  # one phrase: words at its ends bind both
+            if "rested" in left:                                      # "rested Character or DON!! cards"
+                right.setdefault("rested", left["rested"])
+            if "not_names" in right:                                  # "{A} type card or card with ... other than [B]"
+                left.setdefault("not_names", right["not_names"])
         if right is not None and "side" in left and "side" not in right and "ref" not in right:
             right["side"] = left["side"]                                  # "your DON!! cards or Characters"
         if right is not None:
@@ -358,6 +364,7 @@ def name_union(sel: dict) -> dict:
     return {"any_of": [named, {k: v for k, v in rest.items() if k != "names"}]} | qty
 
 
+LASTING = ("power", "cost", "base_power", "counter", "keyword", "negate", "restrict", "permit")  # steps with a duration
 DURATIONS = [
     (r"during this turn", "this_turn"),
     (r"during this battle", "this_battle"),
@@ -612,6 +619,10 @@ def don_give(m: re.Match) -> dict | None:
         step["up_to"] = True
     if m["st"].strip():
         step["rested"] = m["st"].strip() == "rested"
+    if sel.get("side") == "owner":                                  # either player's DON!!, to that player's cards
+        return {"op": "mode", "pick": 1, "options": [
+            [step | {"to": sel | {"side": "you"}}],
+            [step | {"to": sel | {"side": "opponent"}, "source_side": "opponent"}]]}
     return step
 
 
@@ -737,9 +748,9 @@ TEMPLATES = [
     ("rest", r"rest " + S, t("rest")),
     ("set_active", r"set " + S + r" as active", t("set_active")),
     ("restrict", S + r" will not become active in your opponent's next Refresh Phase",
-     t("restrict", what="become_active", until="opponents_next_refresh")),
+     t("restrict", what="become_active", by="refresh", until="opponents_next_refresh")),
     ("restrict", S + r" will not become active in your next Refresh Phase",
-     t("restrict", what="become_active", until="your_next_refresh")),
+     t("restrict", what="become_active", by="refresh", until="your_next_refresh")),
     # power, cost, keywords
     ("power", S + r" gains? " + AMT + r" power" + DUR, t("power")),
     ("power", r"give " + S + r" " + AMT + r" power" + DUR, t("power")),
@@ -786,8 +797,9 @@ TEMPLATES = [
     ("don_give", r"give " + S + r" up to " + N + r" (?P<st>rested |active |)DON!! cards?", lambda m: don_give(m)),
     ("don_return", r"your opponent returns " + N + r" DON!! cards? from their field to their DON!! deck",
      t("don_return", side="opponent")),
-    ("don_return", r"return " + N + r" of your (?:active |rested )?DON!! cards? to your DON!! deck",
-     t("don_return", side="you")),
+    ("don_return", r"return " + N + r" of your DON!! cards? to your DON!! deck", t("don_return", side="you")),
+    ("don_return", r"return " + N + r" of your active DON!! cards? to your DON!! deck",
+     t("don_return", side="you", active=True)),
     # search, look, reveal
     ("look", r"look at " + N + r" cards? from the top of (?P<whose>your|your opponent's) deck",
      t("look", zone="deck_top")),
@@ -856,7 +868,7 @@ TEMPLATES = [
      lambda m: {"op": "activate_self", "which": KIND_TAGS.get(m["which"], TIMING_TAGS.get(m["which"]))}),
     ("play", r"play this (?:Character )?card from your trash(?P<rested> rested)?",
      t("play", target={"ref": "self"}, **{"from": "trash"})),
-    ("play", r"play " + S + r" from your hand or trash(?P<rested> rested)?", t("play", **{"from": "hand_or_trash"})),
+    ("play", r"play " + S + r" from your hand or trash(?P<rested> rested)?", lambda m: play_parts(t("play", **{"from": "hand_or_trash"})(m))),
     ("play", r"activate " + S + r" from your hand", t("play_event", **{"from": "hand"})),
     ("don_give", r"give up to " + N + r" of your opponent's rested DON!! cards to " + S,
      lambda m: (lambda s: s and {"op": "don_give", "n": int(m["n"]), "to": s, "up_to": True, "rested": True,
@@ -1003,9 +1015,17 @@ def parse_clauses(text: str, hits: list[str], depth: int = 0) -> list[dict] | No
                     rt = rt if re.match(r"(cannot|can|gains?|will) ", rt) else "gains " + rt
                     right = parse_clauses(subj[1] + " " + rt, hits, depth + 1)
             if left and right:
-                return left + right
+                return (share_duration(left, right) if "then" not in sep else left) + right
             del hits[mark:]
     return None
+
+
+def share_duration(left: list[dict], right: list[dict]) -> list[dict]:
+    """'X cannot be K.O.'d and gains +2000 power until T': T covers both. An unwritten duration is this turn's end."""
+    until = right[0].get("until") if right[0]["op"] in LASTING else None
+    if left[-1]["op"] in LASTING and "until" not in left[-1] and until not in (None, "this_turn"):
+        return left[:-1] + [left[-1] | {"until": until}]
+    return left
 
 
 def parse_sentence(text: str, hits: list[str]) -> list[dict] | None:
@@ -1100,6 +1120,18 @@ def from_hand(step: dict | None) -> dict | None:
     return step
 
 
+def play_parts(step: dict | None) -> dict | None:
+    """"Play up to 1 X and up to 1 Y from your hand or trash": each part keeps its own quantity over both zones."""
+    if not step or "all_of" not in step["target"]:
+        return step
+    parts = []
+    for part in step["target"]["all_of"]:
+        rest = {k: v for k, v in part.items() if k not in QUANTITY}
+        parts.append({k: v for k, v in part.items() if k in QUANTITY}
+                     | {"any_of": [rest | {"zone": "hand"}, rest | {"zone": "trash"}]})
+    return {k: v for k, v in step.items() if k != "from"} | {"target": {"all_of": parts}}
+
+
 def if_you_do_play(steps: list[dict]) -> list[dict]:
     """"Play up to 1 X. If you do, ...": true when a card was played. 'did' answers a yes/no, and a pick asks none."""
     for st, nxt in zip(steps, steps[1:]):
@@ -1173,9 +1205,9 @@ WHEN_EVENTS = [
     (r"your opponent activates an Event", {"on": "event_activated", "side": "opponent"}),
     (r"your opponent activates \[Blocker\]", {"on": "blocker_activated", "side": "opponent"}),
     (r"this (?:Character|Leader)'s attack deals damage to your opponent's Life", {"on": "attack_damages_life"}),
-    (r"a card is trashed from your hand by an effect", {"on": "hand_trashed", "by": "effect"}),
-    (r"your opponent plays a Character", {"on": "played", "side": "opponent"}),
-    (r"this Leader attacks or is attacked", {"on": "attacks_or_attacked", "target": "self"}),
+    (r"a card is trashed from your hand by an effect", {"on": "hand_trashed", "side": "you", "by": "effect"}),
+    (r"your opponent plays a Character", {"on": "played", "side": "opponent", "filter": {"cat": ["character"]}}),
+    (r"this Leader attacks or is attacked", {"on": "attacks_or_attacked"}),
     (r"this Character battles and K\.O\.'s your opponent's Character", {"on": "battle_ko"}),
     (r"your deck is reduced to (\d+)", {"on": "deck_reduced_to", "n": "{1}"}),
 ]
@@ -1197,13 +1229,15 @@ WHEN_GENERIC = [
     (r"your opponent's Character attacks", {"on": "attack_declared", "side": "opponent", "attacker": "character"}),
     (r"this Character is K\.O\.'d by an effect", {"on": "ko", "target": "self", "by": "effect"}),
     (r"this Character is K\.O\.'d in battle", {"on": "ko", "target": "self", "by": "battle"}),
-    (r"this Character becomes rested by your opponent's (?:Character's )?effect", {"on": "rested", "target": "self",
-                                                                                  "by": "opponent_effect"}),
+    (r"this Character becomes rested by your opponent's effect", {"on": "rested", "target": "self",
+                                                                  "by": "opponent_effect"}),
+    (r"this Character becomes rested by your opponent's Character's effect", {"on": "rested", "target": "self",
+                                                                              "by": "opponent_character_effect"}),
     (r"this Character is rested by your opponent's effect", {"on": "rested", "target": "self", "by": "opponent_effect"}),
     ((r"(?:your |one of your )(?P<who>.+?) is removed from the field by (?P<by>your opponent's effect|an effect|your "
       r"effect)"), {"on": "removed", "side": "you"}),
-    (r"a Character is removed from the field by (?P<by>your effect|your opponent's effect)", {"on": "removed",
-                                                                                            "side": "any"}),
+    (r"a Character is removed from the field by (?P<by>your effect|your opponent's effect)",
+     {"on": "removed", "side": "any", "filter": {"cat": ["character"]}}),
     (r"(?:your |one of your )(?P<who>.+?) is K\.O\.'d", {"on": "ko", "side": "you"}),
     (r"a Character is rested by your effect", {"on": "rested", "side": "any", "by": "your_effect"}),
     (r"you draw a card outside of your Draw Phase", {"on": "drawn_outside_draw", "side": "you"}),
@@ -1416,6 +1450,12 @@ def parse_line(card: dict, line: str, field: str) -> tuple[list[dict], list[str]
         ab["conditions"] = conds
     if steps is None:
         return abilities + [ab | {"text": body}], hits, False
+    done = next((k for k, st in enumerate(steps) if st["op"] == "if" and st["cond"] == [{"op": "did"}]), 0)
+    if done and ab.get("optional") and not ab.get("once_per_turn"):
+        # a 'may' step asks only when X can be done in full, so "If you do" fails otherwise; [Once Per Turn] stays
+        # with the ability's own question, whose "no" does not spend it
+        del ab["optional"]
+        steps = [{"op": "may", "steps": steps[:done]}] + steps[done:]
     ab["steps"] = name_moved(steps)
     return abilities + [ab], hits, True
 
