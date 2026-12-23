@@ -33,7 +33,7 @@ The build line makes the shell and, before it, the Rust server for the level Adm
 
 The standalone `--https-origin https://grandline.example.invalid` option keeps the socket on loopback and requires the exact configured Host and Origin for actions. The browser gets the multiplayer surface and deck checks. The host's solo game and desktop controls are unavailable. Configure a single upstream instance behind an access-controlled HTTPS proxy that preserves Host and Origin, limits body size and request rates and does not log request bodies. Use `GET /ready` with the configured Host. The example domain is deliberately non-routable. This process alone does not provide authentication or TLS. Do not expose the development server directly.
 
-Run the host as a dedicated unprivileged user. Keep the friend file and roster directory private and backed up. Use one writer per directory. Drain games before restarting the host. Friend invitations expire after 90 seconds and require both parties in Friends. Persistent friend links survive when using the same friend file, while pending invitations and room seats are in memory.
+Run the host as a dedicated unprivileged user. Keep the friend file and roster directory private and backed up. Use one writer per directory. Drain games before restarting the host. A host that finds open games begun on another build says so, changes nothing and ends with exit code 78, which its supervisor does not retry. Friend invitations expire after 90 seconds and require both parties in Friends. Persistent friend links survive when using the same friend file, while pending invitations and room seats are in memory.
 
 ## Verification gates
 
