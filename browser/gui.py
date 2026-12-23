@@ -78,6 +78,9 @@ class Table:
         self.lock = threading.Lock()
         # A server sets this so a computer move is chosen outside the lock. Without it step thinks under the lock.
         self.ai: list[ai_worker.Worker] | None = None
+        # offer_admiral sets this where the Rust server works: it answers for the computer at the level Admiral, and only
+        # there. The match itself stays on this table's own engine, which checks and records every answer.
+        self.admiral: list[ai_worker.Worker] | None = None
         self.rooms = rooms.Rooms(self,friend_file)
         self.game = None
         self.token = None
@@ -95,6 +98,12 @@ class Table:
                      shop=self.shop,store=formats.STORE)
         self.catalog=json.dumps(payload).encode()
         self.guest_catalog=json.dumps(dict(payload,guest=True)).encode()
+
+    def offer_admiral(self: 'Table', launch: Callable[[], subprocess.Popen]) -> None:
+        """Let matches be played at the level Admiral, its moves chosen by engines this function starts."""
+        self.admiral = ai_worker.pool(launch)
+        self.catalog, self.guest_catalog = (json.dumps(dict(json.loads(page), admiral=True)).encode()
+                                            for page in (self.catalog, self.guest_catalog))
 
     def replay_games(self,candidate):
         """Verify every accepted decision before rebinding logical game handles."""
@@ -175,7 +184,7 @@ class Table:
     def ai_snapshot(self: 'Table', data: dict[str, Any]) -> 'ai_worker.Snapshot | None':
         """Under the lock: the solo game this advance would move, when a worker can choose for it."""
         key = self.game
-        if (self.ai is None or not isinstance(key, str) or key not in self.games or data.get('op') != 'advance'
+        if (self.workers() is None or not isinstance(key, str) or key not in self.games or data.get('op') != 'advance'
                 or data.get('token') != self.token):
             return None
         game = self.games[key]
@@ -184,6 +193,10 @@ class Table:
             return None
         return ai_worker.Snapshot(key=key, setup=dict(game['setup']), moves=list(game['moves']),
                                   decision=ask['decision'], level=self.ai_level())
+
+    def workers(self: 'Table') -> 'list[ai_worker.Worker] | None':
+        """The engines that choose this match's computer moves outside the lock."""
+        return self.admiral if self.game and self.ai_level() == play.ADMIRAL else self.ai
 
     def ai_level(self) -> str:
         """The engine AI level: the Guided First Game keeps the opponent its scripted moves were recorded against."""
@@ -195,14 +208,20 @@ class Table:
 
     def think(self: 'Table', data: dict[str, Any], host: 'host_store.Store | None' = None) -> dict[str, Any] | None:
         """An advance's computer move, chosen by a worker while the lock is free; None leaves the choice to step."""
-        if self.ai is None or data.get('op') != 'advance':
+        if (self.ai is None and self.admiral is None) or data.get('op') != 'advance':
             return None
         try:
             with self.lock:
                 snap = host.ai_snapshot(data) if host else self.ai_snapshot(data)
         except (RuntimeError, ValueError, KeyError, OSError):
             return None  # the request itself reports the problem when it runs
-        return ai_worker.think(self.ai, snap) if snap else None
+        if not snap:
+            return None
+        if snap['level'] == play.ADMIRAL:
+            # No other engine knows this level, so one that failed over a decision is started again and asked once more.
+            ask = lambda: ai_worker.think(self.admiral, snap, ai_worker.ADMIRAL_LIMIT) if self.admiral else None
+            return ask() or ask()
+        return ai_worker.think(self.ai, snap) if self.ai else None
 
     def deck_spec(self: 'Table', deck: Any) -> str | dict[str, Any]:
         """Bound client input before the engine expands copy counts."""
@@ -239,13 +258,18 @@ class Table:
         style = data.get('style', '')
         if style not in ('', 'pressure', 'control', 'guard') or (style and mode!='bot') or (level=='rookie' and mode!='bot'):
             raise ValueError('Choose a valid Bot Match rival and difficulty.')
+        if level==play.ADMIRAL:
+            if style:
+                raise ValueError('Rivals do not play as Admiral. Choose Classic AI for that level.')
+            if self.admiral is None and not replay:
+                raise ValueError('The Admiral is not available on this table. Choose another level.')
         seed = data.get('seed')
         if seed is None:
             # 53 bits: the card ids are shuffled from the seed, and 31 bits could be searched for from them. The page
             # shows the seed after the match, so it stays a number a browser holds exactly.
             seed = random.SystemRandom().randrange(1, 2**53)
         if (first not in ('you', 'ai', 'roll')
-                or level not in ('rookie', 'fast', 'full') or type(seed) is not int or not 0 <= seed < 2**53):
+                or level not in ('rookie', 'fast', 'full', play.ADMIRAL) or type(seed) is not int or not 0 <= seed < 2**53):
             raise ValueError('Invalid match settings.')
         opponent = self.deck_spec(data.get('opponent', 'ST-01' if deck == 'ST-02' else 'ST-02'))
         if mode=='draft':
@@ -389,6 +413,9 @@ class Table:
                 raise ValueError('It is your turn. Refresh to resume.')
             if recorded is None:
                 recorded = data.get('_ai')  # chosen by a worker outside the lock; checked like a saved move
+            if recorded is None and self.ai_level()==play.ADMIRAL:
+                raise ValueError('The Admiral did not answer. Your match is safe. Refresh the table to ask again.' if self.admiral else
+                                 'The Admiral is not available on this table. Your match is kept; you can start a new one at another level.')
             if recorded is None:
                 made=self.call('ai',game=self.game,repeat=False,level=self.ai_level(),capture=True)['trace']
             elif (not isinstance(recorded,dict) or set(recorded)!={'seat','decision','answer'}
@@ -420,6 +447,15 @@ class Table:
         self.history += [re.sub(r"^(Turn \d+ · .+)'s turn$", r'\1’s turn', line) for line in lines]
         return dict(token=self.token, settings=self.shown_settings(bool(view['result'])), view=view, ask=ask,
                     history=self.history[-150:], cards=self.cards, events=news['events'] if op in ('move','advance') else [])
+
+
+def offer_admiral(table: Table, workers: ExitStack, log: Any) -> bool:
+    """Offer the level Admiral on this table when the Rust server is there and works; otherwise nothing changes."""
+    binary = play.admiral_server()
+    if binary is None or not play.knows_admiral(binary):
+        return False
+    table.offer_admiral(lambda: workers.enter_context(play.open_server(log, binary)))
+    return True
 
 
 def card_image(root, size, number, record):
@@ -657,6 +693,7 @@ def main():
                 return workers.enter_context(play.open_server(log))
             server.table = Table(launch(),restart=launch,friend_file=args.friend_file)
             server.table.ai = ai_worker.pool(launch)
+            offer_admiral(server.table, workers, log)
             stop_on_signal(server)
             print(f'Grandline  {server.origin}/  (Ctrl+C to stop)', flush=True)
             try:

@@ -155,6 +155,7 @@ def serve(args,guard):
                 return workers.enter_context(play.open_server(log))
             server.table=gui.Table(launch(),restart=launch)
             server.table.ai=gui.ai_worker.pool(launch)
+            gui.offer_admiral(server.table,workers,log)
             store=host_store.Store(args.state,server.table,guard)
             # Until here a signal ends the process as before; from here it is only recorded and the loop ends cleanly.
             stop_on_signal(server)

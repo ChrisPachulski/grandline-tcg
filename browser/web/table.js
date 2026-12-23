@@ -72,6 +72,10 @@ function lookup(id) {
 const computerTurn = () => match?.ask.kind==='waiting' && !match.view.result && !match.players &&
   (!window.hub || location.hash==='#table');
 
+// The learned player can take a second over one decision: its table says so, and stays open to look around meanwhile.
+const admirals = () => match?.settings?.level==='admiral' && !match.players;
+let pondering = false;
+
 async function update(data, origin) {
   if(location.hash==='#duel' && data.op==='move'){
     gifts.chosen(data);
@@ -94,12 +98,15 @@ async function update(data, origin) {
   const positions=window.motion?.snapshot();
   const pending=advance?0:setTimeout(()=>{notice.hidden=false;},420);
   if(!advance) notice.textContent = data.op === 'move' ? 'Resolving moves…' : 'Dealing cards…';
-  $('#game').inert = $('nav').inert = true;
+  pondering = advance && admirals();
+  $('#game').inert = $('nav').inert = !pondering;
   let next=false;
   try {
     const response = await fetch('/table', {method:'POST', headers:{'Content-Type':'application/json'},
       body:JSON.stringify({...data, profileDevice:harbor.device,token:match?.token, decision:match?.ask.decision})});
     const result = await response.json();
+    pondering = false;
+    $('#game').inert = $('nav').inert = true;
     if (!response.ok) throw Error(result.error);
     if(data.expected && data.expected!==result.token){
       clearTimeout(pending);
@@ -125,11 +132,12 @@ async function update(data, origin) {
     next=computerTurn();
   } catch (error) {
     notice.hidden=false;
+    if(advance && $('.actions h2'))$('.actions h2').textContent=prompts.waiting;
     notice.innerHTML = esc(error.message)+' <button id="reload">Refresh table</button>';
     $('#reload').onclick = () => update({op:'state'});
   } finally {
     clearTimeout(pending);
-    busy = false;
+    busy = pondering = false;
     $('#game').inert = $('nav').inert = false;
     release();
   }
@@ -349,7 +357,7 @@ function composeAnswer(ask){
 const full=()=>match.view.you.character_area.length>=5;
 // A sixth Character needs a place: this decision names the one that goes, whatever effect or card plays the new one.
 const makesRoom=ask=>ask.kind==='pick_cards' && ask.purpose==='trash_for_sixth';
-const heading=ask=>makesRoom(ask)?'Trash one':ask.kind==='pick_number'&&counted(ask)?.[0]||prompts[ask.kind];
+const heading=ask=>ask.kind==='waiting'&&admirals()?'Admiral is thinking…':makesRoom(ask)?'Trash one':ask.kind==='pick_number'&&counted(ask)?.[0]||prompts[ask.kind];
 // What using a Trigger will cost while the Character area is full, read from the printed line.
 function crowds(ask){
   if(ask.kind!=='trigger' || !full())return '';
@@ -708,7 +716,7 @@ function actions() {
     return '<h2'+(!r.draw&&r.winner===view.seat?' class="victory"':'')+'>'+(r.draw?'Draw':r.winner===view.seat?'Victory':'Defeat')+'</h2><p>Turn '+view.turn+' · '+
       esc(resultWords(r,view.seat,playerName(false)))+'</p>'+verdict+medal+(match.earned?'<a class="earned" href="#store">+'+match.earned+' XP · '+(harbor.profile?(harbor.profile.captain.paid?.[match.token]||0).toLocaleString()+' Berries':'1 pack')+' →</a>':'')+voyage.receipt()+(match.players?'<a class="roomReturn" href="#lobby">'+(match.settings.mode?'Play again':'Back to friends')+'</a>':match.settings.mode==='draft'?'':(medal&&next?'<button class="gold" id="nextRival">Play '+rivals.levels[next]+'</button><button id="rematch">Rematch</button>':'<button class="gold" id="rematch">Play again</button>'));
   }
-  if(ask.kind==='waiting') return '<h2>Waiting</h2><p role="status">'+latest()+'</p>';
+  if(ask.kind==='waiting') return '<h2>'+heading(ask)+'</h2><p role="status">'+latest()+'</p>';
   const source = ask.source?.number && info(ask.source) ? chooser.seat(ask.source,card(ask.source,'source'),'source') : '';
   let detail = brief(ask);
   for(const e of ask.effects||[]) detail += '<br>Effect '+e.effect+' · '+esc(e.text);
@@ -1169,7 +1177,7 @@ for (const event of ['pointerover','pointerout','focusin','focusout']) {
 }
 document.addEventListener('click', e=>{
   const b=/** @type {Element} */(e.target).closest('button');
-  if(!b || busy) return;
+  if(!b || (busy && !pondering)) return;
   const d=b.dataset;
   if (b.id==='composeAnswer')composeAnswer(match.ask);
   if (d.move!==undefined) update({op:'move',choice:Number(d.move)});

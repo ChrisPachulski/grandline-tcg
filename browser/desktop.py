@@ -367,6 +367,7 @@ def serve_window():
             # Unlinked windows keep the browser-only solo table and its save, so a failed import still plays.
             server.table = table = gui.Table(launch(), STATE/'solo.json' if guard else None, restart=launch)
             table.ai = gui.ai_worker.pool(launch)
+            gui.offer_admiral(table, workers, log)
             store, issue = open_store(table, guard) if guard else (None, None)
             if guard and not store:
                 table.rooms.friends.path = STATE/'friends.json'

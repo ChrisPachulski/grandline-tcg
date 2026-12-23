@@ -397,7 +397,7 @@ declare namespace Wire {
     deck: DeckRef;
     opponent?: DeckRef;    // the computer's deck list: sent only once the match is over (Rematch, Next rival, Replay)
     first: "you" | "ai" | "roll";
-    level: Difficulty;
+    level: Difficulty | "admiral";   // admiral: no rival style; only where the catalog says admiral
     style?: RivalStyle;
     seed?: number;         // sent only once the match is over (the history's Seed line and Replay)
     sealed?: boolean;      // the computer's seat is sealed (PROTOCOL.md 5); absent in the lesson and in older saves
@@ -451,6 +451,7 @@ declare namespace Wire {
     // events: the sets a pod can draft, newest first. draftRules: the rules a new draft begins under.
     formats: { decks: FormatDeck[]; season: string; asOf: string; pairs: unknown; events: string[]; draftRules: number };
     guest?: boolean;
+    admiral?: true;                   // the level Admiral can be played here (gui.py, offer_admiral)
     desktop?: true;
     temporaryProfile?: boolean;
     privateHost?: true;

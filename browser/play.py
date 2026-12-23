@@ -16,6 +16,7 @@ import sys
 import tempfile
 from collections import Counter
 from collections.abc import Callable, Iterator, Mapping
+from pathlib import Path
 from typing import Any
 
 if __package__:
@@ -24,6 +25,8 @@ else:
     import roster_store
 
 SERVE = roster_store.ACTIVE / "engine" / "serve.py"
+ADMIRAL = "admiral"                    # the level only the Rust server plays (engine-rs)
+ADMIRAL_START = 8.0                    # seconds it may take to answer at start-up before the level is left out
 YOU, AI_SEAT = 1, 2
 SEATS = {YOU: "You", AI_SEAT: "AI"}
 PILES = {"hand": "hand", "trash": "Trash", "deck": "deck", "life": "Life"}
@@ -44,11 +47,38 @@ REMINDER = re.compile(r"\s*\(You may re(?:turn|st) the specified[^)]*\)")
 ###############
 
 
-def open_server(log) -> subprocess.Popen:
-    """Start a local engine without the development self-tests or a permanent log."""
+def admiral_server() -> Path | None:
+    """The Rust server that plays the level Admiral: the Mac app's own (Contents/MacOS, beside the shell), else the one a
+    checkout built. GRANDLINE_ADMIRAL names another file; empty, it says there is none."""
+    named = os.environ.get("GRANDLINE_ADMIRAL")
+    if named is not None:
+        places = [Path(named)] if named else []
+    elif roster_store.ROOT.name == "Resources":
+        places = [roster_store.ROOT.parent / "MacOS" / "grandline-engine"]
+    else:
+        places = [roster_store.ROOT / "engine-rs/target/release/grandline-engine"]
+    return next((p for p in places if p.is_file()), None)
+
+
+def knows_admiral(binary: Path) -> bool:
+    """Whether this server starts here, answers and has the level. False for a broken file, one built for another
+    processor, one that hangs, and one without its weights."""
+    try:
+        done = subprocess.run([str(binary), "serve"], input='{"id":1,"op":"hello"}\n', capture_output=True, text=True,
+                              encoding="utf-8", timeout=ADMIRAL_START,
+                              env={"GRANDLINE_ENGINE_DIR": str(SERVE.parent), **os.environ})
+        return ADMIRAL in json.loads(done.stdout)["result"]["ai_levels"]
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+        return False
+
+
+def open_server(log, binary: Path | None = None) -> subprocess.Popen:
+    """Start a local engine without the development self-tests or a permanent log: serve.py, or the given Rust server."""
     # GRANDLINE_SERVE_CMD starts another server of the same protocol instead (the Rust engine's)
     # and tells it which engine folder holds the cards in play (GRANDLINE_ENGINE_DIR), as SERVE's own folder does
     cmd = shlex.split(os.environ.get("GRANDLINE_SERVE_CMD", "")) or [sys.executable, "-B", str(SERVE)]
+    if binary:
+        cmd = [str(binary), "serve"]
     return subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                             stderr=log, env={"GRANDLINE_ENGINE_DIR": str(SERVE.parent), **os.environ,
                                              "GRANDLINE_SKIP_CHECKS": "1"},

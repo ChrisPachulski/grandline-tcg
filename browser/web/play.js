@@ -8,6 +8,10 @@ const rivals=(()=>{
   };
   const levels={rookie:'Rookie',fast:'Veteran',full:'Captain'};
   const keys=Object.keys(levels);
+  // The learned player. The catalog offers it only where its engine runs; it has no rival styles and no stars.
+  let offered=false;
+  const offer=data=>{offered=!!data.admiral;};
+  const learned=style=>offered&&!style?{admiral:'Admiral'}:{};
   const profile=s=>s?.mode==='bot'&&Object.hasOwn(profiles,s.style)?profiles[s.style]:null;
   function description(s){
     const p=profile(s);
@@ -33,14 +37,15 @@ const rivals=(()=>{
     }).join('');
     show('<section class="rivalSheet"><h2 id="title">Choose your rival</h2><p>Win a star at each difficulty. Your opponent uses the deck you choose.</p>'+
       '<div class="rivalGrid">'+rows+'</div><div class="rivalLevels">'+
-      keys.map(k=>'<button data-skill="'+k+'" aria-pressed="'+(level===k)+'">'+levels[k]+'</button>').join('')+
+      Object.entries({...levels,...learned('')}).map(([k,name])=>'<button data-skill="'+k+'" aria-pressed="'+(level===k)+'">'+name+'</button>').join('')+
       '</div><p class="rivalHint" role="status"></p><footer><button id="plainAI">Classic AI</button><button class="gold" id="acceptRival">Choose rival</button></footer></section>');
     const hint=()=>{
       const earned=wins(selected);
       const next=keys.find(k=>!earned.has(k));
-      const details={rookie:'Looks one move ahead.',fast:'Plans combinations with DON!!.',full:'Tests longer plans against several possible hands.'};
-      $('.rivalHint').textContent=details[level]+(selected?' '+(next?'Next star · '+levels[next]:'All three stars earned.'):'');
-      $('#acceptRival').disabled=!selected;
+      const details={rookie:'Looks one move ahead.',fast:'Plans combinations with DON!!.',full:'Tests longer plans against several possible hands.',
+        admiral:'Learned by playing itself. Beats Captain about four games in five. Choose Classic AI to face it.'};
+      $('.rivalHint').textContent=details[level]+(selected&&level!=='admiral'?' '+(next?'Next star · '+levels[next]:'All three stars earned.'):'');
+      $('#acceptRival').disabled=!selected||level==='admiral';
     };
     hint();
     $('.rivalSheet').onclick=e=>{
@@ -59,7 +64,7 @@ const rivals=(()=>{
       hint();
     };
   }
-  return {challenge,profile,levels,description,nextLevel,wins};
+  return {challenge,profile,levels,offer,learned,description,nextLevel,wins};
 })();
 
 const selection=(()=>{
@@ -125,6 +130,7 @@ const selection=(()=>{
   }
   async function render(data,friendly=false,restore=null){
     catalog=data;
+    rivals.offer(data);
     const draft=pending;
     pending=null;
     const records=decks.saved();
@@ -282,6 +288,8 @@ const selection=(()=>{
   }
   function footer(){
     if(mode!=='bot'&&settings.level==='rookie')settings.level='fast';
+    const styled=mode==='bot'?settings.style:'', skills={...(mode==='bot'?rivals.levels:{fast:'Fast',full:'Full'}),...rivals.learned(styled)};
+    if(mode!=='guided'&&!Object.hasOwn(skills,settings.level))settings.level='full';
     const label=lobby.active()?'Resume battle':'Find match';
     const friendLink='<a href="#friends" id="friendChallenge">Play a friend</a>';
     if(human()){
@@ -297,7 +305,7 @@ const selection=(()=>{
     const switches=(field,title,values)=>'<fieldset><legend>'+title+'</legend>'+Object.entries(values).map(([k,text])=>
       '<label><input type="radio" name="'+field+'" value="'+k+'" '+(settings[field]===k?'checked':'')+'><span>'+text+'</span></label>').join('')+'</fieldset>';
     $('#playFoot').innerHTML='<form class="matchform">'+(mode==='guided'?'<p>Follow the marked moves · No rewards</p>':
-      switches('first','First turn',{you:'You',ai:'Computer',roll:'Roll'})+switches('level','AI',mode==='bot'?rivals.levels:{fast:'Fast',full:'Full'})+
+      switches('first','First turn',{you:'You',ai:'Computer',roll:'Roll'})+switches('level','AI',skills)+
       '<label class="seedField">Seed<input type="number" name="seed" placeholder="Random" min="0" max="9007199254740991" value="'+esc(settings.seed)+'"></label>')+
       (canQueue()?'<button type="button" data-opponent="human">Find a player</button>':'')+
       '<button id="startDuel" class="setSail">'+(mode==='guided'?'Start lesson':canQueue()?'Play AI':'Set sail')+' '+icon('sail')+'</button></form>';

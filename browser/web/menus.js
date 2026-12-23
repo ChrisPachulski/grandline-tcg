@@ -405,7 +405,7 @@ const hub = (() => {
       '<p>Reduced motion on this device pauses both effects.</p></section>'+
       '<section><h2>'+icon('sail')+'New match defaults</h2>'+
       group('first','First turn',{you:'You',ai:'Computer',roll:'Roll for choice'},pref.first)+
-      group('level','AI',{fast:'Fast',full:'Full search'},pref.level)+
+      group('level','AI',{fast:'Fast',full:'Full search',...rivals.learned('')},pref.level==='admiral'&&!catalog.admiral?'full':pref.level)+
       '<p>Change these for an individual match in Play solo.</p></section>'+
       '<p role="status" id="prefNote">Changes are stored in this browser.</p></form>';
     $('.preferences').onchange=e=>{
@@ -438,6 +438,7 @@ const hub = (() => {
     app.innerHTML='<div class="quiet">Loading Grandline…</div>';
     try{
       catalog=await decks.load();
+      rivals.offer(catalog);
       await harbor.boot(catalog);
       if(route!==id) return;
       crew.init(catalog);
