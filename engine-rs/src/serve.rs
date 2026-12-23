@@ -1355,7 +1355,10 @@ fn try_choice(g: &mut Game, req: &V) -> Result<V, PErr> {
 }
 
 fn ai_play(g: &mut Game, req: &V) -> Result<V, PErr> {
-    let strong = req.g("level").so() == strong::LEVEL;
+    let strong = matches!(req.g("level"), V::Str(name) if *name == strong::LEVEL);
+    if strong && !strong::ready() {
+        return fail(strong::MISSING, "the weights of the level admiral are missing (engine2/ai_strong.bin)".to_string());
+    }
     let lim = match req.get("level") {
         Some(_) if strong => Some(ai::LIMITS),
         None => Some(ai::LIMITS),
@@ -1405,6 +1408,9 @@ fn ai_play(g: &mut Game, req: &V) -> Result<V, PErr> {
 }
 
 fn review_game(g: &mut Game, req: &V) -> Result<V, PErr> {
+    if !strong::ready() {
+        return fail(strong::MISSING, "a match review needs the weights of the level admiral (engine2/ai_strong.bin)".to_string());
+    }
     if game::pending(&g.state).g("kind").s() != "game_over" {
         return fail("bad_request", "a review needs a finished game".to_string());
     }
@@ -1485,8 +1491,12 @@ fn dispatch(server: &mut Server, req: &V) -> Result<V, PErr> {
     let op = req.g("op").so();
     match op {
         "hello" => {
+            let mut levels: Vec<Sym> = ai::LEVEL_NAMES.to_vec();
+            if strong::ready() {
+                levels.insert(0, strong::LEVEL);
+            }
             return Ok(dict! {"protocol" => 1i64, "engine" => "engine2", "cards" => d.cards.len() as i64 - 1, "decks" => str_list(&deck_ids()),
-            "ai_levels" => str_list(&ai::LEVEL_NAMES), "seat_kinds" => str_list(&["human", "ai"])});
+            "ai_levels" => str_list(&levels), "seat_kinds" => str_list(&["human", "ai"])});
         }
         "decks" => {
             let decks: Vec<V> = deck_ids()

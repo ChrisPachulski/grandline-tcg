@@ -1,6 +1,6 @@
 """Differential check of the wire protocol: the same request lines go to engine/serve.py and to another server of
 the protocol (the Rust one: engine-rs/target/release/grandline-engine serve), and every reply line must be equal,
-character for character. Only an 'ai' reply's seconds and the wording of bad_json and internal errors may differ.
+character for character. Only an 'ai' reply's seconds, the learned level admiral (the Rust server's own) and the wording of bad_json and internal errors may differ.
 
     serve_diff.py --other "CMD ..." [--games N] [--shuffle-games N] [--solo-games N] [--ai-games N] [--seed S] [--decks starter|formats]
 
@@ -67,10 +67,13 @@ def ask_raw(proc: subprocess.Popen, line: str) -> str:
 
 
 def loosened(text: str) -> str:
-    """A reply line without what may differ: an ai reply's seconds, a loose error's message."""
+    """A reply line without what may differ: an ai reply's seconds, the level only the Rust server has, a loose
+    error's message."""
     rep = json.loads(text)
     if isinstance(rep.get("result"), dict):
         rep["result"].pop("seconds", None)
+        if "ai_levels" in rep["result"]:
+            rep["result"]["ai_levels"] = [level for level in rep["result"]["ai_levels"] if level != "admiral"]
     if not rep.get("ok") and rep.get("error", {}).get("code") in LOOSE_CODES:
         rep["error"]["message"] = ""
     return json.dumps(rep, separators=(",", ":"))

@@ -27,8 +27,7 @@ ENGINE_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(ENGINE_DIR))
 REPLY_OUT = sys.stdout                        # protocol replies only
 with contextlib.redirect_stdout(sys.stderr):  # engine2 prints its self-checks on import
-    from engine2 import ai, ai_public, core, game
-import review
+    from engine2 import ai, core, game
 
 PROTOCOL_VERSION = 1
 SEAT_KINDS = ("human", "ai")
@@ -36,7 +35,7 @@ AI_LEVELS = {"rookie": ai.ROOKIE, "full": ai.LIMITS, "fast": {**ai.FAST, **ai.NO
              "lesson": {**ai.FAST, **ai.NO_RUSH, "macros": 0}}       # the opponent the Guided First Game was recorded against
 AI_LEVELS.update({f"{level}:{style}": {**(ai.VETERAN if level == "fast" else AI_LEVELS[level]), "style": style}
                   for level in ("rookie", "fast", "full") for style in ai.STYLES})
-AI_LEVELS["admiral"] = ai_public.ADMIRAL                            # public information only, value model (ai_public.py)
+ADMIRAL = "admiral"                                                 # the learned player: only the Rust server has it (engine-rs)
 ID_BASE = 101                                                       # the first public card id
 ID_POOL = 899                                                       # sealed games: the ids one seat's cards draw from (three digits:
                                                                     # the table prints an id beside a card's name; a seat uses under 100)
@@ -59,7 +58,7 @@ CARD_FIELDS = ("name", "category", "colors", "cost", "power", "counter", "life",
                "trigger", "keywords", "rarity", "set")
 ERROR_CODES = ("bad_json", "bad_request", "unknown_op", "no_game", "game_over", "not_your_decision",
                "stale_decision", "bad_choice", "illegal_choice", "illegal_deck", "not_ai_seat", "truth_not_allowed",
-               "internal")
+               "rust_server_only", "internal")
 DECK_SIZE = 50                                                                # CR 5-1-2
 COPY_LIMIT = 4                                                                # CR 5-1-2-3
 DECK_CATEGORIES = ("character", "event", "stage")                             # CR 5-1-2-1
@@ -844,6 +843,8 @@ def try_choice(g: dict, req: dict) -> dict:
 def ai_play(g: dict, req: dict) -> dict:
     """Let AI seats play: one decision, or every decision while an AI seat decides (repeat)."""
     level = req.get("level", "full")
+    if level == ADMIRAL:
+        fail("rust_server_only", "the level admiral is played by the Rust server: grandline-engine serve")
     if not isinstance(level, str) or level not in AI_LEVELS:
         fail("bad_request", f"level is one of {sorted(AI_LEVELS)}")
     trace: list[dict] = []
@@ -852,8 +853,7 @@ def ai_play(g: dict, req: dict) -> dict:
         pend = game.pending(g["state"])
         if pend["kind"] == "game_over" or g["seats"][pend["seat"]] != "ai" or (played and not req.get("repeat")):
             break
-        think = ai_public.choose if "value" in AI_LEVELS[level] else ai.ai_choose
-        action = think(g["state"], pend["seat"], AI_LEVELS[level])
+        action = ai.ai_choose(g["state"], pend["seat"], AI_LEVELS[level])
         if not game.is_legal(g["state"], pend["seat"], action):
             fail("internal", f"the AI chose an illegal action {action}")
         if req.get("capture") is True:
@@ -864,18 +864,6 @@ def ai_play(g: dict, req: dict) -> dict:
         fail("not_ai_seat", f"seat {pend['seat']} is deciding and is not an AI seat")
     return {"played": played, "decision": g["step"], "seq": g["seq"], "game_over": pend["kind"] == "game_over",
             "seconds": round(time.perf_counter() - started, 3), **({"trace": trace} if req.get("capture") is True else {})}
-
-
-def review_game(g: dict, req: dict) -> dict:
-    """The match review of a finished game for one seat (review.py): every turn's lost winning chance, the marked
-    turns with what was played and what the review would have played. Refused until the game is over: the review
-    reads the whole game, both hands open. quick: a coarser search that answers in a few seconds."""
-    if game.pending(g["state"])["kind"] != "game_over":
-        fail("bad_request", "a review needs a finished game")
-    top = req.get("top", 3)
-    if type(top) is not int or not 1 <= top <= 10:
-        fail("bad_request", "top is an integer from 1 to 10")
-    return review.review(g["transcript"], seat_of(req), top, review.QUICK if req.get("quick") is True else None)
 
 
 def truth(g: dict, seat: int = 1) -> dict:
@@ -932,7 +920,7 @@ def dispatch(server: dict, req: dict) -> dict:
     if op == "ai":
         return ai_play(g, req)
     if op == "review":
-        return review_game(g, req)
+        fail("rust_server_only", "a match review is made by the Rust server: grandline-engine serve")
     if op == "events":
         since = req.get("since", 0)
         return {"seq": g["seq"], "events": events_since(g, seat_of(req), since if isinstance(since, int) else 0)}

@@ -137,16 +137,25 @@ def check_live_contract(ts: dict[str, set[str]]) -> dict[str, int]:
         seen_events.update(e["kind"] for e in r_ev["result"]["events"])
         r_truth = ask(14, "truth", game=gid)
         assert r_truth["ok"] and len(r_truth["result"]["seats"]) == 2
+        # the learned player and its review live on the Rust server; a server without them says so and lists no such level
+        learned = "admiral" in r_hello["result"]["ai_levels"]
         r_early = ask(15, "review", game=gid, seat=1)
-        assert not r_early["ok"] and r_early["error"]["code"] == "bad_request", r_early
+        assert not r_early["ok"] and r_early["error"]["code"] == ("bad_request" if learned else "rust_server_only"), r_early
         r_end = ask(17, "end", game=gid)
         assert r_end["ok"] and r_end["result"]["ended"] == gid
         r_both = rpc(proc, 18, {"op": "start", "decks": ["ST-01", "ST-02"], "seats": ["ai", "ai"], "seed": 5, "first": 1})
         assert r_both["ok"] and rpc(proc, 19, {"op": "ai", "game": r_both["result"]["game"], "repeat": True,
                                                "level": "fast"})["result"]["game_over"]
         r_review = ask(20, "review", game=r_both["result"]["game"], seat=1, quick=True)
-        assert r_review["ok"] and {"seat", "won", "turns", "marked", "total_lost", "chance"} <= set(r_review["result"])
-        assert all(0 <= t["lost"] <= 1.0001 * t["decisions"] for t in r_review["result"]["turns"]), r_review
+        r_more = rpc(proc, 21, {"op": "start", "decks": ["ST-01", "ST-02"], "seats": ["ai", "ai"], "seed": 5, "first": 1})
+        r_learned = ask(22, "ai", game=r_more["result"]["game"], level="admiral")
+        if learned:
+            assert r_learned["ok"] and r_learned["result"]["played"] == 1, r_learned
+            assert r_review["ok"] and {"seat", "won", "turns", "marked", "total_lost", "chance"} <= set(r_review["result"])
+            assert all(0 <= t["lost"] <= 1.0001 * t["decisions"] for t in r_review["result"]["turns"]), r_review
+        else:
+            assert not r_review["ok"] and r_review["error"]["code"] == "rust_server_only", r_review
+            assert not r_learned["ok"] and r_learned["error"]["code"] == "rust_server_only", r_learned
         r_gone = rpc(proc, 16, {"op": "open_table", "port": 0})
         assert not r_gone["ok"] and r_gone["error"]["code"] == "unknown_op", r_gone
     finally:

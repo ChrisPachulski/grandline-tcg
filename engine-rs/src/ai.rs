@@ -89,9 +89,8 @@ pub fn level(name: &str) -> Option<Limits> {
     Some(Limits { style, ..lim })
 }
 
-/// Every level the server knows; "admiral" is the player of strong.rs, not one of level()'s.
-pub const LEVEL_NAMES: [&str; 14] = [
-    "admiral", "fast", "fast:control", "fast:guard", "fast:pressure", "full", "full:control", "full:guard", "full:pressure", "lesson", "rookie",
+pub const LEVEL_NAMES: [&str; 13] = [
+    "fast", "fast:control", "fast:guard", "fast:pressure", "full", "full:control", "full:guard", "full:pressure", "lesson", "rookie",
     "rookie:control", "rookie:guard", "rookie:pressure",
 ];
 

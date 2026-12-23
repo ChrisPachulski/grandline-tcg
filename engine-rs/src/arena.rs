@@ -1,5 +1,5 @@
 //! Mirrored games between two players: `grandline-engine arena A B DECKS SEEDS [procs=2] [out=FILE] [record=DIR]`.
-//! Each seed draws two decks and a first player (as engine/arena_levels.py does), then plays twice with the players
+//! Each seed draws two decks and a first player, then plays twice with the players
 //! swapped. DECKS is `train` (formats.json index % 5 in 1, 2), `tune` (3), `train+tune`, `final` (4), `heldout` (0, for the
 //! checker only), a comma list of deck ids or a path to a JSON list of ids. SEEDS is a-b, a comma list or a path to
 //! a JSON list. Rows go to FILE as they finish; a rerun plays only the seeds missing there. record
@@ -136,7 +136,7 @@ struct Side {
 fn game_of(seed: i64, ids: (Sym, Sym), first: i64, seats: [&Player; 2], mut log: Option<&mut Vec<V>>) -> (i64, i64, [Side; 2]) {
     let (a, la) = data::deck_list(ids.0).unwrap_or_else(|| panic!("unknown deck {}", ids.0));
     let (b, lb) = data::deck_list(ids.1).unwrap_or_else(|| panic!("unknown deck {}", ids.1));
-    let mut st = game::new_game(&a, &b, la, lb, seed, Some(first)).expect("deck");
+    let mut st = game::new_game(&a, &b, la, lb, seed, Some(first), 0).expect("deck");
     st.want_events = false;
     let mut side = [Side::default(); 2];
     while st.phase != "game_over" && st.turn <= TURN_CAP && side[0].calls + side[1].calls < CALL_CAP {
@@ -374,7 +374,7 @@ pub fn cmd_gen(args: &[String]) {
             }
         };
         let (a, b) = (draw(), draw());
-        let Ok(mut st) = game::new_game(&a.0, &b.0, a.1, b.1, seed, Some(1 + (seed & 1))) else { continue };
+        let Ok(mut st) = game::new_game(&a.0, &b.0, a.1, b.1, seed, Some(1 + (seed & 1)), 0) else { continue };
         st.want_events = false;
         let who = [rng.below(players.len()), rng.below(players.len())];
         let mut buf: Vec<u8> = Vec::new();
@@ -451,7 +451,7 @@ pub fn cmd_drill(args: &[String]) {
             }
         };
         let (a, b) = (draw(), draw());
-        let Ok(mut st) = game::new_game(&a.0, &b.0, a.1, b.1, seed, Some(1 + (seed & 1))) else { continue };
+        let Ok(mut st) = game::new_game(&a.0, &b.0, a.1, b.1, seed, Some(1 + (seed & 1)), 0) else { continue };
         st.want_events = false;
         let other = if nets.len() > 1 && rng.unit() >= own { 1 + rng.below(nets.len() - 1) } else { 0 };
         let versus = rng.unit() < old;
@@ -529,7 +529,7 @@ pub fn blind(p: &Player, ids: &[Sym], seeds: &[i64]) -> (usize, usize) {
     for seed in seeds {
         let (x, y) = two_of(&format!("arena-levels:{seed}"), ids.len());
         let ((a, la), (b, lb)) = (data::deck_list(ids[x]).unwrap(), data::deck_list(ids[y]).unwrap());
-        let mut st = game::new_game(&a, &b, la, lb, *seed, Some(1 + (seed & 1))).expect("deck");
+        let mut st = game::new_game(&a, &b, la, lb, *seed, Some(1 + (seed & 1)), 0).expect("deck");
         st.want_events = false;
         let mut rng = strong::Rng::new(*seed as u64);
         while st.phase != "game_over" && st.turn <= TURN_CAP {
@@ -568,7 +568,7 @@ pub fn cmd_planted(args: &[String]) {
         let pair = (ids[x], ids[y]);
         let ((a, la), (b, lb)) = (data::deck_list(pair.0).unwrap(), data::deck_list(pair.1).unwrap());
         let first = 1 + (seed & 1);
-        let mut st = game::new_game(&a, &b, la, lb, seed, Some(first)).expect("deck");
+        let mut st = game::new_game(&a, &b, la, lb, seed, Some(first), 0).expect("deck");
         st.want_events = false;
         let (me, nth) = (1 + (seed / 2) % 2, 3 + (seed / 4) % 4);
         let (mut log, mut passed): (Vec<V>, i64) = (Vec::new(), 0);

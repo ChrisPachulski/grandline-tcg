@@ -336,6 +336,13 @@ impl Config {
 /// The name of this player on the wire, and its settings there.
 pub const LEVEL: &str = "admiral";
 pub const SHIPPED: &str = "leads=8,options=8,deals=24,sub_deals=24,most=144,sub_most=144,sure=2.5";
+/// The answer for this level, or a review, where the weights file is missing (serve.py gives the same code always).
+pub const MISSING: &str = "rust_server_only";
+
+/// Whether the shipped weights can be read: the server offers the level only then.
+pub fn ready() -> bool {
+    std::path::Path::new(&Config::parse(SHIPPED).net).is_file()
+}
 /// The settings the match review judges with: every candidate on every deal.
 pub const REVIEW: &str = "leads=10,options=10,deals=128,sub_deals=128,sure=0";
 pub const QUICK_REVIEW: &str = "leads=8,options=8,deals=40,sub_deals=40,sure=0";

@@ -26,7 +26,8 @@ declare namespace Wire {
 
   type ErrorCode =
     | "bad_json" | "bad_request" | "unknown_op" | "no_game" | "game_over" | "not_your_decision" | "stale_decision"
-    | "bad_choice" | "illegal_choice" | "not_ai_seat" | "truth_not_allowed" | "illegal_deck" | "internal";
+    | "bad_choice" | "illegal_choice" | "not_ai_seat" | "truth_not_allowed" | "illegal_deck"
+    | "rust_server_only" | "internal";
 
   // ---- requests (PROTOCOL.md section 3) -----------------------------------------------------------------
 
@@ -157,7 +158,7 @@ declare namespace Wire {
     review: Review;
   }
 
-  // ---- the match review (engine/review.py), a finished game only ------------------------------------------
+  // ---- the match review (engine-rs/src/review.rs; the Rust server only), a finished game only -------------
   interface ReviewDecision {
     step: number;            // the decision number in the game
     kind: DecisionKind | OpenString;

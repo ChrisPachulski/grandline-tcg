@@ -1,6 +1,5 @@
 //! The match review with the strong player: replay a finished game, judge each of one seat's decisions from what the
-//! seat could see, and mark the turns that gave away the most winning chance. The reply has the shape of
-//! engine/review.py's. `grandline-engine review TRANSCRIPT.json SEAT [top=3] [player=SETTINGS] [out=FILE]`.
+//! seat could see, and mark the turns that gave away the most winning chance (engine/PROTOCOL.md, review). `grandline-engine review TRANSCRIPT.json SEAT [top=3] [player=SETTINGS] [out=FILE]`.
 
 use crate::ai;
 use crate::core::{find, locate};
@@ -72,9 +71,9 @@ pub fn review(doc: &V, seat: i64, top: usize, cfg: &Config) -> Result<V, String>
         V::Int(i) => Some(*i),
         _ => None,
     };
-    let mut st = game::new_game(&cards(&decks[0]), &cards(&decks[1]), decks[0].g("leader").s(), decks[1].g("leader").s(), doc.g("seed").i(), first)?;
+    let sealed = doc.g("sealed").l().iter().fold(0, |m, s| m | 1 << (s.i() - 1));
+    let mut st = game::new_game(&cards(&decks[0]), &cards(&decks[1]), decks[0].g("leader").s(), decks[1].g("leader").s(), doc.g("seed").i(), first, sealed)?;
     st.want_events = false;
-    st.sealed = doc.g("sealed").l().iter().fold(0, |m, s| m | 1 << (s.i() - 1));
     let mind = net::net(&cfg.net);
     let mut turns: Vec<Turn> = Vec::new();
     let mut curve: Vec<V> = Vec::new();
