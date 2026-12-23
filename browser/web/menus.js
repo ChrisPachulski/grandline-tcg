@@ -168,6 +168,13 @@ const hub = (() => {
       '<button data-step="1" aria-label="Next">›</button></div>';
   }
   let temporaryWarningShown=false;
+  // The Mac app could not replay these open games after an update. count is null when their whole record was unreadable.
+  function setAside({count,kept}){
+    const one=count===1, some=count==null?'the':count;
+    return '<h2 id="title">'+(one?'An open game was':'Open games were')+' set aside</h2><p>After the update, '+
+      (one?'an unfinished game':some+' unfinished games')+' could not be replayed. '+
+      (kept?'The other open games go on. ':'')+'Captains, friends and results are safe. ';
+  }
   function home(){
     const current=harbor.profile?harbor.solo:!catalog.guest&&(match ? (!match.view.result && {turn:match.view.turn,you:match.view.you.leader.number}):read('current',null));
     app.innerHTML='<div class="landing">'+crew.badge()+'<div class="utilities">'+crew.packLink()+audioDeck.button()+link('guide')+link('settings')+
@@ -184,8 +191,7 @@ const hub = (() => {
       }else if((catalog.storageIssue||catalog.unfinished)&&!temporaryWarningShown){
         temporaryWarningShown=true;
         show(catalog.storageIssue?'<h2 id="title">Saved captains unavailable</h2><p>'+esc(catalog.storageIssue)+'</p>':
-          '<h2 id="title">An open game was set aside</h2><p>After the update, an unfinished game could not be replayed. Captains, friends and results are safe. '+
-          'Its record is kept in '+esc(catalog.unfinished.file)+' in the Grandline folder.</p>');
+          setAside(catalog.unfinished)+'The record is kept in '+esc(catalog.unfinished.file)+' in the Grandline folder.</p>');
       }
       // A covered WKWebView can pause animation frames indefinitely.
       const menu=/** @type {HTMLElement|null} */(document.querySelector('.destinations'));

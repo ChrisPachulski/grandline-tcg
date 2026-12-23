@@ -116,8 +116,9 @@ each browser of the app sends its existing library there once and keeps its own
 copy unchanged. A damaged saved part pauses that until you choose to go on
 without it in Captain sync. At startup the app makes one copy a day in
 `host/backups/` when something changed and keeps the newest 14 of its own copies.
-An open game that no longer replays after an update is kept in
-`host/unfinished-<time>.json` and dropped; captains, friends and results stay.
+An open game that no longer replays after an update is dropped, and the record of
+all open games at that moment is kept in `host/unfinished-<time>.json`; the other
+open games go on, and captains, friends and results stay.
 Settings → Maintenance lists the captains with **Reconnect a device**, which shows
 a one-use, two-minute code to type in Captain sync on the phone. The Wi-Fi
 share link uses the Mac's `.local` name, with the number address as a fallback;

@@ -1,8 +1,10 @@
 """Private host acceptance tests using disposable profiles and real subprocesses."""
 from contextlib import closing
+import hashlib
 import json
 import os
 import secrets
+import socket
 import sqlite3
 import subprocess
 import sys
@@ -13,6 +15,12 @@ import urllib.request
 from pathlib import Path
 
 SCRIPT=Path(__file__).with_name('host.py').resolve()
+
+
+def free_port() -> int:
+    """A port nothing listens on now."""
+    with socket.create_server(('127.0.0.1',0)) as taken:
+        return taken.getsockname()[1]
 
 
 class Host(unittest.TestCase):
@@ -207,6 +215,27 @@ class Host(unittest.TestCase):
             db.execute("UPDATE snapshot SET body='{}'")
         self.cmd('run','--port','0',ok=False)
         self.cmd('status',ok=False)
+
+    def test_open_games_of_another_build_are_refused_in_one_sentence(self: 'Host') -> None:
+        """The strict host says what to do, ends with its own code and writes nothing; the supervisor does not try again."""
+        host=self.call('/room',dict(op='create',deck='ST-01',first='host'))
+        self.call('/room',dict(op='join',code=host['code'],deck='ST-02'))
+        self.call('/room',dict(op='start',key=host['key'],code=host['code']))
+        self.halt()
+        db=self.state/'grandline.sqlite3'
+        with closing(sqlite3.connect(db)) as store, store:
+            body=json.loads(store.execute('SELECT body FROM snapshot').fetchone()[0])
+            body.update(roster='ab'*32,version='cd'*32)
+            text=json.dumps(body,separators=(',',':'),sort_keys=True)
+            store.execute('UPDATE snapshot SET body=?, proof=?',(text,hashlib.sha256(text.encode()).hexdigest()))
+        saved=db.read_bytes()
+        for action in ('run','supervise'):
+            port='0' if action=='run' else str(free_port())
+            ended=subprocess.run([sys.executable,'-B',SCRIPT,action,'--state',self.state,'--port',port],env=self.env,
+                                 capture_output=True,text=True,timeout=30)
+            self.assertEqual((ended.returncode,ended.stdout,ended.stderr),(78,'',
+                'Roster, season or engine has changed. Restart with the previous build and drain first.\n'))
+            self.assertEqual(db.read_bytes(),saved)
 
     def test_single_writer_and_failed_commit_preserve_checkpoint(self):
         self.cmd('run','--port','0',ok=False)

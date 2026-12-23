@@ -11,9 +11,9 @@ import secrets
 import time
 
 if __package__:
-    from . import operations
+    from . import operations, play
 else:
-    import operations
+    import operations, play
 
 
 def tag(proof):
@@ -107,7 +107,7 @@ class Book:
                     player.update(owner=owner,seen=now)
                 if any(self.live(p) for p in (me,other)):
                     raise ValueError('Finish the previous challenge first.')
-                game=self.rooms.table.call('start',seats=['human','human'],first=None,
+                game=self.rooms.table.call('start',**play.PEOPLE,first=None,
                                            decks=[p['deck'] for p in players],check_decks=False)
                 self.rooms.mutations+=1
                 code=secrets.token_hex(16).upper()

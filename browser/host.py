@@ -22,6 +22,9 @@ if TYPE_CHECKING:
     import gui
 
 
+OLDER_GAMES=78  # the exit code of a host that will not open games another build began; starting it again cannot help
+
+
 class Stopped(Exception):
     """Raised by the serving loop itself, never by a signal handler, to leave serve_forever."""
 
@@ -122,6 +125,8 @@ def supervise(args: Any) -> None:
             return
         if not status:
             return
+        if status==OLDER_GAMES:
+            sys.exit(status)  # the host has said what to do
         now=time.monotonic()
         failures=[t for t in failures if now-t<120]+[now]
         if len(failures)>3:
@@ -192,7 +197,11 @@ def run():
         return supervise(args)
     if args.action=='run':
         with host_store.lock_directory(args.state) as guard:
-            return serve(args,guard)
+            try:
+                return serve(args,guard)
+            except host_store.OlderGames as error:
+                print(error,file=sys.stderr)
+                sys.exit(OLDER_GAMES)
     if args.action in ('backup','restore'):
         if not args.file:
             parser.error('Specify --file')

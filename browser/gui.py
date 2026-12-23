@@ -106,26 +106,48 @@ class Table:
         self.catalog, self.guest_catalog = (json.dumps(dict(json.loads(page), admiral=True)).encode()
                                             for page in (self.catalog, self.guest_catalog))
 
-    def replay_games(self,candidate):
+    def verify(self: 'Table', candidate: subprocess.Popen, gid: str, game: dict[str, Any]) -> None:
+        """Play a recorded game's accepted decisions in a started game; raise where it goes another way."""
+        for op,args,proof in game['moves']:
+            if op=='ai' and 'trace' in args:
+                for move in args['trace']:
+                    play.call(candidate,self.ids,'act',game=gid,**move)
+                outcome=play.call(candidate,self.ids,'view',game=gid,seat=1)
+            else:
+                outcome=play.call(candidate,self.ids,op,game=gid,**args)
+            if self.action_proof(outcome)!=proof:
+                raise RuntimeError('Recovered actions differ. Restart the app to restore the solo save.')
+        for (query,seat),proof in game['observed'].items():
+            state=play.call(candidate,self.ids,query,game=gid,seat=seat)
+            older=older_form(state) if query=='decision' else None
+            if self.action_proof(state)!=proof and (older is None or self.action_proof(older)!=proof):
+                raise RuntimeError('Recovered board differs from the last visible state.')
+
+    def replay_game(self: 'Table', candidate: subprocess.Popen, game: dict[str, Any]) -> str:
+        """Replay one recorded game in candidate and return its handle there."""
+        setups=[game['setup']]
+        if setups[0].get('seats')==['human','human'] and 'sealed' not in setups[0]:
+            # A match between two people from a build that did not record whether its seats were sealed. Before builds
+            # sealed them they were not, and such a match goes on as it began. A new match always says (play.PEOPLE).
+            setups.append(dict(setups[0],sealed=[]))
+        reason: Exception = RuntimeError('No way to start the recorded game.')
+        for n,setup in enumerate(setups):
+            gid=play.call(candidate,self.ids,'start',**setup)['game']
+            try:
+                self.verify(candidate,gid,game)
+            except (RuntimeError,ValueError,KeyError,TypeError,OSError) as error:
+                reason=reason if n else error
+                if candidate.poll() is not None:
+                    break
+                play.call(candidate,self.ids,'end',game=gid)
+            else:
+                game['setup']=setup
+                return gid
+        raise reason
+
+    def replay_games(self: 'Table', candidate: subprocess.Popen) -> None:
         """Verify every accepted decision before rebinding logical game handles."""
-        mapping={}
-        for key,game in self.games.items():
-            gid=play.call(candidate,self.ids,'start',**game['setup'])['game']
-            for op,args,proof in game['moves']:
-                if op=='ai' and 'trace' in args:
-                    for move in args['trace']:
-                        play.call(candidate,self.ids,'act',game=gid,**move)
-                    outcome=play.call(candidate,self.ids,'view',game=gid,seat=1)
-                else:
-                    outcome=play.call(candidate,self.ids,op,game=gid,**args)
-                if self.action_proof(outcome)!=proof:
-                    raise RuntimeError('Recovered actions differ. Restart the app to restore the solo save.')
-            for (query,seat),proof in game['observed'].items():
-                state=play.call(candidate,self.ids,query,game=gid,seat=seat)
-                older=older_form(state) if query=='decision' else None
-                if self.action_proof(state)!=proof and (older is None or self.action_proof(older)!=proof):
-                    raise RuntimeError('Recovered board differs from the last visible state.')
-            mapping[key]=gid
+        mapping={key:self.replay_game(candidate,game) for key,game in self.games.items()}
         for key,gid in mapping.items():
             self.games[key]['engine_id']=gid
 

@@ -33,6 +33,8 @@ PILES = {"hand": "hand", "trash": "Trash", "deck": "deck", "life": "Life"}
 # Moves that opening hands, or a play, K.O., Counter, Event or Trigger line, already cover.
 QUIET_MOVES = ("life_setup", "mulligan", "deal", "play", "ko", "counter", "counter_event", "event", "trigger")
 NOTHING: dict[int, str] = {}
+# How a match between two people starts. An open game keeps these words, so a later build can tell its seats are sealed.
+PEOPLE: dict[str, Any] = {"seats": ["human", "human"], "sealed": [1, 2]}
 FIELD = ("leader_area", "character_area", "stage_area")
 # Events that open an action: what the last one took off the table is no longer in question.
 OPENERS = ("attack_declared", "card_played", "event_activated", "don_given", "turn_started")

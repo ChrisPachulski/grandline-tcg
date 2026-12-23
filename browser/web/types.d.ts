@@ -457,7 +457,7 @@ declare namespace Wire {
     privateHost?: true;
     autoLink?: true;
     windowKey?: string;
-    unfinished?: { file: string; reason: string } | null;
+    unfinished?: { file: string; reason: string; count: number | null; kept: number } | null;
     storageIssue?: string;
     permanent?: string;
     shop: Shop;                       // what the store sells, worked out from the catalog (formats.shop)
