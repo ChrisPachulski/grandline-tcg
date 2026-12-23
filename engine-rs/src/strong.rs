@@ -339,7 +339,7 @@ impl Config {
 
 /// The name of this player on the wire, and its settings there.
 pub const LEVEL: &str = "admiral";
-pub const SHIPPED: &str = "leads=8,options=8,deals=24,sub_deals=24,most=144,sub_most=144,sure=2.5";
+pub const SHIPPED: &str = "leads=8,options=8,deals=24,sub_deals=24,most=144,sub_most=144,sure=2.5,tidy=1";
 /// The answer for this level, or a review, where the weights file is missing (serve.py gives the same code always).
 pub const MISSING: &str = "rust_server_only";
 
