@@ -177,6 +177,9 @@ fn queue_triggers(st: &mut State, e: &V) {
     if bit == 0 {
         return;
     }
+    if bit & st.game_auto_mask == 0 {
+        return; // no card of this game listens to such an event, wherever it is
+    }
     let mut found: Vec<(i64, V)> = Vec::new();
     {
         let s: &State = st;
@@ -236,7 +239,7 @@ pub fn wants(st: &State, etype: &str) -> bool {
         return true;
     }
     let bit = etype_bit(etype);
-    bit != 0 && bit & (st.srcs().auto_mask | db().history_mask) != 0
+    bit != 0 && (bit & db().history_mask != 0 || (bit & st.game_auto_mask != 0 && bit & st.srcs().auto_mask != 0))
 }
 
 pub fn emit(st: &mut State, ev: &mut Vec<V>, e: V) {

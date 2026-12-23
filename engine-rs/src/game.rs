@@ -102,6 +102,7 @@ pub fn new_state(deck_a: &[Sym], deck_b: &[Sym], leader_a: &str, leader_b: &str,
         sources: Default::default(),
         loc: Vec::new(),
         memo: Memo::default(),
+        game_auto_mask: u32::MAX,
     };
     st.rebuild_loc();
     shuffle_deck(&mut st, 1);
@@ -618,15 +619,22 @@ pub fn op_play_hand(st: &mut State, ev: &mut Vec<V>, fi: usize, step: &V) -> R {
     play_card(st, ev, fi, iid, false, false, "sixth")
 }
 
+/// Whether anything in play can restrict a card: a 'restrict' row, or a permanent effect with such a modifier.
+fn may_restrict(st: &State) -> bool {
+    st.srcs().perm_mask & mod_mask(&["restrict"]) != 0 || rows(st, "restrict").next().is_some()
+}
+
 pub fn attackers(st: &State, seat: i64) -> Vec<(i64, u8, bool)> {
     let mut out = Vec::new();
     if st.turns[(seat - 1) as usize] < FIRST_BATTLE_TURN {
         return out;
     }
     let p = st.p(seat);
+    // with no restriction in play at all, from a row or a permanent effect, none needs asking about per card
+    let any_restrict = may_restrict(st);
     for zone in [Z_LEADER, Z_CHARACTERS] {
         for obj in p.z(zone).iter() {
-            let barred = restricted(st, seat, zone, obj, "attack", NULL, 0) || restricted(st, seat, zone, obj, "rest", NULL, 0);
+            let barred = any_restrict && (restricted(st, seat, zone, obj, "attack", NULL, 0) || restricted(st, seat, zone, obj, "rest", NULL, 0));
             if obj.rested || barred || !attack_costs(st, (seat, zone, obj)).iter().all(|steps| can_pay(st, &Ctx::of(seat, obj), steps, 0)) {
                 continue;
             }
@@ -647,10 +655,14 @@ pub fn attackers(st: &State, seat: i64) -> Vec<(i64, u8, bool)> {
 pub fn attack_actions(st: &State, seat: i64) -> Vec<V> {
     let opp = st.p(other(seat));
     let mut acts = Vec::new();
+    let any_restrict = may_restrict(st);
     for (iid, zone, leader_ok) in attackers(st, seat) {
         let obj = find(st, iid).2;
         let mut targets: Vec<i64> = Vec::new();
-        if leader_ok && !restricted(st, seat, zone, obj, "attack_leader", NULL, 0) && !player_restricted(st, seat, "attack_leader", None, 0) {
+        if leader_ok
+            && !(any_restrict && restricted(st, seat, zone, obj, "attack_leader", NULL, 0))
+            && !player_restricted(st, seat, "attack_leader", None, 0)
+        {
             targets.push(opp.leader().iid);
         }
         let active_ok = permitted(st, seat, zone, obj, "attack_active", 0);

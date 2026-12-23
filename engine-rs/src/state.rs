@@ -181,6 +181,9 @@ pub struct State {
     pub loc: Vec<u8>,
     /// derived, never serialised: answers remembered while the state they were worked out on is unchanged
     pub memo: Memo,
+    /// derived, never serialised: the event types any card of this game listens to, wherever the card is now.
+    /// The cards of a game never change, so neither does this; all bits set when it has not been worked out.
+    pub game_auto_mask: u32,
 }
 
 /// What the engine remembers between one apply and the next. Only apply changes a state (legal_actions puts back
@@ -257,6 +260,8 @@ impl State {
             }
         }
         self.loc = loc;
+        // the other thing derived from every card of the game: set wherever a state is built
+        self.game_auto_mask = self.players.iter().flat_map(|p| p.zones.iter()).flatten().fold(0, |m, c| m | info(c.num).auto_tmask);
     }
     pub fn srcs(&self) -> Ref<'_, Sources> {
         if !self.sources.borrow().valid {
