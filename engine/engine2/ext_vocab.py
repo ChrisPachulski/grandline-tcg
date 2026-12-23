@@ -241,6 +241,19 @@ if os.environ.get("GRANDLINE_SKIP_CHECKS") != "1":
     CHECK_SAVED = core.overlay(*core.SELF_CHECK)
     (CHECK_DECK_1, CHECK_LEAD_1), (CHECK_DECK_2, CHECK_LEAD_2) = core.deck_list("ST-01"), core.deck_list("ST-02")
 
+    # a sealed hand is revealed in an order that does not say which card came last, whoever asked for it
+    for SEALED_SEATS in ([1, 2], []):
+        ORDERS = []
+        for TURNED in (1, -1):
+            RS = core.new_state(CHECK_DECK_1, CHECK_DECK_2, CHECK_LEAD_1, CHECK_LEAD_2, 5)
+            RS["sealed"] = SEALED_SEATS
+            RP = core.player(RS, 2)
+            RP["hand"], RP["deck"] = RP["deck"][:6][::TURNED], RP["deck"][6:]
+            RF, RE = core.push_frame(RS, 1, core.player(RS, 1)["leader"][0], steps=[]), []
+            op_reveal_hand(RS, RE, RF, {"op": "reveal_hand", "side": "opponent"})
+            ORDERS.append((RE[0]["iids"], [c["iid"] for c in RP["hand"]]))
+        assert (ORDERS[0][0] == ORDERS[1][0] != ORDERS[0][1]) if SEALED_SEATS else all(a == b for a, b in ORDERS), ORDERS
+
     # 1. for_each, reveal_hand, same_name_as, different_color_from, history, forced_targets
     VS = core.new_state(CHECK_DECK_1, CHECK_DECK_2, CHECK_LEAD_1, CHECK_LEAD_2, 5)
     VS.update(phase="main", turn=3, active=1, first=1, turns={"1": 2, "2": 1})

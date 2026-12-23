@@ -48,7 +48,12 @@ Error codes (the message is for people, the code is for programs):
   sealing). There each seat has its own id for a card, gets it
   when it first sees the card, and keeps it only while it can see or know the card. A card that leaves a seat's sight
   (into the other hand, a deck, face-down Life) has no id for that seat any more and comes back under a new one, so a
-  seat cannot tell a card that returns from another copy of it. A client uses only ids it received for its own seat
+  seat cannot tell a card that returns from another copy of it. The same holds for hidden cards the other seat moves
+  about where this seat cannot follow: once the other seat has looked at two or more of them together, or has put a card
+  of its hand face-down into a deck or Life, this seat knows none of them any more, a card it had seen before included.
+  Their moves then come with `"card": null`. When cards this seat does see (from the trash, or just revealed) are placed
+  together in an order the other seat chose, their `card_moved` events come in the order of their ids, which says nothing
+  about the order they lie in. A client uses only ids it received for its own seat
   and treats an id it has not seen before as a new card. A battle's `attacker` or `target` is `null` for a seat once
   that card has left its sight (returned to the other hand while the battle goes on). `truth` takes `seat` (default 1) and gives that seat's ids,
   `null` for a card it has none for.
