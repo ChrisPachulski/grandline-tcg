@@ -150,7 +150,7 @@ pub fn carrier_of(p: &Player, iid: i64) -> &Card {
 }
 
 pub fn shuffle_deck(st: &mut State, seat: i64) {
-    let mut rng = PyRandom::from_str(&format!("{}:{}", st.seed, st.shuffles));
+    let mut rng = PyRandom::from_str(&format!("{}:{}", st.seed.as_py_str(), st.shuffles));
     rng.shuffle(st.pm(seat).zm(Z_DECK));
     st.shuffles += 1;
 }

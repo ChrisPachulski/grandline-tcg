@@ -206,7 +206,7 @@ fn kept_ids(st: &State, seat: i64) -> HashSet<i64> {
 pub fn determinize(st: &State, seat: i64, k: usize) -> State {
     let mut out = copy_state(st);
     let keep = kept_ids(st, seat);
-    let mut rng = PyRandom::from_str(&format!("{}:ai:{}:{}:{}:{}", st.seed, st.turn, st.batch, seat, k));
+    let mut rng = PyRandom::from_str(&format!("{}:ai:{}:{}:{}:{}", st.seed.as_py_str(), st.turn, st.batch, seat, k));
     for p in out.players.iter_mut() {
         let zones: &[u8] = if p.seat == seat { &[Z_DECK, Z_LIFE] } else { &[Z_DECK, Z_LIFE, Z_HAND] };
         let mut slots: Vec<(i64, u8, usize)> = Vec::new();
@@ -225,7 +225,7 @@ pub fn determinize(st: &State, seat: i64, k: usize) -> State {
             p.zones[slot.1 as usize][slot.2].num = num.1;
         }
     }
-    out.seed = rng.randbelow(1usize << 31) as i64;
+    out.seed = V::Int(rng.randbelow(1usize << 31) as i64);
     out.zones_changed();
     out.memo = Memo::default(); // the hidden cards were dealt again: nothing remembered holds
     out
@@ -874,6 +874,16 @@ pub fn ai_choose(st: &mut State, seat: i64, lim: &Limits) -> Result<V, String> {
     if acts.len() == 1 {
         return Ok(acts.swap_remove(0));
     }
+    // the AI thinks in a game that skips the questions with one answer: sealing costs no search
+    let mut unsealed;
+    let st = if st.sealed != 0 {
+        unsealed = st.clone();
+        unsealed.sealed = 0;
+        unsealed.memo = Memo::default();
+        &mut unsealed
+    } else {
+        st
+    };
     if kind == "main" {
         return Ok(plan_turn(st, seat, lim, start));
     }

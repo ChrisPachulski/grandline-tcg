@@ -38,7 +38,7 @@ pub fn leader_don(num: u16) -> i64 {
     leader_rules(num).don_deck_size
 }
 
-pub fn new_state(deck_a: &[Sym], deck_b: &[Sym], leader_a: &str, leader_b: &str, seed: i64) -> Result<State, String> {
+pub fn new_state(deck_a: &[Sym], deck_b: &[Sym], leader_a: &str, leader_b: &str, seed: V) -> Result<State, String> {
     let d = db();
     let mut players: Vec<Player> = Vec::new();
     let mut rules: Vec<Rules> = Vec::new();
@@ -98,6 +98,7 @@ pub fn new_state(deck_a: &[Sym], deck_b: &[Sym], leader_a: &str, leader_b: &str,
         players: [p1, p2],
         next_iid: iid,
         history: None,
+        sealed: 0,
         want_events: true,
         sources: Default::default(),
         loc: Vec::new(),
@@ -111,12 +112,12 @@ pub fn new_state(deck_a: &[Sym], deck_b: &[Sym], leader_a: &str, leader_b: &str,
 }
 
 /// Shuffled decks and DON!! decks; first None asks a rolled seat, else setup runs to the mulligan.
-pub fn new_game(deck_a: &[Sym], deck_b: &[Sym], leader_a: &str, leader_b: &str, seed: i64, first: Option<i64>) -> Result<State, String> {
-    let mut st = new_state(deck_a, deck_b, leader_a, leader_b, seed)?;
+pub fn new_game(deck_a: &[Sym], deck_b: &[Sym], leader_a: &str, leader_b: &str, seed: impl Into<V>, first: Option<i64>) -> Result<State, String> {
+    let mut st = new_state(deck_a, deck_b, leader_a, leader_b, seed.into())?;
     match first {
         None => {
             st.phase = "first_player";
-            st.chooser = [1, 2][PyRandom::from_str(&format!("{seed}:roll")).randbelow(2)];
+            st.chooser = [1, 2][PyRandom::from_str(&format!("{}:roll", st.seed.as_py_str())).randbelow(2)];
         }
         Some(seat) => {
             go_first(&mut st, seat, true);
@@ -475,6 +476,19 @@ pub fn counter_actions(st: &mut State) -> Vec<V> {
     acts
 }
 
+/// Whether counter_actions lists anything (it stops at the first).
+fn can_counter(st: &mut State) -> bool {
+    let seat = other(st.battle.g("seat").i());
+    let hand: Vec<i64> = st.p(seat).z(Z_HAND).iter().map(|c| c.iid).collect();
+    hand.into_iter().any(|iid| {
+        if category(find(st, iid).2) == "event" {
+            event_usable(st, seat, iid, "counter")
+        } else {
+            counter_at(st, seat, find(st, iid).2, 0) > 0
+        }
+    })
+}
+
 fn use_counter(st: &mut State, ev: &mut Vec<V>, seat: i64, action: &V) {
     let iid = action.g("iid").i();
     let is_event = category(find(st, iid).2) == "event";
@@ -590,7 +604,10 @@ ev.push(dict! {"type" => "step", "step" => "block"});
 ev.push(dict! {"type" => "step", "step" => "counter"});
 }
     } else if step == "counter" {
-        if !counter_actions(st).is_empty() || st.battle.g("countered").t() {
+        // after a Counter the defender passes; a sealed defender holding cards is always asked
+        let defender = other(st.battle.g("seat").i());
+        let sealed_hand = st.is_sealed(defender) && !st.p(defender).z(Z_HAND).is_empty();
+        if sealed_hand || st.battle.g("countered").t() || can_counter(st) {
             return false;
         }
         begin_damage(st, ev);
@@ -947,6 +964,21 @@ pub fn powers(st: &State) -> Vec<(i64, i64)> {
     out
 }
 
+/// How far the batch counter is set back when the pending question is one only a sealed seat gets: by its answer
+/// (1) and by the second run of the step that asked (1). The counter then runs as in a game that never asked.
+fn sealed_only(st: &mut State) -> i64 {
+    if st.choice.t() {
+        let c = &st.choice;
+        return match (c.g("unusable").t() || c.g("forced").t(), c.g("key").s()) {
+            (false, _) => 0,
+            (true, "use") => 1,
+            (true, _) => 2,
+        };
+    }
+    let asked = st.battle.t() && st.battle.g("step").s() == "counter" && !st.battle.g("countered").t();
+    (asked && !can_counter(st)) as i64
+}
+
 /// Apply one action the caller knows is legal (legal_actions or is_legal), run everything automatic and
 /// return the events (none unless st.want_events).
 pub fn apply_unchecked(st: &mut State, seat: i64, action: &V) -> Vec<V> {
@@ -959,7 +991,7 @@ pub fn apply_unchecked(st: &mut State, seat: i64, action: &V) -> Vec<V> {
     };
     let mut ev: Vec<V> = Vec::new();
     let kind = action.g("kind").s();
-    st.batch += 1;
+    st.batch += 1 - sealed_only(st);
     st.picked = Vec::new();
     if st.choice.t() {
         answer(st, action);

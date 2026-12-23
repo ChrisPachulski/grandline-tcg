@@ -146,7 +146,8 @@ pub const NOWHERE: u8 = 0xff;
 
 #[derive(Clone, Debug)]
 pub struct State {
-    pub seed: i64,
+    /// an integer of any size (serve.py draws 128 random bits), or the boolean a request sent
+    pub seed: V,
     pub shuffles: i64,
     pub turn: i64,
     pub first: i64,
@@ -174,6 +175,9 @@ pub struct State {
     pub players: [Player; 2],
     pub next_iid: i64,
     pub history: Option<Vec<V>>,
+    /// the sealed seats (bit 0 is seat 1, bit 1 is seat 2): seats whose hidden cards never decide whether they are
+    /// asked a question. In the JSON a sorted list of seats, absent when no seat is sealed.
+    pub sealed: u8,
     /// events are built and returned by apply only when asked for (the digest does not need them)
     pub want_events: bool,
     /// derived, never serialised: the scan lists above and where each iid is (seat << 4 | zone)
@@ -240,6 +244,13 @@ impl State {
     }
     pub fn pm(&mut self, seat: i64) -> &mut Player {
         &mut self.players[(seat - 1) as usize]
+    }
+    /// True when seat's hidden cards are sealed: they never decide whether seat is asked a question.
+    pub fn is_sealed(&self, seat: i64) -> bool {
+        self.sealed & (1 << (seat - 1)) != 0
+    }
+    pub fn sealed_seats(&self) -> Vec<i64> {
+        [1i64, 2].into_iter().filter(|s| self.is_sealed(*s)).collect()
     }
     pub fn zones_changed(&mut self) {
         self.sources.get_mut().valid = false;
@@ -322,7 +333,7 @@ impl State {
             .collect();
         let rules = |r: &Rules| dict! {"don_deck_size" => r.don_deck_size, "deck_out" => r.deck_out, "custom" => r.custom.iter().map(|s| V::Str(s)).collect::<Vec<V>>()};
         let mut v = dict! {
-            "seed" => self.seed, "shuffles" => self.shuffles, "turn" => self.turn, "first" => self.first,
+            "seed" => &self.seed, "shuffles" => self.shuffles, "turn" => self.turn, "first" => self.first,
             "active" => self.active, "phase" => self.phase, "winner" => self.winner, "draw" => self.draw,
             "reason" => self.reason, "turns" => dict!{"1" => self.turns[0], "2" => self.turns[1]},
             "rules" => dict!{"1" => rules(&self.rules[0]), "2" => rules(&self.rules[1])},
@@ -339,6 +350,9 @@ impl State {
         };
         if let Some(h) = &self.history {
             v.set("history", h.clone());
+        }
+        if self.sealed != 0 {
+            v.set("sealed", self.sealed_seats());
         }
         v
     }

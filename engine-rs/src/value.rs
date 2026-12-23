@@ -31,6 +31,8 @@ pub enum V {
     Null,
     Bool(bool),
     Int(i64),
+    /// an integer past 64 bits, as its digits: a seed is one (128 random bits); nothing counts with it
+    Big(Sym),
     Str(Sym),
     /// only in replies (seconds spent); never in a game state
     Float(f64),
@@ -48,6 +50,7 @@ impl PartialEq for V {
             (V::Int(a), V::Int(b)) => a == b,
             (V::Bool(a), V::Int(b)) | (V::Int(b), V::Bool(a)) => (*a as i64) == *b,
             (V::Str(a), V::Str(b)) => a == b,
+            (V::Big(a), V::Big(b)) => a == b,
             (V::Float(a), V::Float(b)) => a == b,
             (V::List(a), V::List(b)) => Rc::ptr_eq(a, b) || a == b,
             (V::Dict(a), V::Dict(b)) => {
@@ -173,6 +176,13 @@ impl V {
             _ => panic!("not a string: {:?}", self),
         }
     }
+    /// A number or a boolean as Python's str() writes it (a seed inside a random generator's name).
+    pub fn as_py_str(&self) -> String {
+        match self {
+            V::Bool(b) => if *b { "True" } else { "False" }.to_string(),
+            other => dumps(other),
+        }
+    }
     /// A string, or "" for null (dict.get(k) or "").
     pub fn so(&self) -> Sym {
         match self {
@@ -200,6 +210,7 @@ impl V {
             V::Null => false,
             V::Bool(b) => *b,
             V::Int(i) => *i != 0,
+            V::Big(_) => true,
             V::Str(s) => !s.is_empty(),
             V::Float(f) => *f != 0.0,
             V::List(l) => !l.is_empty(),
@@ -390,6 +401,7 @@ impl<'a> Reader<'a> {
                 let s = std::str::from_utf8(&self.b[start..self.p]).unwrap();
                 match s.parse::<i64>() {
                     Ok(i) => V::Int(i),
+                    Err(_) if s.bytes().all(|b| b == b'-' || b.is_ascii_digit()) => V::Big(intern(s)),
                     Err(_) => V::Int(s.parse::<f64>().expect("bad JSON number") as i64),
                 }
             }
@@ -529,6 +541,7 @@ impl Strict<'_> {
         let text = std::str::from_utf8(&self.b[start..self.p]).ok()?;
         match text.parse::<i64>() {
             Ok(n) if !float => Some(V::Int(n)),
+            Err(_) if !float => (text.len() <= 4300).then(|| V::Big(intern(text))), // Python's longest integer
             _ => text.parse::<f64>().ok().map(V::Float),
         }
     }
@@ -678,6 +691,7 @@ pub fn dump_style(v: &V, out: &mut String, style: Style) {
             use std::fmt::Write;
             let _ = write!(out, "{}", i);
         }
+        V::Big(s) => out.push_str(s),
         V::Str(s) => write_str(s, out),
         V::List(l) => {
             out.push('[');

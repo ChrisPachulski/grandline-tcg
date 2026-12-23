@@ -143,17 +143,25 @@ fn pick_dons(st: &mut State, fi: usize, seat: i64, n: i64, key: &str, purpose: &
     }
 }
 
-fn ordered(st: &mut State, fi: usize, ids: &[i64], purpose: &'static str) -> Option<Vec<i64>> {
+/// The owner (or the given seat, when it is not 0) orders two or more distinct cards placed together.
+fn ordered(st: &mut State, fi: usize, ids: &[i64], purpose: &'static str, seat: i64) -> Option<Vec<i64>> {
     let found: Vec<(i64, u16)> = ids.iter().filter_map(|i| locate(st, *i)).map(|h| (h.0, h.2.num)).collect();
     let mut nums: Vec<u16> = found.iter().map(|f| f.1).collect();
     nums.sort();
     nums.dedup();
-    if nums.len() < 2 {
+    let asker = if seat != 0 { seat } else { found.first().map_or(0, |h| h.0) };
+    // sealed: whether the cards differ is hidden from the other seat, so two or more are always ordered
+    let alike = nums.len() < 2;
+    if alike && !(found.len() > 1 && st.is_sealed(asker)) {
         return Some(ids.to_vec());
     }
     let got = asked(st, fi, &format!("order_{purpose}"), |s| {
-        dict! {"seat" => found[0].0, "kind" => "order", "purpose" => purpose, "ids" => ids.to_vec(),
-        "source" => src0(s, fi), "ability" => fab(s, fi)}
+        let mut q = dict! {"seat" => asker, "kind" => "order", "purpose" => purpose, "ids" => ids.to_vec(),
+        "source" => src0(s, fi), "ability" => fab(s, fi)};
+        if alike {
+            q.set("forced", true);
+        }
+        q
     });
     match got {
         Some(g) if g.is_list() => Some(g.ints()),
@@ -341,6 +349,8 @@ fn life_away(st: &mut State, ev: &mut Vec<V>, fi: usize, step: &V, dst: u8) -> R
     let life_n = st.p(seat).z(Z_LIFE).len() as i64;
     let mut n = if step.has("until_count") { (life_n - step.g("until_count").i()).max(0) } else { step.gi("n", 1) };
     if dst == Z_HAND && seat == me && player_restricted(st, seat, "life_to_hand_by_own_effect", None, 0) {
+        let paying = phase(st, fi) == "cost";
+        set_short(st, fi, paying); // no Life card moves: a cost is not paid
         return R::Next;
     }
     if step.g("up_to").t() {
@@ -556,7 +566,7 @@ pub fn run_op(st: &mut State, ev: &mut Vec<V>, fi: usize, step: &V) -> R {
                 }));
                 (split.g("top").ints(), split.g("bottom").ints())
             } else {
-                let order = if pos == "top" || pos == "bottom" { wait!(ordered(st, fi, &ids, if pos == "top" { "top" } else { "bottom" })) } else { ids.clone() };
+                let order = if pos == "top" || pos == "bottom" { wait!(ordered(st, fi, &ids, if pos == "top" { "top" } else { "bottom" }, 0)) } else { ids.clone() };
                 if pos == "top" {
                     (order, Vec::new())
                 } else {
@@ -726,7 +736,7 @@ emit(st, ev, dict! {"type" => "event_cast", "seat" => seat, "iid" => card.iid, "
                 }));
                 (split.g("top").ints(), split.g("bottom").ints())
             } else {
-                let order = if step.g("order").t() { wait!(ordered(st, fi, &ids, "life")) } else { ids.clone() };
+                let order = if step.g("order").t() { wait!(ordered(st, fi, &ids, "life", me)) } else { ids.clone() };
                 if pos == "top" {
                     (order, Vec::new())
                 } else {
@@ -1176,12 +1186,18 @@ emit(st, ev, dict! {"type" => "shuffle", "seat" => seat});
             R::Child
         }
         "may" => {
-            if !can_pay(st, &fc(st, fi), step.g("steps"), 0) {
+            let able = can_pay(st, &fc(st, fi), step.g("steps"), 0);
+            if !able && !st.is_sealed(chooser_of(me, step, 0)) {
                 st.frames[fi].set("did", false);
                 return R::Next;
             }
+            // sealed: whether it is possible can depend on hidden cards, so it is asked with "no" its only answer
             let yes = wait!(asked(st, fi, "may", |s| {
-                dict! {"seat" => chooser_of(me, step, 0), "kind" => "yes_no", "purpose" => "optional_effect", "source" => src0(s, fi), "ability" => fab(s, fi)}
+                let mut q = dict! {"seat" => chooser_of(me, step, 0), "kind" => "yes_no", "purpose" => "optional_effect", "source" => src0(s, fi), "ability" => fab(s, fi)};
+                if !able {
+                    q.set("unusable", true);
+                }
+                q
             }));
             let f = &mut st.frames[fi];
             f.set("did", yes.clone());
@@ -1363,7 +1379,13 @@ fn payable(st: &State, ctx: &Ctx, step: &V, spare: i64) -> bool {
     match op {
         "rest" | "set_active" | "trash" | "bounce" | "to_deck" | "to_hand" | "ko" | "power" | "to_life" => enough(st, ctx, step, "field", op),
         "play" => enough(st, ctx, step, "hand", op),
-        "life_to_hand" | "life_trash" => zone_count(st, side_seat(me, step.g("side")), "life") >= step.gi("n", 1),
+        "life_to_hand" => {
+            // enough Life cards, and nothing stops the player adding their own Life cards to the hand by an effect
+            let seat = side_seat(me, step.g("side"));
+            let barred = seat == me && player_restricted(st, seat, "life_to_hand_by_own_effect", None, 0);
+            !barred && zone_count(st, seat, "life") >= step.gi("n", 1)
+        }
+        "life_trash" => zone_count(st, side_seat(me, step.g("side")), "life") >= step.gi("n", 1),
         "mill" => zone_count(st, side_seat(me, step.g("side")), "deck") >= (if let V::Int(n) = step.g("n") { *n } else { 1 }),
         "don_minus" => zone_count(st, side_seat(me, step.g("side")), "don_field") >= step.g("n").i(),
         "discard" => {

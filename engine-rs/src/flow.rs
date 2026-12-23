@@ -310,7 +310,7 @@ fn activate_entry(st: &mut State, _ev: &mut Vec<V>, entry: &V) {
         f.set("gone", hit.is_none());
         return;
     }
-    let (seat, obj, ab) = {
+    let (seat, obj, ab, payable) = {
         let (seat, zone, obj) = match alive(st, iid, oid) {
             Some(h) => h,
             None => return,
@@ -320,13 +320,17 @@ fn activate_entry(st: &mut State, _ev: &mut Vec<V>, entry: &V) {
         if (ab.once_per_turn && obj.opt_get(ab.id) == Some(st.turn)) || negated(st, seat, zone, obj, 0, &timings) {
             return;
         }
-        if ab.v.g("cost").t() && !crate::ops::can_pay(st, &Ctx::of_event(seat, obj, entry.g("event")), ab.v.g("cost"), 0) {
+        let payable = !ab.v.g("cost").t() || crate::ops::can_pay(st, &Ctx::of_event(seat, obj, entry.g("event")), ab.v.g("cost"), 0);
+        if !payable && !st.is_sealed(seat) {
             return;
         }
-        (seat, Obj::of(obj), ab)
+        (seat, Obj::of(obj), ab, payable)
     };
     let ask = ab.v.g("optional").t() || ab.v.g("cost").t();
-    push_frame(st, seat, obj, Some(ab.id), None, entry.g("event").clone(), ask);
+    let fi = push_frame(st, seat, obj, Some(ab.id), None, entry.g("event").clone(), ask);
+    if !payable {
+        st.frames[fi].set("unpayable", true); // sealed: the question is still put, with "no" its only answer
+    }
 }
 
 fn reorder(st: &mut State, ids: &V) {
@@ -398,11 +402,18 @@ pub fn replacements(st: &State, process: &str, hit: Hit, cause: &V) -> Vec<V> {
                     && cause_ok(rep, s_seat, cause, process)
                     && covers(st, &ctx, rep.g("target"), seat, zone, obj, 0)
                     && conds_ok(st, &ctx, ab.v.g("conditions"), 0)
-                    && crate::ops::can_pay(st, &ctx, ab.v.g("steps"), 0)
                 {
-                    out.push(dict! {"key" => intern(&format!("{}@{}", ab.id, src.iid)), "seat" => s_seat,
+                    let able = crate::ops::can_pay(st, &ctx, ab.v.g("steps"), 0);
+                    if !able && !sealed_ask(st, s_seat, ab.v.g("optional")) {
+                        continue;
+                    }
+                    let mut c = dict! {"key" => intern(&format!("{}@{}", ab.id, src.iid)), "seat" => s_seat,
                     "src" => vec![src.iid, src.oid], "ab" => ab.id, "optional" => ab.v.g("optional").t(),
-                    "own" => src.iid == obj.iid});
+                    "own" => src.iid == obj.iid};
+                    if !able {
+                        c.set("unusable", true);
+                    }
+                    out.push(c);
                 }
             }
         }
@@ -419,15 +430,28 @@ pub fn replacements(st: &State, process: &str, hit: Hit, cause: &V) -> Vec<V> {
         if events.contains(&rep.g("event").s())
             && cause_ok(rep, r.g("controller").i(), cause, process)
             && covered
-            && crate::ops::can_pay(st, &ctx, r.g("steps"), 0)
         {
-            out.push(dict! {"key" => intern(&format!("row{}", r.g("id").i())), "seat" => r.g("controller"),
-            "src" => r.g("source"), "row" => r.g("id"), "ab" => V::Null, "optional" => r.g("optional"), "own" => false});
+            let able = crate::ops::can_pay(st, &ctx, r.g("steps"), 0);
+            if !able && !sealed_ask(st, r.g("controller").i(), r.g("optional")) {
+                continue;
+            }
+            let mut c = dict! {"key" => intern(&format!("row{}", r.g("id").i())), "seat" => r.g("controller"),
+            "src" => r.g("source"), "row" => r.g("id"), "ab" => V::Null, "optional" => r.g("optional"), "own" => false};
+            if !able {
+                c.set("unusable", true);
+            }
+            out.push(c);
         }
     }
     let rank = |c: &V| (!c.g("own").t(), order.iter().position(|s| *s == c.g("seat").i()).unwrap());
     out.sort_by_key(rank);
     out
+}
+
+/// An optional replacement a sealed seat cannot carry out is still asked (with "no" the only answer), since whether
+/// it can be may depend on cards the other seat cannot see.
+fn sealed_ask(st: &State, seat: i64, optional: &V) -> bool {
+    st.is_sealed(seat) && optional.t()
 }
 
 fn apply_replacement(st: &mut State, ev: &mut Vec<V>, c: &V, process: &str, obj_iid: i64, also: &[i64]) {
@@ -465,8 +489,12 @@ pub fn replace_step(st: &mut State, ev: &mut Vec<V>, fi: usize, process: &str, h
     for c in cands {
         if c.g("optional").t() {
             let yes = asked(st, fi, &format!("{}:{}", key, c.g("key").s()), |_| {
-                dict! {"seat" => c.g("seat"), "kind" => "yes_no", "purpose" => "replacement", "source" => c.g("src").l()[0].clone(),
-                "ability" => c.g("ab"), "target" => hit.2, "process" => intern(process)}
+                let mut q = dict! {"seat" => c.g("seat"), "kind" => "yes_no", "purpose" => "replacement", "source" => c.g("src").l()[0].clone(),
+                "ability" => c.g("ab"), "target" => hit.2, "process" => intern(process)};
+                if c.g("unusable").t() {
+                    q.set("unusable", true);
+                }
+                q
             });
             match yes {
                 None => return Rep::Wait,
@@ -720,6 +748,11 @@ pub fn play_card(st: &mut State, ev: &mut Vec<V>, fi: usize, iid: i64, rested: b
         (h.0, h.1, category(h.2))
     };
     if kind == "character" && st.p(seat).z(Z_CHARACTERS).len() >= MAX_CHARACTERS {
+        if st.want_events && st.is_sealed(seat) && matches!(src, Z_DECK | Z_HAND | Z_LIFE) && !st.frames[fi].g("answers").has(key) {
+            // sealed: the card being played is shown before the question; the other seat then knows what is entering
+            // while its owner chooses which Character to trash
+            ev.push(dict! {"type" => "reveal", "seat" => seat, "iids" => vec![iid]});
+        }
         let picked = asked(st, fi, key, |s| {
             dict! {"seat" => seat, "kind" => "choose", "purpose" => "trash_for_sixth", "source" => iid,
             "ability" => s.frames[fi].g("ab"), "min" => 1i64, "max" => 1i64,
@@ -905,8 +938,13 @@ fn next_part(st: &mut State, ev: &mut Vec<V>, fi: usize) {
     if phase == "start" {
         if ask {
             let purpose = if rec.g("cost").t() { "optional_cost" } else { "optional_effect" };
+            let unpayable = st.frames[fi].g("unpayable").t();
             let yes = asked(st, fi, "use", |_| {
-                dict! {"seat" => controller, "kind" => "yes_no", "purpose" => purpose, "source" => src, "ability" => &ab}
+                let mut q = dict! {"seat" => controller, "kind" => "yes_no", "purpose" => purpose, "source" => src, "ability" => &ab};
+                if unpayable {
+                    q.set("unusable", true);
+                }
+                q
             });
             match yes {
                 None => return,
@@ -1078,21 +1116,32 @@ pub fn pick(st: &mut State, fi: usize, sel: &V, key: &str, default: &str, purpos
         set_short(st, fi, high < want);
     }
     let head: Vec<i64> = ids[..(high.max(0) as usize).min(ids.len())].to_vec();
-    if (high == 0 || low >= n || (low == high && fungible(st, &ids))) && set_ok(st, &rule, &head) {
+    let forced = (high == 0 || low >= n || (low == high && fungible(st, &ids))) && set_ok(st, &rule, &head);
+    // sealed: whether a pick from a secret area was forced depends on cards the other seat cannot see, so it is asked
+    let asks = if chooser != 0 { chooser } else { controller };
+    let open_forced = forced && st.is_sealed(asks) && !sel.has("ref") && SECRET_ZONES.contains(&zone_name);
+    if forced && !open_forced {
         st.frames[fi].gm("answers").set(key_sym(key), head.clone());
         if span.is_some() && !sel.has("ref") && !head.is_empty() {
             st.picked.push(V::from(head.clone()));
         }
         return Some(head);
     }
-    if rule.t() && span.is_none() {
+    let mut high = high;
+    if open_forced {
+        low = head.len() as i64;
+        high = low;
+    } else if rule.t() && span.is_none() {
         low = 0;
     }
     let got = asked(st, fi, key, |_| {
-        let mut c = dict! {"seat" => if chooser != 0 { chooser } else { controller }, "kind" => "choose", "purpose" => purpose,
+        let mut c = dict! {"seat" => asks, "kind" => "choose", "purpose" => purpose,
         "source" => src, "ability" => ab, "options" => ids, "min" => low, "max" => high, "zone" => zone_name};
         if rule.t() {
             c.set("rule", rule);
+        }
+        if open_forced {
+            c.set("forced", true);
         }
         c
     });
@@ -1227,6 +1276,7 @@ pub fn valid_answer(st: &State, action: &V) -> bool {
             let p = p.ints();
             distinct(&p) && p.len() as i64 == c.g("pick").i() && p.iter().all(|x| 0 <= *x && *x < c.g("count").i())
         }
+        "yes_no" | "trigger" if c.g("unusable").t() => matches!(action.g(if kind == "yes_no" { "yes" } else { "use" }), V::Bool(false)),
         "yes_no" => matches!(action.g("yes"), V::Bool(_)),
         _ => matches!(action.g("use"), V::Bool(_)),
     }
@@ -1349,11 +1399,15 @@ pub fn choice_actions(st: &State) -> Vec<V> {
             });
         }
         "yes_no" => {
-            out.push(dict! {"kind" => "answer", "yes" => true});
+            if !c.g("unusable").t() {
+                out.push(dict! {"kind" => "answer", "yes" => true});
+            }
             out.push(dict! {"kind" => "answer", "yes" => false});
         }
         _ => {
-            out.push(dict! {"kind" => "trigger", "use" => true});
+            if !c.g("unusable").t() {
+                out.push(dict! {"kind" => "trigger", "use" => true});
+            }
             out.push(dict! {"kind" => "trigger", "use" => false});
         }
     }
@@ -1420,20 +1474,25 @@ emit(st, ev, dict! {"type" => "damage", "seat" => seat, "attacker" => source, "c
         }
         if banish {
             mv(st, ev, top.iid, Z_TRASH, "banish", false, false, false, NULL);
-        } else if usable {
-            let t = trig.unwrap();
+        } else if usable || st.is_sealed(seat) {
+            // sealed: the owner is asked about every Life card, usable or not
             let use_it = asked(st, fi, &format!("trigger{k}"), |_| {
-                dict! {"seat" => seat, "kind" => "trigger", "iid" => top.iid, "num" => info(top.num).number, "source" => top.iid, "ability" => t.id}
+                let mut q = dict! {"seat" => seat, "kind" => "trigger", "iid" => top.iid, "num" => info(top.num).number, "source" => top.iid,
+                "ability" => if usable { V::Str(trig.unwrap().id) } else { V::Null }};
+                if !usable {
+                    q.set("unusable", true);
+                }
+                q
             });
             match use_it {
                 None => return R::Wait,
-                Some(u) if u.t() => {
+                Some(u) if u.t() && usable => {
                     st.frames[fi].gm("answers").set("_done", k + 1);
                     let card = mv(st, ev, top.iid, Z_RESOLVING, "trigger", false, false, false, NULL);
                     if wants(st, "trigger_used") {
 emit(st, ev, dict! {"type" => "trigger_used", "seat" => seat, "iid" => card.iid, "num" => info(card.num).number});
 }
-                    push_frame(st, seat, card, Some(t.id), None, V::Null, false);
+                    push_frame(st, seat, card, Some(trig.unwrap().id), None, V::Null, false);
                     return R::Frame;
                 }
                 _ => {

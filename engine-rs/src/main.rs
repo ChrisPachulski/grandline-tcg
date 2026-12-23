@@ -150,9 +150,12 @@ fn compare_game(rec: &V) -> Result<usize, Mismatch> {
         V::Null => None,
         v => Some(v.i()),
     };
-    let mut st = game::new_game(&cards(&decks[0]), &cards(&decks[1]), decks[0].g("leader").s(), decks[1].g("leader").s(), rec.g("seed").i(), first)
+    let mut st = game::new_game(&cards(&decks[0]), &cards(&decks[1]), decks[0].g("leader").s(), decks[1].g("leader").s(), rec.g("seed"), first)
         .map_err(|e| Mismatch { step: 0, what: e })?;
     st.want_events = true;
+    for seat in rec.g("sealed").l() {
+        st.sealed |= 1 << (seat.i() - 1); // as serve.py: sealed once the game is set up
+    }
     if rec.g("start").so() != "" && st.digest() != rec.g("start").s() {
         return Err(Mismatch { step: 0, what: format!("start digest {} != {}", st.digest(), rec.g("start").s()) });
     }
@@ -267,7 +270,7 @@ fn cmd_compare(args: &[String]) -> i32 {
             }
             let rec = parse(&line);
             games += 1;
-            let seed = rec.g("seed").i();
+            let seed = dumps(rec.g("seed"));
             let ids = dumps(rec.g("ids"));
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| compare_game(&rec)));
             match result {
