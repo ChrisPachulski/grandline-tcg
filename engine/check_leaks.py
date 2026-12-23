@@ -25,7 +25,10 @@ matchmaking, and matches begun by a rematch. The second game tells the host anot
 matchmaking either player also concedes every few answers, and what both are then sent is compared; the room is put
 back as it was afterwards. `solo` plays them through browser/gui.py's Table, a person against the computer: there the
 second game also names another deck list for the computer, and the viewer is the person. Every few answers the table
-also gives the answer a browser gets when a restarted game restores the match (restored_line).
+also gives the answer a browser gets when a restarted game restores the match (restored_line). At decisions of the
+player's and of the computer's the player also gives the match up, on a copy of the table (solo_conceded_lines): what a
+refused concession, an accepted one, late requests after it and its restored save send is compared. A conceded match
+is over, so it may send what any finished one does (solo_line) and nothing more.
 
 A hand picked from blind must be offered in an order that does not tell where its cards came from: the same whatever
 order they came to the hand in, and another under another seed (blind_faults).
@@ -107,6 +110,7 @@ ORDERS_SHIFT = 800_000                       # game seeds of the orders layer
 # Its first seeds, so that a short run plays them: a Life reorder with a face-down card both players know, a known card
 # of the hand put into the deck, and cards of the trash placed in an order. A seed not listed is itself.
 ORDERS_FIRST = {1: 79, 2: 34, 3: 8}
+CONCEDE_EVERY = 6                            # a solo match is given up at each side's first decision, then at every sixth
 REDRAWS = 4                                  # other arrangements tried when the other seat's answer needs its cards
 # The areas every seat may see, written here on purpose and not read from serve.py.
 OPEN_AREAS = ("trash", "leader", "characters", "stage", "cost_area", "don_deck", "resolving", "attached")
@@ -909,7 +913,7 @@ def second_game(rec: dict, viewer: int, cut: int, variant: int, catalog_numbers:
     out = {"seed": seed, "viewer": viewer, "cut": cut, "variant": variant, "moved": moved, "replaced": replaced,
            "reached": 0, "stopped": None, "differences": [], "lines": 0, "kinds": Counter(), "events": Counter(),
            "reshuffled": 0, "copies": 0, "orders": 0, "needs": None, "redrawn": 0, "held": 0,
-           "codes": Counter()}
+           "codes": Counter(), "gave_up": Counter()}
     if started != rec["started"] and ctx.get("started_for") == viewer:   # the engine's own start reply is the host's
         out["differences"].append(f"start: {first_difference(json.loads(rec['started']), json.loads(started))}")
     since = 0
@@ -1016,6 +1020,8 @@ def compare(out: dict, first: list[tuple[str, str]], second: list[tuple[str, str
         if name.startswith("room") and "state" in rep:
             out["kinds"][rep["state"]["ask"]["kind"]] += 1
             out["events"].update(e["kind"] for e in rep["state"]["events"])
+        if name.startswith("solo:conceded by "):
+            out["gave_up"][name.removeprefix("solo:conceded by ")] += 1
         if name.startswith("solo") and "ask" in rep:
             out["kinds"][rep["ask"]["kind"]] += 1
             out["events"].update(e["kind"] for e in rep["events"])
@@ -1236,12 +1242,19 @@ def solo_start(decks: list[dict], seed: int, hook: Callable[[dict], None] | None
             "observe": solo_observe, "act": solo_act, "started_for": 1, "viewers": (1,)}
 
 
-def restored_line(table: object, last: dict) -> str:
-    """The answer a restarted game gives its browser: Table.restore() on a table that has no match yet, reading a save.
-    The match itself is the running one; replaying a save would need its real seed and shuffles."""
+def twin_of(table: object) -> object:
+    """A table on the same engine game whose own record of the match can change without the first one's changing."""
     twin = copy.copy(table)
     for name in ("history", "names", "cards", "moves", "ai_turns", "board", "settings"):
         setattr(twin, name, copy.deepcopy(getattr(table, name)))
+    return twin
+
+
+def restored_line(table: object, last: dict, saved: dict | None = None) -> str:
+    """The answer a restarted game gives its browser: Table.restore() on a table that has no match yet, reading a save.
+    The match itself is the running one; replaying a save would need its real seed and shuffles. saved: more of the
+    save's fields."""
+    twin = twin_of(table)
     running = table.game                                               # type: ignore[attr-defined]
 
     def resume(settings: dict, replay: bool = False) -> None:
@@ -1252,12 +1265,32 @@ def restored_line(table: object, last: dict) -> str:
     with tempfile.TemporaryDirectory(prefix="check-leaks-save-") as folder:
         save = Path(folder) / "match.json"
         save.write_text(json.dumps({"schema": 2, "token": table.token, "settings": table.settings,       # type: ignore[attr-defined]
-                                    "moves": [], "ai_turns": {}, "fingerprint": table.fingerprint(last)}),   # type: ignore[attr-defined]
+                                    "moves": [], "ai_turns": {}, "fingerprint": table.fingerprint(last),     # type: ignore[attr-defined]
+                                    **(saved or {})}),
                         encoding="utf-8")
         twin.game, twin.checkpoint, twin.start = None, save, resume    # type: ignore[attr-defined]
         out = table_call(twin, op="state")
         assert twin.recovery == "restored", twin.recovery              # type: ignore[attr-defined]
     return solo_line(out)
+
+
+def solo_conceded_lines(table: object, last: dict, at: int, asked: str) -> list[tuple[str, str]]:
+    """What the player's browser is sent when it gives the match up now: refused under another match's token, then
+    accepted, then for requests that come too late, and from the save after a restart. The match itself goes on: the
+    engine is never told of a concession, and the table that takes it is a copy. asked: who was to decide."""
+    twin = twin_of(table)
+    token = table.token                                                # type: ignore[attr-defined]
+    lines = [("solo:concede_refused", solo_line(table_call(twin, op="concede", token="another match", decision=at)))]
+    over = table_call(twin, op="concede", token=token, decision=at)
+    assert over.get("view", {}).get("result") == {"winner": 2, "reason": "concession", "draw": False}, over
+    lines.append((f"solo:conceded by {asked}", solo_line(over)))
+    for name, request in (("late_move", {"op": "move", "decision": at, "choice": 0}),
+                          ("late_step", {"op": "advance", "decision": at + 1}), ("over", {"op": "state"})):
+        lines.append((f"solo:conceded_{name}", solo_line(table_call(twin, token=token, **request))))
+    # The save holds the match as it stood and that it was given up; its fingerprint is of the answer above.
+    back = restored_line(table, over, {"conceded": True})
+    assert json.loads(back)["view"]["result"] == over["view"]["result"], back[:300]
+    return [*lines, ("solo:conceded_restored", back)]
 
 
 def solo_observe(ctx: dict, seat: int, since: int, step: int) -> tuple[list[tuple[str, str]], int]:
@@ -1275,6 +1308,12 @@ def solo_observe(ctx: dict, seat: int, since: int, step: int) -> tuple[list[tupl
         lines.append(("solo:advance", solo_line(table_call(table, op="advance", token=token, decision=at))))
     if step % 6 == 1:
         lines.append(("solo:restored", restored_line(table, last)))
+    asked = "computer" if last["ask"]["kind"] == "waiting" else "player"
+    if step >= 0 and not last["view"]["result"]:
+        turns = ctx.setdefault("turns", Counter())
+        if turns[asked] % CONCEDE_EVERY == 0:   # the first decision of each, then every few
+            lines += solo_conceded_lines(table, last, at, asked)
+        turns[asked] += 1
     return lines, since
 
 
@@ -1456,6 +1495,8 @@ def report(outs: list[dict], label: str, began: float) -> int:
     print(f"  event kinds {len(set(events) & want_events)}/{len(want_events)}: {dict(events.most_common())}")
     print(f"    not reached: {sorted(want_events - set(events))}")
     print(f"  error codes: {dict(codes.most_common())}")
+    if gave_up := sum((o["gave_up"] for o in outs), Counter()):
+        print(f"  solo matches given up, by whose decision it was: {dict(gave_up.most_common())}")
     for o, d in differences[:40]:
         print(f"  LEAK seed {o['seed']} viewer {o['viewer']} cut {o['cut']} variant {o['variant']}: {d[:300]}")
     print(f"  differences: {len(differences)} in {len({(o['seed'], o['viewer'], o['cut'], o['variant']) for o, _ in differences})} pairs")

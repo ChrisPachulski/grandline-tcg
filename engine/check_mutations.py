@@ -190,6 +190,16 @@ MUTANTS: tuple[tuple[str, str, str, str, tuple[str, ...], str], ...] = (
      "        return dict(state,events=[])",
      "        return dict(state,settings=self.settings,events=[])",
      ("check_leaks.py", "1", "1", "2", "solo"), "1"),
+    ("gui_conceded_match_shows_the_computers_hand", "../browser/gui.py",
+     "            view = conceded_view(view)\n",
+     ("            view = dict(conceded_view(view), rest=[c['number'] for c in "
+      "self.call('view', game=self.game, seat=2)['you']['hand']])\n"),
+     ("check_leaks.py", "1", "1", "2", "solo"), "1"),
+    ("gui_restored_concession_shows_the_computers_hand", "../browser/gui.py",
+     "            state=self.step(dict(op='concede',token=self.token))\n",
+     ("            state=self.step(dict(op='concede',token=self.token))\n"
+      "            state['rest']=[c['number'] for c in self.call('view',game=self.game,seat=2)['you']['hand']]\n"),
+     ("check_leaks.py", "1", "1", "2", "solo"), "1"),
 )
 
 
