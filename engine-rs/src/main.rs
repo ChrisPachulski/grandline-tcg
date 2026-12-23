@@ -111,7 +111,7 @@ fn first_of(seed: i64) -> Option<i64> {
 fn play_alone(seed: i64, a: Sym, b: Sym, max_steps: usize, lean: bool, lim: &Option<ai::Limits>) -> (State, usize) {
     let (cards_a, lead_a) = data::deck_list(a).unwrap_or_else(|| panic!("unknown deck {a}"));
     let (cards_b, lead_b) = data::deck_list(b).unwrap_or_else(|| panic!("unknown deck {b}"));
-    let mut st = game::new_game(&cards_a, &cards_b, lead_a, lead_b, seed, first_of(seed)).expect("deck");
+    let mut st = game::new_game(&cards_a, &cards_b, lead_a, lead_b, seed, first_of(seed), 0).expect("deck");
     st.want_events = !lean;
     let mut rng = PyRandom::from_str(&format!("rl:{seed}"));
     let mut steps = 0;
@@ -150,17 +150,15 @@ fn compare_game(rec: &V) -> Result<usize, Mismatch> {
         V::Null => None,
         v => Some(v.i()),
     };
+    let sealed = rec.g("sealed").l().iter().fold(0u8, |m, s| m | 1 << (s.i() - 1));
     // a record of engine/corpus_boards.py brings its board; every other one starts from two decks
     let mut st = if rec.has("state") {
         Ok(State::from_v(rec.g("state")))
     } else {
-        game::new_game(&cards(&decks[0]), &cards(&decks[1]), decks[0].g("leader").s(), decks[1].g("leader").s(), rec.g("seed"), first)
+        game::new_game(&cards(&decks[0]), &cards(&decks[1]), decks[0].g("leader").s(), decks[1].g("leader").s(), rec.g("seed"), first, sealed)
     }
     .map_err(|e| Mismatch { step: 0, what: e })?;
     st.want_events = true;
-    for seat in rec.g("sealed").l() {
-        st.sealed |= 1 << (seat.i() - 1); // as serve.py: sealed once the game is set up (a board is already)
-    }
     if rec.g("start").so() != "" && st.digest() != rec.g("start").s() {
         return Err(Mismatch { step: 0, what: format!("start digest {} != {}", st.digest(), rec.g("start").s()) });
     }

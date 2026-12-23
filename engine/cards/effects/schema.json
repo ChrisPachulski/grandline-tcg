@@ -2734,6 +2734,16 @@
         2
        ]
       },
+      "sealed": {
+       "type": "array",
+       "uniqueItems": true,
+       "items": {
+        "enum": [
+         1,
+         2
+        ]
+       }
+      },
       "phase": {
        "enum": [
         "start_of_game",
@@ -2904,6 +2914,9 @@
            1,
            2
           ]
+         },
+         "unusable": {
+          "type": "boolean"
          },
          "kind": {
           "type": "string"

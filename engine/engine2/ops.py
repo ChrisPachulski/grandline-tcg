@@ -1200,6 +1200,13 @@ if os.environ.get("GRANDLINE_SKIP_CHECKS") != "1":
     for _ in range(5):
         core.add_don(SC, [], 2, 1, False)
     core.add_don(SC, [], 1, 2, True)
+    # a sealed hand is picked from blind in an order that does not say which card came last
+    BLIND_HAND = [c["iid"] for c in P1["deck"][:6]]
+    SEALED_SC = {**SC, "sealed": [1, 2]}
+    BLIND = [core.dealt_blind(SEALED_SC, x) for x in (BLIND_HAND, BLIND_HAND[::-1], BLIND_HAND[3:] + BLIND_HAND[:3])]
+    assert BLIND[0] == BLIND[1] == BLIND[2] and sorted(BLIND[0]) == sorted(BLIND_HAND), BLIND
+    assert shown_hand(SC, {**P1, "hand": P1["deck"][:6]}) == BLIND_HAND, "an unsealed hand as it lies"
+    assert shown_hand(SEALED_SC, {**P1, "hand": P1["deck"][:6]}) == BLIND[0] != BLIND_HAND
     PREY = core.grab(SC, 1, "ST01-006")
     PREY["rested"] = True
     KILLER = core.grab(SC, 2, "ST02-005")

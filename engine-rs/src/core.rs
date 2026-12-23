@@ -37,14 +37,16 @@ pub struct Ctx<'a> {
     pub looked: &'a V,
     pub event: &'a V,
     pub did: &'a V,
+    /// could_pay asks: every unseen card may be one that fits
+    pub guess: bool,
 }
 
 impl<'a> Ctx<'a> {
     pub fn of(seat: i64, obj: &Card) -> Ctx<'static> {
-        Ctx { controller: seat, src: Some((obj.iid, obj.oid)), gone: false, vars: NULL, last: NULL, looked: NULL, event: NULL, did: NULL }
+        Ctx { controller: seat, src: Some((obj.iid, obj.oid)), gone: false, vars: NULL, last: NULL, looked: NULL, event: NULL, did: NULL, guess: false }
     }
     pub fn of_event(seat: i64, obj: &Card, event: &'a V) -> Ctx<'a> {
-        Ctx { controller: seat, src: Some((obj.iid, obj.oid)), gone: false, vars: NULL, last: NULL, looked: NULL, event, did: NULL }
+        Ctx { controller: seat, src: Some((obj.iid, obj.oid)), gone: false, vars: NULL, last: NULL, looked: NULL, event, did: NULL, guess: false }
     }
     pub fn from_v(v: &'a V) -> Ctx<'a> {
         let src = v.g("src");
@@ -57,11 +59,17 @@ impl<'a> Ctx<'a> {
             looked: v.g("looked"),
             event: v.g("event"),
             did: v.g("did"),
+            guess: false,
         }
     }
     pub fn with_last(&self, last: &'a V) -> Ctx<'a> {
         let mut c = self.clone();
         c.last = last;
+        c
+    }
+    pub fn guessing(&self) -> Ctx<'a> {
+        let mut c = self.clone();
+        c.guess = true;
         c
     }
     /// The context's source card, 0 when a delayed effect's source left its area since.
@@ -808,11 +816,50 @@ pub fn ref_ids(st: &State, ctx: &Ctx, r: &str) -> Vec<i64> {
     out.into_iter().filter(|i| *i != 0).collect()
 }
 
+/// A card whose face is hidden from the other seat: in a hand, a deck or face-down Life, and not revealed by the
+/// effect under way (last: its "last" record).
+pub fn unseen(last: &V, zone: u8, obj: &Card) -> bool {
+    matches!(zone, Z_DECK | Z_HAND | Z_LIFE) && !obj.face_up && !last.g("revealed").has_int(obj.iid)
+}
+
+/// obj_ok for a selector's candidates; under a guess (could_pay) any unseen card may be one that fits.
+fn passes(st: &State, ctx: &Ctx, sel: &V, seat: i64, zone: u8, obj: &Card, depth: i64) -> bool {
+    (ctx.guess && unseen(ctx.last, zone, obj)) || obj_ok(st, ctx, sel, seat, zone, obj, depth)
+}
+
+/// Whether what a selector finds depends on the face of an unseen card, so how many it finds must not show.
+/// masked: a filter outside the selector (an op's own, an enclosing union's) reads the card too.
+pub fn reads_hidden(st: &State, ctx: &Ctx, sel: &V, default: &str, masked: bool) -> bool {
+    if sel.has("ref") {
+        return false;
+    }
+    let parts = parts_of(sel);
+    let masked = masked || sel.d().iter().any(|(k, _)| !UNCONDITIONED.contains(k) && *k != "any_of" && *k != "all_of");
+    if parts.t() {
+        return parts.l().iter().any(|p| reads_hidden(st, ctx, &inherit(sel, p), default, masked));
+    }
+    let zone = if sel.g("zone").t() { sel.g("zone").s() } else { default };
+    if !masked || !SECRET_ZONES.contains(&zone) {
+        return false;
+    }
+    let plain = inherit(sel, NULL);
+    candidates(st, ctx, &plain, zone, 0).iter().any(|h| unseen(ctx.last, h.1, h.2))
+}
+
+/// Cards of a sealed hand in an order that says nothing about them: a seeded order of the set of cards, whatever
+/// order they came to the hand in.
+pub fn dealt_blind(st: &State, ids: &[i64]) -> Vec<i64> {
+    let mut out = ids.to_vec();
+    out.sort();
+    PyRandom::from_str(&format!("{}:blind:{}", st.seed.as_py_str(), st.batch)).shuffle(&mut out);
+    out
+}
+
 fn candidates<'a>(st: &'a State, ctx: &Ctx, sel: &V, default: &str, depth: i64) -> Vec<Hit<'a>> {
     let zone = if sel.g("zone").t() { sel.g("zone").s() } else { default };
     if zone == "looked" || zone == "revealed" {
         let ids = if zone == "looked" { ctx.looked.ints() } else { ctx.last.g("revealed").ints() };
-        return ids.iter().filter_map(|i| locate(st, *i)).filter(|h| obj_ok(st, ctx, sel, h.0, h.1, h.2, depth)).collect();
+        return ids.iter().filter_map(|i| locate(st, *i)).filter(|h| passes(st, ctx, sel, h.0, h.1, h.2, depth)).collect();
     }
     let mut out = Vec::new();
     let areas = area_names(zone, sel);
@@ -830,7 +877,7 @@ fn candidates<'a>(st: &'a State, ctx: &Ctx, sel: &V, default: &str, depth: i64) 
                 }
             } else {
                 for o in p.z(name).iter() {
-                    if implied_ok(zone, o) && obj_ok(st, ctx, sel, seat, name, o, depth) {
+                    if implied_ok(zone, o) && passes(st, ctx, sel, seat, name, o, depth) {
                         out.push((seat, name, o));
                     }
                 }
@@ -876,7 +923,7 @@ pub fn matches<'a>(st: &'a State, ctx: &Ctx, sel: &V, default: &str, depth: i64)
         let mut out: Vec<Hit<'a>> = Vec::new();
         for part in parts.l() {
             for hit in matches(st, ctx, &inherit(sel, part), default, depth) {
-                if !out.iter().any(|h| h.2.iid == hit.2.iid) && obj_ok(st, ctx, sel, hit.0, hit.1, hit.2, depth) {
+                if !out.iter().any(|h| h.2.iid == hit.2.iid) && passes(st, ctx, sel, hit.0, hit.1, hit.2, depth) {
                     out.push(hit);
                 }
             }

@@ -1234,8 +1234,6 @@ fn start(server: &mut Server, req: &V) -> Result<V, PErr> {
         }
     }
     let syms = |d: &[V]| -> Vec<Sym> { d.iter().map(|c| c.s()).collect() };
-    let mut state = game::new_game(&syms(&deck_a), &syms(&deck_b), lead_a.s(), lead_b.s(), &seed, first).map_err(|e| ("bad_request", e))?;
-    state.want_events = true;
     // sealed seats: their hidden cards never decide who is asked. Both seats of a game between two people; a host
     // that plays the AI against a person seals the AI's seat with "sealed": [2].
     let two_people = V::from(vec![1i64, 2]);
@@ -1248,9 +1246,9 @@ fn start(server: &mut Server, req: &V) -> Result<V, PErr> {
     let (true, Some(id_seed)) = (named || !req.has("sealed"), id_seed) else {
         return fail("bad_request", "sealed is a list of seats; id_seed is an integer".to_string());
     };
-    for s in seal.l() {
-        state.sealed |= 1 << (s.i() - 1);
-    }
+    let sealed = seal.l().iter().fold(0u8, |m, s| m | 1 << (s.i() - 1));
+    let mut state = game::new_game(&syms(&deck_a), &syms(&deck_b), lead_a.s(), lead_b.s(), &seed, first, sealed).map_err(|e| ("bad_request", e))?;
+    state.want_events = true;
     check_invariants_fast(&state);
     server.next += 1;
     let gid = intern(&format!("g{}", server.next));

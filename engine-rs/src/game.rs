@@ -112,8 +112,9 @@ pub fn new_state(deck_a: &[Sym], deck_b: &[Sym], leader_a: &str, leader_b: &str,
 }
 
 /// Shuffled decks and DON!! decks; first None asks a rolled seat, else setup runs to the mulligan.
-pub fn new_game(deck_a: &[Sym], deck_b: &[Sym], leader_a: &str, leader_b: &str, seed: impl Into<V>, first: Option<i64>) -> Result<State, String> {
+pub fn new_game(deck_a: &[Sym], deck_b: &[Sym], leader_a: &str, leader_b: &str, seed: impl Into<V>, first: Option<i64>, sealed: u8) -> Result<State, String> {
     let mut st = new_state(deck_a, deck_b, leader_a, leader_b, seed.into())?;
+    st.sealed = sealed; // from the first question on: a start-of-game effect asks one
     match first {
         None => {
             st.phase = "first_player";
@@ -969,7 +970,7 @@ pub fn powers(st: &State) -> Vec<(i64, i64)> {
 fn sealed_only(st: &mut State) -> i64 {
     if st.choice.t() {
         let c = &st.choice;
-        return match (c.g("unusable").t() || c.g("forced").t(), c.g("key").s()) {
+        return match (c.g("unusable").t() || c.g("forced").t() || c.g("extra").t(), c.g("key").s()) {
             (false, _) => 0,
             (true, "use") => 1,
             (true, _) => 2,

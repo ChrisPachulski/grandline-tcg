@@ -861,9 +861,9 @@ def unseen(ctx: dict, zone: str, obj: dict) -> bool:
             and obj["iid"] not in (ctx.get("last") or {}).get("revealed", []))
 
 
-def passes(state: dict, ctx: dict, sel: dict, seat: int, zone: str, obj: dict, depth: int) -> bool:
-    """obj_ok for a selector's candidates; under a guess (could_pay) any unseen card may be one that fits."""
-    return (bool(ctx.get("guess")) and unseen(ctx, zone, obj)) or obj_ok(state, ctx, sel, seat, zone, obj, depth)
+def fits_guess(state: dict, ctx: dict, sel: dict, seat: int, zone: str, obj: dict, depth: int) -> bool:
+    """obj_ok under a guess (could_pay): any unseen card may be one that fits."""
+    return unseen(ctx, zone, obj) or obj_ok(state, ctx, sel, seat, zone, obj, depth)
 
 
 def reads_hidden(state: dict, ctx: dict, sel: dict, default: str, masked: bool = False) -> bool:
@@ -885,6 +885,7 @@ def reads_hidden(state: dict, ctx: dict, sel: dict, default: str, masked: bool =
 def candidates(state: dict, ctx: dict, sel: dict, default: str, depth: int) -> list[tuple[int, str, dict]]:
     """(seat, zone, object) of every object in the selector's zones that passes its filters."""
     zone = sel.get("zone") or default
+    passes = fits_guess if ctx.get("guess") else obj_ok
     if zone in ("looked", "revealed"):
         ids = ctx.get("looked", []) if zone == "looked" else ctx.get("last", {}).get("revealed", [])
         hits = [locate(state, i) for i in ids]
@@ -911,7 +912,7 @@ def matches(state: dict, ctx: dict, sel: dict, default: str = "field", depth: in
         return [h for h in hits if h and h[0] in seats and obj_ok(state, ctx, sel, *h, depth)]
     parts = sel.get("any_of") or sel.get("all_of")
     if parts:
-        out, seen = [], set()
+        out, seen, passes = [], set(), fits_guess if ctx.get("guess") else obj_ok
         for part in parts:
             for hit in matches(state, ctx, inherit(sel, part), default, depth):
                 if hit[2]["iid"] not in seen and passes(state, ctx, sel, *hit, depth):

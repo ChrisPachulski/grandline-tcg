@@ -1022,6 +1022,11 @@ if os.environ.get("GRANDLINE_SKIP_CHECKS") != "1":
     END = ask(CHECK, {"id": 14, "op": "act", "game": GAME, "seat": 1, "answer": {"do": "end_turn"}})["result"]
     assert any(e["kind"] == "card_moved" and e["to"] == "hand" and e["card"] is None and e["seat"] == 2
                for e in END["events"]), "seat 2's draw shows seat 1 no card"
+    # a Leader's start-of-game search is asked about in a sealed game even when the deck holds no card that fits
+    SEARCH_DECK = {"leader": "OP13-079", "cards": core.DECKS["ST-01"]["cards"]}
+    SEARCH = ask(CHECK, {"id": 14, "op": "start", "decks": [SEARCH_DECK, "ST-01"], "seats": ["human", "human"], "seed": 3})
+    SEARCH_ASK = ask(CHECK, {"id": 14, "op": "decision", "game": SEARCH["result"]["game"], "seat": 1})["result"]
+    assert SEARCH_ASK["kind"] == "pick_cards" and SEARCH_ASK["max"] == 0, SEARCH_ASK
     AI_GAME = ask(CHECK, {"id": 15, "op": "start", "seats": ["ai", "ai"], "seed": 11})["result"]["game"]
     AI_RUN = ask(CHECK, {"id": 16, "op": "ai", "game": AI_GAME, "repeat": True, "level": "fast"})["result"]
     AI_OVER = ask(CHECK, {"id": 17, "op": "decision", "game": AI_GAME, "seat": 2})["result"]
