@@ -159,7 +159,7 @@ fn fmean(values: &[f64]) -> f64 {
     total / values.len() as f64
 }
 
-fn sim_apply(st: &mut State, seat: i64, action: &V) {
+pub(crate) fn sim_apply(st: &mut State, seat: i64, action: &V) {
     if action.g("kind").s() == "give_don" && action.has("don") {
         let mut a = action.clone();
         a.remove("don");
@@ -169,13 +169,13 @@ fn sim_apply(st: &mut State, seat: i64, action: &V) {
     }
 }
 
-fn copy_state(st: &State) -> State {
+pub(crate) fn copy_state(st: &State) -> State {
     let mut out = st.clone();
     out.want_events = false;
     out
 }
 
-fn kept_ids(st: &State, seat: i64) -> HashSet<i64> {
+pub(crate) fn kept_ids(st: &State, seat: i64) -> HashSet<i64> {
     let mut out = HashSet::new();
     for f in st.frames.iter() {
         out.extend(f.g("last").g("revealed").ints());
@@ -217,11 +217,11 @@ pub fn determinize(st: &State, seat: i64, k: usize) -> State {
 
 // ---------- evaluator ----------
 
-struct Row {
-    rested: bool,
-    power: i64,
-    blocker: bool,
-    value: f64,
+pub(crate) struct Row {
+    pub(crate) rested: bool,
+    pub(crate) power: i64,
+    pub(crate) blocker: bool,
+    pub(crate) value: f64,
 }
 
 fn expires_now(st: &State, row: &V) -> bool {
@@ -230,7 +230,7 @@ fn expires_now(st: &State, row: &V) -> bool {
     at == "battle" || (at == "end" && matches!(u.g("seat"), V::Int(s) if *s == tp) && u.g("n").i() <= st.turns[(tp - 1) as usize])
 }
 
-fn lasting_power(st: &State, seat: i64, zone: u8, obj: &Card) -> i64 {
+pub(crate) fn lasting_power(st: &State, seat: i64, zone: u8, obj: &Card) -> i64 {
     let mut power = power_at(st, seat, zone, obj, 0);
     if st.active == seat {
         power -= 1000 * obj.att.len() as i64;
@@ -254,7 +254,7 @@ fn kw_weight(k: &str) -> i64 {
     }
 }
 
-fn row_of(st: &State, seat: i64, zone: u8, obj: &Card) -> Row {
+pub(crate) fn row_of(st: &State, seat: i64, zone: u8, obj: &Card) -> Row {
     let kws = keywords_at(st, seat, zone, obj, 0);
     let power = lasting_power(st, seat, zone, obj);
     let cost = if zone == Z_CHARACTERS { info(obj.num).cost.unwrap_or(0) } else { 0 };
@@ -266,14 +266,14 @@ fn row_of(st: &State, seat: i64, zone: u8, obj: &Card) -> Row {
     Row { rested: obj.rested, power, blocker, value }
 }
 
-fn board(st: &State, seat: i64) -> Vec<Row> {
+pub(crate) fn board(st: &State, seat: i64) -> Vec<Row> {
     let p = st.p(seat);
     let mut out = vec![row_of(st, seat, Z_LEADER, p.leader())];
     out.extend(p.z(Z_CHARACTERS).iter().map(|c| row_of(st, seat, Z_CHARACTERS, c)));
     out
 }
 
-fn life_value(n: i64) -> i64 {
+pub(crate) fn life_value(n: i64) -> i64 {
     (1..=n).map(|k| 3000 + 1500 * (5 - k).max(0)).sum()
 }
 
@@ -285,7 +285,7 @@ fn side_value(st: &State, seat: i64, rows: &[Row]) -> f64 {
     value - (200 * p.z(Z_LIFE).iter().filter(|c| c.face_up).count() as i64) as f64 - (2000 * (5 - p.z(Z_DECK).len() as i64).max(0)) as f64
 }
 
-fn threat(attack: &[Row], guard: &[Row], walls: i64) -> i64 {
+pub(crate) fn threat(attack: &[Row], guard: &[Row], walls: i64) -> i64 {
     (attack.iter().filter(|r| r.power >= guard[0].power).count() as i64 - walls).max(0)
 }
 
@@ -331,7 +331,7 @@ pub fn evaluate(st: &State, seat: i64, style: &str) -> f64 {
     value
 }
 
-fn potential(st: &State, seat: i64) -> f64 {
+pub(crate) fn potential(st: &State, seat: i64) -> f64 {
     let opp = other(seat);
     let goal = power_at(st, opp, Z_LEADER, st.p(opp).leader(), 0);
     let n = game::attackers(st, seat).iter().filter(|(iid, zone, ok)| *ok && power_at(st, seat, *zone, find(st, *iid).2, 0) >= goal).count();
@@ -340,21 +340,21 @@ fn potential(st: &State, seat: i64) -> f64 {
 
 // ---------- analytic defence ----------
 
-fn keep_worth(num: u16) -> i64 {
+pub(crate) fn keep_worth(num: u16) -> i64 {
     let rec = info(num);
     400 * rec.cost.unwrap_or(0) + rec.power.unwrap_or(0).div_euclid(2)
 }
 
-struct Facts {
-    a_power: i64,
-    t_power: i64,
-    t_zone: u8,
-    t_iid: i64,
-    double: bool,
-    banish: bool,
+pub(crate) struct Facts {
+    pub(crate) a_power: i64,
+    pub(crate) t_power: i64,
+    pub(crate) t_zone: u8,
+    pub(crate) t_iid: i64,
+    pub(crate) double: bool,
+    pub(crate) banish: bool,
 }
 
-fn battle_facts(st: &State) -> Facts {
+pub(crate) fn battle_facts(st: &State) -> Facts {
     let a = find(st, st.battle.g("attacker").i());
     let t = find(st, st.battle.g("target").i());
     Facts {
@@ -367,7 +367,7 @@ fn battle_facts(st: &State) -> Facts {
     }
 }
 
-fn hit_loss(st: &State, seat: i64, f: &Facts) -> f64 {
+pub(crate) fn hit_loss(st: &State, seat: i64, f: &Facts) -> f64 {
     if f.t_zone != Z_LEADER {
         return row_of(st, seat, f.t_zone, find(st, f.t_iid).2).value;
     }
@@ -380,7 +380,7 @@ fn hit_loss(st: &State, seat: i64, f: &Facts) -> f64 {
 }
 
 /// (Counter value, iid) of seat's Counter cards for the attacked card, least worth keeping first.
-fn counter_cards(st: &mut State, seat: i64) -> Vec<(i64, i64)> {
+pub(crate) fn counter_cards(st: &mut State, seat: i64) -> Vec<(i64, i64)> {
     let target = st.battle.g("target").clone();
     let ids: Vec<i64> = game::counter_actions(st).iter().filter(|a| *a.g("target") == target).map(|a| a.g("iid").i()).collect();
     let mut cards: Vec<(i64, i64, i64)> =
@@ -423,7 +423,7 @@ fn counter_sets(cards: &[(i64, i64)], need: i64, cap: usize) -> Vec<Vec<i64>> {
     }
 }
 
-fn quick_counter(st: &mut State, seat: i64) -> V {
+pub(crate) fn quick_counter(st: &mut State, seat: i64) -> V {
     let f = battle_facts(st);
     let sets = if f.a_power >= f.t_power { counter_sets(&counter_cards(st, seat), f.a_power - f.t_power + 1, 1) } else { Vec::new() };
     if sets.is_empty() {
@@ -436,7 +436,7 @@ fn quick_counter(st: &mut State, seat: i64) -> V {
     dict! {"kind" => "counter", "iid" => sets[0][0], "target" => st.battle.g("target")}
 }
 
-fn quick_block(st: &mut State, seat: i64) -> V {
+pub(crate) fn quick_block(st: &mut State, seat: i64) -> V {
     let blockers = game::legal_blockers(st);
     let f = battle_facts(st);
     if blockers.is_empty() || f.a_power < f.t_power {
@@ -457,11 +457,11 @@ fn quick_block(st: &mut State, seat: i64) -> V {
     dict! {"kind" => "block", "iid" => iid}
 }
 
-fn stop_kind(kind: &str) -> bool {
+pub(crate) fn stop_kind(kind: &str) -> bool {
     matches!(kind, "game_over" | "main" | "mulligan" | "first_player")
 }
 
-fn fast_answer(st: &mut State, pend: &V) -> V {
+pub(crate) fn fast_answer(st: &mut State, pend: &V) -> V {
     let seat = pend.g("seat").i();
     match pend.g("kind").s() {
         "block" => quick_block(st, seat),
@@ -470,7 +470,7 @@ fn fast_answer(st: &mut State, pend: &V) -> V {
     }
 }
 
-fn rollout(st: &mut State, turn: i64) {
+pub(crate) fn rollout(st: &mut State, turn: i64) {
     for _ in 0..ROLLOUT_CAP {
         let pend = game::pending(st);
         if stop_kind(pend.g("kind").s()) || st.turn != turn {
@@ -483,7 +483,7 @@ fn rollout(st: &mut State, turn: i64) {
 
 // ---------- 1-ply decisions and the exact counter and block solver ----------
 
-fn played(sample: &State, seat: i64, plan: &[V]) -> State {
+pub(crate) fn played(sample: &State, seat: i64, plan: &[V]) -> State {
     let mut st = copy_state(sample);
     for act in plan {
         if !game::is_legal(&mut st, seat, act) {
@@ -521,11 +521,11 @@ fn share(deadline: f64, left: usize) -> f64 {
     t + (deadline - t).max(0.0) / left as f64
 }
 
-fn countering(st: &State, seat: i64) -> bool {
+pub(crate) fn countering(st: &State, seat: i64) -> bool {
     st.battle.t() && st.battle.g("step").s() == "counter" && other(st.battle.g("seat").i()) == seat
 }
 
-fn counter_branches(st: &mut State, seat: i64, lim: &Limits, floor: Sym) -> Vec<(Vec<V>, Sym)> {
+pub(crate) fn counter_branches(st: &mut State, seat: i64, lim: &Limits, floor: Sym) -> Vec<(Vec<V>, Sym)> {
     let f = battle_facts(st);
     let target = st.battle.g("target").clone();
     let sets = if f.a_power >= f.t_power { counter_sets(&counter_cards(st, seat), f.a_power - f.t_power + 1, lim.counter_sets) } else { Vec::new() };
@@ -605,12 +605,12 @@ fn defence_choice(st: &State, seat: i64, branches: &[(Vec<V>, Sym)], lim: &Limit
 
 // ---------- beam search over the AI's own turn ----------
 
-fn my_main(st: &State, seat: i64) -> bool {
+pub(crate) fn my_main(st: &State, seat: i64) -> bool {
     let pend = game::pending(st);
     pend.g("kind").s() == "main" && pend.g("seat").i() == seat
 }
 
-fn greedy(st: &mut State, seat: i64, lim: &Limits) -> V {
+pub(crate) fn greedy(st: &mut State, seat: i64, lim: &Limits) -> V {
     let mut acts = game::legal_actions(st, seat);
     acts.truncate(lim.sim_options);
     if acts.len() == 1 {
@@ -628,7 +628,7 @@ fn greedy(st: &mut State, seat: i64, lim: &Limits) -> V {
     acts.swap_remove(best.unwrap().1)
 }
 
-fn settle(st: &mut State, seat: i64, lim: &Limits) {
+pub(crate) fn settle(st: &mut State, seat: i64, lim: &Limits) {
     let turn = st.turn;
     for _ in 0..ROLLOUT_CAP {
         let pend = game::pending(st);
@@ -643,7 +643,7 @@ fn settle(st: &mut State, seat: i64, lim: &Limits) {
 }
 
 /// A canonical position: which DON!! went where and hand order are ignored, so transposed plans meet.
-fn position_key(st: &State) -> Vec<u8> {
+pub(crate) fn position_key(st: &State) -> Vec<u8> {
     let mut out: Vec<u8> = Vec::with_capacity(1024);
     let mut cards: Vec<(i64, bool, usize, bool, Vec<Sym>)> = Vec::new();
     for p in st.players.iter() {
@@ -708,7 +708,7 @@ fn replay(sample: &State, seat: i64, path: &[V], lim: &Limits) -> f64 {
     evaluate(&st, seat, lim.style)
 }
 
-fn don_attacks(st: &State, seat: i64, margin: i64) -> Vec<V> {
+pub(crate) fn don_attacks(st: &State, seat: i64, margin: i64) -> Vec<V> {
     let active = zone_count(st, seat, "don_active");
     let mut out = Vec::new();
     if active == 0 {
@@ -728,7 +728,7 @@ fn don_attacks(st: &State, seat: i64, margin: i64) -> Vec<V> {
     out
 }
 
-fn beam_actions(st: &mut State, seat: i64, lim: &Limits) -> Vec<V> {
+pub(crate) fn beam_actions(st: &mut State, seat: i64, lim: &Limits) -> Vec<V> {
     let acts = game::legal_actions(st, seat);
     if !lim.macros {
         return acts;
@@ -739,9 +739,9 @@ fn beam_actions(st: &mut State, seat: i64, lim: &Limits) -> Vec<V> {
     out
 }
 
-type Plan = (f64, i64, Vec<V>);
+pub(crate) type Plan = (f64, i64, Vec<V>);
 
-fn beam(base: &State, seat: i64, lim: &Limits, until: f64) -> Vec<Plan> {
+pub(crate) fn beam(base: &State, seat: i64, lim: &Limits, until: f64) -> Vec<Plan> {
     let mut done: Vec<Plan> = vec![(evaluate(base, seat, lim.style), 0, Vec::new())];
     let mut frontier: Vec<(f64, Vec<V>, State)> = vec![(0.0, Vec::new(), copy_state(base))];
     let mut seen: HashSet<Vec<u8>> = HashSet::new();

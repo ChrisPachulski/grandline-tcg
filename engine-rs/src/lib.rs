@@ -4,13 +4,16 @@
 
 pub mod ai;
 pub mod alloc;
+pub mod arena;
 pub mod core;
 pub mod data;
 pub mod flow;
 pub mod game;
+pub mod net;
 pub mod ops;
 pub mod pyrand;
 pub mod serve;
 pub mod state;
+pub mod strong;
 pub mod value;
 pub mod web;

@@ -8,6 +8,7 @@
 //!                                           does; --lean leaves both out; --no-memo works the legal list and the
 //!                                           powers out again at every call instead of remembering them
 //!   grandline-engine bench --seeds 1-20 --ai fast|rookie|full[:style]       AI against AI (count-bound; --clocked keeps the level's clocks)
+//!   grandline-engine arena A B DECKS SEEDS [procs=N] [out=FILE]             mirrored games between two players (arena.rs)
 //!   grandline-engine play --seeds 1-5 [--decks ...]                         final digest per seeded game
 
 use grandline_engine::ai;
@@ -364,7 +365,7 @@ fn cmd_bench(args: &[String], print_each: bool) -> i32 {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let cmd = args.first().map(|s| s.as_str()).unwrap_or("");
-    if !matches!(cmd, "compare" | "bench" | "play" | "serve" | "bundle") {
+    if !matches!(cmd, "compare" | "bench" | "play" | "serve" | "bundle" | "arena" | "gen" | "statics") {
         eprintln!("usage: grandline-engine serve | bundle | compare FILE|- ... | bench --seeds A-B [--decks all|IDS] | play --seeds A-B");
         std::process::exit(2);
     }
@@ -385,6 +386,18 @@ fn main() {
         // a crash inside one request is that request's 'internal' reply; the server keeps serving
         std::panic::set_hook(Box::new(|_| {}));
         grandline_engine::serve::serve(std::io::stdin().lock(), std::io::stdout().lock());
+        return;
+    }
+    if cmd == "gen" {
+        grandline_engine::arena::cmd_gen(&args[1..]);
+        return;
+    }
+    if cmd == "statics" {
+        grandline_engine::net::write_statics(&args[1]);
+        return;
+    }
+    if cmd == "arena" {
+        grandline_engine::arena::cmd_arena(&args[1..]);
         return;
     }
     let code = match cmd {
