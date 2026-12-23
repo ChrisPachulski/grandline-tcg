@@ -220,8 +220,8 @@ def test_a_captains_conceded_match_comes_back_finished() -> None:
         assert refused(lambda command: solo(store, device, **command), dict(op='move', choice=0, **at(state)), 'changed')
         fresh = solo(store, device, 'new', **at(back), seed=5)
         assert fresh['view']['result'] is None
-        # A save from before a match could be conceded has no such field.
-        with mock.patch.object(host_store, 'SOLO_FIELDS', [f for f in host_store.SOLO_FIELDS if f != 'conceded']), store.db:
+        # A match that was not conceded is saved as it always was: this build and the one before write the same record.
+        with store.db:
             store.checkpoint()
         assert 'conceded' not in json.loads(store.db.execute('SELECT body FROM solo_rows').fetchone()[0])
         store.close()

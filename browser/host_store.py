@@ -28,7 +28,7 @@ try:
 except ImportError:  # a packaged app that does not list payments.py sells for Berries only
     payments=None
 
-SOLO_FIELDS=('game','token','settings','lesson_step','history','seq','finished','summary','conceded')
+SOLO_FIELDS=('game','token','settings','lesson_step','history','seq','finished','summary')
 ORDER_FIELDS=('id','captain','item','name','amount','currency','mode','provider','origin','reference','payment','url','state','created')
 CREATED_LIMIT=23*3600  # an order never sent to the provider is begun again only inside Stripe's 24 hours of idempotency
 DISPUTED_FIRST='The payment is disputed. Nothing is given until the bank decides.'
@@ -638,13 +638,13 @@ class Store:
             with self.apart(lost,'solo '+owner):
                 if entry['finished'] and (state['version']!=self.version or time.time()-state['saved']>300):
                     continue
-                entry.setdefault('conceded',False)  # a save from before a solo match could be conceded
                 fields={field:entry[field] for field in SOLO_FIELDS}
                 cards={n:self.table.library[n] for n in entry['numbers']}
                 solo=self.personal_table(owner)
                 for field,value in fields.items():
                     setattr(solo,field,value)
                 solo.cards=cards
+                solo.conceded=bool(entry.get('conceded'))  # written only for a match that was given up
         if self.strict and (manager.rooms or self.solos) and state['version']!=self.version:
             raise OlderGames
         for name,key in [('room '+code,r['game']) for code,r in manager.rooms.items()]+[('solo '+o,s.game) for o,s in self.solos.items()]:
@@ -724,7 +724,9 @@ class Store:
             solo_batch=[]
             for owner in write_solos:
                 s=live_solos[owner]
-                solo_body=encode(dict({field:getattr(s,field) for field in SOLO_FIELDS},numbers=list(s.cards)))
+                # A match that was not conceded is saved exactly as before, so a save reads the same on either side of an update.
+                solo_body=encode(dict({field:getattr(s,field) for field in SOLO_FIELDS},numbers=list(s.cards),
+                                      **({'conceded':True} if s.conceded else {})))
                 solo_batch.append((owner,solo_body))
                 next_solos.add(owner)
                 next_entries['solo_rows',owner]=row_entry('solo_rows',owner,solo_body)
