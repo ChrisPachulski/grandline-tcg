@@ -1795,7 +1795,14 @@
     "1": {"leader": "OP02-001", "life": [{"num": "OP01-010", "as": "top"}, "OP01-010", "OP01-010"], "don": {"active": 10}, "hand": [{"num": "OP02-023", "as": "ban"}], "characters": [{"num": "EB01-055", "as": "att"}, {"num": "OP15-105", "as": "card"}]},
     "2": {"leader": "ST02-001", "life": [{"num": "EB02-007", "as": "t"}, "OP01-010", "OP01-010"], "don": {"active": 5}}}},
    "act": [{"seat": 1, "do": "attack", "card": "att", "target": "ST02-001"}, {"seat": 2, "do": "trigger", "yes": true}, {"seat": 2, "do": "choose", "pick": ["card"]}, {"seat": 1, "do": "answer", "yes": true}],
-   "expect": [{"in": "1.characters", "has": ["card"]}, {"in": "1.life", "count": 2}, {"in": "1.hand", "has": ["top"]}]}
+   "expect": [{"in": "1.characters", "has": ["card"]}, {"in": "1.life", "count": 2}, {"in": "1.hand", "has": ["top"]}]},
+  {"name": "eb01_052_the_player_who_looked_orders",
+   "changed": "the owner of the Life cards was asked for the order, not the player who looked",
+   "setup": {"turn": 5, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "life": ["OP01-010", "OP01-010", "OP01-010", "OP01-010"], "don": {"active": 10}, "hand": [{"num": "EB01-052", "as": "card"}], "characters": [{"num": "EB01-055", "as": "att"}]},
+    "2": {"leader": "ST02-001", "life": [{"num": "OP02-028", "as": "a"}, {"num": "OP01-010", "as": "b"}, {"num": "OP02-033", "as": "d"}], "don": {"active": 5}}}},
+   "act": [{"seat": 1, "do": "play", "card": "card"}, {"seat": 1, "do": "mode", "value": 0}, {"seat": 1, "do": "order", "ids": ["d", "a", "b"]}, {"seat": 1, "do": "attack", "card": "att", "target": "ST02-001"}],
+   "expect": [{"in": "2.hand", "has": ["d"], "count": 1}, {"in": "2.life", "has": ["a", "b"], "count": 2}]}
  ],
  "rules": [
   {"row": "3.1", "cr": "1-2-1-1-2, 1-2-2-2, 9-1-2, 9-2-1-2", "rule": "0 cards in deck is a defeat, judged at once", "status": "W",

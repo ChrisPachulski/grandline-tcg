@@ -100,12 +100,12 @@ def pick_dons(state: dict, f: dict, seat: int, n: int, key: str, purpose: str, c
     return got if isinstance(got, list) else None
 
 
-def ordered(state: dict, f: dict, ids: list[int], purpose: str) -> list[int] | None:
-    """The owner orders two or more distinct cards placed together (CR 3-1-7)."""
+def ordered(state: dict, f: dict, ids: list[int], purpose: str, seat: int = 0) -> list[int] | None:
+    """The owner (or the given seat) orders two or more distinct cards placed together (CR 3-1-7)."""
     found = hits(state, ids)
     if len({h[2]["num"] for h in found}) < 2:
         return ids
-    got = core.asked(state, f, f"order_{purpose}", {"seat": found[0][0], "kind": "order", "purpose": purpose,
+    got = core.asked(state, f, f"order_{purpose}", {"seat": seat or found[0][0], "kind": "order", "purpose": purpose,
                                                     "ids": ids, "source": f["src"][0], "ability": f["ab"]})
     return got if isinstance(got, list) else None
 
@@ -436,7 +436,8 @@ def op_to_life(state: dict, ev: list[dict], f: dict, step: dict) -> str:
             return "wait"
         top, bottom = split["top"], split["bottom"]
     else:
-        order = ordered(state, f, ids, "life") if step.get("order") else ids
+        # 'look at all of your opponent's Life cards and place them back in any order': the player who looked orders
+        order = ordered(state, f, ids, "life", f["controller"]) if step.get("order") else ids
         if order is None:
             return "wait"
         top, bottom = (order, []) if step["pos"] == "top" else ([], order)
