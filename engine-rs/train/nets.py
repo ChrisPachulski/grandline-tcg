@@ -10,7 +10,8 @@ import torch
 from torch import nn
 
 N_DYN, N_SLOT, N_KIND, N_ACT, N_SCALAR = 8, 7, 20, 18, 64
-EMB, INST, T1, T2, HID, CARD_HID = 24, 32, 256, 64, 64, 64
+SIZES = (24, 32, 256, 64, 64, 64)  # card numbers, card in a slot, two trunk layers, action layer, card reader
+MARK = 7777.0
 N_STATIC = 24 + 5 * 34
 CARD_B, ACT_B, HEAD = 3 + 2 * N_DYN, 5 + 2 * N_ACT, 14
 
@@ -79,20 +80,22 @@ def batch(D, ids):
             "chosen": t(D["chosen"][ids]), "a0": t(np.cumsum(na) - na), "na": t(na)}
 
 
-def make(statics):
+def make(statics, sizes=SIZES):
     """The layers, with every card's fixed description kept beside them."""
+    EMB, INST, T1, T2, HID, CARD_HID = sizes
     net = nn.ModuleDict({
         "c1": nn.Linear(N_STATIC, CARD_HID), "c2": nn.Linear(CARD_HID, EMB),
         "slots": nn.ModuleList([nn.Linear(EMB + N_DYN, INST) for _ in range(N_SLOT)]),
         "t1": nn.Linear(N_SLOT * INST + N_SCALAR, T1), "t2": nn.Linear(T1, T2), "value": nn.Linear(T2, 1),
         "act": nn.Linear(N_KIND + N_ACT + 2 * (EMB + N_DYN), HID), "ctx": nn.Linear(T2, HID), "pick": nn.Linear(HID, 1)})
     net.register_buffer("cards", torch.from_numpy(np.fromfile(statics, dtype=np.float32).reshape(-1, N_STATIC).copy()), persistent=False)
+    net.sizes = tuple(sizes)
     return net
 
 
 def forward(net, b, drop=None):
     """(value log-odds, action scores)"""
-    drop = drop or (lambda x: x)
+    drop, (EMB, INST) = drop or (lambda x: x), net.sizes[:2]
     emb = net["c2"](torch.relu(net["c1"](net.cards)))
     emb = torch.cat([emb[:-1], torch.zeros(1, EMB)])
     inst = torch.cat([emb[b["num"]], b["dy"]], 1)
@@ -123,7 +126,7 @@ def log_chances(score, b):
 
 def save(net, path):
     """The flat file Net::load reads (each layer's weights by input, then its offsets) and a torch copy beside it."""
-    out = []
+    out = [] if net.sizes == SIZES else [np.array([MARK, *net.sizes], dtype=np.float32)]
     for m in [net["c1"], net["c2"], *net["slots"], net["t1"], net["t2"], net["value"], net["act"], net["ctx"], net["pick"]]:
         out += [m.weight.detach().numpy().T.reshape(-1), m.bias.detach().numpy()]
     np.concatenate(out).astype(np.float32).tofile(path + ".new")

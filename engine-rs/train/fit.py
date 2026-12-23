@@ -1,7 +1,7 @@
 """Fit the value and policy networks of engine-rs/src/net.rs on records written by `grandline-engine gen`.
 
 Usage: fit.py OUT.bin STATICS.bin DATA... [epochs=6] [batch=2048] [lr=0.002] [from=OLD.pt] [q=0.0] [pw=1.0]
-              [threads=1] [soft=0]
+              [threads=1] [sizes=24,32,256,64,64,64]
 
 STATICS.bin comes from `grandline-engine statics`. q mixes the search's own value into the result as the value target
 where a record holds one. One game in twenty is held back; the printed losses are on those games. Needs torch and
@@ -13,7 +13,7 @@ import time
 
 import numpy as np
 import torch
-from nets import batch, forward, join, load, log_chances, make, save
+from nets import SIZES, batch, forward, join, load, log_chances, make, save
 from torch import nn
 
 OPT = dict(a.split("=", 1) for a in sys.argv[1:] if "=" in a)
@@ -25,7 +25,7 @@ torch.manual_seed(int(OPT.get("seed", 1)))
 D = join([load(f) for f in FILES])
 HELD = D["game"] % 20 == 0
 print(f"{len(HELD)} records of {len(np.unique(D['game']))} games, {HELD.sum()} held back, {len(D['kind'])} actions", flush=True)
-NET, DROP = make(STATICS), nn.Dropout(float(OPT.get("drop", 0.05)))
+NET, DROP = make(STATICS, tuple(int(x) for x in OPT["sizes"].split(",")) if "sizes" in OPT else SIZES), nn.Dropout(float(OPT.get("drop", 0.05)))
 
 
 def losses(b, q):

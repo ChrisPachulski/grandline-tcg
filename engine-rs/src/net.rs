@@ -3,6 +3,7 @@
 //! never by their number, so a card no training game held is still read. Nothing here looks at the numbers of
 //! cards the viewer cannot see. Weights come from engine-rs/train/fit.py; the layout below is the file format.
 
+use crate::ai;
 use crate::core::*;
 use crate::data::*;
 use crate::game;
@@ -510,6 +511,8 @@ impl Dense {
 }
 
 pub struct Net {
+    inst: usize,
+    hid: usize,
     /// a card's part of its slot's layer (offsets included), worked out once: [slot][card * INST]
     slot_card: Vec<Vec<f32>>,
     slot_dy: Vec<Vec<f32>>,
@@ -525,31 +528,38 @@ pub struct Net {
     pick: Dense,
 }
 
-const EMB: usize = 24;
-const INST: usize = 32;
-const T1: usize = 256;
-const T2: usize = 64;
-const HID: usize = 64;
-const CARD_HID: usize = 64;
-const ACT_IN: usize = N_KIND + N_ACT + 2 * (EMB + N_DYN);
+/// The layer sizes of a file that does not name its own: card numbers, card in a slot, the two trunk layers, the
+/// action layer, the layer that reads a card. A file that names them starts with MARK and these six.
+const SIZES: [usize; 6] = [24, 32, 256, 64, 64, 64];
+const MARK: f32 = 7777.0;
+const MAX_INST: usize = 96;
+const MAX_HID: usize = 128;
 
 impl Net {
     pub fn load(path: &str) -> Net {
         let bytes = std::fs::read(path).unwrap_or_else(|e| panic!("cannot read {path}: {e}"));
         let all: Vec<f32> = bytes.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
         let mut at = &all[..];
-        let c1 = Dense::read(&mut at, N_STATIC, CARD_HID);
-        let c2 = Dense::read(&mut at, CARD_HID, EMB);
-        let slots: Vec<Dense> = (0..N_SLOT).map(|_| Dense::read(&mut at, EMB + N_DYN, INST)).collect();
-        let t1 = Dense::read(&mut at, N_SLOT * INST + N_SCALAR, T1);
-        let t2 = Dense::read(&mut at, T1, T2);
-        let value = Dense::read(&mut at, T2, 1);
-        let act = Dense::read(&mut at, ACT_IN, HID);
-        let ctx = Dense::read(&mut at, T2, HID);
-        let pick = Dense::read(&mut at, HID, 1);
+        let mut sizes = SIZES;
+        if at[0] == MARK {
+            sizes.iter_mut().zip(at[1..7].iter()).for_each(|(s, x)| *s = *x as usize);
+            at = &at[7..];
+        }
+        let [emb, inst, t1n, t2n, hid, card_hid] = sizes;
+        assert!(inst <= MAX_INST && hid <= MAX_HID, "{path}: layers too wide");
+        let act_in = N_KIND + N_ACT + 2 * (emb + N_DYN);
+        let c1 = Dense::read(&mut at, N_STATIC, card_hid);
+        let c2 = Dense::read(&mut at, card_hid, emb);
+        let slots: Vec<Dense> = (0..N_SLOT).map(|_| Dense::read(&mut at, emb + N_DYN, inst)).collect();
+        let t1 = Dense::read(&mut at, N_SLOT * inst + N_SCALAR, t1n);
+        let t2 = Dense::read(&mut at, t1n, t2n);
+        let value = Dense::read(&mut at, t2n, 1);
+        let act = Dense::read(&mut at, act_in, hid);
+        let ctx = Dense::read(&mut at, t2n, hid);
+        let pick = Dense::read(&mut at, hid, 1);
         assert!(at.is_empty(), "{path}: {} numbers too many", at.len());
         let embed: Vec<Vec<f32>> = (0..db().cards.len())
-            .map(|k| if k as u16 == db().don { vec![0.0; EMB] } else { c2.run(&c1.run(&card_static(k as u16), true), false) })
+            .map(|k| if k as u16 == db().don { vec![0.0; emb] } else { c2.run(&c1.run(&card_static(k as u16), true), false) })
             .collect();
         let through = |w: &[f32], n: usize, base: &[f32]| -> Vec<f32> {
             let mut out = Vec::with_capacity(embed.len() * n);
@@ -560,38 +570,43 @@ impl Net {
             }
             out
         };
-        let zero = [0.0f32; HID];
-        let part = |a: usize, b: usize| act.w[a * HID..b * HID].to_vec();
+        let zero = vec![0.0f32; hid];
+        let part = |a: usize, b: usize| act.w[a * hid..b * hid].to_vec();
         let f0 = N_KIND + N_ACT;
-        let (s0, t0) = (f0, f0 + EMB + N_DYN);
-        let act_kind = (0..N_KIND).flat_map(|k| (0..HID).map(|j| act.w[k * HID + j] + act.b[j]).collect::<Vec<f32>>()).collect();
+        let (s0, t0) = (f0, f0 + emb + N_DYN);
+        let act_kind = (0..N_KIND).flat_map(|k| (0..hid).map(|j| act.w[k * hid + j] + act.b[j]).collect::<Vec<f32>>()).collect();
         Net {
-            slot_card: slots.iter().map(|d| through(&d.w[..EMB * INST], INST, &d.b)).collect(),
-            slot_dy: slots.iter().map(|d| d.w[EMB * INST..].to_vec()).collect(),
+            inst,
+            hid,
+            slot_card: slots.iter().map(|d| through(&d.w[..emb * inst], inst, &d.b)).collect(),
+            slot_dy: slots.iter().map(|d| d.w[emb * inst..].to_vec()).collect(),
             t1,
             t2,
             value,
             act_kind,
             act_f: part(N_KIND, f0),
-            act_card: [through(&part(s0, s0 + EMB), HID, &zero), through(&part(t0, t0 + EMB), HID, &zero)],
-            act_dy: [part(s0 + EMB, t0), part(t0 + EMB, ACT_IN)],
+            act_card: [through(&part(s0, s0 + emb), hid, &zero), through(&part(t0, t0 + emb), hid, &zero)],
+            act_dy: [part(s0 + emb, t0), part(t0 + emb, act_in)],
             ctx,
             pick,
         }
     }
 
     pub fn trunk(&self, enc: &Enc) -> Vec<f32> {
-        let mut x = [0.0f32; N_SLOT * INST + N_SCALAR];
+        let inst = self.inst;
+        let mut room = [0.0f32; N_SLOT * MAX_INST + N_SCALAR];
+        let x = &mut room[..N_SLOT * inst + N_SCALAR];
         for c in enc.cards.iter().filter(|c| (c.slot as usize) < N_SLOT) {
             let s = c.slot as usize;
-            let mut h = [0.0f32; INST];
-            h.copy_from_slice(&self.slot_card[s][c.num as usize * INST..][..INST]);
-            add(&mut h, &self.slot_dy[s], &c.dy);
-            relu(&mut h);
-            plus(&mut x[s * INST..(s + 1) * INST], &h);
+            let mut room = [0.0f32; MAX_INST];
+            let h = &mut room[..inst];
+            h.copy_from_slice(&self.slot_card[s][c.num as usize * inst..][..inst]);
+            add(h, &self.slot_dy[s], &c.dy);
+            relu(h);
+            plus(&mut x[s * inst..(s + 1) * inst], h);
         }
-        x[N_SLOT * INST..].copy_from_slice(&enc.scalars);
-        self.t2.run(&self.t1.run(&x, true), true)
+        x[N_SLOT * inst..].copy_from_slice(&enc.scalars);
+        self.t2.run(&self.t1.run(x, true), true)
     }
 
     /// log-odds that the viewer wins
@@ -600,29 +615,32 @@ impl Net {
     }
 
     pub fn logits(&self, trunk: &[f32], enc: &Enc) -> Vec<f32> {
+        let hid = self.hid;
         let base = self.ctx.run(trunk, false);
         let mut out = Vec::with_capacity(enc.acts.len());
         for a in enc.acts.iter() {
-            let mut h = [0.0f32; HID];
+            let mut room = [0.0f32; MAX_HID];
+            let h = &mut room[..hid];
             h.copy_from_slice(&base);
-            plus(&mut h, &self.act_kind[a.kind as usize * HID..][..HID]);
-            add(&mut h, &self.act_f, &a.f);
+            plus(h, &self.act_kind[a.kind as usize * hid..][..hid]);
+            add(h, &self.act_f, &a.f);
             if a.src != NONE {
                 let c = &enc.cards[a.src as usize];
-                plus(&mut h, &self.act_card[0][c.num as usize * HID..][..HID]);
-                add(&mut h, &self.act_dy[0], &c.dy);
+                plus(h, &self.act_card[0][c.num as usize * hid..][..hid]);
+                add(h, &self.act_dy[0], &c.dy);
             }
             let n = a.tgt.iter().filter(|t| **t != NONE).count();
             if n > 0 {
-                let mut t = [0.0f32; HID];
+                let mut room = [0.0f32; MAX_HID];
+                let t = &mut room[..hid];
                 for k in a.tgt.iter().filter(|k| **k != NONE) {
                     let c = &enc.cards[*k as usize];
-                    plus(&mut t, &self.act_card[1][c.num as usize * HID..][..HID]);
-                    add(&mut t, &self.act_dy[1], &c.dy);
+                    plus(t, &self.act_card[1][c.num as usize * hid..][..hid]);
+                    add(t, &self.act_dy[1], &c.dy);
                 }
                 h.iter_mut().zip(t.iter()).for_each(|(o, v)| *o += v / n as f32);
             }
-            relu(&mut h);
+            relu(h);
             out.push(self.pick.b[0] + h.iter().zip(self.pick.w.iter()).map(|(a, b)| a * b).sum::<f32>());
         }
         out
@@ -662,12 +680,20 @@ pub fn scores(net: &Net, st: &State, seat: i64, legal: &[V]) -> Vec<f32> {
     net.logits(&net.trunk(&enc), &enc)
 }
 
+/// Whether an ability, used now, would leave everything as it is.
+fn idle(st: &State, seat: i64, act: &V) -> bool {
+    let mut after = ai::copy_state(st);
+    game::apply_unchecked(&mut after, seat, act);
+    !after.choice.t() && after.phase == st.phase && after.turn == st.turn && ai::position_key_of(st, true) == ai::position_key_of(&after, true)
+}
+
 /// The legal answers worth telling apart: one for each copy-for-copy equal card of a hand or another pile, and
-/// Counter cards for the attacked card alone. At least one is always left; what is left out has an equal that is not,
+/// Counter cards for the attacked card alone, and no ability that would change nothing now (some may be used without
+/// end). At least one is always left; what is left out has an equal that is not,
 /// or does nothing for the battle.
 pub fn telling(st: &mut State, seat: i64) -> Vec<V> {
     let legal = game::legal_actions(st, seat);
-    if legal.len() < 3 {
+    if legal.len() < 2 || (legal.len() == 2 && legal[0].g("kind").s() != "activate") {
         return legal;
     }
     let target = st.battle.g("target").clone();
@@ -675,6 +701,9 @@ pub fn telling(st: &mut State, seat: i64) -> Vec<V> {
     let mut out: Vec<V> = Vec::with_capacity(legal.len());
     for a in legal {
         let kind = a.g("kind").s();
+        if kind == "activate" && idle(st, seat, &a) {
+            continue;
+        }
         let iid = match kind {
             "counter" if a.has("target") && *a.g("target") != target => continue,
             "counter" | "play" => a.g("iid").int_or(0),

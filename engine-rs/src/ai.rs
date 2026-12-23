@@ -645,6 +645,11 @@ pub(crate) fn settle(st: &mut State, seat: i64, lim: &Limits) {
 
 /// A canonical position: which DON!! went where and hand order are ignored, so transposed plans meet.
 pub(crate) fn position_key(st: &State) -> Vec<u8> {
+    position_key_of(st, false)
+}
+
+/// once: an effect that stands several times counts once
+pub(crate) fn position_key_of(st: &State, once: bool) -> Vec<u8> {
     let mut out: Vec<u8> = Vec::with_capacity(1024);
     let mut cards: Vec<(i64, bool, usize, bool, Vec<Sym>)> = Vec::new();
     for p in st.players.iter() {
@@ -686,6 +691,9 @@ pub(crate) fn position_key(st: &State) -> Vec<u8> {
             .map(|r| dumps(&V::from(r.d().iter().filter(|(k, _)| *k != "id" && *k != "ctx").cloned().collect::<Vec<(Sym, V)>>())))
             .collect();
         rows.sort();
+        if once {
+            rows.dedup();
+        }
         for r in rows {
             out.extend_from_slice(r.as_bytes());
             out.push(0xff);

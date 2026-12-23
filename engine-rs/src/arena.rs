@@ -18,7 +18,9 @@ use crate::value::*;
 use std::collections::HashSet;
 use std::io::{BufRead, Write};
 
+/// A game that goes on past either is a draw.
 const TURN_CAP: i64 = 60;
+const CALL_CAP: i64 = 5000;
 
 pub enum Player {
     Old(ai::Limits),
@@ -135,7 +137,7 @@ fn game_of(seed: i64, ids: (Sym, Sym), first: i64, seats: [&Player; 2]) -> (i64,
     let mut st = game::new_game(&a, &b, la, lb, seed, Some(first)).expect("deck");
     st.want_events = false;
     let mut side = [Side::default(); 2];
-    while st.phase != "game_over" && st.turn <= TURN_CAP {
+    while st.phase != "game_over" && st.turn <= TURN_CAP && side[0].calls + side[1].calls < CALL_CAP {
         let seat = game::pending_seat(&st);
         let k = (seat - 1) as usize;
         let real = game::legal_actions(&mut st, seat).len() > 1;
@@ -390,7 +392,8 @@ pub fn cmd_gen(args: &[String]) {
 
 /// `drill NET[|OTHER...] SEEDS out=FILE [self=0.7] [heat=1.0] [made=0.5]`: games of the policy network alone, each
 /// answer drawn from its own chances, against itself or (one game in 1 - self) one of the others. Every decision of
-/// NET's seats is written, with the log of the chance its answer had where a search value would stand.
+/// NET's seats is written, with the log of the chance its answer had where a search value would stand. starts=1 writes
+/// only each turn's first free choice, as both seats see it: the positions a search's play-outs end in.
 pub fn cmd_drill(args: &[String]) {
     let procs: usize = flag(args, "procs", "1").parse().unwrap();
     if procs > 1 {
@@ -400,6 +403,7 @@ pub fn cmd_drill(args: &[String]) {
     let nets: Vec<&net::Net> = args[0].split('|').map(net::net).collect();
     let (own, heat, made): (f64, f32, f64) =
         (flag(args, "self", "0.7").parse().unwrap(), flag(args, "heat", "1").parse().unwrap(), flag(args, "made", "0.5").parse().unwrap());
+    let starts = flag(args, "starts", "0") == "1";
     let ids = decks("train");
     let leaders: Vec<u16> = (0..data::db().cards.len() as u16).filter(|k| data::info(*k).category == "leader" && data::implemented(*k)).collect();
     let mut sink = std::io::BufWriter::new(std::fs::File::create(format!("{}.{i}", flag(args, "out", "drill.bin"))).unwrap());
@@ -425,8 +429,9 @@ pub fn cmd_drill(args: &[String]) {
         let who = |seat: i64| if seat == me { 0 } else { other };
         let mut buf: Vec<u8> = Vec::new();
         let mut spots: Vec<(usize, i64)> = Vec::new();
-        let mut last_turn = 0;
-        while st.phase != "game_over" && st.turn <= TURN_CAP {
+        let (mut last_turn, mut steps) = (0, 0);
+        while st.phase != "game_over" && st.turn <= TURN_CAP && steps < 1200 {
+            steps += 1;
             let seat = game::pending_seat(&st);
             let legal = net::telling(&mut st, seat);
             if legal.len() == 1 {
@@ -436,7 +441,10 @@ pub fn cmd_drill(args: &[String]) {
             if st.turn != last_turn && game::pending(&st).g("kind").s() == "main" {
                 last_turn = st.turn;
                 let viewer = 3 - seat;
-                if who(viewer) == 0 {
+                for viewer in [viewer, seat] {
+                    if who(viewer) != 0 || (viewer == seat && !starts) {
+                        continue;
+                    }
                     let at = net::record(&mut buf, &net::encode(&st, viewer), seed as u32, viewer, st.turn, 255, 0.0);
                     spots.push((at, viewer));
                 }
@@ -446,11 +454,18 @@ pub fn cmd_drill(args: &[String]) {
             net::encode_acts(&st, seat, &mut enc, &legal);
             let scores = net.logits(&net.trunk(&enc), &enc);
             let (pick, logp) = net::draw_of(&scores[..scores.len().min(250)], heat, rng.unit());
-            if who(seat) == 0 {
+            if who(seat) == 0 && !starts {
                 let at = net::record(&mut buf, &enc, seed as u32, seat, st.turn, pick, logp);
                 spots.push((at, seat));
             }
             game::apply_unchecked(&mut st, seat, &legal[pick]);
+        }
+        if steps >= 1200 {
+            if std::env::var("GRANDLINE_ENDLESS").is_ok() {
+                let seat = game::pending_seat(&st);
+                println!("seed {seed}: {}", dumps(&V::from(net::telling(&mut st, seat))));
+            }
+            continue; // an effect that can be used without end, used without end: nothing to learn from
         }
         let result = |viewer: i64| if st.phase != "game_over" || st.draw { 0.5 } else { (st.winner == viewer) as i32 as f32 };
         for (at, viewer) in spots.iter() {
