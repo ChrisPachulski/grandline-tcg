@@ -462,3 +462,10 @@ dialog:has(.rivalSheet){width:min(94vw,870px);max-height:94dvh;padding:clamp(15p
  .rivalSheet .rivalLevels{margin-top:6px}
  .rivalSheet button{line-height:1.2}
 }
+/* A fourth level, where the learned player is offered. */
+.rivalLevels:has([data-skill=admiral]){grid-template-columns:repeat(4,minmax(0,1fr))}
+@media(max-width:560px){
+ .sailPage .matchform:has([value=admiral]){grid-template-columns:auto auto;justify-content:space-between}
+ .sailPage .matchform:has([value=admiral]) label:not(.seedField){min-width:max-content}
+ .sailPage .matchform:has([value=admiral]) .seedField{grid-column:1/-1}
+}

@@ -5,6 +5,7 @@ const {chromium}=require('playwright');
 const {spawn}=require('node:child_process');
 const {once}=require('node:events');
 const assert=require('node:assert/strict');
+const {resized}=require('./settle.cjs');
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 
 const SIZES=[[1440,900],[844,390],[390,844]];
@@ -72,7 +73,7 @@ async function run(){
     const errors=[];
     page.on('pageerror',e=>errors.push(e.message));
     // The new size's styles arrive with the next frames, so measuring straight away would read a half-changed page.
-    const resize=async(width,height)=>{await page.setViewportSize({width,height});await page.waitForTimeout(220);};
+    const resize=(width,height)=>resized(page,width,height);
     const shots=process.env.GL_READ_SHOTS;
     const shot=async label=>{
       if(!shots)return;
@@ -139,11 +140,14 @@ async function run(){
     assert.equal(s.ask.kind,'counter');
     const before=await tag(), counter=s.ask.choices.find(m=>m.do==='counter'&&m.counter&&m.target===s.view.battle.target);
     const [face]=await Promise.all([
-      page.waitForSelector('.resolved:not(.fromRival) img').then(()=>page.evaluate(()=>{
+      // Seen and measured in one step in the page: the used card leaves after 0.9 s, sooner than a second question
+      // from here can arrive on a busy machine.
+      page.waitForFunction(()=>{
+        if(!$('.resolved:not(.fromRival) img')?.getClientRects().length)return null;
         const node=$('.resolved'),r=node.getBoundingClientRect();
         return {src:node.querySelector('img').getAttribute('src'),above:r.bottom<=$('.hand').getBoundingClientRect().top,
           below:r.top>=$('.divide').getBoundingClientRect().top,events:getComputedStyle(node).pointerEvents};
-      })),
+      }).then(found=>found.jsonValue()),
       choose(counter).then(next=>{s=next;})]);
     assert.deepEqual(face,{src:'/art/'+counter.number,above:true,below:true,events:'none'});
     assert.equal(await tag(),expected(s));

@@ -10,11 +10,13 @@ import json
 import os
 import random
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
 from collections import Counter
 from collections.abc import Callable, Iterator, Mapping
+from pathlib import Path
 from typing import Any
 
 if __package__:
@@ -23,12 +25,16 @@ else:
     import roster_store
 
 SERVE = roster_store.ACTIVE / "engine" / "serve.py"
+ADMIRAL = "admiral"                    # the level only the Rust server plays (engine-rs)
+ADMIRAL_START = 8.0                    # seconds it may take to answer at start-up before the level is left out
 YOU, AI_SEAT = 1, 2
 SEATS = {YOU: "You", AI_SEAT: "AI"}
 PILES = {"hand": "hand", "trash": "Trash", "deck": "deck", "life": "Life"}
 # Moves that opening hands, or a play, K.O., Counter, Event or Trigger line, already cover.
 QUIET_MOVES = ("life_setup", "mulligan", "deal", "play", "ko", "counter", "counter_event", "event", "trigger")
 NOTHING: dict[int, str] = {}
+# How a match between two people starts. An open game keeps these words, so a later build can tell its seats are sealed.
+PEOPLE: dict[str, Any] = {"seats": ["human", "human"], "sealed": [1, 2]}
 FIELD = ("leader_area", "character_area", "stage_area")
 # Events that open an action: what the last one took off the table is no longer in question.
 OPENERS = ("attack_declared", "card_played", "event_activated", "don_given", "turn_started")
@@ -43,19 +49,66 @@ REMINDER = re.compile(r"\s*\(You may re(?:turn|st) the specified[^)]*\)")
 ###############
 
 
-def open_server(log) -> subprocess.Popen:
-    """Start a local engine without the development self-tests or a permanent log."""
-    return subprocess.Popen([sys.executable, "-B", str(SERVE)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                            stderr=log, env={**os.environ, "GRANDLINE_SKIP_CHECKS": "1"},
+class Closing(ValueError):
+    """The app is quitting and has closed its engines' pipes while a request was still open."""
+
+    def __init__(self: "Closing") -> None:
+        super().__init__("Grandline is closing. Open it again to go on.")
+
+
+def admiral_server() -> Path | None:
+    """The Rust server that plays the level Admiral: the Mac app's own (Contents/MacOS, beside the shell), else the one a
+    checkout built. GRANDLINE_ADMIRAL names another file; empty, it says there is none."""
+    named = os.environ.get("GRANDLINE_ADMIRAL")
+    if named is not None:
+        places = [Path(named)] if named else []
+    elif roster_store.ROOT.name == "Resources":
+        places = [roster_store.ROOT.parent / "MacOS" / "grandline-engine"]
+    else:
+        places = [roster_store.ROOT / "engine-rs/target/release/grandline-engine"]
+    return next((p for p in places if p.is_file()), None)
+
+
+def knows_admiral(binary: Path) -> bool:
+    """Whether this server starts here, answers and has the level. False for a broken file, one built for another
+    processor, one that hangs, and one without its weights."""
+    try:
+        done = subprocess.run([str(binary), "serve"], input='{"id":1,"op":"hello"}\n', capture_output=True, text=True,
+                              encoding="utf-8", timeout=ADMIRAL_START,
+                              env={"GRANDLINE_ENGINE_DIR": str(SERVE.parent), **os.environ})
+        return ADMIRAL in json.loads(done.stdout)["result"]["ai_levels"]
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+        return False
+
+
+def open_server(log, binary: Path | None = None) -> subprocess.Popen:
+    """Start a local engine without the development self-tests or a permanent log: serve.py, or the given Rust server."""
+    # GRANDLINE_SERVE_CMD starts another server of the same protocol instead (the Rust engine's)
+    # and tells it which engine folder holds the cards in play (GRANDLINE_ENGINE_DIR), as SERVE's own folder does
+    if getattr(log, "closed", False):
+        raise Closing
+    cmd = shlex.split(os.environ.get("GRANDLINE_SERVE_CMD", "")) or [sys.executable, "-B", str(SERVE)]
+    if binary:
+        cmd = [str(binary), "serve"]
+    return subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                            stderr=log, env={"GRANDLINE_ENGINE_DIR": str(SERVE.parent), **os.environ,
+                                             "GRANDLINE_SKIP_CHECKS": "1"},
                             text=True, encoding="utf-8", bufsize=1)
 
 
 def call(proc: subprocess.Popen, ids: Iterator[int], op: str, **params: object) -> dict:
     """One request out, its result back (RuntimeError on a protocol error)."""
     rid = next(ids)
-    proc.stdin.write(json.dumps({"id": rid, "op": op, **params}) + "\n")
-    proc.stdin.flush()
-    rep = json.loads(proc.stdout.readline() or "null")
+    line = json.dumps({"id": rid, "op": op, **params}) + "\n"
+    try:
+        proc.stdin.write(line)
+        proc.stdin.flush()
+        answer = proc.stdout.readline()
+    except ValueError:
+        if proc.stdin.closed or proc.stdout.closed:
+            raise Closing from None  # "I/O operation on closed file"
+        raise
+    rep = json.loads(answer or "null")
     if not rep or rep["id"] != rid:
         raise RuntimeError(f"serve.py stopped answering (exit {proc.poll()})")
     if not rep["ok"]:
@@ -86,6 +139,16 @@ def visible_numbers(view: dict, ask: dict) -> dict[int, str]:
     shown.extend(ask.get("options", []) + ask.get("cards", []))
     shown.extend([ask.get("source"), ask.get("target")])
     return {c["id"]: c["number"] for c in shown if isinstance(c, dict) and c.get("number")}
+
+
+def numbers_in(node: object) -> set[str]:
+    """Every card number anywhere in what a seat was sent (views, decisions, events)."""
+    if isinstance(node, list):
+        return set().union(*(numbers_in(x) for x in node)) if node else set()
+    if not isinstance(node, dict):
+        return set()
+    own = {node['number']} if isinstance(node.get('number'), str) else set()
+    return own.union(*(numbers_in(v) for v in node.values()))
 
 
 def decision_text(ask: dict, cards: dict) -> str:

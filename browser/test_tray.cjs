@@ -2,6 +2,7 @@
 // DON!!, with Show table, the keyboard and every size.
 const assert=require('node:assert/strict');
 const {run,SIZES,trayed}=require('./choices_harness.cjs');
+const {settled}=require('./settle.cjs');
 
 run(async ({reach,ready,leave,sent,resize,tidy,count,confirm,same})=>{
   // Five looked-at cards in the tray. It has the focus, hides and returns, and one press takes the engine's choice.
@@ -58,13 +59,10 @@ run(async ({reach,ready,leave,sent,resize,tidy,count,confirm,same})=>{
     const {page}=await reach(name,{viewport:{width,height}});
     const face=()=>page.locator('.tray .pick>.card').first().evaluate(n=>n.offsetWidth);
     await tidy(page,name+' opened at '+width+'x'+height,trayed);
-    await page.waitForTimeout(100);
+    await settled(page);
     const opened=await face();
     await resize(page,width-60,height-20);
     await resize(page,width,height);
-    // The faces settle over a few frames, which a busy machine draws late: wait for the size itself. A tray that settles on
-    // another size still fails here.
-    await page.waitForFunction(was=>document.querySelector('.tray .pick>.card').offsetWidth===was,opened,{timeout:5000}).catch(()=>{});
     assert.equal(opened,await face(),name+' opened at '+width+'x'+height);
     await leave(page);
   }

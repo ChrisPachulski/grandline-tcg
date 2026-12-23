@@ -13,6 +13,7 @@ import itertools
 import json
 import os
 import random
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -42,7 +43,9 @@ def open_server() -> tuple[subprocess.Popen, Path]:
     """serve.py as a child process; its stderr (engine self-checks) goes to a temp log."""
     log = Path(tempfile.mkstemp(prefix="selfplay-serve-", suffix=".log")[1])
     env = {**os.environ, "GRANDLINE_SKIP_CHECKS": "1"}
-    proc = subprocess.Popen([sys.executable, str(SERVE)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+    # GRANDLINE_SERVE_CMD points the same checks at another server of the protocol (the Rust engine's)
+    cmd = shlex.split(os.environ.get("GRANDLINE_SERVE_CMD", "")) or [sys.executable, str(SERVE)]
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                             stderr=log.open("w", encoding="utf-8"), text=True, bufsize=1, env=env)
     return proc, log
 
@@ -301,7 +304,8 @@ print(f"decisions {TALLY['decisions']} ({dict(sum((r['kinds'] for r in RESULTS),
       f"server exit {EXIT}; {sum(r['seconds'] for r in RESULTS):.0f} s in games")
 assert EXIT == 0, f"serve.py exited {EXIT}; its log: {LOG}"
 if DECK_SET == "fuzz":
+    assert FUZZED > 0, "no malformed request was tried"
     print(f"selfplay: protocol fuzz passed ({FUZZED} malformed/invalid cases cleanly rejected)")
 else:
-    assert len(DONE) == GAMES and not TALLY["refused"] and not any(r["problems"] for r in RESULTS), "selfplay found faults"
+    assert len(DONE) == GAMES > 0 and not TALLY["refused"] and not any(r["problems"] for r in RESULTS), "selfplay found faults"
     print("selfplay: self-check passed")

@@ -24,6 +24,8 @@ DATA_DIRS = ("cards", "data")  # read-only data directories symlinked into mutan
 # engine2/types.py hides the standard library's types module. Importing with checks on runs each module's self-check.
 CORE_CHECK = ("-c", "import engine2.core")
 GAME_CHECK = ("-c", "import engine2.game")
+LEAK_CHECK = ("check_leaks.py", "2", "3", "4", "engine")  # seeds 2 to 4: an unasked Counter Step, Life card and a kept id
+BOARD_CHECK = ("check_leaks.py", "1", "1", "1", "boards")
 BROKEN = re.compile(r"^(ImportError|ModuleNotFoundError|SyntaxError|IndentationError|TabError)\b", re.MULTILINE)
 WHERE = re.compile(r'^\s*File "([^"]+)", line (\d+)', re.MULTILINE)
 
@@ -51,13 +53,143 @@ MUTANTS: tuple[tuple[str, str, str, str, tuple[str, ...], str], ...] = (
      'return (True or zone in PUBLIC_ZONES or (zone == "hand" and seat == viewer)',
      ("serve.py",), "0"),
     ("serve_moved_leak", "serve.py",
-     'return {"id": pid(g, e["iid"]), "number": e["num"]} if seen else None',
-     'return {"id": pid(g, e["iid"]), "number": e["num"]}',
+     'out = {"id": pid(g, viewer, e["iid"]), "number": e["num"]} if seen else None',
+     'out = {"id": pid(g, viewer, e["iid"]), "number": e["num"]}',
      ("selfplay.py", "1", "fast", "starter"), "1"),
     ("serve_stale_decision_bypass", "serve.py",
      'if "decision" in req and req["decision"] != g["step"]:',
      "if False:",
      ("selfplay.py", "0", "fast", "fuzz"), "1"),
+    # The leaks the paired-game check found, each put back: it must fail on every one.
+    ("serve_seed_in_first_event", "serve.py",
+     'began = {"kind": "game_started", "seats": seats,',
+     'began = {"kind": "game_started", "seed": seed, "seats": seats,',
+     LEAK_CHECK, "1"),
+    ("game_counter_step_skipped", "engine2/game.py",
+     'or (core.sealed(state, core.other(battle["seat"]))',
+     "or (False",
+     LEAK_CHECK, "1"),
+    ("core_life_card_not_asked", "engine2/core.py",
+     "elif usable or (sealed(state, seat) and (not",
+     "elif usable or (False and (not",
+     LEAK_CHECK, "1"),
+    ("serve_card_keeps_id_out_of_sight", "serve.py",
+     'if g["state"].get("sealed") and iid in g["ids"][viewer]:',
+     'if False and iid in g["ids"][viewer]:',
+     LEAK_CHECK, "1"),
+    ("core_sixth_character_not_shown", "engine2/core.py",
+     'if key not in f["answers"] and sealed(state, seat) and src in SECRET_ZONES:',
+     "if False:",
+     ("check_leaks.py", "930134", "1", "4", "engine"), "1"),
+    ("serve_battle_names_a_card_out_of_sight", "serve.py",
+     '"target": table_id(g, viewer, battle["target"]),',
+     '"target": pid(g, viewer, battle["target"]),',
+     ("check_leaks.py", "20450", "1", "4", "engine"), "1"),
+    ("serve_unseen_option_under_card_id", "serve.py",
+     "return blind_handles(g).get(iid) or pid(g, viewer, iid)",
+     "return pid(g, viewer, iid)",
+     ("check_leaks.py", "227", "1", "4", "engine"), "1"),
+    ("serve_seed_in_view_in_hex", "serve.py",
+     '"decision": g["step"], "turn": state["turn"],',
+     '"decision": g["step"], "turn": state["turn"], "table": format(state["seed"], "x"),',
+     ("check_leaks.py", "227", "1", "4", "engine"), "1"),
+    ("ops_blind_pick_in_cost_order", "engine2/ops.py",
+     'ids = shown_hand(state, p, f["controller"]) if zone == "hand" else',
+     ('ids = sorted((c["iid"] for c in p[zone]), '
+      'key=lambda i: (core.info(core.find(state, i)[2]["num"]).get("cost") or 0, i)) if zone == "hand" else'),
+     ("check_leaks.py", "2656", "1", "4", "engine"), "1"),  # a seed whose decks pick from a hand blind
+    ("core_blind_pick_in_arrival_order", "engine2/core.py",
+     "    out = sorted(ids)\n",
+     "    return list(ids)\n",
+     ("check_leaks.py", "5", "1", "2", "asked"), "1"),
+    ("vocab_hand_revealed_in_arrival_order", "engine2/ext_vocab.py",
+     "    ids = ops.shown_hand(state, p)",
+     '    ids = [c["iid"] for c in p["hand"]]',
+     ("-c", "import engine2.ext_vocab"), "0"),
+    ("core_guess_forgets_the_op_filter", "engine2/ops.py",
+     '(ctx.get("guess") and core.unseen(ctx, h[1], h[2]) or FITS[op](state, cause, h))',
+     "FITS[op](state, cause, h)",
+     ("-P", "engine2/suite.py"), "1"),
+    ("ops_own_effect_by_trigger_not_asked", "engine2/ops.py",
+     "if not payable and not core.sealed_ask(state, seat, ctx, cost):",
+     "if not payable:",
+     ("check_leaks.py", "6", "1", "4", "asked"), "1"),
+    ("ops_order_asked_only_when_cards_differ", "engine2/ops.py",
+     "if alike and not (len(found) > 1 and core.sealed(state, asker) and any(core.unseen(f, h[1], h[2]) for h in found)):",
+     "if alike:",
+     LEAK_CHECK, "1"),
+    ("ops_may_question_not_put", "engine2/ops.py",
+     'if not able and not core.sealed_ask(state, chooser_of(f, step), f, step["steps"]):',
+     "if not able:",
+     ("-c", "import engine2.ops"), "0"),
+    ("core_public_cost_still_asked", "engine2/core.py",
+     'return "ask" if sealed(state, seat) and could_pay(state, ctx, cost) else ""',
+     'return "ask" if sealed(state, seat) else ""',
+     ("-c", "import engine2.ops"), "0"),
+    ("serve_life_card_turned_down_is_forgotten", "serve.py",
+     'card = shown(g, viewer, [e["iid"]])[0]  # turned',
+     'card = (shown(g, viewer, [e["iid"]])[0] if e["face_up"] else {"id": pid(g, viewer, e["iid"])})  # turned',
+     ("check_leaks.py", "6400176", "1", "1", "asked"), "1"),
+    # A card both players know, moved where only its owner can follow: the old faults put back.
+    ("serve_known_life_card_named_in_a_reorder", "serve.py",
+     'if not mine and len(e["iids"]) > 1:',
+     "if False:",
+     ("serve.py",), "0"),
+    ("serve_nothing_is_lost_track_of", "serve.py",
+     'if g["state"].get("sealed") and not in_sight(g, viewer, iid):',
+     "if False:",
+     ("check_leaks.py", "2", "1", "4", "orders"), "1"),
+    ("serve_known_hand_card_named_when_put_away", "serve.py",
+     'and e["to"] not in PUBLIC_ZONES and e["iid"] not in g["fresh"]):',
+     "and False):",
+     ("check_leaks.py", "2", "1", "4", "orders"), "1"),
+    ("serve_order_of_cards_placed_together_told", "serve.py",
+     "outs = {seat: in_no_order(raw, outs[seat], seat) for seat in (1, 2)}",
+     "pass",
+     ("check_leaks.py", "3", "1", "4", "orders"), "1"),
+    # A pair in which "play it" plays nothing in one game: no leak by itself, but a word about the card is one.
+    ("serve_order_into_life_told", "serve.py",
+     'if e["type"] != "zone_move" or e["to"] not in ("deck", "life"):',
+     'if e["type"] != "zone_move" or e["to"] not in ("deck",):',
+     ("serve.py",), "0"),
+    ("serve_given_don_breaks_a_group", "serve.py",
+     'while end < len(raw) and raw[end]["type"] == "don_detach":',
+     'while False and end < len(raw) and raw[end]["type"] == "don_detach":',
+     BOARD_CHECK, "1"),
+    ("serve_rest_of_a_hand_stays_known", "serve.py",
+     'lose_track(g, viewer, {e["iid"]} | lay_then(g, e["seat"], "hand"))',
+     'lose_track(g, viewer, {e["iid"]})',
+     BOARD_CHECK, "1"),
+    ("serve_known_card_unnamed_when_drawn", "serve.py",
+     'for e in reversed(g["later"]) if g["state"].get("sealed") else ():',
+     "for e in ():",
+     BOARD_CHECK, "1"),
+    ("ops_question_between_cards_placed_in_order", "engine2/ops.py",
+     'settle = placed and len(ids) > 1 and bool(state.get("sealed"))',
+     "settle = False",
+     BOARD_CHECK, "1"),
+    ("serve_kind_of_a_picked_card_told", "serve.py",
+     '"waiting_on": kind if pend["kind"] in OPEN_KINDS else "effect"}',
+     ('"waiting_on": kind if pend["kind"] in OPEN_KINDS else "effect" + "s" * (pend["kind"] == "mode" and any('
+      'core.category(core.find(state, i)[2]) == "event" for v in state["frames"][-1]["vars"].values() for i in v))}'),
+     ("check_leaks.py", "1664", "1", "4", "engine"), "1"),
+    ("rooms_rival_deck_list_sent", "../browser/rooms.py",
+     "out['state'] = dict(token=room['token'],",
+     "out['state'] = dict(rival=players[2-seat]['deck'],token=room['token'],",
+     ("check_leaks.py", "1", "1", "2", "host"), "1"),
+    ("rooms_rematch_token_holds_the_seed", "../browser/rooms.py",
+     "room.update(game=next_game['game'],token=secrets.token_hex(12)",
+     "room.update(game=next_game['game'],token=secrets.token_hex(8)+format(next_game['seed']%2**32,'08x')",
+     ("check_leaks.py", "2", "1", "2", "host"), "1"),
+    ("rooms_conceded_match_shows_rival_hand", "../browser/rooms.py",
+     "view.update(result=ask['result'],decision=ask['decision'],phase='game_over',battle=None)",
+     ("view.update(result=ask['result'],decision=ask['decision'],phase='game_over',battle=None,"
+          "rest=[c['number'] for c in self.table.call('view',game=room['game'],seat=3-seat)['you']['hand']])"),
+     ("check_leaks.py", "1", "1", "2", "host"), "1"),
+    ("gui_restored_match_shows_seed", "../browser/gui.py",
+     "        return dict(state,events=[])",
+     "        return dict(state,settings=self.settings,events=[])",
+     ("check_leaks.py", "1", "1", "2", "solo"), "1"),
 )
 
 
@@ -70,6 +202,12 @@ def make_sandbox(root: Path) -> Path:
     """Copy Python engine sources into root and symlink heavy read-only data directories."""
     eng = root / "engine"
     eng.mkdir(parents=True, exist_ok=True)
+    (root / "browser").mkdir()
+    for item in (ENGINE_DIR.parent / "browser").iterdir():  # the host's modules can be mutated; the rest is read only
+        if item.suffix == ".py":
+            shutil.copy2(item, root / "browser" / item.name)
+        elif item.name != "__pycache__":
+            (root / "browser" / item.name).symlink_to(item)
     for item in ENGINE_DIR.iterdir():
         if item.name == "__pycache__":
             continue

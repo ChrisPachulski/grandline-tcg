@@ -35,7 +35,11 @@ AI_LEVELS = {"rookie": ai.ROOKIE, "full": ai.LIMITS, "fast": {**ai.FAST, **ai.NO
              "lesson": {**ai.FAST, **ai.NO_RUSH, "macros": 0}}       # the opponent the Guided First Game was recorded against
 AI_LEVELS.update({f"{level}:{style}": {**(ai.VETERAN if level == "fast" else AI_LEVELS[level]), "style": style}
                   for level in ("rookie", "fast", "full") for style in ai.STYLES})
+ADMIRAL = "admiral"                                                 # the learned player: only the Rust server has it (engine-rs)
 ID_BASE = 101                                                       # the first public card id
+ID_POOL = 899                                                       # sealed games: the ids one seat's cards draw from (three digits:
+                                                                    # the table prints an id beside a card's name; a seat uses under 100)
+SECRET_SEED_BITS = 128                                              # a seed drawn here: the card ids cannot betray it
 ZONE_OUT = {"deck": "deck", "hand": "hand", "trash": "trash", "leader": "leader_area",
             "characters": "character_area", "stage": "stage_area", "don_deck": "don_deck", "cost_area": "cost_area",
             "life": "life", "resolving": "resolving", "attached": "given_don"}
@@ -54,7 +58,7 @@ CARD_FIELDS = ("name", "category", "colors", "cost", "power", "counter", "life",
                "trigger", "keywords", "rarity", "set")
 ERROR_CODES = ("bad_json", "bad_request", "unknown_op", "no_game", "game_over", "not_your_decision",
                "stale_decision", "bad_choice", "illegal_choice", "illegal_deck", "not_ai_seat", "truth_not_allowed",
-               "internal")
+               "rust_server_only", "internal")
 DECK_SIZE = 50                                                                # CR 5-1-2
 COPY_LIMIT = 4                                                                # CR 5-1-2-3
 DECK_CATEGORIES = ("character", "event", "stage")                             # CR 5-1-2-1
@@ -84,12 +88,44 @@ def public_ids(seed: int, count: int) -> dict[int, int]:
     return {iid: ids[iid - 1] for iid in range(1, count + 1)}
 
 
-def pid(g: dict, iid: int) -> int:
-    """The public id of an engine instance; an instance made during play gets the next free id."""
-    if iid not in g["ids"]:
-        g["ids"][iid] = ID_BASE + len(g["ids"])
-        g["iids"][g["ids"][iid]] = iid
-    return g["ids"][iid]
+def seat_ids(seed: int, seat: int) -> list[int]:
+    """The secret order in which one seat of a sealed game is handed its card ids."""
+    ids = list(range(ID_BASE, ID_BASE + ID_POOL))
+    random.Random(f"{seed}:seat-ids:{seat}").shuffle(ids)
+    return ids
+
+
+def pid(g: dict, viewer: int, iid: int) -> int:
+    """The id viewer knows a card by. Every seat shares one id per card for the whole game, except in a sealed game:
+    there each seat has its own ids, a card gets one when the seat first sees it, and loses it when it goes out of that
+    seat's sight (forget_id), so a card that comes back cannot be told from another copy of it."""
+    ids = g["ids"][viewer]
+    if iid not in ids:
+        pool, n = g["id_pool"].get(viewer, []), len(g["iids"][viewer]) + g["dropped"][viewer]
+        ids[iid] = pool[n] if n < len(pool) else ID_BASE + max(n, len(ids)) + len(pool)
+        g["iids"][viewer][ids[iid]] = iid
+    return ids[iid]
+
+
+def forget_id(g: dict, viewer: int, iid: int) -> None:
+    """Sealed games: a card out of viewer's sight has no id for it any more; it returns under a new one."""
+    if g["state"].get("sealed") and iid in g["ids"][viewer]:
+        del g["iids"][viewer][g["ids"][viewer].pop(iid)]
+        g["dropped"][viewer] += 1
+
+
+def settle_ids(g: dict) -> None:
+    """Sealed games: every card a seat can see has its id before anyone asks, so ids never depend on who asked first."""
+    if not g["state"].get("sealed"):
+        return
+    for viewer in (1, 2):
+        for p in g["state"]["players"]:
+            for zone in core.ZONES:
+                for obj in p[zone]:
+                    if visible(g, viewer, p["seat"], zone, obj):
+                        pid(g, viewer, obj["iid"])
+                    for don in obj.get("attached_don", []):
+                        pid(g, viewer, don["iid"])
 
 
 def visible(g: dict, viewer: int, seat: int, zone: str, obj: dict) -> bool:
@@ -98,13 +134,36 @@ def visible(g: dict, viewer: int, seat: int, zone: str, obj: dict) -> bool:
             or obj["iid"] in g["known"][viewer])
 
 
+def blind_handles(g: dict) -> dict[int, int]:
+    """One-time ids (1, 2, ... in listed order) for the cards of the open decision that its seat may not see. A card's
+    own id would let the seat follow that card: know later that a card it sees was in the other hand all along."""
+    c = g["state"]["choice"]
+    if not c or not g["state"].get("sealed"):
+        return {}
+    queued = [e["src"][0] for s in ("1", "2") for e in g["state"]["queue"][s]] if c.get("purpose") == "effects" else []
+    listed = [*c.get("options", []), *([] if c.get("purpose") == "effects" else c.get("ids", [])), c.get("target"),
+              c.get("source"), *queued]
+    searching = c["kind"] == "choose" and not c.get("hidden")   # searched_card: its own deck is looked at
+    blind = []
+    for iid in listed:
+        hit = core.locate(g["state"], iid) if isinstance(iid, int) and not isinstance(iid, bool) else None
+        if hit and iid not in blind and not visible(g, c["seat"], *hit) and not (searching and hit[:2] == (c["seat"], "deck")):
+            blind.append(iid)
+    return {iid: n for n, iid in enumerate(blind, 1)}
+
+
+def asked_id(g: dict, viewer: int, iid: int) -> int:
+    """The id a decision lists a card under: its own, or its one-time id when the deciding seat may not see it."""
+    return blind_handles(g).get(iid) or pid(g, viewer, iid)
+
+
 def option_card(g: dict, viewer: int, iid: int) -> dict:
-    """A card a decision names: id, where it is, and its number only when viewer may see it."""
+    """A card a decision names: id, where it is, and its number only when viewer may see it (else a one-time id)."""
     hit = core.locate(g["state"], iid)
     if hit is None:
-        return {"id": pid(g, iid), "number": None, "seat": None, "zone": None}
+        return {"id": pid(g, viewer, iid), "number": None, "seat": None, "zone": None}
     seat, zone, obj = hit
-    return {"id": pid(g, iid), "number": obj["num"] if visible(g, viewer, seat, zone, obj) else None, "seat": seat,
+    return {"id": asked_id(g, viewer, iid), "number": obj["num"] if visible(g, viewer, seat, zone, obj) else None, "seat": seat,
             "zone": ZONE_OUT.get(zone, zone)}
 
 
@@ -113,7 +172,7 @@ def searched_card(g: dict, viewer: int, iid: int) -> dict:
     out, hit = option_card(g, viewer, iid), core.locate(g["state"], iid)
     if hit is None or out["number"] is not None or hit[:2] != (viewer, "deck"):
         return out
-    return {**out, "number": hit[2]["num"], "searched": True}
+    return {**out, "id": pid(g, viewer, iid), "number": hit[2]["num"], "searched": True}
 
 
 def printed_text(ab_id: str, ab: dict) -> str:
@@ -220,12 +279,12 @@ def card_info(num: str) -> dict:
 ###############
 
 
-def field_card(g: dict, seat: int, zone: str, obj: dict) -> dict:
+def field_card(g: dict, viewer: int, seat: int, zone: str, obj: dict) -> dict:
     """A Leader, Character or Stage as it stands now: rested, current power and cost, given DON!!, keywords."""
     state = g["state"]
-    out = {"id": pid(g, obj["iid"]), "number": obj["num"], "rested": obj["rested"]}
+    out = {"id": pid(g, viewer, obj["iid"]), "number": obj["num"], "rested": obj["rested"]}
     if zone in ("leader", "characters"):
-        out.update(power=core.power_at(state, seat, zone, obj), don=[pid(g, d["iid"]) for d in obj["attached_don"]],
+        out.update(power=core.power_at(state, seat, zone, obj), don=[pid(g, viewer, d["iid"]) for d in obj["attached_don"]],
                    keywords=sorted(core.keywords_at(state, seat, zone, obj)))
     if zone in ("characters", "stage"):
         out.update(cost=core.cost_at(state, seat, zone, obj), played_turn=obj["played"])
@@ -235,25 +294,25 @@ def field_card(g: dict, seat: int, zone: str, obj: dict) -> dict:
 def hand_card(g: dict, seat: int, obj: dict) -> dict:
     """A card in its owner's own hand: what it costs to play now and its Counter."""
     state = g["state"]
-    return {"id": pid(g, obj["iid"]), "number": obj["num"], "category": core.category(obj),
+    return {"id": pid(g, seat, obj["iid"]), "number": obj["num"], "category": core.category(obj),
             "cost": core.play_cost(state, seat, "hand", obj), "counter": core.counter_at(state, seat, obj)}
 
 
 def seat_view(g: dict, viewer: int, seat: int) -> dict:
     """One seat's areas as viewer may see them: the other hand, every deck and face-down Life as counts only."""
     p = core.player(g["state"], seat)
-    life = [{"face_up": True, "id": pid(g, c["iid"]), "number": c["num"]} if c.get("face_up") else {"face_up": False}
+    life = [{"face_up": True, "id": pid(g, viewer, c["iid"]), "number": c["num"]} if c.get("face_up") else {"face_up": False}
             for c in p["life"]]
-    return {"seat": seat, "leader": field_card(g, seat, "leader", p["leader"][0]),
-            "character_area": [field_card(g, seat, "characters", c) for c in p["characters"]],
-            "stage_area": [field_card(g, seat, "stage", c) for c in p["stage"]],
-            "cost_area": [{"id": pid(g, d["iid"]), "rested": d["rested"]} for d in p["cost_area"]],
+    return {"seat": seat, "leader": field_card(g, viewer, seat, "leader", p["leader"][0]),
+            "character_area": [field_card(g, viewer, seat, "characters", c) for c in p["characters"]],
+            "stage_area": [field_card(g, viewer, seat, "stage", c) for c in p["stage"]],
+            "cost_area": [{"id": pid(g, viewer, d["iid"]), "rested": d["rested"]} for d in p["cost_area"]],
             "don_active": sum(not d["rested"] for d in p["cost_area"]),
             "don_rested": sum(d["rested"] for d in p["cost_area"]), "don_deck_count": len(p["don_deck"]),
             "hand": [hand_card(g, seat, c) for c in p["hand"]] if seat == viewer else None,
             "hand_count": len(p["hand"]), "deck_count": len(p["deck"]), "life": life, "life_count": len(p["life"]),
-            "trash": [{"id": pid(g, c["iid"]), "number": c["num"]} for c in p["trash"]],
-            "resolving": [{"id": pid(g, c["iid"]), "number": c["num"]} for c in p["resolving"]]}
+            "trash": [{"id": pid(g, viewer, c["iid"]), "number": c["num"]} for c in p["trash"]],
+            "resolving": [{"id": pid(g, viewer, c["iid"]), "number": c["num"]} for c in p["resolving"]]}
 
 
 def view(g: dict, viewer: int) -> dict:
@@ -263,7 +322,8 @@ def view(g: dict, viewer: int) -> dict:
     return {"game": g["id"], "seat": viewer, "seq": g["seq"], "decision": g["step"], "turn": state["turn"],
             "active_seat": state["active"], "first_seat": state["first"],
             "phase": PHASE_OUT.get(state["phase"], state["phase"]),
-            "battle": battle and {"attacker": pid(g, battle["attacker"]), "target": pid(g, battle["target"]),
+            "battle": battle and {"attacker": table_id(g, viewer, battle["attacker"]),
+                                  "target": table_id(g, viewer, battle["target"]),
                                   "step": STEP_OUT.get(battle["step"], battle["step"])},
             "result": {"winner": state["winner"], "draw": state["draw"], "reason": state["reason"]} if over else None,
             "you": seat_view(g, viewer, viewer), "opponent": seat_view(g, viewer, core.other(viewer))}
@@ -284,31 +344,31 @@ def choice_out(g: dict, seat: int, act: dict) -> dict:
                        "no_counter": "no_counter"}[kind]}
     if kind == "play":
         assert card is not None
-        return {"do": "play_card", "card": pid(g, card["iid"]), "number": card["num"],
+        return {"do": "play_card", "card": pid(g, seat, card["iid"]), "number": card["num"],
                 "category": core.category(card), "cost": core.play_cost(state, seat, "hand", card)}
     if kind == "give_don":
-        return {"do": "give_don", "card": pid(g, act["target"])}
+        return {"do": "give_don", "card": pid(g, seat, act["target"])}
     if kind == "activate":
         assert card is not None
-        return {"do": "activate_effect", "card": pid(g, card["iid"]), "number": card["num"], "effect": act["effect"],
+        return {"do": "activate_effect", "card": pid(g, seat, card["iid"]), "number": card["num"], "effect": act["effect"],
                 "text": ability_text(act["effect"])}
     if kind == "attack":
-        return {"do": "attack", "card": pid(g, act["iid"]), "target": pid(g, act["target"])}
+        return {"do": "attack", "card": pid(g, seat, act["iid"]), "target": pid(g, seat, act["target"])}
     if kind == "block":
-        return {"do": "block", "card": pid(g, act["iid"])}
+        return {"do": "block", "card": pid(g, seat, act["iid"])}
     if kind == "counter":
         assert card is not None
-        out = {"do": "counter", "card": pid(g, card["iid"]), "number": card["num"], "category": core.category(card),
+        out = {"do": "counter", "card": pid(g, seat, card["iid"]), "number": card["num"], "category": core.category(card),
                "counter": core.counter_at(state, seat, card)}
-        return {**out, "target": pid(g, act["target"])} if "target" in act else out
+        return {**out, "target": pid(g, seat, act["target"])} if "target" in act else out
     if kind == "choose":
-        return {"do": "pick_cards", "cards": [pid(g, i) for i in act["targets"]]}
+        return {"do": "pick_cards", "cards": [asked_id(g, seat, i) for i in act["targets"]]}
     if kind == "order":
         effects = (state["choice"] or {}).get("purpose") == "effects"
-        return {"do": "order", "order": act["ids"] if effects else [pid(g, i) for i in act["ids"]]}
+        return {"do": "order", "order": act["ids"] if effects else [asked_id(g, seat, i) for i in act["ids"]]}
     if kind == "top_bottom":
-        return {"do": "top_or_bottom", "top": [pid(g, i) for i in act["top"]],
-                "bottom": [pid(g, i) for i in act["bottom"]]}
+        return {"do": "top_or_bottom", "top": [asked_id(g, seat, i) for i in act["top"]],
+                "bottom": [asked_id(g, seat, i) for i in act["bottom"]]}
     if kind == "number":
         return {"do": "pick_number", "value": act["value"]}
     if kind == "mode":
@@ -318,14 +378,16 @@ def choice_out(g: dict, seat: int, act: dict) -> dict:
     return {"do": "use_trigger" if act["use"] else "skip_trigger"}
 
 
-def ids_in(g: dict, ids: object) -> list[int | None]:
-    """Public ids back to engine instance ids (None for an unknown id)."""
-    return [g["iids"].get(i) for i in ids] if isinstance(ids, list) else [None]
+def ids_in(g: dict, seat: int, ids: object) -> list[int | None]:
+    """Ids of a decision's cards back to engine instance ids, one-time ids first (None for an unknown id)."""
+    blind = {n: iid for iid, n in blind_handles(g).items()}
+    return [blind.get(i) or g["iids"][seat].get(i) for i in ids] if isinstance(ids, list) else [None]
 
 
-def engine_action(g: dict, answer: dict) -> dict | None:
-    """A protocol answer as the engine action it names; None when it names nothing the engine knows."""
-    do, one = answer.get("do"), g["iids"].get(answer.get("card"))
+def engine_action(g: dict, seat: int, answer: dict) -> dict | None:
+    """Seat's protocol answer as the engine action it names; None when it names nothing the engine knows."""
+    back = g["iids"][seat]
+    do, one = answer.get("do"), back.get(answer.get("card"))
     simple = {"go_first": {"kind": "go_first", "first": True}, "go_second": {"kind": "go_first", "first": False},
               "keep_hand": {"kind": "keep"}, "redraw_hand": {"kind": "mulligan"}, "end_turn": {"kind": "end_turn"},
               "no_block": {"kind": "no_block"}, "no_counter": {"kind": "no_counter"},
@@ -336,24 +398,24 @@ def engine_action(g: dict, answer: dict) -> dict | None:
     if do == "play_card":
         return {"kind": "play", "iid": one, "from_zone": "hand"}
     if do == "give_don":
-        don = g["iids"].get(answer.get("don"))
+        don = back.get(answer.get("don"))
         return {"kind": "give_don", "target": one, **({"don": don} if "don" in answer else {})}
     if do == "activate_effect":
         return {"kind": "activate", "iid": one, "effect": answer.get("effect")}
     if do == "attack":
-        return {"kind": "attack", "iid": one, "target": g["iids"].get(answer.get("target"))}
+        return {"kind": "attack", "iid": one, "target": back.get(answer.get("target"))}
     if do == "block":
         return {"kind": "block", "iid": one}
     if do == "counter":
-        target = {"target": g["iids"].get(answer.get("target"))} if "target" in answer else {}
+        target = {"target": back.get(answer.get("target"))} if "target" in answer else {}
         return {"kind": "counter", "iid": one, **target}
     if do == "pick_cards":
-        return {"kind": "choose", "targets": ids_in(g, answer.get("cards"))}
+        return {"kind": "choose", "targets": ids_in(g, seat, answer.get("cards"))}
     if do == "order":
         effects = (g["state"]["choice"] or {}).get("purpose") == "effects"
-        return {"kind": "order", "ids": answer.get("order") if effects else ids_in(g, answer.get("order"))}
+        return {"kind": "order", "ids": answer.get("order") if effects else ids_in(g, seat, answer.get("order"))}
     if do == "top_or_bottom":
-        return {"kind": "top_bottom", "top": ids_in(g, answer.get("top")), "bottom": ids_in(g, answer.get("bottom"))}
+        return {"kind": "top_bottom", "top": ids_in(g, seat, answer.get("top")), "bottom": ids_in(g, seat, answer.get("bottom"))}
     if do == "pick_number":
         return {"kind": "number", "value": answer.get("value")}
     if do == "pick_modes":
@@ -387,7 +449,7 @@ def frame_details(g: dict, viewer: int, c: dict) -> dict:
         out.update(target=option_card(g, viewer, c["target"]), process=c.get("process"))
     elif kind == "trigger":
         # the owner sees the Life card it is checking
-        card = {"id": pid(g, c["iid"]), "number": c["num"], "seat": viewer, "zone": "life"}
+        card = {"id": pid(g, viewer, c["iid"]), "number": c["num"], "seat": viewer, "zone": "life"}
         out.update(card=card, source=card)
     return out
 
@@ -408,7 +470,7 @@ def decision(g: dict, viewer: int) -> dict:
     out = {**base, "kind": kind, "deciding_seat": viewer, "yours": True,
            "choices": [{"n": n, **choice_out(g, viewer, a)} for n, a in enumerate(acts)]}
     if pend["kind"] in ("block", "counter"):
-        out.update(attacker=pid(g, pend["attacker"]), target=pid(g, pend["target"]))
+        out.update(attacker=table_id(g, viewer, pend["attacker"]), target=table_id(g, viewer, pend["target"]))
     if state["choice"]:
         out.update(frame_details(g, viewer, state["choice"]))
     return out
@@ -424,28 +486,68 @@ def known_card(g: dict, viewer: int, iid: int) -> dict | None:
     hit = core.locate(g["state"], iid)
     if hit is None or not visible(g, viewer, *hit):
         return None
-    return {"id": pid(g, iid), "number": hit[2]["num"]}
+    return {"id": pid(g, viewer, iid), "number": hit[2]["num"]}
+
+
+def in_sight(g: dict, viewer: int, iid: int) -> bool:
+    """True when viewer sees the card's face where it lies, whatever it remembers: a public area, its own hand, face-up Life."""
+    hit = core.locate(g["state"], iid)
+    return hit is not None and (hit[1] in PUBLIC_ZONES or (hit[1] == "hand" and hit[0] == viewer)
+                                or (hit[1] == "life" and bool(hit[2].get("face_up"))))
+
+
+def lose_track(g: dict, viewer: int, iids: Iterable[int]) -> None:
+    """Sealed games: the other seat moved some of these cards about where viewer could not follow, so viewer no longer
+    knows which of them a card it once saw is. One that lies open is not lost."""
+    for iid in iids:
+        if g["state"].get("sealed") and not in_sight(g, viewer, iid):
+            g["known"][viewer].discard(iid)
+            forget_id(g, viewer, iid)
+
+
+def lay_then(g: dict, seat: int, zone: str) -> set[int]:
+    """The cards of seat's deck or hand when the event being told happened. The state is the one after the whole action:
+    a card that came later in it was not there yet, and one that left later still was. A game with no sealed seat takes
+    the zone as it is now, as its saves were recorded."""
+    lay = {c["iid"] for c in core.player(g["state"], seat)[zone]}
+    for e in reversed(g["later"]) if g["state"].get("sealed") else ():
+        if e["type"] == "zone_move" and e["seat"] == seat and zone in (e["from"], e["to"]):
+            lay = lay | {e["iid"]} if e["from"] == zone else lay - {e["iid"]}
+    return lay
 
 
 def moved(g: dict, viewer: int, e: dict) -> dict | None:
     """The card of a move when viewer saw it leave or arrive; knowledge of it lapses once it lands out of sight."""
     known = g["known"][viewer]
+    if (e["from"] == "hand" and e["seat"] != viewer and e["to"] not in PUBLIC_ZONES and e["iid"] not in g["fresh"]):
+        # the other hand gave up a card face-down, not one it had just revealed: any card in it may be the one
+        lose_track(g, viewer, {e["iid"]} | lay_then(g, e["seat"], "hand"))
     seen = (e["from"] in PUBLIC_ZONES or e["to"] in PUBLIC_ZONES or e["iid"] in known
             or (e["seat"] == viewer and "hand" in (e["from"], e["to"])))
+    out = {"id": pid(g, viewer, e["iid"]), "number": e["num"]} if seen else None
     if e["to"] not in PUBLIC_ZONES and not (e["seat"] == viewer and e["to"] == "hand"):
         known.discard(e["iid"])
-    return {"id": pid(g, e["iid"]), "number": e["num"]} if seen else None
+        forget_id(g, viewer, e["iid"])
+    return out
 
 
 def shown(g: dict, viewer: int, iids: list[int]) -> list[dict]:
     """Cards revealed or looked at by viewer: remembered until they move, returned as {id, number}."""
     g["known"][viewer].update(iids)
-    return [{"id": pid(g, i), "number": core.find(g["state"], i)[2]["num"]} for i in iids]
+    return [{"id": pid(g, viewer, i), "number": core.find(g["state"], i)[2]["num"]} for i in iids]
+
+
+def table_id(g: dict, viewer: int, iid: int) -> int | None:
+    """The id of a card an event names by id alone; in a sealed game None once the card is out of viewer's sight."""
+    if not g["state"].get("sealed") or iid in g["ids"][viewer]:
+        return pid(g, viewer, iid)
+    hit = core.locate(g["state"], iid)
+    return pid(g, viewer, iid) if hit and visible(g, viewer, *hit) else None
 
 
 def event_out(g: dict, viewer: int, e: dict) -> dict | None:
     """One engine event as viewer may see it; None for a timing window that changes nothing."""
-    t, p = e["type"], (lambda key: pid(g, e[key]) if e.get(key) else None)
+    t, p = e["type"], (lambda key: table_id(g, viewer, e[key]) if e.get(key) else None)
     if t in SKIPPED_EVENTS:
         return None
     if t == "zone_move":
@@ -460,11 +562,11 @@ def event_out(g: dict, viewer: int, e: dict) -> dict | None:
         return {"kind": "don_given" if t == "don_attach" else "don_taken_back", "seat": e["seat"], "don": p("don"),
                 "card": carrier}
     if t == "don_return":
-        return {"kind": "don_returned", "seat": e["seat"], "dons": [pid(g, i) for i in e["dons"]], "count": e["count"]}
+        return {"kind": "don_returned", "seat": e["seat"], "dons": [pid(g, viewer, i) for i in e["dons"]], "count": e["count"]}
     if t in ("ko", "play", "event_cast", "trigger_used"):
         names = {"ko": "knocked_out", "play": "card_played", "event_cast": "event_activated",
                  "trigger_used": "trigger_activated"}
-        out = {"kind": names[t], "seat": e["seat"], "card": {"id": pid(g, e["iid"]), "number": e["num"]}}
+        out = {"kind": names[t], "seat": e["seat"], "card": {"id": pid(g, viewer, e["iid"]), "number": e["num"]}}
         return {**out, "from": ZONE_OUT.get(e["from"], e["from"]), "by_effect": e["by_effect"]} if t == "play" else out
     if t == "attack":
         return {"kind": "attack_declared", "seat": e["seat"], "attacker": p("attacker"), "target": p("target")}
@@ -487,13 +589,18 @@ def event_out(g: dict, viewer: int, e: dict) -> dict | None:
         return {"kind": "cards_revealed", "seat": e["seat"], "cards": shown(g, viewer, e["iids"])}
     if t == "look":
         mine = e["seat"] == viewer
+        if not mine and len(e["iids"]) > 1:  # taken up together: they go back, or on, in an order only the other seat knows
+            lose_track(g, viewer, e["iids"])
         return {"kind": "cards_looked_at", "seat": e["seat"], "owner": e["owner"], "count": len(e["iids"]),
                 "cards": shown(g, viewer, e["iids"]) if mine else None}
     if t == "shuffle":
-        g["known"][viewer] -= {c["iid"] for c in core.player(g["state"], e["seat"])["deck"]}
+        for iid in lay_then(g, e["seat"], "deck"):
+            g["known"][viewer].discard(iid)
+            forget_id(g, viewer, iid)
         return {"kind": "deck_shuffled", "seat": e["seat"]}
     if t == "face":
-        card = shown(g, viewer, [e["iid"]])[0] if e["face_up"] else {"id": pid(g, e["iid"]), "number": None}
+        card = shown(g, viewer, [e["iid"]])[0]  # turned face-down it stays known: it lay face-up until now
+        card = card if e["face_up"] else {**card, "number": None}
         return {"kind": "life_card_turned", "seat": e["seat"], "face_up": e["face_up"], "card": card}
     if t == "replacement":
         return {"kind": "replacement_applied", "seat": e["seat"], "card": p("iid"), "process": e["process"]}
@@ -513,14 +620,54 @@ def event_out(g: dict, viewer: int, e: dict) -> dict | None:
     return {"kind": "engine_note", "type": t}
 
 
+def placed_unseen(e: dict, viewer: int) -> tuple | None:
+    """What cards placed together have in common, when viewer may not know the order they are placed in: they go to a
+    deck (the owner orders them) or to Life (the effect's player does), and viewer is not that seat. Else None."""
+    if e["type"] != "zone_move" or e["to"] not in ("deck", "life"):
+        return None
+    orders = e["seat"] if e["to"] == "deck" else (e.get("cause") or {}).get("controller")
+    return None if orders in (viewer, None) else (e["seat"], e["to"], e["reason"])
+
+
+def in_no_order(raw: list[dict], outs: list, viewer: int) -> list:
+    """viewer's version of one action's events, the cards of each group placed together (placed_unseen) told in the
+    order of their ids: the order they were placed in is the other seat's to know. A card's given DON!!, taken back just
+    before it moves, stays with it."""
+    out, at = list(outs), 0
+    while at < len(raw):
+        blocks, kind, start = [], None, at
+        while True:
+            end = start
+            while end < len(raw) and raw[end]["type"] == "don_detach":
+                end += 1
+            group = placed_unseen(raw[end], viewer) if end < len(raw) else None
+            if group is None or kind not in (None, group) or any(d["carrier"] != raw[end]["iid"] for d in raw[start:end]):
+                break
+            blocks.append(outs[start:end + 1])
+            kind, start = group, end + 1
+        if len(blocks) > 1:
+            blocks.sort(key=lambda b: (b[-1]["card"] is None, (b[-1]["card"] or {}).get("id", 0), b[-1]["from"]))
+            out[at:start] = [x for b in blocks for x in b]
+        at = max(start, at + 1)
+    return out
+
+
 def record(g: dict, raw: list[dict]) -> None:
     """Number the events of one action and keep each seat's version of them."""
-    for e in raw:
-        outs = {seat: event_out(g, seat, e) for seat in (1, 2)}
-        if outs[1] is None and outs[2] is None:
+    g["fresh"] = set()           # the cards revealed so far in this action
+    outs: dict[int, list] = {1: [], 2: []}
+    for n, e in enumerate(raw):
+        g["later"] = raw[n + 1:]
+        for seat in (1, 2):
+            outs[seat].append(event_out(g, seat, e))
+        g["fresh"].update(e["iids"] if e["type"] == "reveal" else ())
+    if g["state"].get("sealed"):
+        outs = {seat: in_no_order(raw, outs[seat], seat) for seat in (1, 2)}
+    for one, two in zip(outs[1], outs[2]):
+        if one is None and two is None:
             continue
         g["seq"] += 1
-        g["events"].append({"seq": g["seq"], 1: outs[1], 2: outs[2]})
+        g["events"].append({"seq": g["seq"], 1: one, 2: two})
 
 
 def events_since(g: dict, viewer: int, since: int) -> list[dict]:
@@ -646,18 +793,21 @@ def apply_and_check(g: dict, seat: int, action: dict) -> None:
     core.check_invariants_fast(g["state"])
     g["transcript"]["actions"].append({"step": g["step"], "seat": seat, "action": action})
     record(g, raw)
+    settle_ids(g)
     g["step"] += 1
     if g["state"]["phase"] == "game_over":
         save_transcript(g, "done")
 
 
 def start(server: dict, req: dict) -> dict:
-    """A new game: two decks, who plays each seat, a seed, who goes first (null: a rolled seat chooses)."""
+    """A new game: two decks, who plays each seat, a seed, who goes first (null: a rolled seat chooses). The reply tells
+    the caller the seed so a host can replay the game; nothing addressed to a seat ever carries it."""
     decks, seats = req.get("decks", ["ST-01", "ST-02"]), req.get("seats", ["human", "ai"])
     if not (isinstance(decks, list) and len(decks) == 2 and isinstance(seats, list) and len(seats) == 2
             and all(s in SEAT_KINDS for s in seats)):
         fail("bad_request", f"decks: two decks; seats: two of {json.dumps(list(SEAT_KINDS))}")
-    seed = req.get("seed", random.SystemRandom().randrange(1, 2 ** 31))
+    # a seed the caller did not choose is too large to find from the card ids by trying every seed
+    seed = req.get("seed", random.SystemRandom().getrandbits(SECRET_SEED_BITS))
     first = req.get("first", 1)
     if not isinstance(seed, int) or first not in (1, 2, None):
         fail("bad_request", "seed is an integer; first is 1, 2 or null")
@@ -669,20 +819,31 @@ def start(server: dict, req: dict) -> dict:
     if broken:
         fail("illegal_deck", " ".join(
             f"Deck {i}: {p['message']}" + (f" ({', '.join(p['cards'][:6])})" if p["cards"] else "") for i, p in broken))
+    # sealed seats: their hidden cards never decide who is asked (Counter Step, Life cards, picks). Both seats of a
+    # game between two people; a host that plays the AI against a person seals the AI's seat with "sealed": [2].
+    seal = req.get("sealed", [1, 2] if list(seats) == ["human", "human"] else [])
+    id_seed = req.get("id_seed", seed)
+    if not (isinstance(seal, list) and set(seal) <= {1, 2}) or not isinstance(id_seed, int):
+        fail("bad_request", "sealed is a list of seats; id_seed is an integer")
     try:
-        state = game.new_game(deck_a, deck_b, lead_a, lead_b, seed, first)
+        state = game.new_game(deck_a, deck_b, lead_a, lead_b, seed, first, sealed=seal)
     except ValueError as err:
         fail("bad_request", str(err))
     core.check_invariants_fast(state)
     server["next"] += 1
     gid = f"g{server['next']}"
-    ids = public_ids(seed, state["next_iid"] - 1)
-    transcript = {"version": 1, "seed": seed, "first": first, "seats": list(seats),
+    shared = {} if state.get("sealed") else public_ids(id_seed, state["next_iid"] - 1)
+    ids = {1: {}, 2: {}} if state.get("sealed") else {1: shared, 2: shared}
+    back = {v: k for k, v in shared.items()}
+    transcript = {"version": 1, "seed": seed, "first": first, "seats": list(seats), "sealed": state.get("sealed", []),
                   "decks": [{"leader": lead_a, "cards": list(deck_a)}, {"leader": lead_b, "cards": list(deck_b)}],
                   "actions": []}
     g = {"id": gid, "state": state, "seats": {1: seats[0], 2: seats[1]}, "seed": seed, "ids": ids,
-         "iids": {v: k for k, v in ids.items()}, "known": {1: set(), 2: set()}, "events": [], "seq": 0, "step": 0,
+         "iids": {1: {}, 2: {}} if state.get("sealed") else {1: back, 2: back},
+         "id_pool": {seat: seat_ids(id_seed, seat) for seat in (1, 2)} if state.get("sealed") else {},
+         "dropped": {1: 0, 2: 0}, "known": {1: set(), 2: set()}, "fresh": set(), "later": [], "events": [], "seq": 0, "step": 0,
          "truth": bool(req.get("allow_truth")), "transcript": transcript}
+    settle_ids(g)
     began = {"kind": "game_started", "seats": seats, "first_seat": state["first"] or None}
     g["seq"] = 1
     g["events"].append({"seq": 1, 1: began, 2: began})
@@ -709,7 +870,7 @@ def chosen(g: dict, seat: int, req: dict) -> dict:
             fail("bad_choice", f"choice {n!r} is not one of 0..{len(acts) - 1}")
         return acts[n]
     if isinstance(req.get("answer"), dict):
-        act = engine_action(g, req["answer"])
+        act = engine_action(g, seat, req["answer"])
         if act is None:
             fail("illegal_choice", f"no such answer {json.dumps(req['answer'])}")
         return act
@@ -755,6 +916,8 @@ def try_choice(g: dict, req: dict) -> dict:
 def ai_play(g: dict, req: dict) -> dict:
     """Let AI seats play: one decision, or every decision while an AI seat decides (repeat)."""
     level = req.get("level", "full")
+    if level == ADMIRAL:
+        fail("rust_server_only", "the level admiral is played by the Rust server: grandline-engine serve")
     if not isinstance(level, str) or level not in AI_LEVELS:
         fail("bad_request", f"level is one of {sorted(AI_LEVELS)}")
     trace: list[dict] = []
@@ -776,15 +939,15 @@ def ai_play(g: dict, req: dict) -> dict:
             "seconds": round(time.perf_counter() - started, 3), **({"trace": trace} if req.get("capture") is True else {})}
 
 
-def truth(g: dict) -> dict:
+def truth(g: dict, seat: int = 1) -> dict:
     """Every card of both seats with its number (tests only: a game must be started with allow_truth)."""
     if not g["truth"]:
         fail("truth_not_allowed", "start the game with allow_truth to read hidden cards")
-    state, out = g["state"], []
+    state, out, ids = g["state"], [], g["ids"][seat]
     for p in state["players"]:
-        zones = {ZONE_OUT[z]: [{"id": pid(g, c["iid"]), "number": c["num"], "face_up": bool(c.get("face_up"))}
+        zones = {ZONE_OUT[z]: [{"id": ids.get(c["iid"]), "number": c["num"], "face_up": bool(c.get("face_up"))}
                                for c in p[z]] for z in core.ZONES}
-        zones["given_don"] = [{"id": pid(g, d["iid"]), "number": d["num"], "face_up": True}
+        zones["given_don"] = [{"id": ids.get(d["iid"]), "number": d["num"], "face_up": True}
                               for c in core.field(p) for d in c["attached_don"]]
         out.append({"seat": p["seat"], **zones})
     return {"seats": out}
@@ -816,7 +979,7 @@ def dispatch(server: dict, req: dict) -> dict:
         ended = server["games"].pop(game_of(server, req)["id"])
         save_transcript(ended, "ended")
         return {"ended": req["game"]}
-    if op not in ("view", "decision", "act", "try", "ai", "events", "truth"):
+    if op not in ("view", "decision", "act", "try", "ai", "events", "truth", "review"):
         fail("unknown_op", f"unknown op {op!r}")
     g = game_of(server, req)
     if op == "view":
@@ -829,10 +992,12 @@ def dispatch(server: dict, req: dict) -> dict:
         return try_choice(g, req)
     if op == "ai":
         return ai_play(g, req)
+    if op == "review":
+        fail("rust_server_only", "a match review is made by the Rust server: grandline-engine serve")
     if op == "events":
         since = req.get("since", 0)
         return {"seq": g["seq"], "events": events_since(g, seat_of(req), since if isinstance(since, int) else 0)}
-    return truth(g)
+    return truth(g, req["seat"] if req.get("seat") in (1, 2) else 1)
 
 
 def reply(server: dict, line: str) -> dict:
@@ -935,6 +1100,39 @@ if os.environ.get("GRANDLINE_SKIP_CHECKS") != "1":
     END = ask(CHECK, {"id": 14, "op": "act", "game": GAME, "seat": 1, "answer": {"do": "end_turn"}})["result"]
     assert any(e["kind"] == "card_moved" and e["to"] == "hand" and e["card"] is None and e["seat"] == 2
                for e in END["events"]), "seat 2's draw shows seat 1 no card"
+    # a Leader's start-of-game search is asked about in a sealed game even when the deck holds no card that fits
+    SEARCH_DECK = {"leader": "OP13-079", "cards": core.DECKS["ST-01"]["cards"]}
+    SEARCH = ask(CHECK, {"id": 14, "op": "start", "decks": [SEARCH_DECK, "ST-01"], "seats": ["human", "human"], "seed": 3})
+    SEARCH_ASK = ask(CHECK, {"id": 14, "op": "decision", "game": SEARCH["result"]["game"], "seat": 1})["result"]
+    assert SEARCH_ASK["kind"] == "pick_cards" and SEARCH_ASK["max"] == 0, SEARCH_ASK
+    # two Life cards of seat 2 that seat 1 once saw: a look at one keeps it known, a reorder of both ends that
+    LINKS = CHECK["games"][ask(CHECK, {"id": 14, "op": "start", "seats": ["human", "human"], "seed": 7})["result"]["game"]]
+    for LINK_SEAT in (1, 2):
+        ask(CHECK, {"id": 14, "op": "act", "game": LINKS["id"], "seat": LINK_SEAT, "choice": 0})
+    PAIR = core.player(LINKS["state"], 2)["life"][:2]
+    record(LINKS, [{"type": "reveal", "seat": 2, "iids": [c["iid"] for c in PAIR]}])
+    record(LINKS, [{"type": "look", "seat": 2, "owner": 2, "iids": [PAIR[0]["iid"]]}])
+    assert {c["iid"] for c in PAIR} <= LINKS["known"][1] and {c["iid"] for c in PAIR} <= set(LINKS["ids"][1])
+    LINKED = LINKS["seq"]
+    record(LINKS, [{"type": "look", "seat": 2, "owner": 2, "iids": [c["iid"] for c in PAIR]}] + [
+        {"type": "zone_move", "seat": 2, "iid": c["iid"], "num": c["num"], "from": "life", "to": "life", "reason": "to_life",
+         "cause": {"kind": "effect", "controller": 2}} for c in PAIR[::-1]])
+    assert [e.get("card") for e in events_since(LINKS, 1, LINKED)[1:]] == [None, None], "a private reorder names a card"
+    assert not {c["iid"] for c in PAIR} & (LINKS["known"][1] | set(LINKS["ids"][1])), "a card is known after a private reorder"
+    assert [e["card"]["number"] for e in events_since(LINKS, 2, LINKED)[1:]] == [c["num"] for c in PAIR[::-1]]
+    record(LINKS, [{"type": "reveal", "seat": 2, "iids": [c["iid"] for c in PAIR]}])
+    LINKED = LINKS["seq"]
+    record(LINKS, [{"type": "zone_move", "seat": 2, "iid": c["iid"], "num": c["num"], "from": "trash", "to": "life",
+                    "reason": "to_life", "cause": {"kind": "effect", "controller": 2}}
+                   for c in sorted(PAIR, key=lambda c: -pid(LINKS, 1, c["iid"]))])
+    LINK_IDS = [e["card"]["id"] for e in events_since(LINKS, 1, LINKED)]
+    assert len(LINK_IDS) == 2 and LINK_IDS == sorted(LINK_IDS), "the order of open cards put into Life is told"
+    DRAWN = core.player(LINKS["state"], 2)["hand"][0]
+    LINKS["known"][1].add(DRAWN["iid"])   # seat 1 knew it in the deck, which was shuffled before it was drawn
+    LINKED = LINKS["seq"]
+    record(LINKS, [{"type": "shuffle", "seat": 2}, {"type": "zone_move", "seat": 2, "iid": DRAWN["iid"], "num": DRAWN["num"],
+                                                    "from": "deck", "to": "hand", "reason": "draw", "cause": None}])
+    assert events_since(LINKS, 1, LINKED)[-1]["card"] is None, "a card is known after a shuffle, for it was then drawn"
     AI_GAME = ask(CHECK, {"id": 15, "op": "start", "seats": ["ai", "ai"], "seed": 11})["result"]["game"]
     AI_RUN = ask(CHECK, {"id": 16, "op": "ai", "game": AI_GAME, "repeat": True, "level": "fast"})["result"]
     AI_OVER = ask(CHECK, {"id": 17, "op": "decision", "game": AI_GAME, "seat": 2})["result"]

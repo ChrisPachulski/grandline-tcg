@@ -97,7 +97,7 @@ class Rooms:
                 code=waiting[mode]
                 room=self.rooms[code]
                 # Commit the pair only once the engine has accepted both decks.
-                game=self.table.call('start',seats=['human','human'],first=None,check_decks=False,
+                game=self.table.call('start',**play.PEOPLE,first=None,check_decks=False,
                                      decks=[room['players'][0]['deck'],player['deck']])
                 self.mutations+=1
                 room['players'].append(player)
@@ -190,7 +190,7 @@ class Rooms:
             op='poll'
         if (op=='poll' and room.get('complete') and not room.get('queue') and not data.get('_draining')
                 and all(p.get('ready') and not p.get('offline') and now-p['seen']<15 for p in players)):
-            next_game=self.table.call('start',seats=['human','human'],decks=[p['deck'] for p in players],
+            next_game=self.table.call('start',**play.PEOPLE,decks=[p['deck'] for p in players],
                                       check_decks=False,first={'host':1,'guest':2,'roll':None}[room['first']])
             self.mutations+=1
             self.table.call('end',game=room['game'])
@@ -202,7 +202,7 @@ class Rooms:
         if op == 'start':
             if seat != 1 or len(players) != 2 or room['game'] or players[1].get('offline') or now-players[1]['seen']>15:
                 raise ValueError('The host needs two connected players to start.')
-            game = self.table.call('start', seats=['human','human'], decks=[p['deck'] for p in players],
+            game = self.table.call('start', **play.PEOPLE, decks=[p['deck'] for p in players],
                                    check_decks=False, first={'host':1,'guest':2,'roll':None}[room['first']])
             self.mutations += 1
             room.update(game=game['game'], token=secrets.token_hex(12), decision=0, complete=False)

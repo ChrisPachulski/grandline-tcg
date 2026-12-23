@@ -10,23 +10,31 @@ Repo-specific contracts that automated tools cannot infer. Run `./check fast` af
   - **Runtime invariants & transcripts**: Every `game.apply()` in `serve.py` runs `core.check_invariants_fast()`. Set `GRANDLINE_REPLAY_DIR=<dir>` to record deterministic replay JSONs (`engine/replay.py <file>` replays them).
 - **Wire contract (`engine/PROTOCOL.md`, `engine/serve.py`, `browser/web/types.d.ts`)**:
   - The client **never** decides game rules or legality; all choices come from the engine.
+  - A game between two people is sealed, and so is the computer's seat in a solo match (`PROTOCOL.md` sections 2 and 5). A change to what a seat receives must keep `engine/check_leaks.py` at zero differences.
   - Any op, error code, decision kind or event kind change must update both `serve.py` and `browser/web/types.d.ts`, and a new decision kind needs a heading in `prompts` in `browser/web/table.js`. Enforced by `engine/check_contract.py`, except a new op or event kind that only `serve.py` knows: the check can miss those.
+- **The level Admiral** exists only on the Rust server (`engine-rs/`); `serve.py` refuses it with `rust_server_only`. A match at that level stays on the table's own engine and only the computer's moves are asked of the Rust server, so saves, replays and rule checks are the same as at any level. `tools/build_admiral.sh` builds it.
 - **Client (`browser/`)**: one client, the browser pages in `browser/web/` served by `browser/gui.py` (multiplayer in `browser/rooms.py`).
   - The Mac app (`app/`) is a Tauri 2 shell (`app/src-tauri/src/main.rs`): a static splash (`app/shell/index.html`), then it starts `browser/desktop.py` and opens the page it serves.
-  - Product & visual contracts live in `PRODUCT.md` and `DESIGN.md`.
 
-## Verification Tiers
+## Verification
 
-| Command | Time | What it checks |
-| :--- | :--- | :--- |
-| `./check fast` | ~60s | `ruff` and `pyright` on `engine/` (0 errors, 0 warnings), `cargo test`, `cargo clippy -D warnings`, `engine/check_contract.py`, `engine/replay.py`, `selfplay.py 0 fast fuzz`, silent `GRANDLINE_SKIP_CHECKS=1` import speed; then the browser client: `ruff` and `pyright` on `browser/*.py`, `tsc-rs` and `tsc` on `browser/web/*.js` as plain global scripts with `browser/web/types.d.ts` (`app/tsconfig.web.json`: allowJs, checkJs, non-strict), and `biome lint` with correctness and suspicious rules (`app/biome.json`) |
-| `./check properties` | ~12s | Full Draft 2020-12 JSON Schema validation of all 2,724 effect specs + Hypothesis property checks (`engine/cards/effects/verify_properties.py`) |
-| `./check mutations` | ~25s | Isolated mutation testing of core rules, legality, hidden-info masking and the stale-decision guard (`engine/check_mutations.py`): each check command must first pass on unmutated code, then 7/7 mutants killed by a failing check (an import or syntax error does not count). engine2 modules are imported (`-c "import engine2.core"`), never run as files: a file run lets `engine2/types.py` hide the standard library's `types` |
-| `./check eval` | ~65s | Deterministic AI win-rate vs random baseline and full-vs-fast latency regression gate (`engine/eval_ai.py`) |
-| `./check client` | ~5m | Python client tests (`browser/test_*.py`) and every browser scenario (`browser/test_*.cjs`); `./check client-python` runs the Python part alone. CI runs it on both Macs |
-| `./check full` | ~8-12m | Everything above + `engine2/suite.py`, `engine2/check.py` (24 AI games + spec audit), random-deck `selfplay.py`, and `./check client` |
+`./check [fast|properties|mutations|eval|rust|client|full]`. What each tier runs, how long it takes and how to add a step: `HANDBOOK.md`.
+
+- `./check full` is for shipping, never per change, and no test command runs longer than two minutes.
+- The Python engine stays the reference; `./check rust` holds the Rust engine (`engine-rs/`) to it and is not part of `fast` or `full`.
+- engine2 modules are imported (`-c "import engine2.core"`), never run as files: a file run lets `engine2/types.py` hide the standard library's `types`.
+- Steps that run side by side must share nothing: take a port from the system (`--port 0`), and keep files in a temporary folder or under `$HOME`, which is the step's own.
+- A browser scenario waits for the page, not for a time: `browser/settle.cjs` (`resized`, `settled`) returns once a new window size is drawn. Something the page shows only briefly is seen and measured in one step in the page.
+- A timing gate runs `alone`, before anything is queued. `./check drill` is the runner's own check and must fail.
 
 ## Do Not
 
 - Do not copy code, message shapes, or layouts from any other card game client (`PRODUCT.md`).
 - Do not stage planning/private files (`implementation-notes.md`, `trial/SPEC.md`, `assets/cards/*`, `tools/faces_source.txt`). The 35 starter pictures already in git stay while the repository is private.
+
+## Docs
+
+- `HANDBOOK.md`: the verification tiers, the step runner, sealed seats and how Admiral is wired.
+- `PRODUCT.md`, `DESIGN.md`: product and visual contracts.
+- `engine/PROTOCOL.md`: the wire protocol.
+- `README.md`: the player's manual and maintenance. `docs/RELEASE.md`: the private release checklist.

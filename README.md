@@ -46,6 +46,7 @@ Open it, press **Set sail** and choose your crew.
 | Rather have | Do this |
 | --- | --- |
 | The Mac app | Open Grandline.app. It brings its own service. [Build notes](app/README.md). |
+| The strongest computer, **Admiral** | `tools/play_admiral.sh`. It needs Rust as well: it builds the Rust server (about a minute the first time) and opens the table with the level. The Mac app brings its own. |
 | A friend on their phone | In the Mac app choose **Multiplayer**, a deck, then **Find match**. Open the address it shows on the phone. |
 | No pictures at all | `python3 browser/play.py` |
 
@@ -65,11 +66,13 @@ graph TD
   page["Any browser on this Mac"] --> gui["browser/gui.py"]
   shell["Terminal"] --> play["browser/play.py"]
   desktop --> serve{{"engine/serve.py"}}
+  desktop & gui -->|"the level Admiral: its moves only"| rust{{"engine-rs: the Rust server"}}
   gui -->|"one JSON line in, one out"| serve
   play --> serve
   desktop -->|"captains, decks, open games"| saves[("host/grandline.sqlite3")]
   serve --> rules["engine2: rules, legal moves, AI"]
   effects[("Card effects, as data")] --> rules
+  effects --> rust
   classDef way fill:#2a4858,stroke:#00f0ff,color:#e0e0e0
   classDef service fill:#3a3a1a,stroke:#ffcc00,color:#e0e0e0
   classDef store fill:#1a1a2a,stroke:#8888cc,color:#c0c0c0
@@ -77,7 +80,7 @@ graph TD
   class window,phone,page,shell way
   class desktop,gui,play service
   class saves,effects store
-  class serve,rules engine
+  class serve,rules,rust engine
 ```
 
 ## At the table
@@ -113,8 +116,9 @@ each browser of the app sends its existing library there once and keeps its own
 copy unchanged. A damaged saved part pauses that until you choose to go on
 without it in Captain sync. At startup the app makes one copy a day in
 `host/backups/` when something changed and keeps the newest 14 of its own copies.
-An open game that no longer replays after an update is kept in
-`host/unfinished-<time>.json` and dropped; captains, friends and results stay.
+An open game that no longer replays after an update is dropped, and the record of
+all open games at that moment is kept in `host/unfinished-<time>.json`; the other
+open games go on, and captains, friends and results stay.
 Settings → Maintenance lists the captains with **Reconnect a device**, which shows
 a one-use, two-minute code to type in Captain sync on the phone. The Wi-Fi
 share link uses the Mac's `.local` name, with the number address as a fallback;
@@ -310,11 +314,13 @@ It runs `./check fast` and `./check full` and compares both regenerated roster f
 Uncommitted edits are excluded. See the [verification prerequisites](docs/RELEASE.md#verification-gates).
 
 Run `./check client` for the Python integration tests and all browser scenarios, including private friend
-challenges. It uses a disposable home directory and starts its own loopback tables. It looks for Playwright
+challenges. Each test file runs as a step of its own, several side by side (one per processor; set
+`GRANDLINE_CHECK_JOBS` to change that), each in a disposable home directory with its own loopback tables. It looks for Playwright
 in `app/node_modules` and uses an existing Chromium installation. Set `PLAYWRIGHT_BROWSERS_PATH` if your
 browser cache is elsewhere. No software is installed by this command.
 
-For the Python portion alone, run `./check client-python`. Both commands use the project virtual
+For the Python portion alone, run `./check client-python`; for the browser scenarios alone, `./check client-browser`.
+These commands use the project virtual
 environment when available and otherwise require Python 3.11 or newer on PATH. The separate `fast` and
 `full` gates still require the development environment. The full gate includes the browser
 scenarios. `./check fast` also lints and type-checks the browser client: Ruff and Pyright on `browser/*.py`,

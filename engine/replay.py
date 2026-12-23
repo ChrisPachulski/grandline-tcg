@@ -11,6 +11,7 @@ matches the live game byte for byte.
 import hashlib
 import json
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -37,7 +38,7 @@ def replay_transcript(transcript: dict, full_invariants: bool = True) -> dict:
     assert transcript["version"] == 1, f"unsupported transcript version {transcript['version']}"
     d1, d2 = transcript["decks"]
     state = game.new_game(list(d1["cards"]), list(d2["cards"]), d1["leader"], d2["leader"],
-                          transcript["seed"], transcript["first"])
+                          transcript["seed"], transcript["first"], sealed=transcript.get("sealed", ()))
     core.check_invariants(state) if full_invariants else core.check_invariants_fast(state)
     for idx, entry in enumerate(transcript["actions"]):
         seat, action = entry["seat"], entry["action"]
@@ -68,7 +69,10 @@ def verify_live_roundtrip(seed: int = 19) -> None:
             {"id": 3, "op": "decision", "game": "g1", "seat": 1},
             {"id": 4, "op": "truth", "game": "g1"},
         ]
-        proc = subprocess.run([sys.executable, str(SERVE)], input="\n".join(json.dumps(r) for r in reqs) + "\n",
+        # GRANDLINE_SERVE_CMD plays the live game on another server of the protocol (the Rust engine's); the
+        # replay below is always the Python engine's, so the two engines must agree on the whole game
+        cmd = shlex.split(os.environ.get("GRANDLINE_SERVE_CMD", "")) or [sys.executable, str(SERVE)]
+        proc = subprocess.run(cmd, input="\n".join(json.dumps(r) for r in reqs) + "\n",
                               capture_output=True, text=True, env=env, check=True)
         replies = [json.loads(line) for line in proc.stdout.splitlines() if line.strip()]
         assert all(r["ok"] for r in replies), f"serve failed: {replies}"

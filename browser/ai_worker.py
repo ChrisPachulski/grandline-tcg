@@ -6,6 +6,7 @@ a table snapshots its game under its lock, a worker answers `ai` with capture, a
 # Imports and constants
 ###############
 
+import contextlib
 import itertools
 import subprocess
 import threading
@@ -18,6 +19,7 @@ if __package__:
 else:
     import play
 
+ADMIRAL_LIMIT = 30.0     # seconds the learned player may take for one decision; the slowest measured took about one
 SIZE = 2                 # worker processes a server starts; about 140 MB each
 MIRROR_CAP = 64          # mirrored games a worker keeps before it drops the least recently used
 
@@ -62,6 +64,7 @@ def ready(worker: Worker) -> subprocess.Popen:
     """The worker's live engine, started or restarted when needed; a restart forgets every mirror."""
     process = worker['process']
     if process is None or process.poll() is not None:
+        stop(worker)
         process = worker['launch']()
         worker.update(process=process, ids=itertools.count(), mirrors={})
     return process
@@ -74,6 +77,9 @@ def stop(worker: Worker) -> None:
     if process is not None and process.poll() is None:
         process.kill()
         process.wait(timeout=5)
+    if process is not None and process.stdin:
+        with contextlib.suppress(OSError):  # a request it never read is still in the pipe
+            process.stdin.close()
 
 
 def close(workers: list[Worker]) -> None:
@@ -150,15 +156,42 @@ def synced(worker: Worker, snap: Snapshot) -> dict[str, Any]:
 ###############
 
 
-def think(workers: list[Worker], snap: Snapshot) -> dict[str, Any] | None:
-    """The computer's next move as a recorded answer, or None so the table thinks for itself under its lock."""
+@contextlib.contextmanager
+def watched(worker: Worker, limit: float | None) -> Iterator[None]:
+    """Ends the worker's engine if the block is still running after limit seconds, so a stuck one cannot hold a table."""
+    def expire() -> None:
+        """The reader blocked on the engine's output then sees it close."""
+        process = worker['process']
+        if process is not None:
+            process.kill()
+    timer = threading.Timer(limit, expire) if limit else None
+    if timer:
+        timer.daemon = True
+        timer.start()
+    try:
+        yield
+    finally:
+        if timer:
+            timer.cancel()
+
+
+def think(workers: list[Worker], snap: Snapshot, limit: float | None = None) -> dict[str, Any] | None:
+    """The computer's next move as a recorded answer, or None so the table thinks for itself under its lock. An engine
+    that has not answered within limit seconds is ended, which counts as no answer."""
     worker = pick(workers, snap['key'])
-    with worker['lock']:
+    with worker['lock'], watched(worker, limit):
         try:
+            ready(worker)  # one that died since is started again here, without the mirrors it had
             mirror = synced(worker, snap)
             trace = request(worker, 'ai', game=mirror['game'], repeat=False, level=snap['level'], capture=True)['trace']
-        except (RuntimeError, OSError, ValueError, KeyError):
+            chosen = trace[0] if len(trace) == 1 else None
+        except (RuntimeError, OSError, ValueError, KeyError, TypeError, AttributeError):  # also an answer of another shape
             stop(worker)
             return None
         mirror['applied'] = len(snap['moves']) + 1  # the table records this move as one more accepted act
-        return trace[0] if len(trace) == 1 else None
+        return chosen
+
+
+def forget(workers: list[Worker], key: str) -> None:
+    """Drop a mirror whose answer the table refused, so the next question is asked of a fresh one."""
+    pick(workers, key)['mirrors'].pop(key, None)

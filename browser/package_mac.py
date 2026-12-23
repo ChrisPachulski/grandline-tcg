@@ -32,7 +32,7 @@ def assemble(destination, runtime, shell, arch=None):
     config=json.loads(check_bundle.CONFIG.read_text())
     exe=runtime/'bin/python3.11'
     lib=runtime/'lib/libpython3.11.dylib'
-    for binary in (shell,exe,lib):
+    for binary in (shell,exe,lib,check_bundle.ADMIRAL):
         if arch not in subprocess.check_output(['lipo','-archs',str(binary)],text=True).split():
             raise ValueError(f'Missing {arch} architecture in {binary}')
     destination.parent.mkdir(parents=True,exist_ok=True)
@@ -52,6 +52,7 @@ def assemble(destination, runtime, shell, arch=None):
         (contents/'Info.plist').write_bytes(plistlib.dumps(info))
         shutil.copyfile(NATIVE/'icons/icon.icns',resources/'icon.icns')
         shutil.copy2(shell,contents/'MacOS/grandline')
+        shutil.copy2(check_bundle.ADMIRAL,contents/'MacOS/grandline-engine')  # already signed by tools/build_admiral.sh
         for source,rel in check_bundle.runtime_files():
             (resources/rel).parent.mkdir(parents=True,exist_ok=True)
             shutil.copyfile(source,resources/rel)
