@@ -403,7 +403,7 @@ def lapse_faults(g: dict, raw: list[dict], marks: dict) -> list[str]:
             for seat in both:
                 if e["to"] not in OPEN_AREAS and not (e["to"] == "hand" and e["seat"] == seat):
                     marks["gone"][seat][e["iid"]] = marks["n"]
-        elif kind in ("reveal", "look") or (kind == "face" and e["face_up"]):
+        elif kind in ("reveal", "look", "face"):   # a Life card turned face-down lay face-up until then
             for seat in (both if kind != "look" else (e["seat"],)):
                 marks["shown"][seat].update(dict.fromkeys(e["iids"] if "iids" in e else [e["iid"]], marks["n"]))
         elif kind == "shuffle" or (kind == "mulligan" and e["redraw"]):
@@ -418,7 +418,10 @@ def lapse_faults(g: dict, raw: list[dict], marks: dict) -> list[str]:
     return ([f"decision {g['step']}: serve.py still counts card {iid} as known to seat {seat} after it went out of sight"
              for seat in (1, 2) for iid in sorted(lost[seat] & g["known"][seat])]
             + [f"decision {g['step']}: seat {seat} holds an id for card {iid}, which it can neither see nor know"
-               for seat in (1, 2) for iid in sorted(lost[seat] & set(g["ids"][seat]) - plain[seat])])
+               for seat in (1, 2) for iid in sorted(lost[seat] & set(g["ids"][seat]) - plain[seat])]
+            + [f"decision {g['step']}: seat {seat} holds an id for the face-down Life card {iid}, which serve.py does not "
+               "count as known to it" for seat in (1, 2) for p in state["players"] for iid in (c["iid"] for c in p["life"])
+               if iid in g["ids"][seat] and iid not in g["known"][seat] | plain[seat]])
 
 
 ###############

@@ -909,7 +909,10 @@ fn event_out(st: &State, ids: &mut Ids, viewer: i64, e: &V) -> Option<V> {
         }
         "face" => {
             let iid = e.g("iid").i();
-            let card = if e.g("face_up").t() { shown(st, ids, viewer, &[iid]).swap_remove(0) } else { dict! {"id" => pid(ids, viewer, iid), "number" => V::Null} };
+            let mut card = shown(st, ids, viewer, &[iid]).swap_remove(0); // turned face-down it stays known: it lay face-up until now
+            if !e.g("face_up").t() {
+                card.set("number", V::Null);
+            }
             dict! {"kind" => "life_card_turned", "seat" => e.g("seat"), "face_up" => e.g("face_up"), "card" => card}
         }
         "replacement" => dict! {"kind" => "replacement_applied", "seat" => e.g("seat"), "card" => p(ids, "iid"), "process" => e.g("process")},
