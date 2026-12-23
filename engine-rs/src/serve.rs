@@ -51,6 +51,13 @@ pub struct Server {
     next: i64,
 }
 
+impl Server {
+    /// The state digest of a game by id, "" when there is none.
+    pub fn digest(&self, game: &str) -> String {
+        self.games.iter().find(|g| g.id == game).map(|g| g.state.digest()).unwrap_or_default()
+    }
+}
+
 fn zone_out(z: &str) -> Sym {
     match z {
         "leader" => "leader_area",

@@ -2,6 +2,8 @@
 //!
 //!   grandline-engine serve                  the JSON-lines protocol of engine/serve.py on stdin and stdout
 //!   grandline-engine bundle                 every data file as one JSON document, for the WebAssembly build
+//!   grandline-engine rerun FILE             answer a file of request lines, clock standing still; each line of
+//!                                           output is the named game's state digest, a tab, the reply
 //!   grandline-engine compare FILE|- ...     replay recorded Python games (engine/corpus_gen.py), compare every step
 //!   grandline-engine bench --seeds 1-200 [--decks all|ID,ID] [--pair A:B]   random-legal games per second, each action
 //!                                           checked for legality again and its events built, as Python's game.apply
@@ -364,8 +366,8 @@ fn cmd_bench(args: &[String], print_each: bool) -> i32 {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let cmd = args.first().map(|s| s.as_str()).unwrap_or("");
-    if !matches!(cmd, "compare" | "bench" | "play" | "serve" | "bundle") {
-        eprintln!("usage: grandline-engine serve | bundle | compare FILE|- ... | bench --seeds A-B [--decks all|IDS] | play --seeds A-B");
+    if !matches!(cmd, "compare" | "bench" | "play" | "serve" | "bundle" | "rerun") {
+        eprintln!("usage: grandline-engine serve | bundle | rerun FILE | compare FILE|- ... | bench --seeds A-B [--decks all|IDS] | play --seeds A-B");
         std::process::exit(2);
     }
     if args.iter().any(|a| a == "--no-memo") || std::env::var("GRANDLINE_NO_MEMO").is_ok_and(|v| v == "1") {
@@ -373,15 +375,29 @@ fn main() {
     }
     if cmd == "bundle" {
         // every data file the engine reads, as one JSON document for web::gl_load
-        let src = data::read_sources(&data::find_engine_dir());
-        let specs: Vec<V> = src.specs.iter().map(|s| V::Str(intern(s))).collect();
-        let doc = grandline_engine::dict! {"cards" => intern(&src.cards), "decks" => intern(&src.decks),
-        "formats" => intern(&src.formats), "census" => intern(&src.census), "specs" => specs};
-        println!("{}", dumps_wire(&doc));
+        println!("{}", dumps_wire(&data::bundle(&data::read_sources(&data::find_engine_dir()))));
         return;
     }
     data::load_default();
+    if cmd == "rerun" {
+        // request lines played again with the clock standing still; after each reply, the digest of the game the
+        // request named: what a browser build's log of the same lines is compared with
+        ai::CLOCK_OFF.store(true, std::sync::atomic::Ordering::Relaxed);
+        let file = args.get(1).expect("rerun FILE");
+        for line in std::fs::read_to_string(file).unwrap_or_else(|e| panic!("{file}: {e}")).lines() {
+            let reply = grandline_engine::web::request(line);
+            let game = match parse(line).g("game") {
+                V::Str(id) => *id,
+                _ => parse(&reply).g("result").g("game").so(),
+            };
+            println!("{}\t{}", grandline_engine::web::digest(game), reply);
+        }
+        return;
+    }
     if cmd == "serve" {
+        if std::env::var("GRANDLINE_NO_CLOCK").is_ok_and(|v| v == "1") {
+            ai::CLOCK_OFF.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
         // a crash inside one request is that request's 'internal' reply; the server keeps serving
         std::panic::set_hook(Box::new(|_| {}));
         grandline_engine::serve::serve(std::io::stdin().lock(), std::io::stdout().lock());

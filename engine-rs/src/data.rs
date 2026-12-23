@@ -1,6 +1,7 @@
 //! Card rows and effect specs, loaded from the same files the Python engine reads (engine/data/corpus/cards.json,
 //! engine/cards/effects/*.json with census.json deciding which record is fresh), indexed the way core.py indexes them.
 
+use crate::dict;
 use crate::value::{intern, parse, Sym, V};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -293,12 +294,13 @@ pub fn find_engine_dir() -> PathBuf {
     panic!("engine folder not found: set GRANDLINE_ENGINE_DIR")
 }
 
+/// The data files, parsed: cards.json, decks.json, formats.json, census.json and every spec file in load order.
 pub struct Sources {
-    pub cards: String,
-    pub decks: String,
-    pub formats: String,
-    pub census: String,
-    pub specs: Vec<String>,
+    pub cards: V,
+    pub decks: V,
+    pub formats: V,
+    pub census: V,
+    pub specs: Vec<V>,
 }
 
 pub fn read_sources(dir: &Path) -> Sources {
@@ -308,15 +310,45 @@ pub fn read_sources(dir: &Path) -> Sources {
         .unwrap_or_default();
     agent.retain(|p| p.extension().map(|e| e == "json").unwrap_or(false) && p.file_name().unwrap() != "batches.json");
     agent.sort();
-    let mut specs = vec![read(&effects.join("compiled_specs.json")), read(&effects.join("pilot_specs.json"))];
-    specs.extend(agent.iter().map(|p| read(p)));
+    let mut specs = vec![parse(&read(&effects.join("compiled_specs.json"))), parse(&read(&effects.join("pilot_specs.json")))];
+    specs.extend(agent.iter().map(|p| parse(&read(p))));
     let formats = dir.parent().map(|p| p.join("browser").join("web").join("formats.json"));
     Sources {
-        cards: read(&dir.join("data").join("corpus").join("cards.json")),
-        decks: read(&dir.join("data").join("decks.json")),
-        formats: formats.filter(|p| p.is_file()).map(|p| read(&p)).unwrap_or_else(|| "{\"decks\":[]}".to_string()),
-        census: read(&effects.join("census.json")),
+        cards: parse(&read(&dir.join("data").join("corpus").join("cards.json"))),
+        decks: parse(&read(&dir.join("data").join("decks.json"))),
+        formats: formats.filter(|p| p.is_file()).map(|p| parse(&read(&p))).unwrap_or_else(|| parse("{\"decks\":[]}")),
+        census: parse(&read(&effects.join("census.json"))),
         specs,
+    }
+}
+
+/// What a card row must keep for the engine: the fields it reads, and no others (prices, printings, pictures).
+const CARD_KEYS: [&str; 18] = [
+    "number", "name", "category", "colors", "cost", "life", "power", "counter", "types", "effect", "trigger", "keywords", "rarity", "set",
+    "block", "attributes", "attribute", "banned_note",
+];
+
+/// Every data file as one document for from_bundle. Nothing the engine reads is changed or left out: card rows
+/// keep the fields in CARD_KEYS, the census keeps each card's text hash (its only part that is read).
+pub fn bundle(src: &Sources) -> V {
+    let cards: Vec<V> = src
+        .cards
+        .l()
+        .iter()
+        .map(|row| V::from(row.d().iter().filter(|(k, _)| CARD_KEYS.contains(k)).map(|(k, v)| (*k, v.clone())).collect::<Vec<(Sym, V)>>()))
+        .collect();
+    let hashes: Vec<V> = src.census.g("per_card").l().iter().map(|r| dict! {"number" => r.g("number"), "text_hash" => r.g("text_hash")}).collect();
+    dict! {"cards" => cards, "decks" => &src.decks, "formats" => &src.formats, "census" => dict!{"per_card" => hashes},
+    "specs" => src.specs.clone()}
+}
+
+pub fn from_bundle(doc: &V) -> Sources {
+    Sources {
+        cards: doc.g("cards").clone(),
+        decks: doc.g("decks").clone(),
+        formats: doc.g("formats").clone(),
+        census: doc.g("census").clone(),
+        specs: doc.g("specs").l().to_vec(),
     }
 }
 
@@ -325,23 +357,29 @@ pub fn load_dir(dir: &Path) {
     load(&src, dir.to_path_buf());
 }
 
+/// Load from the engine folder, or from a bundle file when GRANDLINE_BUNDLE names one (the document a browser
+/// build is given: a way to run every native check on exactly that data).
 pub fn load_default() {
-    if !loaded() {
-        load_dir(&find_engine_dir());
+    if loaded() {
+        return;
+    }
+    match std::env::var("GRANDLINE_BUNDLE") {
+        Ok(path) if !path.is_empty() => load(&from_bundle(&parse(&read(Path::new(&path)))), PathBuf::new()),
+        _ => load_dir(&find_engine_dir()),
     }
 }
 
 pub fn load(src: &Sources, engine_dir: PathBuf) {
-    let rows = parse(&src.cards);
+    let rows = src.cards.clone();
     let mut hashes: HashMap<Sym, Sym> = HashMap::new();
-    for row in parse(&src.census).g("per_card").l() {
+    for row in src.census.g("per_card").l() {
         hashes.insert(row.g("number").s(), row.g("text_hash").so());
     }
     // a later fresh record wins; a record off the census hash is held back
     let mut specs: Vec<(Sym, V)> = Vec::new();
     let mut spec_at: HashMap<Sym, usize> = HashMap::new();
-    for text in src.specs.iter() {
-        for rec in parse(text).l() {
+    for doc in src.specs.iter() {
+        for rec in doc.l() {
             let number = rec.g("number").s();
             let fresh = match (rec.g("text_hash"), hashes.get(number)) {
                 (V::Str(a), Some(b)) => a == b,
@@ -516,8 +554,8 @@ pub fn load(src: &Sources, engine_dir: PathBuf) {
         don,
         history_mask: history.iter().map(|t| etype_bit(t)).fold(0, |a, b| a | b),
         history_types: history,
-        decks: parse(&src.decks),
-        formats: parse(&src.formats),
+        decks: src.decks.clone(),
+        formats: src.formats.clone(),
         engine_dir,
     };
     unsafe {

@@ -99,16 +99,32 @@ thread_local! {
     static CLOCK: Instant = Instant::now();
 }
 
+/// Set: the clock stands still, so every search ends on its counts and a game can be played again move for move.
+pub static CLOCK_OFF: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Seconds on a clock that only moves forward.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn now() -> f64 {
+    if CLOCK_OFF.load(std::sync::atomic::Ordering::Relaxed) {
+        return 0.0;
+    }
     CLOCK.with(|c| c.elapsed().as_secs_f64())
 }
 
-/// WebAssembly without a host has no clock: the search is bound by its counts alone, as at the count-bound levels.
+#[cfg(target_arch = "wasm32")]
+#[link(wasm_import_module = "env")]
+extern "C" {
+    /// The host's clock, in seconds.
+    fn gl_now() -> f64;
+}
+
+/// WebAssembly has no clock of its own: the page lends one.
 #[cfg(target_arch = "wasm32")]
 pub fn now() -> f64 {
-    0.0
+    if CLOCK_OFF.load(std::sync::atomic::Ordering::Relaxed) {
+        return 0.0;
+    }
+    unsafe { gl_now() }
 }
 
 /// Python's sum() over floats (compensated since 3.12).
