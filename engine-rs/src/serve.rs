@@ -39,6 +39,8 @@ pub struct Ids {
     /// sealed games: how many ids each seat has lost
     dropped: [i64; 2],
     known: [HashSet<i64>; 2],
+    /// the cards revealed so far in the action whose events are being told
+    fresh: HashSet<i64>,
     /// the cards of the open decision that its seat may not see, in listed order (blind_cards)
     blind: Vec<i64>,
 }
@@ -163,6 +165,7 @@ fn public_ids(id_seed: &V, count: i64, sealed: bool) -> Ids {
         pool: Default::default(),
         dropped: [0, 0],
         known: Default::default(),
+        fresh: HashSet::new(),
         blind: Vec::new(),
     };
     let seed = id_seed.as_py_str();
@@ -826,6 +829,25 @@ fn shown(st: &State, ids: &mut Ids, viewer: i64, iids: &[i64]) -> Vec<V> {
     iids.iter().map(|i| dict! {"id" => pid(ids, viewer, *i), "number" => find(st, *i).2.number()}).collect()
 }
 
+/// Whether viewer sees the card's face where it lies, whatever it remembers.
+fn in_sight(st: &State, viewer: i64, iid: i64) -> bool {
+    match locate(st, iid) {
+        Some((seat, zone, obj)) => public_zone(zname(zone)) || (zone == Z_HAND && seat == viewer) || (zone == Z_LIFE && obj.face_up),
+        None => false,
+    }
+}
+
+/// Sealed games: the other seat moved some of these cards about where viewer could not follow, so viewer no longer
+/// knows which of them a card it once saw is. One that lies open is not lost.
+fn lose_track(st: &State, ids: &mut Ids, viewer: i64, iids: &[i64]) {
+    for iid in iids {
+        if ids.sealed && !in_sight(st, viewer, *iid) {
+            ids.known[(viewer - 1) as usize].remove(iid);
+            forget_id(ids, viewer, *iid);
+        }
+    }
+}
+
 /// One engine event as viewer may see it; None for a timing window that changes nothing.
 fn event_out(st: &State, ids: &mut Ids, viewer: i64, e: &V) -> Option<V> {
     let t = e.g("type").s();
@@ -834,7 +856,13 @@ fn event_out(st: &State, ids: &mut Ids, viewer: i64, e: &V) -> Option<V> {
         "start_of_turn" | "start_of_main" | "end_phase" | "battles" => return None,
         "zone_move" => {
             let (from, to, iid, seat) = (e.g("from").s(), e.g("to").s(), e.g("iid").i(), e.g("seat").i());
-            let known = &mut ids.known[(viewer - 1) as usize];
+            if from == "hand" && seat != viewer && !public_zone(to) && !ids.fresh.contains(&iid) {
+                // the other hand gave up a card face-down, not one it had just revealed: any card in it may be the one
+                let mut hand = vec![iid];
+                hand.extend(st.p(seat).z(Z_HAND).iter().map(|c| c.iid));
+                lose_track(st, ids, viewer, &hand);
+            }
+            let known = &ids.known[(viewer - 1) as usize];
             let seen = public_zone(from) || public_zone(to) || known.contains(&iid) || (seat == viewer && (from == "hand" || to == "hand"));
             let card = if seen { dict! {"id" => pid(ids, viewer, iid), "number" => e.g("num")} } else { V::Null };
             if !public_zone(to) && !(seat == viewer && to == "hand") {
@@ -892,6 +920,10 @@ fn event_out(st: &State, ids: &mut Ids, viewer: i64, e: &V) -> Option<V> {
         "card" => known_card(st, ids, viewer, e.g("iid").i()), "ability" => e.g("ability"), "text" => ability_text(e.g("ability"))},
         "reveal" => dict! {"kind" => "cards_revealed", "seat" => e.g("seat"), "cards" => shown(st, ids, viewer, &e.g("iids").ints())},
         "look" => {
+            if e.g("seat").i() != viewer && e.g("iids").l().len() > 1 {
+                // taken up together: they go back, or on, in an order only the other seat knows
+                lose_track(st, ids, viewer, &e.g("iids").ints());
+            }
             let cards = if e.g("seat").i() == viewer { V::from(shown(st, ids, viewer, &e.g("iids").ints())) } else { V::Null };
             dict! {"kind" => "cards_looked_at", "seat" => e.g("seat"), "owner" => e.g("owner"), "count" => e.g("iids").l().len() as i64, "cards" => cards}
         }
@@ -925,10 +957,72 @@ fn event_out(st: &State, ids: &mut Ids, viewer: i64, e: &V) -> Option<V> {
     })
 }
 
+/// What cards placed together have in common, when viewer may not know the order they are placed in: they go to a deck
+/// (the owner orders them) or to Life (the effect's player does), and viewer is not that seat.
+fn placed_unseen(e: &V, viewer: i64) -> Option<(i64, Sym, Sym)> {
+    if e.g("type").s() != "zone_move" || !matches!(e.g("to").s(), "deck" | "life") {
+        return None;
+    }
+    let orders = if e.g("to").s() == "deck" { e.g("seat") } else { e.g("cause").g("controller") };
+    if orders.is_null() || orders.i() == viewer {
+        return None;
+    }
+    Some((e.g("seat").i(), e.g("to").s(), e.g("reason").s()))
+}
+
+/// viewer's version of one action's events, the cards of each group placed together told in the order of their ids: the
+/// order they were placed in is the other seat's to know. A card's given DON!! stays with it.
+fn in_no_order(raw: &[V], outs: Vec<Option<V>>, viewer: i64) -> Vec<Option<V>> {
+    let mut out = outs.clone();
+    let mut at = 0;
+    while at < raw.len() {
+        let mut blocks: Vec<&[Option<V>]> = Vec::new();
+        let (mut kind, mut start) = (None, at);
+        loop {
+            let mut end = start;
+            while end < raw.len() && raw[end].g("type").s() == "don_detach" {
+                end += 1;
+            }
+            let group = if end < raw.len() { placed_unseen(&raw[end], viewer) } else { None };
+            if group.is_none() || (kind.is_some() && kind != group) || raw[start..end].iter().any(|d| d.g("carrier") != raw[end].g("iid")) {
+                break;
+            }
+            blocks.push(&outs[start..end + 1]);
+            (kind, start) = (group, end + 1);
+        }
+        if blocks.len() > 1 {
+            blocks.sort_by_key(|b| {
+                let e = b[b.len() - 1].as_ref().expect("a move is always told");
+                let card = e.g("card");
+                (card.is_null(), if card.is_null() { 0 } else { card.g("id").i() }, e.g("from").s())
+            });
+            for (k, x) in blocks.into_iter().flatten().enumerate() {
+                out[at + k] = x.clone();
+            }
+        }
+        at = start.max(at + 1);
+    }
+    out
+}
+
 fn record(g: &mut Game, raw: &[V]) {
+    g.ids.fresh.clear();
+    let mut outs: [Vec<Option<V>>; 2] = Default::default();
     for e in raw {
-        let one = event_out(&g.state, &mut g.ids, 1, e);
-        let two = event_out(&g.state, &mut g.ids, 2, e);
+        for seat in 1..=2 {
+            let told = event_out(&g.state, &mut g.ids, seat, e);
+            outs[(seat - 1) as usize].push(told);
+        }
+        if e.g("type").s() == "reveal" {
+            g.ids.fresh.extend(e.g("iids").ints());
+        }
+    }
+    let [mut ones, mut twos] = outs;
+    if g.ids.sealed {
+        ones = in_no_order(raw, ones, 1);
+        twos = in_no_order(raw, twos, 2);
+    }
+    for (one, two) in ones.into_iter().zip(twos) {
         if one.is_none() && two.is_none() {
             continue;
         }
@@ -1447,6 +1541,7 @@ fn load_game(server: &mut Server, req: &V) -> Result<V, PErr> {
             pool: std::array::from_fn(|k| two("pool", k).ints()),
             dropped: std::array::from_fn(|k| two("dropped", k).i()),
             known: std::array::from_fn(|k| two("known", k).ints().into_iter().collect()),
+            fresh: HashSet::new(),
             blind: Vec::new(),
         },
         events: g.g("events").l().iter().map(|e| (e.l()[0].i(), e.l()[1].clone(), e.l()[2].clone())).collect(),
