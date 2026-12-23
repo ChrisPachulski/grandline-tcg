@@ -234,7 +234,10 @@ with. Each problem has a `code` for programs, a `message` for people and the car
 (default: 128 random bits, returned in the reply so a host can replay the game; it is for the host alone). `first`: `1`, `2` or `null` (default `1`; `null`: a rolled seat gets a
 `first_player` decision). `allow_truth`: `true` only for tests (see `truth`). `check_decks`: `true` refuses a deck
 that `check_deck` would not call legal (error `illegal_deck`); without it only the Leader and the card categories
-are checked, which the tests use to play decks built to reach one effect.
+are checked, which the tests use to play decks built to reach one effect. `sealed`: the seats whose hidden cards
+never decide who is asked (section 5); default `[1, 2]` when both seats are `"human"`, else `[]`. A host that plays
+the AI against a person seals the AI's seat with `[2]`. `id_seed`: an integer the card ids are shuffled from (default:
+the seed); a test that plays one game under two seeds gives both the same `id_seed`.
 ```json
 {"id":4,"op":"start","decks":["ST-01","ST-02"],"seats":["human","ai"],"seed":7}
 {"id":4,"ok":true,"result":{"game":"g1","seed":7,"seats":["human","ai"],"first_seat":1,"seq":1}}
@@ -658,14 +661,18 @@ Character being played, takes its place. `text` is only the effect that plays it
 
 With purpose `life_top_or_bottom` the two `options` are the ends of a Life pile, the top card first.
 
-A game between two people (`seats` both `"human"`) is sealed: hidden cards never decide who is asked, card ids
-belong to a seat (section 2), and a card the deciding seat may not see is listed under a one-time id. The defender
+A game with a sealed seat (`start`'s `sealed`: both seats when two people play) hides more: card ids belong to a
+seat (section 2), a card the deciding seat may not see is listed under a one-time id, and a sealed seat's hidden cards
+never decide whether it is asked. What follows holds for a sealed seat. The defender
 gets the `counter` decision whenever it holds a card, even when `no_counter` is the only choice. The owner gets a
 `trigger` decision for every Life card it takes for damage; a card with no [Trigger] it can use has `ability` null, an
 empty `text` and `skip_trigger` as its only choice. A pick from a hand, a deck, Life or looked-at cards is asked even
 when nothing or everything must be taken (`options` may be empty), and two or more cards placed together are always
-ordered. Otherwise an attack that went straight to damage would tell the attacker that the defender holds no Counter
-card, and the other seat could count the questions an effect asked. Against the AI these questions are skipped as
+ordered. An optional effect, cost or replacement that cannot be carried out is still asked, with `no` its only
+choice. With five Characters out, the Character being played from a hand, a deck or Life is shown to both seats
+(`cards_revealed`) before its owner is asked which Character to trash. Otherwise an attack that went straight to
+damage would tell the attacker that the defender holds no Counter card, the other seat could count the questions an
+effect asked, and it would see a cost paid for a card it had not been shown. A seat that is not sealed is asked as
 before.
 
 Paying costs: playing a card rests that many active DON!! with no further question (`cost` on the `play_card` choice

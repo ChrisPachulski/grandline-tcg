@@ -403,11 +403,7 @@ def battle_step(state: dict, ev: list[dict]) -> bool:
 def op_play_hand(state: dict, ev: list[dict], f: dict, step: dict) -> str:
     """Main-phase play of a Character or Stage: pay, the fifth-Character trash if needed, play (CR 2-7-2, 3-7-6-1)."""
     seat, _, card = core.find(state, step["iid"])
-    # sealed: with five Characters out, which one to trash is asked before the cost is paid, so the other seat never
-    # sees DON!! rested for a card it has not been shown yet (the cost is paid with the trash and the play)
-    asks_first = (core.sealed(state, seat) and core.category(card) == "character" and "sixth" not in f["answers"]
-                  and len(core.player(state, seat)["characters"]) >= core.MAX_CHARACTERS)
-    if not f["answers"].get("_paid") and not asks_first:
+    if not f["answers"].get("_paid"):
         pay_don(state, ev, seat, step["cost"])
         f["answers"]["_paid"] = True
     return core.play_card(state, ev, f, card, False, False, "sixth")

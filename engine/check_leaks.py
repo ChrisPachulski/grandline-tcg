@@ -2,16 +2,30 @@
 
 Each game is played once on serve.py's request path with random legal answers, and everything either seat can ask for is
 kept: its decision, its view, its events, the reply to its own answer, and the error texts of requests it may send at
-the wrong time. Then, for one seat (the viewer) and a cut step T, a second game is played: the same decks, the same seed,
-the same answers up to T, but with every card the viewer has not seen by step T moved to a different hidden place (the
-other hand, both decks, face-down Life), each deck shuffle giving a different order, and a few of the other seat's unseen
-cards replaced by other cards. The rules entitle the viewer to nothing that tells these two games apart, so every line it
-receives up to T must be the same byte for byte: contents, counts, sizes, ordering, ids and error texts. Any difference is
-a leak. With `host` the same pairs are also played through browser/rooms.py, the table a friend's browser talks to.
+the wrong time. Then, for one seat (the viewer) and a cut step T, a second game is played with the same decks and the same
+answers up to T, but: under another shuffle seed; with every card the viewer has not seen by step T in a different hidden
+place (the other hand, both decks, face-down Life); each deck shuffle coming out in another order; the other seat using
+its second copy of a card for its first, and ordering cards the viewer never sees differently; and a few of the other
+seat's unseen cards replaced by other cards. The rules entitle the viewer to nothing that tells these two games apart, so
+every line it receives up to T must be the same byte for byte: contents, counts, sizes, ordering, ids and error texts,
+and each of its own answers must have the same number in its list of choices. Any difference is a leak.
+
+`host` plays the same pairs through browser/rooms.py, the table a friend's browser talks to. `solo` plays them through
+browser/gui.py's Table, a person against the computer: there the second game also names another deck list for the
+computer, and the viewer is the person.
 
 What the viewer "has seen" is decided here from the engine's own state and raw events, not from serve.py's masking.
 
-Usage: check_leaks.py [first seed=1] [games=40] [pairs per game=4] [engine|host|all=all]
+The viewer sees what the other seat does, and some answers are allowed only with certain cards in hand. A second game in
+which the other seat cannot give its answer is drawn again (counterpart); the summary counts these.
+
+What a pair still shares, so a leak of it would not show: the cards the viewer has seen; its own deck list; what the
+card ids are shuffled from (id_seed, which says nothing about a card); the players' names; and in the room and solo
+layers the random room code, seat key and table token, which are removed before comparing. Not compared at all: how
+long anything takes, the text of an engine crash, requests other than the ones observe() sends, the HTTP layer, and the
+profile and store requests of a private host.
+
+Usage: check_leaks.py [first seed=1] [games=40] [pairs per game=4] [engine|host|solo|all=all]
 Exit code 1 on any difference. The summary lists the decision kinds and event kinds the compared lines reached.
 """
 
@@ -57,6 +71,7 @@ LAYER = ARGS[3] if len(ARGS) > 3 else "all"
 STEP_CAP = 500                               # answers before a first game stops (most end sooner)
 SEED_BASE = 7_000_000_000                    # game seeds are far from every id, count and step number on the wire
 OTHER_SEED = 3_000_000_000_000_000           # added for the second game of a pair (still a number a browser holds)
+REDRAWS = 4                                  # other arrangements tried when the other seat's answer needs its cards
 # The areas every seat may see, written here on purpose and not read from serve.py.
 OPEN_AREAS = ("trash", "leader", "characters", "stage", "cost_area", "don_deck", "resolving", "attached")
 CARD_KEYS = ("iid", "target", "don")         # engine action fields holding one card
@@ -346,7 +361,7 @@ def first_game(seed: int, decks: list[dict], begin: Callable[..., dict] = engine
     watch(state, raw, keep)
     rec = {"seed": seed, "decks": decks, "started": started, "lines": {1: [], 2: []}, "sights": [], "answers": [],
            "id_faults": [], "state0": json.dumps(state), "shuffle_log": shuffles, "viewers": ctx.get("viewers", (1, 2)),
-           "pending": [], "acts": {1: {}, 2: {}}, "origin": {c["iid"]: p["seat"] for p in state["players"]
+           "hands": [], "pending": [], "acts": {1: {}, 2: {}}, "origin": {c["iid"]: p["seat"] for p in state["players"]
                                                                               for z in core.ZONES for c in p[z]}}
     rec["ids"] = dict(g["ids"][1])   # seat 1's ids as the game opens
     since = {1: 0, 2: 0}
@@ -357,6 +372,7 @@ def first_game(seed: int, decks: list[dict], begin: Callable[..., dict] = engine
         raw.clear()
         pend = game.pending(state)
         rec["pending"].append((pend["seat"], pend["kind"]))
+        rec["hands"].append({p["seat"]: [c["iid"] for c in p["hand"]] for p in state["players"]})
         if step % 9 == 0:
             rec["id_faults"] += id_faults(g)
         for seat in (1, 2):
@@ -546,11 +562,12 @@ def first_difference(a: object, b: object, path: str = "") -> str:
 
 
 def second_game(rec: dict, viewer: int, cut: int, variant: int, catalog_numbers: list[str],
-                begin: Callable[..., dict] = engine_start) -> dict:
-    """Replay the first game to step cut with viewer's unseen cards elsewhere; compare every line viewer gets."""
+                begin: Callable[..., dict] = engine_start, attempt: int = 0, hold: frozenset[int] = frozenset()) -> dict:
+    """Replay the first game to step cut with viewer's unseen cards elsewhere; compare every line viewer gets.
+    attempt draws another arrangement of those cards; the cards in hold stay where they are (see counterpart)."""
     seed = rec["seed"]
-    rng = random.Random(f"check-leaks-pair:{seed}:{viewer}:{cut}:{variant}")
-    free = unseen_until(rec, viewer, cut)
+    rng = random.Random(f"check-leaks-pair:{seed}:{viewer}:{cut}:{variant}" + (f":{attempt}" if attempt else ""))
+    free = unseen_until(rec, viewer, cut) - hold
     made: dict = {"swap": {}}
     box = {"n": 0, "step": 0, "done": 0}
 
@@ -570,7 +587,7 @@ def second_game(rec: dict, viewer: int, cut: int, variant: int, catalog_numbers:
     state, swap, moved, replaced = g["state"], made["swap"], made["moved"], made["replaced"]
     out = {"seed": seed, "viewer": viewer, "cut": cut, "variant": variant, "moved": moved, "replaced": replaced,
            "reached": 0, "stopped": None, "differences": [], "lines": 0, "kinds": Counter(), "events": Counter(),
-           "reshuffled": 0, "copies": 0, "orders": 0,
+           "reshuffled": 0, "copies": 0, "orders": 0, "needs": None, "redrawn": 0, "held": 0,
            "codes": Counter()}
     if started != rec["started"] and ctx.get("started_for") == viewer:   # the engine's own start reply is the host's
         out["differences"].append(f"start: {first_difference(json.loads(rec['started']), json.loads(started))}")
@@ -601,6 +618,7 @@ def second_game(rec: dict, viewer: int, cut: int, variant: int, catalog_numbers:
             mine = next((a for a in legal if sorted(a["targets"]) == sorted(mine["targets"])), mine)
         if mine not in legal and not game.is_legal(state, seat, mine):
             out["stopped"] = f"answer: step {step} {action['kind']} is not allowed with the other cards: {mine}"
+            out["needs"] = (step, seat) if seat != viewer else None
             break
         sent = ctx["act"](ctx, seat, legal.index(mine) if mine in legal else serve.choice_out(g, seat, mine))
         if seat == viewer:
@@ -613,6 +631,33 @@ def second_game(rec: dict, viewer: int, cut: int, variant: int, catalog_numbers:
             break
     out["reshuffled"] = box["done"]
     watch(None, [], None)
+    return out
+
+
+def counterpart(rec: dict, viewer: int, cut: int, variant: int, catalog_numbers: list[str],
+                begin: Callable[..., dict] = engine_start) -> dict:
+    """A second game in which the other seat can give every answer it gave in the first.
+
+    The viewer sees what the other seat does, and the rules let a seat do some things only with certain cards in its
+    hand (an Event whose cost trashes a card of one type can be played only by a seat holding such a card). So the
+    viewer may know that much about cards it has not seen, and a second game where the other seat's answer is not
+    allowed is no game the viewer has to be unable to tell from the first. Such a second game is drawn again, up to
+    REDRAWS times; then with one card of that seat's hand held in its place, each in turn; then with its whole hand
+    held. Only the other seat's own answer starts this. A changed question, a viewer's answer that is not allowed, a
+    refused answer and any line that differs before the answer are leaks as before, and so is a pair for which none
+    of these second games works."""
+    out = second_game(rec, viewer, cut, variant, catalog_numbers, begin)
+    if not out["needs"] or out["differences"]:
+        return out
+    step, seat = out["needs"]
+    free = unseen_until(rec, viewer, cut)
+    hand = [c for c in rec["hands"][step][seat] if c in free]
+    plans = [frozenset()] * REDRAWS + [frozenset((c,)) for c in hand] + [frozenset(hand)]
+    for attempt, hold in enumerate(plans, 1):
+        out = second_game(rec, viewer, cut, variant, catalog_numbers, begin, attempt, hold)
+        out.update(redrawn=attempt, held=len(hold))
+        if not out["needs"] or out["differences"]:
+            break
     return out
 
 
@@ -633,7 +678,10 @@ def compare(out: dict, first: list[tuple[str, str]], second: list[tuple[str, str
         if name.startswith("room") and "state" in rep:
             out["kinds"][rep["state"]["ask"]["kind"]] += 1
             out["events"].update(e["kind"] for e in rep["state"]["events"])
-        if name.startswith("room") and "error" in rep:
+        if name.startswith("solo") and "ask" in rep:
+            out["kinds"][rep["ask"]["kind"]] += 1
+            out["events"].update(e["kind"] for e in rep["events"])
+        if name[:4] in ("room", "solo") and "error" in rep:
             out["codes"][rep["error"].split(":")[0][:40]] += 1
         if a != b:
             what = "length" if len(a) != len(b) else "content"
@@ -746,6 +794,93 @@ def host_decks(seed: int) -> list[dict]:
 
 
 ###############
+# The solo layer: a person against the computer through browser/gui.py's Table, as the solo page plays
+###############
+
+
+def table_call(table: object, **data: object) -> dict:
+    """One POST /table body through Table.update, as the HTTP handler answers it: the result, or its error text."""
+    try:
+        return table.update(dict(data))                                # type: ignore[attr-defined]
+    except (ValueError, RuntimeError) as error:
+        return {"error": str(error)}
+
+
+def solo_line(out: dict) -> str:
+    """A solo answer as the bytes the browser gets, without the table's random token and the engine's game number.
+    Once the match is over the page is sent the seed and the computer's deck list on purpose (its history shows the
+    seed and replays the match); those two fields are left out of the final answer, and of no other."""
+    over = bool((out.get("view") or {}).get("result"))
+    plain = {k: v for k, v in out.items() if k != "token"}
+    for part in ("view", "ask"):
+        if part in plain:
+            plain[part] = {k: v for k, v in plain[part].items() if k != "game"}
+    if over:
+        plain["settings"] = {k: v for k, v in plain["settings"].items() if k not in ("seed", "opponent")}
+    return json.dumps(plain)
+
+
+def other_list(table: object, deck: dict, rng: random.Random) -> dict:
+    """The same deck with one card swapped for another the host accepts: the list the second game says the computer
+    plays. The cards on the table are the first game's; only what the host was told differs."""
+    rows = sorted(Counter(deck["cards"]).items())
+    for _ in range(40):
+        gone, new = rng.choice(rows)[0], rng.choice(NUMBERS)
+        spec = {"leader": deck["leader"], "cards": [[new if n == gone else n, k] for n, k in rows]}
+        if new not in deck["cards"] and table.owned_verdict(spec, "extra", None)["legal"]:   # type: ignore[attr-defined]
+            return spec
+    return {"leader": deck["leader"], "cards": [[n, k] for n, k in rows]}
+
+
+def solo_start(decks: list[dict], seed: int, hook: Callable[[dict], None] | None = None) -> dict:
+    """A solo match begun through Table.update. The second game has another seed and names another deck list for the
+    computer; its table is the first game's (hook)."""
+    table = host_table()
+    rng = random.Random(f"check-leaks-solo-list:{seed}")
+    rows = [{"leader": d["leader"], "cards": [[n, k] for n, k in sorted(Counter(d["cards"]).items())]} for d in decks]
+    theirs = other_list(table, decks[1], rng) if hook else rows[1]
+    held = table_call(table, op="state")
+    HOST.update(id_seed=SEED_BASE + seed, hook=hook)
+    first = {1: "you", 2: "ai", None: "roll"}[FIRSTS[seed % 3]]
+    began = table_call(table, op="new", token=held["token"], decision=held["ask"]["decision"], deck=rows[0],
+                       opponent=theirs, first=first, level="fast", mode="extra", seed=game_seed(seed, hook is not None))
+    assert "error" not in began, began
+    return {"server": HOST["server"], "g": HOST["g"], "started": solo_line(began), "table": table, "last": began,
+            "observe": solo_observe, "act": solo_act, "started_for": 1, "viewers": (1,)}
+
+
+def solo_observe(ctx: dict, seat: int, since: int, step: int) -> tuple[list[tuple[str, str]], int]:
+    """What the player's browser holds and can still get now: the last answer, and the errors of ill-timed requests."""
+    if seat != 1:
+        return [], since
+    table, last, at = ctx["table"], ctx["last"], ctx["g"]["step"]
+    token = table.token
+    lines = [("solo:state", solo_line(last)),
+             ("solo:stale", solo_line(table_call(table, op="move", token=token, decision=at + 1, choice=0))),
+             ("solo:wild", solo_line(table_call(table, op="move", token=token, decision=at, choice=999999)))]
+    if last["ask"]["kind"] == "waiting":
+        lines.append(("solo:not_yours", solo_line(table_call(table, op="move", token=token, decision=at, choice=0))))
+    elif last["ask"]["kind"] != "game_over":
+        lines.append(("solo:advance", solo_line(table_call(table, op="advance", token=token, decision=at))))
+    return lines, since
+
+
+def solo_act(ctx: dict, seat: int, pick: int | dict) -> str:
+    """The player's move, or the computer's as an `advance` with the answer this check chose for it (the same route a
+    move chosen by the host's AI worker takes). Either way the answer goes to the player's browser."""
+    table, g = ctx["table"], ctx["g"]
+    how: dict = {"choice": pick} if isinstance(pick, int) else {"answer": pick}
+    if seat == 1:
+        out = table_call(table, op="move", token=table.token, decision=g["step"], **how)
+    else:
+        answer = serve.choice_out(g, 2, game.legal_actions(g["state"], 2)[pick]) if isinstance(pick, int) else pick
+        out = table_call(table, op="advance", token=table.token, decision=g["step"],
+                         _ai={"seat": 2, "decision": g["step"], "answer": answer})
+    ctx["last"] = out if "error" not in out else ctx["last"]
+    return solo_line(out)
+
+
+###############
 # Run
 ###############
 
@@ -794,7 +929,7 @@ def paired_games(seed: int, decks: list[dict], numbers: list[str], pairs: int, b
     out = []
     for n in range(pairs):
         cut = last if n < 2 else rng.randint(1, max(1, last))
-        out.append(second_game(rec, viewers[n % len(viewers)], cut, n, numbers, begin))
+        out.append(counterpart(rec, viewers[n % len(viewers)], cut, n, numbers, begin))
     out[0]["differences"] += [f"the seed was sent: {where}" for where in rec["seed_told"][:3]] + rec["id_faults"][:3]
     out[0]["ids"] = rec["ids"]
     return out
@@ -823,6 +958,14 @@ def report(outs: list[dict], label: str, began: float) -> int:
           f"compared {steps}/{asked} ({100 * steps / max(1, asked):.1f}%); deck shuffles given another order: "
           f"{sum(o['reshuffled'] for o in outs)}; times the other seat used its second copy of a card for its first: "
           f"{sum(o['copies'] for o in outs)}; private orderings it made differently: {sum(o['orders'] for o in outs)}")
+    again = [o for o in outs if o["redrawn"]]
+    print(f"  second games drawn again because the other seat's own answer needs cards in its hand: {len(again)} pairs "
+          f"({sum(o['redrawn'] for o in again)} more games); of those compared with one card of that hand held in its "
+          f"place: {sum(1 for o in again if o['held'] == 1)}, with more held: {sum(1 for o in again if o['held'] > 1)}")
+    if os.environ.get("GRANDLINE_LEAKS_VERBOSE"):
+        for o in again:
+            print(f"    seed {o['seed']} viewer {o['viewer']} cut {o['cut']} variant {o['variant']}: drawn again "
+                  f"{o['redrawn']} times, {o['held']} held")
     for why, count in Counter(o["stopped"].split(" at step ")[0] if o["stopped"].startswith("flow") else
                               "answer not allowed" for o in stopped).most_common(8):
         print(f"    {count} x {why}")
@@ -854,6 +997,12 @@ if LAYER in ("host", "all"):
     HOST_OUTS = [o for s in range(FIRST_SEED, FIRST_SEED + HOST_GAMES)
                  for o in paired_games(s, host_decks(s), NUMBERS, PAIRS, host_start)]
     FOUND += report(HOST_OUTS, "host (browser/rooms.py)", HOST_BEGAN)
+if LAYER in ("solo", "all"):
+    SOLO_BEGAN = time.perf_counter()
+    SOLO_GAMES = GAMES if LAYER == "solo" else max(1, GAMES // 4)
+    SOLO_OUTS = [o for s in range(FIRST_SEED, FIRST_SEED + SOLO_GAMES)
+                 for o in paired_games(s, host_decks(s + 500_000), NUMBERS, PAIRS, solo_start)]
+    FOUND += report(SOLO_OUTS, "solo (browser/gui.py, a person against the computer)", SOLO_BEGAN)
 print(f"check_leaks: {'FAILED' if FOUND else 'passed'}; seeds {FIRST_SEED}..{FIRST_SEED + GAMES - 1}, "
       f"{PAIRS} second games each; {FOUND} differences")
 sys.exit(1 if FOUND else 0)
