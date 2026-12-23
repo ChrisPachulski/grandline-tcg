@@ -15,7 +15,7 @@ NODE_BIN="$ROOT/app/node_modules/.bin"
 # Verification must never use an installed game's settings or replay directory, nor other card data or another way of
 # running than the step names.
 unset GRANDLINE_CARDS GRANDLINE_PYTHON GRANDLINE_REPLAY_DIR GRANDLINE_SKIP_CHECKS
-unset GRANDLINE_ENGINE_DIR GRANDLINE_BUNDLE GRANDLINE_NO_MEMO GRANDLINE_NO_CLOCK GRANDLINE_TEST_LOAD
+unset GRANDLINE_ENGINE_DIR GRANDLINE_BUNDLE GRANDLINE_NO_MEMO GRANDLINE_NO_CLOCK GRANDLINE_TEST_LOAD GRANDLINE_ADMIRAL
 # A server set from outside would make the Python tiers check that one; only the client tests may be pointed at another.
 [[ "$MODE" == client* ]] || unset GRANDLINE_SERVE_CMD
 unset PYTHONOPTIMIZE
@@ -248,6 +248,14 @@ sys.exit(not run.wasSuccessful() or (print("no test ran", file=sys.stderr) or 1 
 run_client() {
   local scope="$1" file
   "$PY" -B -c 'import sys; sys.exit("Python 3.11 or newer is required") if sys.version_info < (3,11) else None'
+  # The level Admiral is played by the Rust server. Where Rust is installed its tests must run; elsewhere they skip.
+  step "Rust server for the level Admiral"
+  if command -v cargo >/dev/null; then
+    alone tools/build_admiral.sh
+    export GRANDLINE_NEED_ADMIRAL=1
+  else
+    printf 'No cargo here: the tests of the level Admiral are skipped.\n'
+  fi
   if [[ "$scope" != browser ]]; then
     # Together these are `unittest discover -s browser`, one file each.
     for file in $(client_files 'test*.py'); do

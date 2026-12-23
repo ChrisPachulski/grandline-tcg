@@ -18,11 +18,14 @@ The target is one trusted Grandline host with local profiles. This checklist des
 Use an existing release build environment and a **relocatable CPython 3.11 for the Mac's architecture** (arm64 or x86_64) with its license, shared library and standard library. A system symlink or a virtual environment is insufficient. No interpreter is fetched by the packager. Use a new output path.
 
 ```sh
+(cd engine-rs && cargo fetch --locked)   # once, online: the Rust server's two dependencies
 (cd app && CARGO_NET_OFFLINE=true npm_config_offline=true npm run tauri build -- --no-bundle)
 python3 -B browser/package_mac.py "$output/Grandline.app" --runtime "$python_distribution"
 python3 -B browser/check_bundle.py --portable "$output/Grandline.app"
 python3 -B browser/smoke_mac.py "$output/Grandline.app"
 ```
+
+The build line makes the shell and, before it, the Rust server for the level Admiral in `engine-rs/dist/grandline-engine` (it prints that file's processor type). The packager copies the server beside the shell. The checker compares it with the build, reads its signature and processor type and asks it for the level from inside the bundle. The smoke run plays one match at Fast and one at Admiral.
 
 `package_mac.py` and `check_bundle.py --portable` take `--arch arm64` or `--arch x86_64`; the default is the architecture of the Mac running them, so each Mac builds and checks its own. The smoke command starts only the packaged Python service on loopback using a disposable home. It checks the engine, catalog, SVG rendering route, legal play with the ST37 and ST38 sample decks, orderly shutdown and post-run signature. Check the native window separately. The universal checker remains the default for the original two-architecture build.
 

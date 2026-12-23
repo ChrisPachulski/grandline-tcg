@@ -46,6 +46,7 @@ Open it, press **Set sail** and choose your crew.
 | Rather have | Do this |
 | --- | --- |
 | The Mac app | Open Grandline.app. It brings its own service. [Build notes](app/README.md). |
+| The strongest computer, **Admiral** | `tools/play_admiral.sh`. It needs Rust as well: it builds the Rust server (about a minute the first time) and opens the table with the level. The Mac app brings its own. |
 | A friend on their phone | In the Mac app choose **Multiplayer**, a deck, then **Find match**. Open the address it shows on the phone. |
 | No pictures at all | `python3 browser/play.py` |
 
@@ -65,11 +66,13 @@ graph TD
   page["Any browser on this Mac"] --> gui["browser/gui.py"]
   shell["Terminal"] --> play["browser/play.py"]
   desktop --> serve{{"engine/serve.py"}}
+  desktop & gui -->|"the level Admiral: its moves only"| rust{{"engine-rs: the Rust server"}}
   gui -->|"one JSON line in, one out"| serve
   play --> serve
   desktop -->|"captains, decks, open games"| saves[("host/grandline.sqlite3")]
   serve --> rules["engine2: rules, legal moves, AI"]
   effects[("Card effects, as data")] --> rules
+  effects --> rust
   classDef way fill:#2a4858,stroke:#00f0ff,color:#e0e0e0
   classDef service fill:#3a3a1a,stroke:#ffcc00,color:#e0e0e0
   classDef store fill:#1a1a2a,stroke:#8888cc,color:#c0c0c0
@@ -77,7 +80,7 @@ graph TD
   class window,phone,page,shell way
   class desktop,gui,play service
   class saves,effects store
-  class serve,rules engine
+  class serve,rules,rust engine
 ```
 
 ## At the table

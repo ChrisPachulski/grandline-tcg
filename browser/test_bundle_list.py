@@ -6,9 +6,18 @@
 
 import ast
 import json
+import os
 import tomllib
 import unittest
 from pathlib import Path
+from unittest.mock import patch
+
+if __package__:
+    from . import check_bundle, play, roster_store
+else:
+    import check_bundle
+    import play
+    import roster_store
 
 ROOT = Path(__file__).resolve().parents[1]
 BROWSER = ROOT / 'browser'
@@ -80,6 +89,18 @@ def test_named_imports_are_seen() -> None:
     assert 'payments' in imported(BROWSER / 'host_store.py')
 
 
+def test_the_rust_server_is_built_and_bundled() -> None:
+    """The app's build makes the server of the level Admiral, and the bundle takes the file that build and the checker name."""
+    config = json.loads(CONFIG.read_text())
+    script = config['build']['beforeBuildCommand'].split()[0]
+    assert os.access(CONFIG.parent.parent / script, os.X_OK), script        # Tauri runs it from the folder of package.json
+    files = config['bundle']['macOS']['files']
+    assert (CONFIG.parent / files['MacOS/grandline-engine']).resolve() == check_bundle.ADMIRAL.resolve()
+    assert 'dist/grandline-engine' in (ROOT / 'tools' / 'build_admiral.sh').read_text()
+    with patch.object(roster_store, 'ROOT', Path('/Apps/Grandline.app/Contents/Resources')), patch.object(Path, 'is_file', lambda _: True):
+        assert play.admiral_server() == Path('/Apps/Grandline.app/Contents/MacOS/grandline-engine')
+
+
 def test_release_versions_match() -> None:
     """The app, executable, Python project, desktop host and locked manifests must agree."""
     version = json.loads(CONFIG.read_text())['version']
@@ -98,7 +119,7 @@ def test_release_versions_match() -> None:
     assert hosts == [version]
 
 
-CASES = [test_release_versions_match, test_every_imported_module_is_bundled, test_a_dropped_module_is_caught, test_named_imports_are_seen]
+CASES = [test_the_rust_server_is_built_and_bundled, test_release_versions_match, test_every_imported_module_is_bundled, test_a_dropped_module_is_caught, test_named_imports_are_seen]
 
 
 def load_tests(loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: str | None) -> unittest.TestSuite:

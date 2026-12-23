@@ -671,6 +671,7 @@ def main():
     parser.add_argument('--friend-file', type=Path, help='Persist mutual friend cards for this host')
     parser.add_argument('--https-origin', help='Exact HTTPS origin of a trusted, access-controlled reverse proxy. Binds loopback only.')
     parser.add_argument('--lan-address', help='Opt in to sharing the app at this private IPv4 address on a trusted LAN')
+    parser.add_argument('--open', action='store_true', help='Open the table in the browser')
     args = parser.parse_args()
     address = '127.0.0.1'
     if args.https_origin:
@@ -693,9 +694,14 @@ def main():
                 return workers.enter_context(play.open_server(log))
             server.table = Table(launch(),restart=launch,friend_file=args.friend_file)
             server.table.ai = ai_worker.pool(launch)
-            offer_admiral(server.table, workers, log)
+            offered = offer_admiral(server.table, workers, log)
             stop_on_signal(server)
             print(f'Grandline  {server.origin}/  (Ctrl+C to stop)', flush=True)
+            if play.admiral_server() and not offered:
+                print('The level Admiral is left out: its Rust server does not start here. Build it again: tools/build_admiral.sh', flush=True)
+            if args.open:
+                import webbrowser
+                webbrowser.open(server.origin+'/')
             try:
                 server.serve_forever(poll_interval=.2)
             except KeyboardInterrupt:

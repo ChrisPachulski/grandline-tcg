@@ -39,23 +39,27 @@ def run(app):
                 with opener.open(url+'/art/ST37-001',timeout=5) as response:
                     if b'<svg' not in response.read():
                         raise RuntimeError('Missing source-only art')
+                if not catalog.get('admiral'):
+                    raise RuntimeError('The level Admiral is not offered')
                 decks={d['id']:{'leader':d['leader'],'cards':d['cards']} for d in catalog['formats']['decks']}
                 state=request('/table',dict(op='state'))
-                state=request('/table',dict(op='new',token=state['token'],decision=state['ask']['decision'],
-                            deck=decks['deck_GL37'],opponent=decks['deck_GL38'],mode='standard',seed=17))
-                for step in range(1200):
-                    if state['view']['result']:
-                        metadata.update(cards=status['cards'],steps=step,result=state['view']['result'])
-                        break
-                    if state['ask']['kind']=='waiting':
-                        state=request('/table',dict(op='advance',token=state['token'],decision=state['ask']['decision']))
-                        continue
-                    options=state['ask']['choices']
-                    choice=next((x for x in options if x['do'] in ('attack','play')),options[0])
-                    state=request('/table',dict(op='move',token=state['token'],
-                                  decision=state['ask']['decision'],choice=choice['n']))
-                else:
-                    raise RuntimeError('Match did not finish')
+                for level in ('fast','admiral'):
+                    state=request('/table',dict(op='new',token=state['token'],decision=state['ask']['decision'],level=level,
+                                deck=decks['deck_GL37'],opponent=decks['deck_GL38'],mode='standard',seed=17))
+                    for step in range(1200):
+                        if state['view']['result']:
+                            metadata[level]=dict(steps=step,result=state['view']['result'])
+                            break
+                        if state['ask']['kind']=='waiting':
+                            state=request('/table',dict(op='advance',token=state['token'],decision=state['ask']['decision']))
+                            continue
+                        options=state['ask']['choices']
+                        choice=next((x for x in options if x['do'] in ('attack','play')),options[0])
+                        state=request('/table',dict(op='move',token=state['token'],
+                                      decision=state['ask']['decision'],choice=choice['n']))
+                    else:
+                        raise RuntimeError(f'Match did not finish at level {level}')
+                metadata.update(cards=status['cards'])
             finally:
                 child.stdin.close()
                 if child.wait(timeout=10)!=0:
