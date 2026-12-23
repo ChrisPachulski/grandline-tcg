@@ -47,7 +47,8 @@ declare namespace Wire {
     seats?: [SeatKind, SeatKind];
     seed?: number;
     first?: Seat | null;
-    sealed?: Seat[];       // the seats whose hidden cards never decide who is asked; default both when two people play
+    sealed?: Seat[];       // the seats whose hidden cards never decide who is asked; default both when two people play.
+                           // With any seat sealed, card ids belong to a seat and last only while it can see the card
     id_seed?: number;      // what the card ids are shuffled from; default the seed
     allow_truth?: boolean;
     check_decks?: boolean;

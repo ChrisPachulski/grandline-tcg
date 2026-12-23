@@ -3,7 +3,8 @@ the repository has (engine2/scenarios.json and each card record's own "tests") i
 acts, then played on with random legal answers. A record is corpus_gen.py's, with the whole starting state added, so
 cards that decks seldom bring together are compared directly. Every test is played three times: as written, and with
 seat 2 and with both seats sealed (a question with one kind of answer, which only a sealed seat gets, is answered with
-its first choice, so the written acts still meet the questions they were written for).
+its first choice, so the written acts still meet the questions they were written for). The last line is corpus_gen.py's too:
+{"end": N}, the number of records before it.
 
     corpus_boards.py [--extra N] [--cards ID,ID,...] [--out FILE]
 
@@ -124,6 +125,8 @@ TESTS = {} if ONLY else {f"regression:{t['name']}": t for t in GROUPS["regressio
 TESTS.update({} if ONLY else {f"rule {r['cr']}:{r['test']['name']}": r["test"] for r in GROUPS["rules"] if "test" in r})
 TESTS.update({f"{spec['number']}:{t['name']}": t for spec in [*scenario.loaded_pilots(), *core.SPECS.values()]
               if not ONLY or spec["number"] in ONLY for t in spec.get("tests", [])})
+assert TESTS, "no scenario test to play"
+assert all(any(name.startswith(f"{n}:") for name in TESTS) for n in ONLY), "a card asked for has no test"
 OUT_PATH = flag("--out", "-")
 OUT = sys.stdout if OUT_PATH == "-" else open(OUT_PATH, "w", encoding="utf-8")  # noqa: SIM115
 BOARDS = ACTS = STEPS = 0
@@ -132,5 +135,6 @@ for NAME, TEST in TESTS.items():
         RECORD = played(NAME, TEST, SEALED, int(flag("--extra", "25")))
         BOARDS, ACTS, STEPS = BOARDS + 1, ACTS + RECORD["acts"], STEPS + len(RECORD["steps"])
         OUT.write(json.dumps(RECORD, separators=(",", ":")) + "\n")
+OUT.write(json.dumps({"end": BOARDS}) + "\n")
 OUT.flush()
 print(f"corpus_boards: {len(TESTS)} tests, {BOARDS} boards, {ACTS} written acts, {STEPS} steps", file=sys.stderr)

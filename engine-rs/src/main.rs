@@ -4,7 +4,9 @@
 //!   grandline-engine bundle                 every data file as one JSON document, for the WebAssembly build
 //!   grandline-engine rerun FILE             answer a file of request lines, clock standing still; each line of
 //!                                           output is the named game's state digest, a tab, the reply
-//!   grandline-engine compare FILE|- ...     replay recorded Python games (engine/corpus_gen.py), compare every step
+//!   grandline-engine compare FILE|- ...     replay recorded Python games (engine/corpus_gen.py), compare every step;
+//!                                           fails on no games, on records without their closing line (the recorder
+//!                                           died) and, with --expect N, on any other number of games
 //!   grandline-engine bench --seeds 1-200 [--decks all|ID,ID] [--pair A:B]   random-legal games per second, each action
 //!                                           checked for legality again and its events built, as Python's game.apply
 //!                                           does; --lean leaves both out; --no-memo works the legal list and the
@@ -253,6 +255,7 @@ fn cmd_compare(args: &[String]) -> i32 {
     let dump = args.iter().any(|a| a == "--dump");
     let files: Vec<&String> = args.iter().filter(|a| !a.starts_with("--") && a.parse::<usize>().is_err()).collect();
     let (mut games, mut steps, mut bad) = (0usize, 0usize, 0usize);
+    let mut wrong: Vec<String> = Vec::new();
     let started = Instant::now();
     let cover_path = flag(args, "--coverage", "");
     if !cover_path.is_empty() {
@@ -262,6 +265,7 @@ fn cmd_compare(args: &[String]) -> i32 {
     }
     let files: Vec<&String> = files.into_iter().filter(|f| **f != cover_path).collect();
     for file in files {
+        let (mut since_end, mut ended) = (0usize, false);
         let reader: Box<dyn BufRead> = if file == "-" {
             Box::new(std::io::BufReader::new(std::io::stdin()))
         } else {
@@ -272,7 +276,22 @@ fn cmd_compare(args: &[String]) -> i32 {
             if line.trim().is_empty() {
                 continue;
             }
-            let rec = parse(&line);
+            // a line cut short is no JSON: the recorder died in the middle of it
+            let rec = match grandline_engine::value::try_parse(&line) {
+                Some(r) => r,
+                None => {
+                    wrong.push(format!("{file}: line {} is cut short", since_end + 1));
+                    break;
+                }
+            };
+            if rec.has("end") {
+                if rec.g("end").i() != since_end as i64 {
+                    wrong.push(format!("{file}: {since_end} games, its closing line says {}", rec.g("end").i()));
+                }
+                (since_end, ended) = (0, true);
+                continue;
+            }
+            (since_end, ended) = (since_end + 1, false);
             games += 1;
             let seed = dumps(rec.g("seed"));
             let ids = dumps(rec.g("ids"));
@@ -296,6 +315,18 @@ fn cmd_compare(args: &[String]) -> i32 {
                 }
             }
         }
+        if !ended {
+            wrong.push(format!("{file}: no closing line after {since_end} games: the recorder did not finish"));
+        }
+    }
+    let expected = flag(args, "--expect", "");
+    if games == 0 {
+        wrong.push("no games were compared".to_string());
+    } else if !expected.is_empty() && expected != games.to_string() {
+        wrong.push(format!("{games} games compared, {expected} asked for"));
+    }
+    for w in wrong.iter() {
+        println!("INCOMPLETE {w}");
     }
     println!(
         "compare: {games} games, {steps} matching steps, {bad} games with a mismatch, {:.1}s",
@@ -304,7 +335,7 @@ fn cmd_compare(args: &[String]) -> i32 {
     if !cover_path.is_empty() {
         write_coverage(&cover_path);
     }
-    if bad == 0 {
+    if bad == 0 && wrong.is_empty() {
         0
     } else {
         1

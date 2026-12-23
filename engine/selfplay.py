@@ -304,7 +304,8 @@ print(f"decisions {TALLY['decisions']} ({dict(sum((r['kinds'] for r in RESULTS),
       f"server exit {EXIT}; {sum(r['seconds'] for r in RESULTS):.0f} s in games")
 assert EXIT == 0, f"serve.py exited {EXIT}; its log: {LOG}"
 if DECK_SET == "fuzz":
+    assert FUZZED > 0, "no malformed request was tried"
     print(f"selfplay: protocol fuzz passed ({FUZZED} malformed/invalid cases cleanly rejected)")
 else:
-    assert len(DONE) == GAMES and not TALLY["refused"] and not any(r["problems"] for r in RESULTS), "selfplay found faults"
+    assert len(DONE) == GAMES > 0 and not TALLY["refused"] and not any(r["problems"] for r in RESULTS), "selfplay found faults"
     print("selfplay: self-check passed")

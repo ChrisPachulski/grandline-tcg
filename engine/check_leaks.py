@@ -1230,6 +1230,8 @@ def report(outs: list[dict], label: str, began: float) -> int:
     return len(differences)
 
 
+if GAMES <= 0 or PAIRS <= 0 or LAYER not in ("engine", "asked", "host", "solo", "all"):
+    sys.exit("check_leaks: no pair of games was asked for, so nothing was compared")
 BEGAN = time.perf_counter()
 CATALOG = result(wire(serve.new_server(), "card_list"))["cards"]
 NUMBERS = sorted(c["number"] for c in CATALOG if c["category"] != "leader")

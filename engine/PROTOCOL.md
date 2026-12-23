@@ -40,9 +40,11 @@ Error codes (the message is for people, the code is for programs):
 - Seats are `1` and `2`. Each seat is `"human"` (a client answers its decisions) or `"ai"` (the engine's AI
   answers, when asked with `ai`).
 - Every card in a game, every DON!! card included, has an `id`: a positive integer, unique in its game. Ids are a
-  seeded shuffle, so an id says nothing about the deck list. Against the AI an id is stable for that physical card for
-  the whole game (it keeps its id when it moves between areas).
-- In a game between two people (sealed, section 5) ids belong to a seat: each seat has its own id for a card, gets it
+  seeded shuffle, so an id says nothing about the deck list. In a game with no sealed seat (`start`'s `sealed`,
+  section 5) an id is stable for that physical card for the whole game (it keeps its id when it moves between areas).
+- In a game with a sealed seat ids belong to a seat, for both seats. That is every game between two people, and a solo
+  match too: the browser host seals the computer's seat (all but the Guided First Game and matches saved before
+  sealing). There each seat has its own id for a card, gets it
   when it first sees the card, and keeps it only while it can see or know the card. A card that leaves a seat's sight
   (into the other hand, a deck, face-down Life) has no id for that seat any more and comes back under a new one, so a
   seat cannot tell a card that returns from another copy of it. A client uses only ids it received for its own seat
@@ -52,7 +54,7 @@ Error codes (the message is for people, the code is for programs):
 - A card `number` is the printed card number (`"ST01-001"`); `"DON"` is the number of every DON!! card. The printed
   record behind a number comes from the `cards` request.
 - A card the seat may not see is never sent as data: no id and no number in the view, `"card": null` in events, and
-  in a decision it is listed by id with `"number": null`, so the seat can still pick it blind. Between two people that
+  in a decision it is listed by id with `"number": null`, so the seat can still pick it blind. In a game with a sealed seat that
   id is a one-time id (`1`, `2`, ... in listed order, below every card id) that means nothing after the decision: the
   card's own id would let the seat follow a hidden card it had once been offered.
 
@@ -669,7 +671,10 @@ gets the `counter` decision whenever it holds a card, even when `no_counter` is 
 empty `text` and `skip_trigger` as its only choice. A pick from a hand, a deck, Life or looked-at cards is asked even
 when nothing or everything must be taken (`options` may be empty), and two or more cards placed together are always
 ordered. An optional effect, cost or replacement that cannot be carried out is still asked, with `no` its only
-choice. With five Characters out, the Character being played from a hand, a deck or Life is shown to both seats
+choice; so is an effect a [Trigger] starts whose cost only certain cards in hand can pay. None of this is asked when
+facts both seats can see settle it: too few cards in the hand, a face-up Life card, every card of an area or none to
+take, face-up cards of one number to order. The cards of a sealed hand are offered to the other seat, and revealed to
+it, in an order that does not say which of them came last. With five Characters out, the Character being played from a hand, a deck or Life is shown to both seats
 (`cards_revealed`) before its owner is asked which Character to trash. Otherwise an attack that went straight to
 damage would tell the attacker that the defender holds no Counter card, the other seat could count the questions an
 effect asked, and it would see a cost paid for a card it had not been shown. A seat that is not sealed is asked as
@@ -1056,7 +1061,7 @@ Captured examples (`card_moved:hidden` and `cards_looked_at:theirs` are the same
 - That it can see what the protocol does not send. Hidden cards have no number anywhere and no id in the view or
   events. Do not infer them from ids: ids are shuffled.
 - That an id means the same card to the other seat, or that a card keeps its id after it left this seat's sight
-  (between two people it does not: section 2).
+  (in a game with a sealed seat neither holds: section 2).
 - That a seed is harmless. Anyone holding the seed and this engine can recompute every deck order, and the card ids
   are shuffled from it. Only the `start` reply carries it, for the host: no view, decision, event or error does. A
   host that seats two people lets the engine draw the seed (128 random bits), or draws at least as many itself, and
