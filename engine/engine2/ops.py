@@ -458,6 +458,7 @@ def life_away(state: dict, ev: list[dict], f: dict, step: dict, dst: str) -> str
     life = core.player(state, seat)["life"]
     n = max(0, len(life) - step["until_count"]) if "until_count" in step else step.get("n", 1)
     if dst == "hand" and seat == f["controller"] and core.player_restricted(state, seat, "life_to_hand_by_own_effect"):
+        f["short"] = f.get("short") or f["phase"] == "cost"  # no Life card moves: a cost is not paid (CR 8-3-1-3-1)
         return "next"
     # 'up to': the effect's controller picks how many ('trash up to 1 card from the top of your opponent's Life')
     if step.get("up_to"):
@@ -1089,7 +1090,6 @@ def count_check(op: str, zone: str, need: Callable) -> None:
         state, side_seat(ctx, step.get("side")), zone) >= need(step)
 
 
-count_check("life_to_hand", "life", lambda step: step.get("n", 1))
 count_check("life_trash", "life", lambda step: step.get("n", 1))
 count_check("mill", "deck", lambda step: step["n"] if isinstance(step["n"], int) else 1)
 count_check("don_minus", "don_field", lambda step: step["n"])
@@ -1127,6 +1127,13 @@ def life_face_payable(state: dict, ctx: dict, step: dict, spare: int) -> bool:
     return n is None or (len(top) >= n and all(h[2]["face_up"] is not step["face_up"] for h in top))
 
 
+def life_to_hand_payable(state: dict, ctx: dict, step: dict, spare: int) -> bool:
+    """Enough Life cards, and nothing stops the player adding their own Life cards to the hand by an effect."""
+    seat = side_seat(ctx, step.get("side"))
+    barred = seat == ctx["controller"] and core.player_restricted(state, seat, "life_to_hand_by_own_effect")
+    return not barred and core.zone_count(state, seat, "life") >= step.get("n", 1)
+
+
 def don_return_payable(state: dict, ctx: dict, step: dict, spare: int) -> bool:
     """Enough field DON!! (active ones when it says so), or enough given ones that go to the cost area rested."""
     zone = "don_given" if step.get("rested_to_cost_area") else "don_active" if step.get("active") else "don_field"
@@ -1145,6 +1152,7 @@ def don_give_payable(state: dict, ctx: dict, step: dict, spare: int) -> bool:
 
 core.PAYABLE.update(discard=discard_payable, rest_don=rest_don_payable, reveal=reveal_payable,
                     life_face=life_face_payable, don_give=don_give_payable, don_return=don_return_payable,
+                    life_to_hand=life_to_hand_payable,
                     shuffle=lambda state, ctx, step, spare: True)  # can_pay also reads effect steps: no check = payable
 
 
