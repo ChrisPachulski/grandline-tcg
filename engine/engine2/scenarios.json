@@ -1827,10 +1827,17 @@
   {"name": "sealed_own_main_by_trigger_may_be_declined",
    "changed": "a [Trigger] that activates the card's own effect asked its owner only when the hand could pay, which told the rival what it holds",
    "setup": {"turn": 6, "active": 2, "phase": "main", "sealed": [1, 2], "players": {
-    "1": {"leader": {"num": "ST01-001", "as": "lead"}, "life": [{"num": "OP04-055", "as": "top"}, "OP01-010", "OP01-010"], "don": {"active": 5}, "hand": ["OP04-055"], "characters": [{"num": "OP01-010", "as": "c"}]},
+    "1": {"leader": {"num": "ST01-001", "as": "lead"}, "life": [{"num": "OP04-055", "as": "top"}, "OP01-010", "OP01-010"], "don": {"active": 5}, "hand": ["OP01-010", "OP04-047"], "characters": [{"num": "OP01-010", "as": "c"}]},
     "2": {"leader": {"num": "ST02-001", "as": "foe"}, "life": ["OP01-010", "OP01-010", "OP01-010"], "don": {"active": 5}}}},
    "act": [{"seat": 2, "do": "attack", "card": "foe", "target": "lead"}, {"seat": 1, "do": "no_counter"}, {"seat": 1, "do": "trigger", "yes": true}, {"seat": 1, "do": "answer", "yes": false}],
-   "expect": [{"pending": {"seat": 2, "kind": "main"}}, {"in": "1.hand", "has": ["OP04-055"], "count": 1}]},
+   "expect": [{"pending": {"seat": 2, "kind": "main"}}, {"in": "1.hand", "has": ["OP04-047"], "count": 2}, {"in": "1.characters", "has": ["c"], "count": 1}]},
+  {"name": "sealed_own_main_by_trigger_may_be_used",
+   "changed": "a [Trigger] that activates the card's own effect asked its owner only when the hand could pay, which told the rival what it holds",
+   "setup": {"turn": 6, "active": 2, "phase": "main", "sealed": [1, 2], "players": {
+    "1": {"leader": {"num": "ST01-001", "as": "lead"}, "life": [{"num": "OP04-055", "as": "top"}, "OP01-010", "OP01-010"], "don": {"active": 5}, "hand": ["OP01-010", "OP04-047"], "characters": [{"num": "OP01-010", "as": "c"}]},
+    "2": {"leader": {"num": "ST02-001", "as": "foe"}, "life": ["OP01-010", "OP01-010", "OP01-010"], "don": {"active": 5}}}},
+   "act": [{"seat": 2, "do": "attack", "card": "foe", "target": "lead"}, {"seat": 1, "do": "no_counter"}, {"seat": 1, "do": "trigger", "yes": true}, {"seat": 1, "do": "answer", "yes": true}, {"seat": 1, "do": "choose", "pick": ["OP04-047"]}, {"seat": 1, "do": "choose", "pick": ["c"]}],
+   "expect": [{"in": "1.characters", "has": ["OP04-047"], "lacks": ["c"], "count": 1}, {"in": "1.hand", "count": 1}]},
   {"name": "sealed_own_main_by_trigger_no_card_could_pay",
    "changed": "a [Trigger] that activates the card's own effect asked its owner only when the hand could pay, which told the rival what it holds",
    "setup": {"turn": 6, "active": 2, "phase": "main", "sealed": [1, 2], "players": {
@@ -1900,7 +1907,21 @@
     "1": {"leader": {"num": "ST13-003", "don": 2, "as": "lead"}, "life": ["OP01-010", "OP01-010", "OP01-010"], "don": {"active": 5}, "hand": ["OP01-010"]},
     "2": {"leader": "ST02-001", "life": ["OP01-010", "OP01-010", "OP01-010"], "don": {"active": 5}}}},
    "act": [{"seat": 1, "do": "activate", "card": "lead"}],
-   "expect": [{"pending": {"seat": 1, "kind": "main"}}, {"in": "1.trash", "count": 1}]}
+   "expect": [{"pending": {"seat": 1, "kind": "main"}}, {"in": "1.trash", "count": 1}]},
+  {"name": "sealed_play_from_hand_as_a_cost_is_asked_with_events_alone",
+   "changed": "a guard: a hand of Events alone may not tell the rival, by a question left out, that it holds no Character to play as a cost",
+   "setup": {"turn": 5, "active": 1, "phase": "main", "sealed": [1, 2], "players": {
+    "1": {"leader": "ST01-001", "life": ["OP01-010", "OP01-010", "OP01-010"], "don": {"active": 10}, "hand": [{"num": "OP05-111", "as": "card"}, "OP04-055", "OP04-055"]},
+    "2": {"leader": "ST02-001", "life": ["OP01-010", "OP01-010", "OP01-010"], "don": {"active": 5}}}},
+   "act": [{"seat": 1, "do": "play", "card": "card"}],
+   "expect": [{"pending": {"seat": 1, "kind": "yes_no", "unusable": true}}]},
+  {"name": "sealed_hand_is_revealed_in_no_order",
+   "changed": "a hand was shown in the order its cards came to it, so the last one was known to be the newest",
+   "setup": {"turn": 5, "active": 1, "phase": "main", "sealed": [1, 2], "players": {
+    "1": {"leader": "ST01-001", "life": ["OP01-010", "OP01-010", "OP01-010"], "don": {"active": 10}, "hand": [{"num": "OP07-090", "as": "card"}]},
+    "2": {"leader": "ST02-001", "life": ["OP01-010", "OP01-010", "OP01-010"], "don": {"active": 5}, "hand": ["OP01-010", "OP01-012", {"num": "OP01-018", "as": "gone"}, "OP01-023", "EB01-018", "OP04-047"]}}},
+   "act": [{"seat": 1, "do": "play", "card": "card"}, {"seat": 2, "do": "choose", "pick": ["gone"]}],
+   "expect": [{"event": "reveal"}, {"in": "2.hand", "count": 6}, {"in": "2.trash", "has": ["gone"], "count": 1}, {"pending": {"seat": 1, "kind": "main"}}]}
  ],
  "rules": [
   {"row": "3.1", "cr": "1-2-1-1-2, 1-2-2-2, 9-1-2, 9-2-1-2", "rule": "0 cards in deck is a defeat, judged at once", "status": "W",
