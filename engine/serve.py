@@ -27,7 +27,8 @@ ENGINE_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(ENGINE_DIR))
 REPLY_OUT = sys.stdout                        # protocol replies only
 with contextlib.redirect_stdout(sys.stderr):  # engine2 prints its self-checks on import
-    from engine2 import ai, core, game
+    from engine2 import ai, ai_public, core, game
+import review
 
 PROTOCOL_VERSION = 1
 SEAT_KINDS = ("human", "ai")
@@ -35,6 +36,7 @@ AI_LEVELS = {"rookie": ai.ROOKIE, "full": ai.LIMITS, "fast": {**ai.FAST, **ai.NO
              "lesson": {**ai.FAST, **ai.NO_RUSH, "macros": 0}}       # the opponent the Guided First Game was recorded against
 AI_LEVELS.update({f"{level}:{style}": {**(ai.VETERAN if level == "fast" else AI_LEVELS[level]), "style": style}
                   for level in ("rookie", "fast", "full") for style in ai.STYLES})
+AI_LEVELS["admiral"] = ai_public.ADMIRAL                            # public information only, value model (ai_public.py)
 ID_BASE = 101                                                       # the first public card id
 ZONE_OUT = {"deck": "deck", "hand": "hand", "trash": "trash", "leader": "leader_area",
             "characters": "character_area", "stage": "stage_area", "don_deck": "don_deck", "cost_area": "cost_area",
@@ -763,7 +765,8 @@ def ai_play(g: dict, req: dict) -> dict:
         pend = game.pending(g["state"])
         if pend["kind"] == "game_over" or g["seats"][pend["seat"]] != "ai" or (played and not req.get("repeat")):
             break
-        action = ai.ai_choose(g["state"], pend["seat"], AI_LEVELS[level])
+        think = ai_public.choose if "value" in AI_LEVELS[level] else ai.ai_choose
+        action = think(g["state"], pend["seat"], AI_LEVELS[level])
         if not game.is_legal(g["state"], pend["seat"], action):
             fail("internal", f"the AI chose an illegal action {action}")
         if req.get("capture") is True:
@@ -774,6 +777,18 @@ def ai_play(g: dict, req: dict) -> dict:
         fail("not_ai_seat", f"seat {pend['seat']} is deciding and is not an AI seat")
     return {"played": played, "decision": g["step"], "seq": g["seq"], "game_over": pend["kind"] == "game_over",
             "seconds": round(time.perf_counter() - started, 3), **({"trace": trace} if req.get("capture") is True else {})}
+
+
+def review_game(g: dict, req: dict) -> dict:
+    """The match review of a finished game for one seat (review.py): every turn's lost winning chance, the marked
+    turns with what was played and what the review would have played. Refused until the game is over: the review
+    reads the whole game, both hands open. quick: a coarser search that answers in a few seconds."""
+    if game.pending(g["state"])["kind"] != "game_over":
+        fail("bad_request", "a review needs a finished game")
+    top = req.get("top", 3)
+    if type(top) is not int or not 1 <= top <= 10:
+        fail("bad_request", "top is an integer from 1 to 10")
+    return review.review(g["transcript"], seat_of(req), top, review.QUICK if req.get("quick") is True else None)
 
 
 def truth(g: dict) -> dict:
@@ -816,7 +831,7 @@ def dispatch(server: dict, req: dict) -> dict:
         ended = server["games"].pop(game_of(server, req)["id"])
         save_transcript(ended, "ended")
         return {"ended": req["game"]}
-    if op not in ("view", "decision", "act", "try", "ai", "events", "truth"):
+    if op not in ("view", "decision", "act", "try", "ai", "events", "truth", "review"):
         fail("unknown_op", f"unknown op {op!r}")
     g = game_of(server, req)
     if op == "view":
@@ -829,6 +844,8 @@ def dispatch(server: dict, req: dict) -> dict:
         return try_choice(g, req)
     if op == "ai":
         return ai_play(g, req)
+    if op == "review":
+        return review_game(g, req)
     if op == "events":
         since = req.get("since", 0)
         return {"seq": g["seq"], "events": events_since(g, seat_of(req), since if isinstance(since, int) else 0)}
