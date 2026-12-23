@@ -12,6 +12,9 @@ env:
   UV_PYTHON_DOWNLOADS: never
   PYRIGHT_PYTHON_GLOBAL_NODE: "on"
   PYRIGHT_PYTHON_FORCE_VERSION: "1.1.414"
+  # ./check runs one step per processor unless told otherwise. With 20 browser scenarios side by side the Intel Mac
+  # answered too slowly and 14 of them timed out; with 14 the Apple Silicon Mac lost 2.
+  GRANDLINE_CHECK_JOBS: "4"
 
 # Runs on the owner's own Macs, one job per processor type. Each Mac supplies uv, Node and Rust with Clippy.
 # Remove these runners before making the repository public: a pull request could then run code on them.
