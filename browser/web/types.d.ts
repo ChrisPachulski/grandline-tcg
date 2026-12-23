@@ -185,7 +185,8 @@ declare namespace Wire {
     trash: PileCard[];
     resolving: PileCard[];
   }
-  interface Battle { attacker: CardId; target: CardId; step: BattleStep }
+  // Between two people attacker or target is null once that card has left this seat's sight.
+  interface Battle { attacker: CardId | null; target: CardId | null; step: BattleStep }
   interface GameResult { winner: 0 | Seat; draw: boolean; reason: OpenString }
   interface View {
     game: string;

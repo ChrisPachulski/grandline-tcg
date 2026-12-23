@@ -675,7 +675,11 @@ def host_act(ctx: dict, seat: int, pick: int | dict) -> str:
 def host_decks(seed: int) -> list[dict]:
     """Two built decks the host's own deck check accepts for a private table."""
     rng = random.Random(f"check-leaks-host-decks:{seed}")
-    return [expand(rng.choice(FORMATS)), expand(rng.choice(FORMATS))]
+    if "legal" not in HOST:
+        table = host_table()
+        HOST["legal"] = [d for d in FORMATS if table.owned_verdict(                    # type: ignore[attr-defined]
+            table.deck_spec({"leader": d["leader"], "cards": d["cards"]}), "extra", None)["legal"]]  # type: ignore[attr-defined]
+    return [expand(rng.choice(HOST["legal"])), expand(rng.choice(HOST["legal"]))]
 
 
 ###############

@@ -46,7 +46,8 @@ Error codes (the message is for people, the code is for programs):
   when it first sees the card, and keeps it only while it can see or know the card. A card that leaves a seat's sight
   (into the other hand, a deck, face-down Life) has no id for that seat any more and comes back under a new one, so a
   seat cannot tell a card that returns from another copy of it. A client uses only ids it received for its own seat
-  and treats an id it has not seen before as a new card. `truth` takes `seat` (default 1) and gives that seat's ids,
+  and treats an id it has not seen before as a new card. A battle's `attacker` or `target` is `null` for a seat once
+  that card has left its sight (returned to the other hand while the battle goes on). `truth` takes `seat` (default 1) and gives that seat's ids,
   `null` for a card it has none for.
 - A card `number` is the printed card number (`"ST01-001"`); `"DON"` is the number of every DON!! card. The printed
   record behind a number comes from the `cards` request.

@@ -320,7 +320,8 @@ def view(g: dict, viewer: int) -> dict:
     return {"game": g["id"], "seat": viewer, "seq": g["seq"], "decision": g["step"], "turn": state["turn"],
             "active_seat": state["active"], "first_seat": state["first"],
             "phase": PHASE_OUT.get(state["phase"], state["phase"]),
-            "battle": battle and {"attacker": pid(g, viewer, battle["attacker"]), "target": pid(g, viewer, battle["target"]),
+            "battle": battle and {"attacker": table_id(g, viewer, battle["attacker"]),
+                                  "target": table_id(g, viewer, battle["target"]),
                                   "step": STEP_OUT.get(battle["step"], battle["step"])},
             "result": {"winner": state["winner"], "draw": state["draw"], "reason": state["reason"]} if over else None,
             "you": seat_view(g, viewer, viewer), "opponent": seat_view(g, viewer, core.other(viewer))}
@@ -467,7 +468,7 @@ def decision(g: dict, viewer: int) -> dict:
     out = {**base, "kind": kind, "deciding_seat": viewer, "yours": True,
            "choices": [{"n": n, **choice_out(g, viewer, a)} for n, a in enumerate(acts)]}
     if pend["kind"] in ("block", "counter"):
-        out.update(attacker=pid(g, viewer, pend["attacker"]), target=pid(g, viewer, pend["target"]))
+        out.update(attacker=table_id(g, viewer, pend["attacker"]), target=table_id(g, viewer, pend["target"]))
     if state["choice"]:
         out.update(frame_details(g, viewer, state["choice"]))
     return out
