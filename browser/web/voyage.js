@@ -18,6 +18,7 @@ const voyage=(()=>{
       const rival=match.players?.[2-match.view.seat];
       state.receipts[id]={mode,won,kind,after,before,you:match.view.you.leader.number,turn:match.view.turn,
         completed:Date.now(),draw:result.draw,opponent:rival?.name,face:rival?.face,conceded:result.reason==='concession'};
+      if(match.earned===0)state.receipts[id].earned=0;
       if(mode==='bot'&&match.settings.style)Object.assign(state.receipts[id],{style:match.settings.style,level:match.settings.level});
       try{localRecords.write(key,state);}catch{}
     }
@@ -36,8 +37,8 @@ const voyage=(()=>{
   const pad=n=>String(n).padStart(2,'0');
   const stamp=d=>[d.getFullYear(),pad(d.getMonth()+1),pad(d.getDate())].join('-');
   // Bounties count games this host or browser recorded; results brought in with a library stay in history only,
-  // and so does a solo match given up. Only a match against a person has an opponent's name.
-  const played=()=>Object.values(read().receipts||{}).filter(r=>r.mode!=='guided'&&!r.brought&&!(r.conceded&&!r.opponent));
+  // and so does a match the server said earned nothing.
+  const played=()=>Object.values(read().receipts||{}).filter(r=>r.mode!=='guided'&&!r.brought&&r.earned!==0);
   const shown=()=>Object.values(read().receipts||{}).filter(r=>r.mode!=='guided');
   function goals(games,now=new Date()){
     const day=stamp(now),month=day.slice(0,7);

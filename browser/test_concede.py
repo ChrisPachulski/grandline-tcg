@@ -119,6 +119,8 @@ def test_a_conceded_match_is_a_finished_loss_and_stays_one() -> None:
             # The page can be a decision behind the computer, so a concession names the match alone.
             over = table.update(dict(op='concede', token=state['token'], decision=state['ask']['decision'] - 1))
             assert over['view']['result'] == LOSS and table.finished, settings
+            # The reply itself says that nothing was earned; a match under way says nothing about it.
+            assert over['earned'] == 0 and 'earned' not in state, settings
             assert (over['ask']['kind'], over['ask']['yours'], 'choices' in over['ask']) == ('game_over', False, False)
             # The computer's cards are no better known than before.
             assert over['view']['opponent'] == state['view']['opponent'] and over['view']['opponent']['hand'] is None
@@ -133,6 +135,7 @@ def test_a_conceded_match_is_a_finished_loss_and_stays_one() -> None:
             back = again.update(dict(op='state'))
             assert again.recovery == 'restored' and again.finished, settings
             assert (board(back), back['ask']['kind'], back['token']) == (board(over), 'game_over', state['token']), settings
+            assert back['earned'] == 0, settings
             assert refused(again.update, dict(op='advance', **at(state)), 'changed'), settings
         assert begin(table)['view']['result'] is None and not table.finished
 

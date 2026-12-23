@@ -169,7 +169,7 @@ Select the helm in a match to return to the menu. **Resume match** requests the 
 
 ### Captain and collection
 
-Select the portrait to choose a name and avatar. In the Mac app your captain is kept on the Mac and follows every linked device. A browser-only server (`gui.py`) keeps one local captain for its address. Every 250 XP raises your level. A completed match grants 100 XP, with 50 extra XP for a win. In the Mac app it also pays 100 Berries, 150 for a win; with a browser-only server it grants a pack instead. A solo match you concede grants none of this. Returning to a completed result does not grant another reward. On first use, previous results in this browser count toward progress.
+Select the portrait to choose a name and avatar. In the Mac app your captain is kept on the Mac and follows every linked device. A browser-only server (`gui.py`) keeps one local captain for its address. Every 250 XP raises your level. A completed match grants 100 XP, with 50 extra XP for a win. In the Mac app it also pays 100 Berries, 150 for a win; with a browser-only server it grants a pack instead. A solo match you concede grants none of this. With a browser-only server the page keeps XP, packs and progress itself and applies these rules itself: the server tells it that a conceded match earned nothing, but holds no record that could enforce it. Returning to a completed result does not grant another reward. On first use, previous results in this browser count toward progress.
 
 Both starter decks are included in your inventory. In the Mac app, **Store** (in the top bar and the main menu, beside your balance) sells for Berries, which are earned by playing. All prices and odds are in `browser/web/store.json`.
 

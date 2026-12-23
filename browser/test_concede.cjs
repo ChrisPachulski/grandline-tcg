@@ -35,8 +35,8 @@ async function run(){
       assert(await page.isHidden('#concede'),why+': no Concede once the match is over');
       assert(await page.isHidden('#notice'),why+': nothing is reported as a problem');
       assert.doesNotMatch(await page.textContent('.actions'),/XP|Berries|pack/,why+': no reward is shown');
-      assert.deepEqual(await page.evaluate(()=>{const c=localRecords.read('grandline.captain.v1',{});return [match.earned,c.xp||0,c.packs??1,Object.keys(c.awards||{}).length];}),
-        [undefined,0,1,0],why+': nothing is paid');
+      assert.deepEqual(await page.evaluate(()=>{const c=localRecords.read('grandline.captain.v1',{});return [harbor.profile,match.earned,c.xp||0,c.packs??1,Object.keys(c.awards||{}).length];}),
+        [null,0,0,1,0],why+': no captain on the server, and nothing is paid');
       const seen=await page.evaluate(()=>({result:match.view.result,hand:match.view.opponent.hand,token:match.token,
         current:localRecords.read('grandline.current',null),receipt:localRecords.read('grandline.voyage.v1',{}).receipts?.[match.token],
         rows:localRecords.read('grandline.matches',[]).filter(r=>r.token===match.token).map(r=>r.result.reason)}));
@@ -78,14 +78,21 @@ async function run(){
     await page.goto(url+'#home');
     await page.waitForSelector('.destinations');
     assert.equal(await page.locator('.continue').count(),0,'nothing to resume');
+    // The page keeps this captain itself. The first visit to the menu counted the history, and the concession in it paid nothing.
+    const kept=()=>page.evaluate(()=>({captain:localRecords.read('grandline.captain.v1',null),packs:crew.packs(),berries:shop.balance()}));
+    const captain=await kept();
+    assert.deepEqual([captain.captain.started,captain.captain.xp,captain.packs,captain.berries,captain.captain.claimed||{}],[true,0,1,0,{}]);
     await page.goto(url+'#history');
     await page.waitForSelector('.record');
     assert.equal(await page.locator('.record strong:text-is("Defeat")').count(),1);
 
     await page.goto(url+'#voyage');
     await page.waitForSelector('.milestones');
-    assert.equal(await page.locator('[data-claim]').count(),0,'no reward to claim');
-    assert.equal(await page.textContent('.milestones article b'),'0 / 1','no achievement counts it');
+    const unclaimed=async()=>{
+      assert.equal(await page.locator('[data-claim]').count(),0,'no reward to claim');
+      assert.deepEqual([...new Set(await page.locator('.bountyBoard b,.milestones b').allTextContents())].filter(n=>!n.startsWith('0 /')),[],'no bounty or achievement counts it');
+    };
+    await unclaimed();
 
     // The computer is deciding and its answer does not come. The table is held meanwhile, but not Concede.
     await page.goto(url+'#table');
@@ -116,6 +123,13 @@ async function run(){
     await begin({mode:'guided'});
     await give('yes');
     await lost('the guided game');
+    assert.deepEqual(await kept(),captain,'three concessions later XP, packs, Berries, cards and claims are as they were');
+    await page.goto(url+'#voyage');
+    await page.waitForSelector('.milestones');
+    await unclaimed();
+    await page.goto(url+'#table');
+    await page.waitForSelector('#rematch');
+    await page.waitForFunction(()=>!busy);
     await page.click('#rematch');
     await page.waitForFunction(()=>!busy&&!match.view.result);
     assert(await page.isVisible('#concede'));

@@ -515,8 +515,10 @@ class Table:
                                           self.board or play.opening_board(view, self.cards))
         self.board = play.board_of(view)
         self.history += [re.sub(r"^(Turn \d+ · .+)'s turn$", r'\1’s turn', line) for line in lines]
+        # A match given up pays nothing. A page that keeps its own captain is told so here and has no rule about it.
         return dict(token=self.token, settings=self.shown_settings(bool(view['result'])), view=view, ask=ask,
-                    history=self.history[-150:], cards=self.cards, events=news['events'] if op in ('move','advance') else [])
+                    history=self.history[-150:], cards=self.cards, events=news['events'] if op in ('move','advance') else [],
+                    **({'earned':0} if self.conceded else {}))
 
 
 def offer_admiral(table: Table, workers: ExitStack, log: Any) -> bool:
