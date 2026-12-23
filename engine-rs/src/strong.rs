@@ -271,7 +271,8 @@ pub struct Config {
     pub sure: f64,
     /// the play-outs know the [Trigger] card the seat is asked about (else it is dealt again like the rest)
     pub trigger: bool,
-    /// settle answers the search rates the same by what a person would expect (tidier)
+    /// settle answers the search rates the same by what a person would expect (tidier). Off as shipped: measured level
+    /// (300 of 600), and the independent exam (806 of 1,000 against full) was played without it
     pub tidy: bool,
     /// 0 full search, 1 the policy's first choice alone
     pub bare: bool,
@@ -339,7 +340,7 @@ impl Config {
 
 /// The name of this player on the wire, and its settings there.
 pub const LEVEL: &str = "admiral";
-pub const SHIPPED: &str = "leads=8,options=8,deals=24,sub_deals=24,most=144,sub_most=144,sure=2.5,tidy=1";
+pub const SHIPPED: &str = "leads=8,options=8,deals=24,sub_deals=24,most=144,sub_most=144,sure=2.5";
 /// The answer for this level, or a review, where the weights file is missing (serve.py gives the same code always).
 pub const MISSING: &str = "rust_server_only";
 
