@@ -461,3 +461,35 @@ pub fn cmd_drill(args: &[String]) {
     sink.flush().unwrap();
     println!("drill {i}: won {wins} of {against} against the others, {:.0}s", cpu_now());
 }
+
+/// `blind PLAYER DECKS SEEDS`: at every decision of the player's own, a twin of the game in which every card it
+/// cannot see is another card (the opponent's hand, deck and face-down Life at random from all cards; its own deck
+/// and face-down Life in another order; another seed). The answer and what the networks read must not change.
+pub fn cmd_blind(args: &[String]) {
+    let (p, ids) = (player(&args[0]), decks(&args[1]));
+    let all: Vec<u16> = (0..data::db().cards.len() as u16).filter(|k| matches!(data::info(*k).category, "character" | "event" | "stage")).collect();
+    let (mut asked, mut differ) = (0, 0);
+    for seed in seeds(&args[2]) {
+        let (x, y) = two_of(&format!("arena-levels:{seed}"), ids.len());
+        let ((a, la), (b, lb)) = (data::deck_list(ids[x]).unwrap(), data::deck_list(ids[y]).unwrap());
+        let mut st = game::new_game(&a, &b, la, lb, seed, Some(1 + (seed & 1))).expect("deck");
+        st.want_events = false;
+        let mut rng = strong::Rng::new(seed as u64);
+        while st.phase != "game_over" && st.turn <= TURN_CAP {
+            let seat = game::pending_seat(&st);
+            let act = decide(&p, &mut st, seat);
+            let mut twin = strong::disguise(&st, seat, &all, &mut rng);
+            let other = decide(&p, &mut twin, seat);
+            asked += 1;
+            if other != act || net::encode(&st, seat).scalars != net::encode(&twin, seat).scalars {
+                differ += 1;
+                println!("seed {seed} turn {}: {} but {} with other hidden cards", st.turn, dumps(&act), dumps(&other));
+            }
+            game::apply(&mut st, seat, &act).expect("legal");
+        }
+    }
+    println!("blind: {asked} decisions asked twice, {differ} answers changed with the hidden cards");
+    if differ > 0 {
+        std::process::exit(1);
+    }
+}

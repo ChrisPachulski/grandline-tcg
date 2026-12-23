@@ -194,6 +194,31 @@ pub fn deal(st: &State, seat: i64, rng: &mut Rng) -> State {
     out
 }
 
+/// The same game for seat with every card it cannot see made another one (the test that a player is blind).
+pub fn disguise(st: &State, seat: i64, all: &[u16], rng: &mut Rng) -> State {
+    let mut out = st.clone();
+    let keep = ai::kept_ids(st, seat);
+    for p in out.players.iter_mut() {
+        let own = p.seat == seat;
+        let zones: &[u8] = if own { &[Z_DECK, Z_LIFE] } else { &[Z_DECK, Z_LIFE, Z_HAND] };
+        let hidden = |z: u8, c: &Card| !keep.contains(&c.iid) && !(z == Z_LIFE && c.face_up);
+        let mut nums: Vec<u16> = Vec::new();
+        for z in zones {
+            nums.extend(p.zones[*z as usize].iter().filter(|c| hidden(*z, c)).map(|c| if own { c.num } else { all[rng.below(all.len())] }));
+        }
+        rng.shuffle(&mut nums);
+        for z in zones {
+            for c in p.zones[*z as usize].iter_mut().filter(|c| hidden(*z, c)) {
+                c.num = nums.pop().unwrap();
+            }
+        }
+    }
+    out.seed = rng.below(1 << 31) as i64;
+    out.zones_changed();
+    out.memo = Memo::default();
+    out
+}
+
 // ---------- the player ----------
 
 #[derive(Clone, Debug)]
@@ -216,6 +241,8 @@ pub struct Config {
     pub sub_deals: usize,
     /// the policy's own favourites also played out, with the policy finishing the turn
     pub leads: usize,
+    /// an answer whose score is this far under the favourite's is not played out
+    pub reach: f32,
     /// how much a candidate's log chance under the policy counts beside its result
     pub prior: f64,
     /// deals are spent in this many rounds, half the candidates dropping out after each
@@ -239,6 +266,7 @@ impl Config {
             options: 24,
             sub_deals: 8,
             leads: 0,
+            reach: 7.0,
             prior: 0.0,
             rounds: 1,
             bare: false,
@@ -259,6 +287,7 @@ impl Config {
                 "options" => c.options = n(),
                 "sub_deals" => c.sub_deals = n(),
                 "leads" => c.leads = n(),
+                "reach" => c.reach = v.parse().unwrap(),
                 "prior" => c.prior = v.parse().unwrap(),
                 "rounds" => c.rounds = n(),
                 "bare" => c.bare = n() != 0,
@@ -273,6 +302,9 @@ impl Config {
         c
     }
 }
+
+/// The settings the review judges with.
+pub const REVIEW: &str = "strong:leads=10,deals=48,sub_deals=48,beams=0";
 
 struct Mind {
     value: &'static Net,
@@ -422,26 +454,34 @@ fn play_out(sample: &State, seat: i64, plan: &[V], main: bool, ends: bool, cfg: 
     chance(&st, seat, mind)
 }
 
-pub fn choose(st: &mut State, seat: i64, cfg: &Config) -> Result<V, String> {
-    let mut acts = game::legal_actions(st, seat);
-    if acts.is_empty() {
-        return Err(format!("seat {seat} has no decision"));
+/// What the search made of one candidate: the first action, seat's mean chance after it over the deals it was
+/// played out on, and those chances one by one (every candidate met the same deals in the same order).
+pub struct Judged {
+    pub act: V,
+    pub chances: Vec<f64>,
+    bonus: f64,
+}
+
+impl Judged {
+    pub fn mean(&self) -> f64 {
+        self.chances.iter().sum::<f64>() / self.chances.len().max(1) as f64
     }
-    if acts.len() == 1 {
-        return Ok(acts.swap_remove(0));
+    fn rank(&self) -> f64 {
+        self.mean() + self.bonus
     }
-    let kind = game::pending(st).g("kind").s();
-    if kind == "first_player" {
-        return ai::ai_choose(st, seat, &ai::LIMITS);
-    }
+}
+
+fn mind_of(cfg: &Config) -> Mind {
     let value = net::net(&cfg.net);
-    let mind = Mind { value, quick: if cfg.pnet.is_empty() { value } else { net::net(&cfg.pnet) } };
-    if cfg.bare {
-        return Ok(net::best_of(mind.quick, st, seat));
-    }
-    if kind == "mulligan" {
-        return ai::ai_choose(st, seat, &ai::LIMITS);
-    }
+    Mind { value, quick: if cfg.pnet.is_empty() { value } else { net::net(&cfg.pnet) } }
+}
+
+/// The candidates of an open decision with more than one answer, best first. `also` is an action to judge whatever
+/// the policy thinks of it.
+pub fn judge(st: &mut State, seat: i64, cfg: &Config, also: Option<&V>) -> Vec<Judged> {
+    let acts = game::legal_actions(st, seat);
+    let kind = game::pending(st).g("kind").s();
+    let mind = mind_of(cfg);
     let mut rng = Rng::new((st.turn as u64) << 32 ^ (st.batch as u64) << 8 ^ seat as u64);
     let main = kind == "main";
     let scores = net::scores(mind.quick, st, seat, &acts);
@@ -455,7 +495,9 @@ pub fn choose(st: &mut State, seat: i64, cfg: &Config) -> Result<V, String> {
     by_prior.sort_by(|a, b| scores[*b].partial_cmp(&scores[*a]).unwrap());
     // (actions, whether the turn ends when they are done)
     let mut plans: Vec<(Vec<V>, bool)> = Vec::new();
+    let leads = by_prior.iter().filter(|k| scores[**k] > most - cfg.reach);
     if main {
+        plans.extend(leads.take(cfg.leads).map(|k| (vec![acts[*k].clone()], false)));
         let mut all: Vec<Plan> = Vec::new();
         for _ in 0..cfg.beams {
             let mut rows = by_first(beam(&deal(st, seat, &mut rng), seat, cfg, &mind));
@@ -465,44 +507,65 @@ pub fn choose(st: &mut State, seat: i64, cfg: &Config) -> Result<V, String> {
         let mut rows = if cfg.beams > 1 { by_first(all) } else { all };
         rows.truncate(cfg.plans);
         plans.extend(rows.into_iter().map(|p| (p.1, true)));
-        for k in by_prior.iter().take(cfg.leads) {
-            if scores[*k] > most - 7.0 {
-                plans.push((vec![acts[*k].clone()], false));
-            }
-        }
     } else {
+        plans.extend(leads.take(cfg.options).map(|k| (vec![acts[*k].clone()], false)));
         if kind == "counter" {
             let lim = ai::no_rush(ai::LIMITS);
             plans.extend(ai::counter_branches(st, seat, &lim, "").into_iter().map(|b| (b.0, false)));
         }
-        for k in by_prior.iter().take(if kind == "counter" { cfg.leads.min(4) } else { cfg.options }) {
-            plans.push((vec![acts[*k].clone()], false));
-        }
-    }
-    let deals = if main { cfg.deals } else { cfg.sub_deals };
-    if plans.is_empty() || deals == 0 && !main {
-        return Ok(acts[by_prior[0]].clone());
     }
     let first = |p: &[V]| p.first().cloned().unwrap_or(dict! {"kind" => "end_turn"});
-    let base: Vec<f64> = plans.iter().map(|p| cfg.prior * prior_of(&first(&p.0))).collect();
-    let mut sums = vec![0.0f64; plans.len()];
+    if let Some(a) = also {
+        if !plans.iter().any(|p| first(&p.0) == *a) {
+            plans.push((vec![a.clone()], false));
+        }
+    }
+    let mut out: Vec<Judged> =
+        plans.iter().map(|p| Judged { act: first(&p.0), chances: Vec::new(), bonus: cfg.prior * prior_of(&first(&p.0)) }).collect();
+    let deals = if main { cfg.deals } else { cfg.sub_deals };
     let mut alive: Vec<usize> = (0..plans.len()).collect();
-    let (mut spent, mut batch) = (0, deals);
+    let mut batch = deals;
+    let mut spent = 0;
     for _ in 0..cfg.rounds {
-        if deals == 0 || alive.iter().all(|k| first(&plans[*k].0) == first(&plans[alive[0]].0)) {
+        if deals == 0 || alive.iter().all(|k| out[*k].act == out[alive[0]].act) {
             break;
         }
         for _ in 0..batch {
             let sample = deal(st, seat, &mut rng);
             for k in alive.iter() {
-                sums[*k] += play_out(&sample, seat, &plans[*k].0, main, plans[*k].1, cfg, &mind);
+                out[*k].chances.push(play_out(&sample, seat, &plans[*k].0, main, plans[*k].1, cfg, &mind));
             }
         }
         spent += batch;
         batch = spent;
-        let rank = |k: usize| sums[k] / spent as f64 + base[k];
-        alive.sort_by(|a, b| rank(*b).partial_cmp(&rank(*a)).unwrap().then(a.cmp(b)));
+        alive.sort_by(|a, b| out[*b].rank().partial_cmp(&out[*a].rank()).unwrap().then(a.cmp(b)));
         alive.truncate(alive.len().div_ceil(2));
     }
-    Ok(first(&plans[alive[0]].0))
+    // those played out longest first, then by result
+    let mut order: Vec<usize> = (0..out.len()).collect();
+    order.sort_by(|a, b| {
+        let (x, y) = (&out[*a], &out[*b]);
+        y.chances.len().cmp(&x.chances.len()).then(y.rank().partial_cmp(&x.rank()).unwrap()).then(a.cmp(b))
+    });
+    let mut slots: Vec<Option<Judged>> = out.drain(..).map(Some).collect();
+    order.into_iter().map(|k| slots[k].take().unwrap()).collect()
+}
+
+/// One legal action for seat, from what seat can see.
+pub fn choose(st: &mut State, seat: i64, cfg: &Config) -> Result<V, String> {
+    let mut acts = game::legal_actions(st, seat);
+    if acts.is_empty() {
+        return Err(format!("seat {seat} has no decision"));
+    }
+    if acts.len() == 1 {
+        return Ok(acts.swap_remove(0));
+    }
+    let kind = game::pending(st).g("kind").s();
+    if kind == "first_player" {
+        return ai::ai_choose(st, seat, &ai::LIMITS);
+    }
+    if cfg.bare || kind == "mulligan" {
+        return Ok(net::best_of(mind_of(cfg).quick, st, seat));
+    }
+    Ok(judge(st, seat, cfg, None).swap_remove(0).act)
 }

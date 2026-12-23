@@ -12,6 +12,7 @@ pub mod game;
 pub mod net;
 pub mod ops;
 pub mod pyrand;
+pub mod review;
 pub mod serve;
 pub mod state;
 pub mod strong;
