@@ -566,7 +566,8 @@ def event_out(g: dict, viewer: int, e: dict) -> dict | None:
             forget_id(g, viewer, card["iid"])
         return {"kind": "deck_shuffled", "seat": e["seat"]}
     if t == "face":
-        card = shown(g, viewer, [e["iid"]])[0] if e["face_up"] else {"id": pid(g, viewer, e["iid"]), "number": None}
+        card = shown(g, viewer, [e["iid"]])[0]  # turned face-down it stays known: it lay face-up until now
+        card = card if e["face_up"] else {**card, "number": None}
         return {"kind": "life_card_turned", "seat": e["seat"], "face_up": e["face_up"], "card": card}
     if t == "replacement":
         return {"kind": "replacement_applied", "seat": e["seat"], "card": p("iid"), "process": e["process"]}
