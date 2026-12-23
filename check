@@ -114,6 +114,14 @@ par_join() {
     wait "$pid" || true
     par_show
   done
+  # A job that died before it wrote its result (killed, or no disk left) has failed, and must not hide those after it.
+  while [[ "$PAR_SHOWN" -lt "${#PAR_PIDS[@]}" ]]; do
+    printf '\n==> %s [FAILED, no result]\n' "${PAR_NAMES[$PAR_SHOWN]}"
+    cat "$PAR_DIR/$PAR_SHOWN.log" 2>/dev/null || true
+    PAR_FAILED+=("${PAR_NAMES[$PAR_SHOWN]} (no result)")
+    PAR_SHOWN=$((PAR_SHOWN + 1))
+    par_show
+  done
   if [[ "${#PAR_FAILED[@]}" != 0 ]]; then
     printf '\nFAILED STEPS (%s):\n' "${#PAR_FAILED[@]}" >&2
     printf '  %s\n' "${PAR_FAILED[@]}" >&2
