@@ -803,7 +803,7 @@ pub fn legal_actions_fresh(st: &mut State, seat: i64) -> Vec<V> {
     // the pass afresh both times): each permanent ability is judged on or off once
     let outer = st.memo.live.get_mut().is_some();
     if !outer {
-        *st.memo.live.get_mut() = Some(Vec::new());
+        *st.memo.live.get_mut() = Some(Pass::default());
     }
     let out = legal_actions_listed(st, seat);
     if !outer {
@@ -847,7 +847,17 @@ pub fn is_legal(st: &mut State, seat: i64, action: &V) -> bool {
     }
     if action.g("kind").so() == "give_don" && action.has("don") {
         let ok = st.p(seat).z(Z_COST_AREA).iter().any(|d| !d.rested && V::Int(d.iid) == *action.g("don"));
-        return ok && legal_actions(st, seat).contains(&dict! {"kind" => "give_don", "target" => action.g("target")});
+        return ok && listed(st, seat, &dict! {"kind" => "give_don", "target" => action.g("target")});
+    }
+    listed(st, seat, action)
+}
+
+/// Whether the action is in the seat's legal list.
+fn listed(st: &mut State, seat: i64, action: &V) -> bool {
+    if let Some((s, list)) = &st.memo.legal {
+        if *s == seat && memo_on() {
+            return list.contains(action);
+        }
     }
     legal_actions(st, seat).contains(action)
 }
@@ -916,7 +926,7 @@ pub fn powers(st: &State) -> Vec<(i64, i64)> {
     // nothing changes the state during this pass: each permanent ability is judged on or off once, not per card
     let outer = st.memo.live.borrow().is_some();
     if !outer {
-        *st.memo.live.borrow_mut() = Some(Vec::new());
+        *st.memo.live.borrow_mut() = Some(Pass::default());
     }
     let out = powers_all(st);
     if !outer {

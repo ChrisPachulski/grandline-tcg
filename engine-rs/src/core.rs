@@ -27,7 +27,7 @@ pub fn other(seat: i64) -> i64 {
 }
 
 /// The evaluation context of an ability: a frame, a row's stored context, or a card's own (ctx_of).
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct Ctx<'a> {
     pub controller: i64,
     pub src: Option<(i64, i64)>,
@@ -286,13 +286,13 @@ fn live_mods(st: &State, ctx: &Ctx, steps: &'static V, ops: &[&str], depth: i64,
 /// the card asked about, so inside one pass over an unchanged state the answer is worked out once.
 fn ability_on(st: &State, ab: &'static Ability, ctx: &Ctx, s_seat: i64, s_zone: u8, src: &Card, depth: i64) -> bool {
     let key = (ab as *const Ability as usize, src.iid, depth);
-    let known = st.memo.live.borrow().as_ref().and_then(|m| m.iter().find(|e| (e.0, e.1, e.2) == key).map(|e| e.3));
+    let known = st.memo.live.borrow().as_ref().and_then(|m| m.abilities.iter().find(|e| (e.0, e.1, e.2) == key).map(|e| e.3));
     match known {
         Some(on) => on,
         None => {
             let on = conds_ok(st, ctx, ab.v.g("conditions"), depth + 1) && !negated(st, s_seat, s_zone, src, depth + 1, &[]);
             if let Some(m) = st.memo.live.borrow_mut().as_mut() {
-                m.push((key.0, key.1, key.2, on));
+                m.abilities.push((key.0, key.1, key.2, on));
             }
             on
         }
@@ -316,6 +316,28 @@ fn mods_of(st: &State, ops: &[&str], target: Option<(i64, u8, &Card)>, depth: i6
     let srcs = st.srcs();
     let want = mod_mask(ops);
     if srcs.perm_mask & want == 0 {
+        return out;
+    }
+    let in_pass = st.memo.live.borrow().is_some();
+    if let (Some((seat, zone, obj)), true) = (target, in_pass) {
+        // inside a pass: the modifiers that are on are listed once, each card asked about only sifts that list
+        drop(srcs);
+        let known = st.memo.live.borrow().as_ref().and_then(|m| m.on.iter().find(|e| e.0 == want && e.1 == depth).map(|e| e.2.clone()));
+        let list = match known {
+            Some(list) => list,
+            None => {
+                let list: OnList = std::rc::Rc::new(mods_of(st, ops, None, depth));
+                if let Some(m) = st.memo.live.borrow_mut().as_mut() {
+                    m.on.push((want, depth, list.clone()));
+                }
+                list
+            }
+        };
+        for (m, ctx) in list.iter() {
+            if mod_covers(st, m, ctx, seat, zone, obj, depth) {
+                out.push((*m, ctx.clone()));
+            }
+        }
         return out;
     }
     let mut found: Vec<&'static V> = Vec::new();

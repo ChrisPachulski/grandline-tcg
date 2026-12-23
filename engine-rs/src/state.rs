@@ -191,16 +191,27 @@ pub struct Memo {
     pub powers: Option<Vec<(i64, i64)>>,
     /// the legal list of the seat last asked: the list apply checks the action against
     pub legal: Option<(i64, Vec<V>)>,
-    /// inside one pass over a state nobody is changing: is this permanent ability of this card on (its conditions
-    /// hold, it is not negated), keyed by ability, card and nesting depth
-    pub live: RefCell<Option<Vec<(usize, i64, i64, bool)>>>,
+    /// inside one pass over a state nobody is changing (None outside one)
+    pub live: RefCell<Option<Pass>>,
 }
+
+/// What one pass over an unchanged state has worked out so far.
+#[derive(Clone, Debug, Default)]
+pub struct Pass {
+    /// is this permanent ability of this card on (its conditions hold, it is not negated): ability, card, depth
+    pub abilities: Vec<(usize, i64, i64, bool)>,
+    /// the modifiers that are on, whatever they cover, for a set of ops (as a mask) at a nesting depth
+    pub on: Vec<(u16, i64, OnList)>,
+}
+
+pub type OnList = std::rc::Rc<Vec<(&'static V, crate::core::Ctx<'static>)>>;
 
 impl Memo {
     /// The state changed inside a pass: what the pass had judged so far no longer holds.
     pub fn forget_pass(&mut self) {
         if let Some(m) = self.live.get_mut() {
-            m.clear();
+            m.abilities.clear();
+            m.on.clear();
         }
     }
 }
