@@ -474,7 +474,7 @@
     "expect": [{"in": "2.characters", "count": 2}, {"in": "1.trash", "has": ["h"]}, {"pending": {"seat": 1, "kind": "main"}}]}]},
 
  {"number": "OP13-119", "name": "Portgas.D.Ace", "text_hash": "b57abccf70d8", "status": "agent",
-  "notes": "Line 0 as the compiler writes it. Line 1: DON!! give as compiled EB02-006; 'you may return ... If you do' as may + did (as compiled OP05-038). The play step has no chooser in schema v1, so the opponent's pick is a choose with chooser opponent, then the play takes the chosen card from the opponent's hand.",
+  "notes": "Line 0 as the compiler writes it. Line 1: DON!! give as compiled EB02-006; 'you may return ... If you do' as may + a count of the card returned (a yes with none picked is not 'do'). The play step has no chooser in schema v1, so the opponent's pick is a choose with chooser opponent, then the play takes the chosen card from the opponent's hand.",
   "abilities": [
    {"id": "OP13-119#1", "source": "effect", "line": 0, "kind": "permanent",
     "conditions": [{"op": "count", "side": "you", "zone": "life", "cmp": "<=", "n": 3}],
@@ -482,8 +482,8 @@
    {"id": "OP13-119#2", "source": "effect", "line": 1, "kind": "auto", "timing": "on_play",
     "steps": [{"op": "don_give", "n": 1, "to": {"ref": "your_leader"}, "up_to": true, "rested": true},
               {"op": "may", "steps": [{"op": "bounce", "target": {"up_to": 1, "side": "opponent", "cat": ["character"],
-                                                                  "cost": ["<=", 5]}}], "seq": "then"},
-              {"op": "if", "cond": [{"op": "did"}],
+                                                                  "cost": ["<=", 5]}, "as": "returned"}], "seq": "then"},
+              {"op": "if", "cond": [{"op": "compare", "left": {"var": "returned"}, "cmp": ">=", "right": 1}],
                "then": [{"op": "choose", "target": {"up_to": 1, "side": "opponent", "zone": "hand", "cat": ["character"],
                                                     "cost": ["<=", 4]}, "as": "opp_play", "chooser": "opponent"},
                         {"op": "play", "target": {"in": "opp_play", "side": "opponent"}, "from": "hand"}]}]}],
@@ -504,7 +504,15 @@
     "act": [{"seat": 1, "do": "play", "card": "OP13-119"}, {"seat": 1, "do": "number", "value": 0},
             {"seat": 1, "do": "answer", "yes": false}],
     "expect": [{"in": "2.characters", "has": ["jean"], "count": 1}, {"in": "2.hand", "has": ["sai"], "count": 1},
-               {"pending": {"seat": 1, "kind": "main"}}, {"don": "1.given:luffy", "eq": 0}]}]},
+               {"pending": {"seat": 1, "kind": "main"}}, {"don": "1.given:luffy", "eq": 0}]},
+   {"name": "yes_but_nobody_returned_opponent_plays_nothing",
+    "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+     "1": {"leader": {"num": "ST01-001", "as": "luffy"}, "hand": ["OP13-119"], "don": {"active": 6, "rested": 1, "deck": 3}},
+     "2": {"leader": "ST02-001", "characters": [{"num": "OP01-045", "as": "jean"}], "hand": [{"num": "OP01-012", "as": "sai"}]}}},
+    "act": [{"seat": 1, "do": "play", "card": "OP13-119"}, {"seat": 1, "do": "number", "value": 0},
+            {"seat": 1, "do": "answer", "yes": true}, {"seat": 1, "do": "choose", "pick": []}],
+    "expect": [{"in": "2.characters", "has": ["jean"], "count": 1}, {"in": "2.hand", "has": ["sai"], "count": 1},
+               {"pending": {"seat": 1, "kind": "main"}}]}]},
 
  {"number": "OP14-020", "name": "Dracule Mihawk", "text_hash": "7ff2cf021c6a", "status": "agent",
   "notes": "Line 0: a permanent +1000 on this Leader while the opponent's Leader has <Slash>. Line 1 as the compiler writes it.",

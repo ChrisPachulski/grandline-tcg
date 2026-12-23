@@ -325,13 +325,13 @@
    "expect": [{"in": "2.characters", "has": ["karoo"]}, {"in": "1.characters", "has": ["mr2"]}, {"in": "1.hand", "has": ["h"]}]}]},
 
 {"number": "ST08-013", "name": "Mr.2.Bon.Kurei(Bentham)", "text_hash": "35d2d23e5533", "status": "agent",
- "notes": "battles timing (end of a battle this Character fought, CR 7-1-5-2) with an opponent's Character filter; 'the Character you battled with' is ref battled; may + if did.",
+ "notes": "battles timing (end of a battle this Character fought, CR 7-1-5-2) with an opponent's Character filter; 'the Character you battled with' is ref battled; 'If you do' counts the card K.O.'d, so a replaced K.O. is not one.",
  "abilities": [
   {"id": "ST08-013#1", "source": "effect", "line": 0, "kind": "auto", "timing": "battles",
    "event": {"filter": {"side": "opponent", "cat": ["character"]}},
    "conditions": [{"op": "don_attached", "n": 1}],
-   "steps": [{"op": "may", "steps": [{"op": "ko", "target": {"ref": "battled"}}]},
-             {"op": "if", "cond": [{"op": "did"}], "then": [{"op": "ko", "target": {"ref": "self"}}]}]}],
+   "steps": [{"op": "may", "steps": [{"op": "ko", "target": {"ref": "battled"}, "as": "koed"}]},
+             {"op": "if", "cond": [{"op": "compare", "left": {"var": "koed"}, "cmp": ">=", "right": 1}], "then": [{"op": "ko", "target": {"ref": "self"}}]}]}],
  "tests": [
   {"name": "lost_battle_kos_both",
    "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
@@ -350,5 +350,19 @@
     "1": {"leader": "ST01-001", "characters": [{"num": "ST08-013", "as": "mr2", "don": 1}]},
     "2": {"leader": "ST02-001", "characters": [{"num": "EB02-004", "as": "accino", "rested": true}]}}},
    "act": [{"seat": 1, "do": "attack", "card": "mr2", "target": "accino"}, {"seat": 1, "do": "answer", "yes": false}],
-   "expect": [{"in": "2.characters", "has": ["accino"]}, {"in": "1.characters", "has": ["mr2"]}]}]}
+   "expect": [{"in": "2.characters", "has": ["accino"]}, {"in": "1.characters", "has": ["mr2"]}]},
+  {"name": "a_replaced_ko_keeps_mr2",
+   "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "characters": [{"num": "ST08-013", "as": "mr2", "don": 1}]},
+    "2": {"leader": "ST02-001", "characters": [{"num": "EB04-030", "as": "kaido", "rested": true}], "don": {"active": 1}}}},
+   "act": [{"seat": 1, "do": "attack", "card": "mr2", "target": "kaido"}, {"seat": 1, "do": "answer", "yes": true},
+           {"seat": 2, "do": "answer", "yes": true}],
+   "expect": [{"in": "2.characters", "has": ["kaido"]}, {"in": "1.characters", "has": ["mr2"]}, {"don": "2.active", "eq": 0}]},
+  {"name": "a_ko_that_is_not_replaced_kos_both",
+   "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "characters": [{"num": "ST08-013", "as": "mr2", "don": 1}]},
+    "2": {"leader": "ST02-001", "characters": [{"num": "EB04-030", "as": "kaido", "rested": true}], "don": {"active": 1}}}},
+   "act": [{"seat": 1, "do": "attack", "card": "mr2", "target": "kaido"}, {"seat": 1, "do": "answer", "yes": true},
+           {"seat": 2, "do": "answer", "yes": false}],
+   "expect": [{"in": "2.trash", "has": ["kaido"]}, {"in": "1.trash", "has": ["mr2"]}]}]}
 ]
