@@ -93,7 +93,8 @@ LAYER = ARGS[3] if len(ARGS) > 3 else "all"
 STEP_CAP = 500                               # answers before a first game stops (most end sooner)
 SEED_BASE = 7_000_000_000                    # game seeds are far from every id, count and step number on the wire
 OTHER_SEED = 3_000_000_000_000_000           # added for the second game of a pair (still a number a browser holds)
-ASKED_SHIFT = 700_000                        # game seeds of the asked layer, apart from the engine layer's
+ASKED_SHIFT = 700_054                        # game seeds of the asked layer, apart from the engine layer's; seed 6 of it
+                                             # is a pair in which a [Trigger] asks for a card one hand holds and one does not
 REDRAWS = 4                                  # other arrangements tried when the other seat's answer needs its cards
 # The areas every seat may see, written here on purpose and not read from serve.py.
 OPEN_AREAS = ("trash", "leader", "characters", "stage", "cost_area", "don_deck", "resolving", "attached")
@@ -249,21 +250,28 @@ def hidden_choice(node: object, op: str = "") -> bool:
     return any(hidden_choice(v, op) for v in node.values())
 
 
-def asked_pools(catalog: list[dict]) -> tuple[list[str], list[str]]:
-    """Cards with such a step (hidden_choice), and the Leaders."""
-    cards = [c["number"] for c in catalog if c["category"] != "leader"
-             and hidden_choice((core.SPECS.get(c["number"]) or {}).get("abilities"))]
-    return cards, [c["number"] for c in catalog if c["category"] == "leader"]
+def asked_pools(catalog: list[dict]) -> tuple[list[str], list[str], list[str]]:
+    """Cards with such a step (hidden_choice), those among them whose [Trigger] starts another of their own abilities
+    with such a cost (few, so every deck gets one), and the Leaders."""
+    cards = {c["number"]: (core.SPECS.get(c["number"]) or {}).get("abilities") or [] for c in catalog
+             if c["category"] != "leader"}
+    cards = {n: abilities for n, abilities in cards.items() if hidden_choice(abilities)}
+    own = [n for n, abilities in cards.items() if '"activate_self"' in json.dumps(abilities)
+           and any(hidden_choice(a.get("cost")) for a in abilities)]
+    return list(cards), own, [c["number"] for c in catalog if c["category"] == "leader"]
 
 
 def asked_decks(seed: int, catalog: list[dict]) -> list[dict]:
-    """Two decks of twelve such cards each: colours do not bind them."""
+    """Two decks of such cards each: colours do not bind them."""
     if "asked" not in HOST:
         HOST["asked"] = asked_pools(catalog)
-    rng, (cards, leaders) = random.Random(f"check-leaks-asked:{seed}"), HOST["asked"]
+    rng, (cards, own, leaders) = random.Random(f"check-leaks-asked:{seed % 100_000}"), HOST["asked"]
     out = []
     for _ in range(2):
-        picks = rng.sample(cards, 13)
+        # a few cards with a [Trigger] beside it: some hands then hold what such a cost asks for, and some do not
+        with_trigger = [n for n in cards if n not in own and core.abilities(n, "trigger")]
+        picks = [rng.choice(own), *rng.sample(with_trigger, 3)]
+        picks += rng.sample([n for n in cards if n not in own and n not in picks], 9)
         out.append({"leader": rng.choice(leaders), "cards": [n for n in picks[:12] for _ in range(4)] + [picks[12]] * 2})
     return out
 
@@ -1234,7 +1242,7 @@ if LAYER in ("asked", "all"):
     ASKED_BEGAN = time.perf_counter()
     ASKED_GAMES = GAMES if LAYER == "asked" else max(1, GAMES // 2)
     ASKED_OUTS = [o for s in range(FIRST_SEED, FIRST_SEED + ASKED_GAMES)
-                  for o in paired_games(s + ASKED_SHIFT, asked_decks(s, CATALOG), NUMBERS, PAIRS)]
+                  for o in paired_games(s + ASKED_SHIFT, asked_decks(s + ASKED_SHIFT, CATALOG), NUMBERS, PAIRS)]
     FOUND += report(ASKED_OUTS, "asked (decks whose questions hang on hidden cards)", ASKED_BEGAN)
 if LAYER in ("host", "all"):
     HOST_BEGAN = time.perf_counter()

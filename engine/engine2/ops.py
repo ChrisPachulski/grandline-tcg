@@ -1200,6 +1200,16 @@ if os.environ.get("GRANDLINE_SKIP_CHECKS") != "1":
     for _ in range(5):
         core.add_don(SC, [], 2, 1, False)
     core.add_don(SC, [], 1, 2, True)
+    # sealed: a 'you may' that only the hand can rule out is still asked, with "no" its only answer; one that public
+    # facts rule out is not (no card of today has the first kind)
+    for MAY_COST, MAY_ASKED in (({"names": ["Nobody"]}, True), ({"n": 99}, False)):
+        MAY_SC = {**SC, "sealed": [1, 2], "frames": [], "choice": None}
+        MAY_STEP = {"op": "may", "steps": [{"op": "trash", "target": {"n": 1, "zone": "hand", **MAY_COST}}]}
+        MAY_F = core.push_frame(MAY_SC, 1, {**P1["leader"][0]}, steps=[MAY_STEP])
+        P1["hand"].append(P1["deck"].pop(0))
+        MAY_GOT = op_may(MAY_SC, [], MAY_F, MAY_STEP)
+        P1["deck"].insert(0, P1["hand"].pop())
+        assert (MAY_GOT, bool((MAY_SC["choice"] or {}).get("unusable"))) == (("wait", True) if MAY_ASKED else ("next", False))
     # a sealed hand is picked from blind in an order that does not say which card came last
     BLIND_HAND = [c["iid"] for c in P1["deck"][:6]]
     SEALED_SC = {**SC, "sealed": [1, 2]}
