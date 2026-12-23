@@ -383,3 +383,81 @@ pub fn cmd_gen(args: &[String]) {
         }
     }
 }
+
+/// `drill NET[|OTHER...] SEEDS out=FILE [self=0.7] [heat=1.0] [made=0.5]`: games of the policy network alone, each
+/// answer drawn from its own chances, against itself or (one game in 1 - self) one of the others. Every decision of
+/// NET's seats is written, with the log of the chance its answer had where a search value would stand.
+pub fn cmd_drill(args: &[String]) {
+    let procs: usize = flag(args, "procs", "1").parse().unwrap();
+    if procs > 1 {
+        return spread("drill", args, procs);
+    }
+    let (i, n) = shard(args);
+    let nets: Vec<&net::Net> = args[0].split('|').map(net::net).collect();
+    let (own, heat, made): (f64, f32, f64) =
+        (flag(args, "self", "0.7").parse().unwrap(), flag(args, "heat", "1").parse().unwrap(), flag(args, "made", "0.5").parse().unwrap());
+    let ids = decks("train");
+    let leaders: Vec<u16> = (0..data::db().cards.len() as u16).filter(|k| data::info(*k).category == "leader" && data::implemented(*k)).collect();
+    let mut sink = std::io::BufWriter::new(std::fs::File::create(format!("{}.{i}", flag(args, "out", "drill.bin"))).unwrap());
+    let (mut wins, mut against) = (0, 0);
+    for (k, seed) in seeds(&args[1]).into_iter().enumerate() {
+        if k % n != i {
+            continue;
+        }
+        let mut rng = strong::Rng::new(seed as u64 ^ 0xd811_0000_0000);
+        let mut draw = || {
+            if rng.unit() < made {
+                let odd = rng.unit() * 0.6;
+                made_deck(&mut rng, &leaders, odd)
+            } else {
+                data::deck_list(ids[rng.below(ids.len())]).unwrap()
+            }
+        };
+        let (a, b) = (draw(), draw());
+        let Ok(mut st) = game::new_game(&a.0, &b.0, a.1, b.1, seed, Some(1 + (seed & 1))) else { continue };
+        st.want_events = false;
+        let other = if nets.len() > 1 && rng.unit() >= own { 1 + rng.below(nets.len() - 1) } else { 0 };
+        let me = 1 + rng.below(2) as i64;
+        let who = |seat: i64| if seat == me { 0 } else { other };
+        let mut buf: Vec<u8> = Vec::new();
+        let mut spots: Vec<(usize, i64)> = Vec::new();
+        let mut last_turn = 0;
+        while st.phase != "game_over" && st.turn <= TURN_CAP {
+            let seat = game::pending_seat(&st);
+            let legal = game::legal_actions(&mut st, seat);
+            if legal.len() == 1 {
+                game::apply_unchecked(&mut st, seat, &legal[0]);
+                continue;
+            }
+            if st.turn != last_turn && game::pending(&st).g("kind").s() == "main" {
+                last_turn = st.turn;
+                let viewer = 3 - seat;
+                if who(viewer) == 0 {
+                    let at = net::record(&mut buf, &net::encode(&st, viewer), seed as u32, viewer, st.turn, 255, 0.0);
+                    spots.push((at, viewer));
+                }
+            }
+            let net = nets[who(seat)];
+            let mut enc = net::encode(&st, seat);
+            net::encode_acts(&st, seat, &mut enc, &legal);
+            let scores = net.logits(&net.trunk(&enc), &enc);
+            let (pick, logp) = net::draw_of(&scores[..scores.len().min(250)], heat, rng.unit());
+            if who(seat) == 0 {
+                let at = net::record(&mut buf, &enc, seed as u32, seat, st.turn, pick, logp);
+                spots.push((at, seat));
+            }
+            game::apply_unchecked(&mut st, seat, &legal[pick]);
+        }
+        let result = |viewer: i64| if st.phase != "game_over" || st.draw { 0.5 } else { (st.winner == viewer) as i32 as f32 };
+        for (at, viewer) in spots.iter() {
+            net::patch(&mut buf, *at, result(*viewer));
+        }
+        if other != 0 {
+            against += 1;
+            wins += (result(me) == 1.0) as i32;
+        }
+        sink.write_all(&buf).unwrap();
+    }
+    sink.flush().unwrap();
+    println!("drill {i}: won {wins} of {against} against the others, {:.0}s", cpu_now());
+}

@@ -365,7 +365,7 @@ fn cmd_bench(args: &[String], print_each: bool) -> i32 {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let cmd = args.first().map(|s| s.as_str()).unwrap_or("");
-    if !matches!(cmd, "compare" | "bench" | "play" | "serve" | "bundle" | "arena" | "gen" | "statics") {
+    if !matches!(cmd, "compare" | "bench" | "play" | "serve" | "bundle" | "arena" | "gen" | "drill" | "statics") {
         eprintln!("usage: grandline-engine serve | bundle | compare FILE|- ... | bench --seeds A-B [--decks all|IDS] | play --seeds A-B");
         std::process::exit(2);
     }
@@ -390,6 +390,10 @@ fn main() {
     }
     if cmd == "gen" {
         grandline_engine::arena::cmd_gen(&args[1..]);
+        return;
+    }
+    if cmd == "drill" {
+        grandline_engine::arena::cmd_drill(&args[1..]);
         return;
     }
     if cmd == "statics" {
