@@ -75,6 +75,13 @@ const computerTurn = () => match?.ask.kind==='waiting' && !match.view.result && 
 // The learned player can take a second over one decision: its table says so, and stays open to look around meanwhile.
 const admirals = () => match?.settings?.level==='admiral' && !match.players;
 let pondering = false;
+// The computer's step being asked for: a concession does not wait for its answer.
+let awaited = null;
+// While the table is busy only Concede can still be pressed.
+function hold(on){
+  $('#game').inert=on;
+  for(const button of /** @type {NodeListOf<HTMLElement>} */(document.querySelectorAll('nav button')))button.inert=on&&button.id!=='concede';
+}
 
 async function update(data, origin) {
   if(location.hash==='#duel' && data.op==='move'){
@@ -97,16 +104,18 @@ async function update(data, origin) {
   const previous=match;
   const positions=window.motion?.snapshot();
   const pending=advance?0:setTimeout(()=>{notice.hidden=false;},420);
-  if(!advance) notice.textContent = data.op === 'move' ? 'Resolving moves…' : 'Dealing cards…';
+  if(!advance) notice.textContent = data.op === 'move' ? 'Resolving moves…' : data.op === 'concede' ? 'Ending the match…' : 'Dealing cards…';
   pondering = advance && admirals();
-  $('#game').inert = $('nav').inert = !pondering;
+  hold(!pondering);
+  const step = advance ? new AbortController() : null;
+  awaited = step;
   let next=false;
   try {
-    const response = await fetch('/table', {method:'POST', headers:{'Content-Type':'application/json'},
+    const response = await fetch('/table', {method:'POST', headers:{'Content-Type':'application/json'}, signal:step?.signal,
       body:JSON.stringify({...data, profileDevice:harbor.device,token:match?.token, decision:match?.ask.decision})});
     const result = await response.json();
     pondering = false;
-    $('#game').inert = $('nav').inert = true;
+    hold(true);
     if (!response.ok) throw Error(result.error);
     if(data.expected && data.expected!==result.token){
       clearTimeout(pending);
@@ -131,6 +140,7 @@ async function update(data, origin) {
       ?'The saved game could not be replayed. A backup was kept.':'Could not save this turn. Keep this window open.';
     next=computerTurn();
   } catch (error) {
+    if(step?.signal.aborted) return;
     notice.hidden=false;
     if(advance && admirals())for(const place of ['.actions h2','#status'])
       if($(place))$(place).textContent=$(place).textContent.replace(heading(match.ask),prompts.waiting);
@@ -139,7 +149,7 @@ async function update(data, origin) {
   } finally {
     clearTimeout(pending);
     busy = pondering = false;
-    $('#game').inert = $('nav').inert = false;
+    hold(false);
     release();
   }
   if(!next) return;
@@ -147,6 +157,18 @@ async function update(data, origin) {
   const shown=match;
   await window.motion?.pause(380);
   if(match===shown && !busy && computerTurn()) return update({op:'advance'});
+}
+
+// Giving up a solo match, whoever is deciding. The server ends it; the page only asks.
+async function concede(){
+  const {token}=match;
+  if(!await question('Concede this match? '+(rivals.profile(match.settings)?.name||'The computer')+' will win.','Concede'))return;
+  const open=()=>location.hash==='#table'&&match?.token===token&&!match.view.result;
+  // The match can have ended, or another begun, behind the question.
+  if(!open())return;
+  awaited?.abort();
+  while(busy)await idle;
+  if(open())await update({op:'concede'});
 }
 
 // The name each seat goes by everywhere on the table. The battle log is written with the same one (gui.py, rooms.py).
@@ -1045,6 +1067,7 @@ function render() {
   for(const node of document.querySelectorAll('.hand>div,.hand>div>:first-child'))paged.observe(node,{box:'border-box'});
   if($('.hand>div')) $('.hand>div').scrollLeft=scroll;
   gifts.place();
+  lobby.controls();
   footed.disconnect();
   for(const list of document.querySelectorAll('.moves'))footed.observe(list);
   window.motion?.battle();

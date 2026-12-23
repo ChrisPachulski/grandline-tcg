@@ -60,6 +60,12 @@ def older_form(ask: dict[str, Any]) -> dict[str, Any] | None:
     return {**ask, 'mode_texts': None, 'choices': choices}
 
 
+def conceded_view(view: dict[str, Any]) -> dict[str, Any]:
+    """The player's view of a solo match they gave up. The engine's game stays where it was, so hidden cards stay hidden."""
+    return dict(view, result=dict(winner=2, reason='concession', draw=False), decision=view['decision']+1,
+                phase='game_over', battle=None)
+
+
 class Table:
     """One shared local match. Only the human seat's view crosses the HTTP boundary."""
 
@@ -73,6 +79,7 @@ class Table:
         self.checkpoint = checkpoint
         self.recovery = None
         self.finished = False
+        self.conceded = False  # the player gave this match up; the engine's own game never hears of it
         self.moves: list[Any] = []
         self.process = process
         self.ids = itertools.count()
@@ -207,7 +214,7 @@ class Table:
     def ai_snapshot(self: 'Table', data: dict[str, Any]) -> 'ai_worker.Snapshot | None':
         """Under the lock: the solo game this advance would move, when a worker can choose for it."""
         key = self.game
-        if (self.workers() is None or not isinstance(key, str) or key not in self.games or data.get('op') != 'advance'
+        if (self.conceded or self.workers() is None or not isinstance(key, str) or key not in self.games or data.get('op') != 'advance'
                 or data.get('token') != self.token):
             return None
         game = self.games[key]
@@ -343,6 +350,7 @@ class Table:
         if mode=='draft':
             self.settings['draft']=data['draft']
         self.moves=[]
+        self.conceded=False
         self.lesson_step=0
         self.ai_turns: dict[str, list[dict[str, Any]]] = {}
         self.history: list[str] = []
@@ -387,6 +395,8 @@ class Table:
             choice=saved['moves'][index]
             move={'answer':choice} if isinstance(choice,dict) else {'choice':choice}
             state=self.step(dict(op='move',token=self.token,decision=state['ask']['decision'],**move))
+        if saved.get('conceded'):
+            state=self.step(dict(op='concede',token=self.token))
         older=older_form(state['ask'])
         if self.fingerprint(state)!=saved['fingerprint'] and (
                 older is None or self.fingerprint(dict(state,ask=older))!=saved['fingerprint']):
@@ -417,10 +427,11 @@ class Table:
             self.finished=bool(result['view']['result'])
             if op=='move':
                 self.moves.append(data.get('answer',data.get('choice')))
-            if self.checkpoint and op in ('move','new','advance'):
+            if self.checkpoint and op in ('move','new','advance','concede'):
                 try:
                     operations.publish(dict(schema=2,token=self.token,settings=self.settings,
-                                       moves=self.moves,ai_turns=self.ai_turns,fingerprint=self.fingerprint(result)),self.checkpoint)
+                                       moves=self.moves,ai_turns=self.ai_turns,conceded=self.conceded,
+                                       fingerprint=self.fingerprint(result)),self.checkpoint)
                     self.recovery='saved'
                 except OSError:
                     self.recovery='save failed'
@@ -429,21 +440,30 @@ class Table:
             return result
 
     def step(self: 'Table', data: dict[str, Any], recorded: dict[str, Any] | None = None) -> dict[str, Any]:
-        """One table command. `advance` makes one computer decision, or replays `recorded` from a save."""
+        """One table command. `advance` makes one computer decision, or replays `recorded` from a save. `concede` ends the
+        match as the player's loss, whoever is deciding."""
         op = data.get('op')
         if op == 'check':
             return self.owned_verdict(self.deck_spec(data.get('deck')),data.get('mode','extra'),data.get('_captain'))
         if op=='draft':
             return formats.draft(self,data.get('draft'))
-        if op not in ('state', 'new', 'move', 'advance'):
+        if op not in ('state', 'new', 'move', 'advance', 'concede'):
             raise ValueError('Unknown table command.')
         before = self.call('view', game=self.game, seat=1) if op != 'state' and self.game else None
-        if op != 'state' and (not before or data.get('token') != self.token or data.get('decision') != before['decision']):
+        if before and self.conceded:
+            before = conceded_view(before)
+        # A concession names the match, not a decision: the computer may have moved on since the page last heard.
+        if op != 'state' and (not before or data.get('token') != self.token
+                              or (op != 'concede' and data.get('decision') != before['decision'])):
             raise ValueError('The table changed in another tab. Refresh to resume.')
+        if self.conceded and op in ('move', 'advance'):
+            raise ValueError('The match has ended.')
         if before and self.seq and self.board is None:  # a host restored this match without its board
             self.board = play.board_of(before)
         if op == 'new' or not self.game:
             self.start(data if op == 'new' else {})
+        if op == 'concede' and before and not before['result']:  # a match already over keeps the result it has
+            self.conceded = True
         if op == 'move':
             move=play.move_args(data)
             if self.settings['mode']=='guided' and move.get('choice')!=formats.RULES['lesson'][self.lesson_step]:
@@ -477,6 +497,10 @@ class Table:
             ask['choices']=[c for c in ask['choices'] if c['n']==step]
             ask['lesson']=self.lesson_step+1
         view = self.call('view', game=self.game, seat=1)
+        if self.conceded:
+            view = conceded_view(view)
+            ask = dict(game=ask['game'], kind='game_over', decision=view['decision'], seq=ask['seq'], yours=False,
+                       deciding_seat=0, result=view['result'])
         news = self.call('events', game=self.game, seat=1, since=self.seq)
         self.seq = news['seq']
         for n in play.numbers_in([view, ask, news['events']]):

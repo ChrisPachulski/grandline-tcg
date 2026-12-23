@@ -70,11 +70,20 @@ async function run(){
     const solo=await open();
     await solo.goto(url+'#table');
     await solo.waitForSelector('main [data-move]');
-    assert(await solo.isHidden('#concede'),'solo play has no Concede');
+    assert(await solo.isVisible('#concede'),'a solo match can be conceded');
     await fits(solo,'solo-opening');
     await solo.locator('main [data-move]').first().click();
     await solo.waitForSelector('.table');
     await fits(solo,'solo');
+    // The longest status has room beside Concede at the widths where the buttons change.
+    const status=await solo.textContent('#status');
+    await solo.evaluate(()=>{$('#status').textContent='Turn 12  /  Admiral is thinking…';});
+    for(const width of [1501,1500,1440,1251,1250,1200,1151]){
+      await solo.setViewportSize({width,height:800});
+      assert.deepEqual(await settled(solo,header,found=>!found.length),[],'long status at '+width);
+    }
+    await solo.evaluate(text=>{$('#status').textContent=text;},status);
+    await solo.setViewportSize({width:1440,height:900});
     const mix=()=>solo.evaluate(()=>JSON.parse(localStorage.getItem('grandline.mix')));
     assert.equal(await solo.getAttribute('#mute','aria-pressed'),'false');
     await solo.click('#mute');
