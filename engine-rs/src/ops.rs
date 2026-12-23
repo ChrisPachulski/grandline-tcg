@@ -150,9 +150,10 @@ fn ordered(st: &mut State, fi: usize, ids: &[i64], purpose: &'static str, seat: 
     nums.sort();
     nums.dedup();
     let asker = if seat != 0 { seat } else { found.first().map_or(0, |h| h.0) };
-    // sealed: whether the cards differ is hidden from the other seat, so two or more are always ordered
+    // sealed: whether cards the other seat cannot see differ is hidden from it, so two or more are always ordered
     let alike = nums.len() < 2;
-    if alike && !(found.len() > 1 && st.is_sealed(asker)) {
+    let hidden = |s: &State| ids.iter().filter_map(|i| locate(s, *i)).any(|h| unseen(s.frames[fi].g("last"), h.1, h.2));
+    if alike && !(found.len() > 1 && st.is_sealed(asker) && hidden(st)) {
         return Some(ids.to_vec());
     }
     let got = asked(st, fi, &format!("order_{purpose}"), |s| {
@@ -166,6 +167,16 @@ fn ordered(st: &mut State, fi: usize, ids: &[i64], purpose: &'static str, seat: 
     match got {
         Some(g) if g.is_list() => Some(g.ints()),
         _ => None,
+    }
+}
+
+/// A hand as the other seat is shown it: a sealed hand in an order that does not say which card came last.
+fn shown_hand(st: &State, seat: i64, viewer: i64) -> Vec<i64> {
+    let ids: Vec<i64> = st.p(seat).z(Z_HAND).iter().map(|c| c.iid).collect();
+    if st.is_sealed(seat) && viewer != seat {
+        dealt_blind(st, &ids)
+    } else {
+        ids
     }
 }
 
@@ -616,7 +627,7 @@ emit(st, ev, dict! {"type" => "reveal", "seat" => me, "iids" => ids.clone()});
         "play" => {
             let cause = cause_of(&st.frames[fi]);
             let sel = play_selector(step);
-            let ids = wait!(pick(st, fi, &sel, "t", from_zone(step, "hand"), "target", 0, Some(&|s: &State, h: &Hit| fits("play", s, &cause, h))));
+            let ids = wait!(pick_masked(st, fi, &sel, "t", from_zone(step, "hand"), "target", 0, Some(&|s: &State, h: &Hit| fits("play", s, &cause, h)), true));
             for (k, iid) in ids.iter().enumerate() {
                 let off_field = matches!(locate(st, *iid), Some(h) if !is_field(h.1));
                 if k as i64 >= st.frames[fi].g("answers").gi("_done", 0)
@@ -634,9 +645,9 @@ emit(st, ev, dict! {"type" => "reveal", "seat" => me, "iids" => ids.clone()});
             R::Next
         }
         "play_event" => {
-            let ids = wait!(pick(st, fi, step.g("target"), "t", from_zone(step, "hand"), "target", 0, Some(&|_s: &State, h: &Hit| {
+            let ids = wait!(pick_masked(st, fi, step.g("target"), "t", from_zone(step, "hand"), "target", 0, Some(&|_s: &State, h: &Hit| {
                 category(h.2) == "event" && window_ability(h.2.num, "main").is_some()
-            })));
+            }), true));
             bump_cursor(&mut st.frames[fi]);
             let found = hits(st, &ids);
             for (seat, zone, iid) in found.into_iter().rev() {
@@ -829,7 +840,7 @@ emit(st, ev, dict! {"type" => "face", "seat" => *seat, "iid" => *iid, "face_up" 
                     }
                 }
                 "life_top" => take(Z_LIFE, n),
-                _ => all(Z_HAND),
+                _ => shown_hand(st, seat, me),
             };
             st.frames[fi].set("looked", looked.clone());
             bind(st, fi, step, &looked, false);
@@ -863,7 +874,7 @@ emit(st, ev, dict! {"type" => "reveal", "seat" => me, "iids" => ids});
         "choose_hidden" => {
             let seat = side_seat(me, step.g("side"));
             let zone_name = if step.has("zone") { step.g("zone").s() } else { "hand" };
-            let ids: Vec<i64> = st.p(seat).z(zone_id(zone_name)).iter().map(|c| c.iid).collect();
+            let ids: Vec<i64> = if zone_name == "hand" { shown_hand(st, seat, me) } else { st.p(seat).z(zone_id(zone_name)).iter().map(|c| c.iid).collect() };
             let n = step.g("n").i();
             if !ids.is_empty() && ids.len() as i64 <= n && !st.frames[fi].g("answers").has("hidden") {
                 st.frames[fi].gm("answers").set("hidden", ids.clone());
@@ -1187,11 +1198,11 @@ emit(st, ev, dict! {"type" => "shuffle", "seat" => seat});
         }
         "may" => {
             let able = can_pay(st, &fc(st, fi), step.g("steps"), 0);
-            if !able && !st.is_sealed(chooser_of(me, step, 0)) {
+            if !able && !sealed_ask(st, chooser_of(me, step, 0), &fc(st, fi), step.g("steps")) {
                 st.frames[fi].set("did", false);
                 return R::Next;
             }
-            // sealed: whether it is possible can depend on hidden cards, so it is asked with "no" its only answer
+            // sealed: when only hidden cards say that it is impossible, it is asked with "no" its only answer
             let yes = wait!(asked(st, fi, "may", |s| {
                 let mut q = dict! {"seat" => chooser_of(me, step, 0), "kind" => "yes_no", "purpose" => "optional_effect", "source" => src0(s, fi), "ability" => fab(s, fi)};
                 if !able {
@@ -1272,21 +1283,31 @@ emit(st, ev, dict! {"type" => "shuffle", "seat" => seat});
             let ci = info(num_of(f.g("num").s()));
             let ab = ci.abil.iter().flat_map(|l| l.iter()).find(|a| a.kind == which || a.timing == which || a.timing_also == which || a.v.g("also").so() == which).cloned();
             let src = src0(st, fi);
-            let (ab, obj, zone) = match (ab, locate(st, src)) {
-                (Some(ab), Some(h)) if can_pay(st, &Ctx::of(me, h.2), ab.v.g("cost"), 0) => {
-                    let timings: Vec<Sym> = [ab.timing, ab.timing_also].into_iter().filter(|t| *t == which).collect();
-                    if negated(st, me, h.1, h.2, 0, &timings) {
-                        return R::Next;
-                    }
-                    (ab, Obj::of(h.2), h.1)
-                }
+            let (ab, h) = match (ab, locate(st, src)) {
+                (Some(ab), Some(h)) => (ab, h),
                 _ => return R::Next,
             };
-            let _ = zone;
+            let timings: Vec<Sym> = [ab.timing, ab.timing_also].into_iter().filter(|t| *t == which).collect();
+            if negated(st, me, h.1, h.2, 0, &timings) {
+                return R::Next;
+            }
+            let (ctx, cost, obj) = (Ctx::of(me, h.2), ab.v.g("cost"), Obj::of(h.2));
+            let payable = can_pay(st, &ctx, cost, 0);
+            if !payable && !sealed_ask(st, me, &ctx, cost) {
+                return R::Next;
+            }
+            let ask = (ab.kind == "auto" || ab.kind == "trigger") && (ab.v.g("optional").t() || cost.t());
+            // sealed: a cost that hidden cards may rule out is always asked about, else the other seat learns that they did
+            let extra = !ask && st.is_sealed(me) && cost_reads_hidden(st, &ctx, cost);
             let event = st.frames[fi].g("event").clone();
             bump_cursor(&mut st.frames[fi]);
-            let ask = (ab.kind == "auto" || ab.kind == "trigger") && (ab.v.g("optional").t() || ab.v.g("cost").t());
-            push_frame(st, me, obj, Some(ab.id), None, event, ask);
+            let gi = push_frame(st, me, obj, Some(ab.id), None, event, ask || extra);
+            if !payable {
+                st.frames[gi].set("unpayable", true);
+            }
+            if extra {
+                st.frames[gi].set("extra", true);
+            }
             R::Child
         }
         "for_each" => {
@@ -1304,7 +1325,7 @@ emit(st, ev, dict! {"type" => "shuffle", "seat" => seat});
         }
         "reveal_hand" => {
             let seat = side_seat(me, step.g("side"));
-            let ids: Vec<i64> = st.p(seat).z(Z_HAND).iter().map(|c| c.iid).collect();
+            let ids = shown_hand(st, seat, 0);
             st.frames[fi].gm("last").set("revealed", ids.clone());
             if wants(st, "reveal") {
 emit(st, ev, dict! {"type" => "reveal", "seat" => seat, "iids" => ids});
@@ -1358,7 +1379,7 @@ fn enough(st: &State, ctx: &Ctx, step: &V, default: &str, op: &str) -> bool {
             whole.set("zone", z.clone());
         }
         let whole = whole.merged(part);
-        let found: Vec<i64> = matches(st, ctx, &whole, default, 0).iter().filter(|h| fits(op, st, &cause, h) && !taken.contains(&h.2.iid)).map(|h| h.2.iid).collect();
+        let found: Vec<i64> = matches(st, ctx, &whole, default, 0).iter().filter(|h| ((ctx.guess && unseen(ctx.last, h.1, h.2)) || fits(op, st, &cause, h)) && !taken.contains(&h.2.iid)).map(|h| h.2.iid).collect();
         let need = (if part.has("ref") { ref_ids(st, ctx, part.g("ref").s()).len() as i64 } else { part.gi("n", 1) }).max(1);
         if (found.len() as i64) < need {
             return false;

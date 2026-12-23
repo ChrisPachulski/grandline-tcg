@@ -38,9 +38,7 @@ def replay_transcript(transcript: dict, full_invariants: bool = True) -> dict:
     assert transcript["version"] == 1, f"unsupported transcript version {transcript['version']}"
     d1, d2 = transcript["decks"]
     state = game.new_game(list(d1["cards"]), list(d2["cards"]), d1["leader"], d2["leader"],
-                          transcript["seed"], transcript["first"])
-    if transcript.get("sealed"):
-        state["sealed"] = list(transcript["sealed"])  # as serve.py started it
+                          transcript["seed"], transcript["first"], sealed=transcript.get("sealed", ()))
     core.check_invariants(state) if full_invariants else core.check_invariants_fast(state)
     for idx, entry in enumerate(transcript["actions"]):
         seat, action = entry["seat"], entry["action"]

@@ -90,6 +90,8 @@ def scenario_state(setup: dict, seed: int = 1) -> tuple[dict, dict, list[dict]]:
                            setup.get("seed", seed), dealt=False, don=tuple(don_total(seats[s], refs[s]) for s in "12"))
     phase = setup.get("phase", "main")
     turn, active = (setup.get("turn", 1), setup.get("active", 1)) if phase != "start_of_game" else (0, 1)
+    if setup.get("sealed"):
+        state["sealed"] = sorted(setup["sealed"])
     first = active if turn % 2 or not turn else core.other(active)
     names = {}
     for s in (1, 2):

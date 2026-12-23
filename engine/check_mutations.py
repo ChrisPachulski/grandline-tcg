@@ -69,8 +69,8 @@ MUTANTS: tuple[tuple[str, str, str, str, tuple[str, ...], str], ...] = (
      "or (False",
      LEAK_CHECK, "1"),
     ("core_life_card_not_asked", "engine2/core.py",
-     "elif usable or sealed(state, seat):",
-     "elif usable:",
+     "elif usable or (sealed(state, seat) and (not",
+     "elif usable or (False and (not",
      LEAK_CHECK, "1"),
     ("serve_card_keeps_id_out_of_sight", "serve.py",
      'if g["state"].get("sealed") and iid in g["ids"][viewer]:',
@@ -93,10 +93,47 @@ MUTANTS: tuple[tuple[str, str, str, str, tuple[str, ...], str], ...] = (
      '"decision": g["step"], "turn": state["turn"], "table": format(state["seed"], "x"),',
      ("check_leaks.py", "227", "1", "4", "engine"), "1"),
     ("ops_blind_pick_in_cost_order", "engine2/ops.py",
-     'ids, n = [c["iid"] for c in p[step.get("zone", "hand")]], step["n"]',
-     ('ids, n = sorted((c["iid"] for c in p[step.get("zone", "hand")]), '
-      'key=lambda i: (core.info(core.find(state, i)[2]["num"]).get("cost") or 0, i)), step["n"]'),
+     'ids = shown_hand(state, p, f["controller"]) if zone == "hand" else',
+     ('ids = sorted((c["iid"] for c in p[zone]), '
+      'key=lambda i: (core.info(core.find(state, i)[2]["num"]).get("cost") or 0, i)) if zone == "hand" else'),
      ("check_leaks.py", "2656", "1", "4", "engine"), "1"),  # a seed whose decks pick from a hand blind
+    ("core_blind_pick_in_arrival_order", "engine2/core.py",
+     "    out = sorted(ids)\n",
+     "    return list(ids)\n",
+     ("check_leaks.py", "5", "1", "2", "asked"), "1"),
+    ("ops_own_effect_by_trigger_not_asked", "engine2/ops.py",
+     "if not payable and not core.sealed_ask(state, seat, ctx, cost):",
+     "if not payable:",
+     ("check_leaks.py", "6", "1", "4", "asked"), "1"),
+    ("ops_order_asked_only_when_cards_differ", "engine2/ops.py",
+     "if alike and not (len(found) > 1 and core.sealed(state, asker) and any(core.unseen(f, h[1], h[2]) for h in found)):",
+     "if alike:",
+     LEAK_CHECK, "1"),
+    ("ops_may_question_not_put", "engine2/ops.py",
+     'if not able and not core.sealed_ask(state, chooser_of(f, step), f, step["steps"]):',
+     "if not able:",
+     ("-c", "import engine2.ops"), "0"),
+    ("core_public_cost_still_asked", "engine2/core.py",
+     'return "ask" if sealed(state, seat) and could_pay(state, ctx, cost) else ""',
+     'return "ask" if sealed(state, seat) else ""',
+     ("-c", "import engine2.ops"), "0"),
+    ("rooms_rival_deck_list_sent", "../browser/rooms.py",
+     "out['state'] = dict(token=room['token'],",
+     "out['state'] = dict(rival=players[2-seat]['deck'],token=room['token'],",
+     ("check_leaks.py", "1", "1", "2", "host"), "1"),
+    ("rooms_rematch_token_holds_the_seed", "../browser/rooms.py",
+     "room.update(game=next_game['game'],token=secrets.token_hex(12)",
+     "room.update(game=next_game['game'],token=secrets.token_hex(8)+format(next_game['seed']%2**32,'08x')",
+     ("check_leaks.py", "2", "1", "2", "host"), "1"),
+    ("rooms_conceded_match_shows_rival_hand", "../browser/rooms.py",
+     "view.update(result=ask['result'],decision=ask['decision'],phase='game_over',battle=None)",
+     ("view.update(result=ask['result'],decision=ask['decision'],phase='game_over',battle=None,"
+          "rest=[c['number'] for c in self.table.call('view',game=room['game'],seat=3-seat)['you']['hand']])"),
+     ("check_leaks.py", "1", "1", "2", "host"), "1"),
+    ("gui_restored_match_shows_seed", "../browser/gui.py",
+     "        return dict(state,events=[])",
+     "        return dict(state,settings=self.settings,events=[])",
+     ("check_leaks.py", "1", "1", "2", "solo"), "1"),
 )
 
 
@@ -109,7 +146,12 @@ def make_sandbox(root: Path) -> Path:
     """Copy Python engine sources into root and symlink heavy read-only data directories."""
     eng = root / "engine"
     eng.mkdir(parents=True, exist_ok=True)
-    (root / "browser").symlink_to(ENGINE_DIR.parent / "browser")  # read only: check_leaks.py reads the built decks
+    (root / "browser").mkdir()
+    for item in (ENGINE_DIR.parent / "browser").iterdir():  # the host's modules can be mutated; the rest is read only
+        if item.suffix == ".py":
+            shutil.copy2(item, root / "browser" / item.name)
+        elif item.name != "__pycache__":
+            (root / "browser" / item.name).symlink_to(item)
     for item in ENGINE_DIR.iterdir():
         if item.name == "__pycache__":
             continue

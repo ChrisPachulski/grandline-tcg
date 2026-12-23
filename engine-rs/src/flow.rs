@@ -320,8 +320,9 @@ fn activate_entry(st: &mut State, _ev: &mut Vec<V>, entry: &V) {
         if (ab.once_per_turn && obj.opt_get(ab.id) == Some(st.turn)) || negated(st, seat, zone, obj, 0, &timings) {
             return;
         }
-        let payable = !ab.v.g("cost").t() || crate::ops::can_pay(st, &Ctx::of_event(seat, obj, entry.g("event")), ab.v.g("cost"), 0);
-        if !payable && !st.is_sealed(seat) {
+        let ctx = Ctx::of_event(seat, obj, entry.g("event"));
+        let payable = crate::ops::can_pay(st, &ctx, ab.v.g("cost"), 0);
+        if !payable && !sealed_ask(st, seat, &ctx, ab.v.g("cost")) {
             return;
         }
         (seat, Obj::of(obj), ab, payable)
@@ -404,7 +405,7 @@ pub fn replacements(st: &State, process: &str, hit: Hit, cause: &V) -> Vec<V> {
                     && conds_ok(st, &ctx, ab.v.g("conditions"), 0)
                 {
                     let able = crate::ops::can_pay(st, &ctx, ab.v.g("steps"), 0);
-                    if !able && !sealed_ask(st, s_seat, ab.v.g("optional")) {
+                    if !able && !(ab.v.g("optional").t() && sealed_ask(st, s_seat, &ctx, ab.v.g("steps"))) {
                         continue;
                     }
                     let mut c = dict! {"key" => intern(&format!("{}@{}", ab.id, src.iid)), "seat" => s_seat,
@@ -432,7 +433,7 @@ pub fn replacements(st: &State, process: &str, hit: Hit, cause: &V) -> Vec<V> {
             && covered
         {
             let able = crate::ops::can_pay(st, &ctx, r.g("steps"), 0);
-            if !able && !sealed_ask(st, r.g("controller").i(), r.g("optional")) {
+            if !able && !(r.g("optional").t() && sealed_ask(st, r.g("controller").i(), &ctx, r.g("steps"))) {
                 continue;
             }
             let mut c = dict! {"key" => intern(&format!("row{}", r.g("id").i())), "seat" => r.g("controller"),
@@ -448,10 +449,24 @@ pub fn replacements(st: &State, process: &str, hit: Hit, cause: &V) -> Vec<V> {
     out
 }
 
-/// An optional replacement a sealed seat cannot carry out is still asked (with "no" the only answer), since whether
-/// it can be may depend on cards the other seat cannot see.
-fn sealed_ask(st: &State, seat: i64, optional: &V) -> bool {
-    st.is_sealed(seat) && optional.t()
+/// can_pay as far as anyone can tell: false means that public facts alone rule the cost out.
+pub fn could_pay(st: &State, ctx: &Ctx, cost: &V) -> bool {
+    crate::ops::can_pay(st, &ctx.guessing(), cost, 0)
+}
+
+/// Whether a cost can be paid depends on the face of a card the other seat cannot see.
+pub fn cost_reads_hidden(st: &State, ctx: &Ctx, cost: &V) -> bool {
+    cost.l().iter().any(|s| {
+        let op = s.g("op").s();
+        let default = if matches!(op, "play" | "discard" | "reveal") { "hand" } else { "field" };
+        s.g("target").is_dict() && reads_hidden(st, ctx, s.g("target"), default, op == "play")
+    })
+}
+
+/// A sealed seat is still asked about something it cannot carry out (with "no" the only answer) when only cards the
+/// other seat cannot see say that it cannot: not asking would tell it so.
+pub fn sealed_ask(st: &State, seat: i64, ctx: &Ctx, cost: &V) -> bool {
+    st.is_sealed(seat) && could_pay(st, ctx, cost)
 }
 
 fn apply_replacement(st: &mut State, ev: &mut Vec<V>, c: &V, process: &str, obj_iid: i64, also: &[i64]) {
@@ -938,11 +953,14 @@ fn next_part(st: &mut State, ev: &mut Vec<V>, fi: usize) {
     if phase == "start" {
         if ask {
             let purpose = if rec.g("cost").t() { "optional_cost" } else { "optional_effect" };
-            let unpayable = st.frames[fi].g("unpayable").t();
+            let (unpayable, extra) = (st.frames[fi].g("unpayable").t(), st.frames[fi].g("extra").t());
             let yes = asked(st, fi, "use", |_| {
                 let mut q = dict! {"seat" => controller, "kind" => "yes_no", "purpose" => purpose, "source" => src, "ability" => &ab};
                 if unpayable {
                     q.set("unusable", true);
+                }
+                if extra {
+                    q.set("extra", true);
                 }
                 q
             });
@@ -1076,11 +1094,18 @@ pub type Fit<'f> = &'f dyn Fn(&State, &Hit) -> bool;
 
 #[allow(clippy::too_many_arguments)]
 pub fn pick(st: &mut State, fi: usize, sel: &V, key: &str, default: &str, purpose: &'static str, chooser: i64, fit: Option<Fit>) -> Option<Vec<i64>> {
+    pick_masked(st, fi, sel, key, default, purpose, chooser, fit, false)
+}
+
+/// pick; masked: fit reads the face of a card (its category, a rule on it), not only where it is.
+#[allow(clippy::too_many_arguments)]
+pub fn pick_masked(st: &mut State, fi: usize, sel: &V, key: &str, default: &str, purpose: &'static str, chooser: i64, fit: Option<Fit>, masked: bool) -> Option<Vec<i64>> {
     if let Some(a) = st.frames[fi].g("answers").get(key) {
         return Some(a.ints());
     }
     if sel.has("all_of") {
         let mut out: Vec<i64> = Vec::new();
+        let whole = masked || sel.d().iter().any(|(k, _)| !UNCONDITIONED.contains(k) && *k != "all_of");
         for (k, part) in sel.g("all_of").l().iter().enumerate() {
             let taken = out.clone();
             let inner = |s: &State, h: &Hit| -> bool {
@@ -1088,7 +1113,7 @@ pub fn pick(st: &mut State, fi: usize, sel: &V, key: &str, default: &str, purpos
                     && fit.map_or(true, |f| f(s, h))
                     && obj_ok(s, &Ctx::from_v(&s.frames[fi]), sel, h.0, h.1, h.2, 0)
             };
-            let got = pick(st, fi, &inherit(sel, part), &format!("{key}.{k}"), default, purpose, chooser, Some(&inner))?;
+            let got = pick_masked(st, fi, &inherit(sel, part), &format!("{key}.{k}"), default, purpose, chooser, Some(&inner), whole)?;
             out.extend(got);
         }
         return Some(out);
@@ -1097,7 +1122,13 @@ pub fn pick(st: &mut State, fi: usize, sel: &V, key: &str, default: &str, purpos
     let (ids, rule, want, phase, replacing, controller, src, ab) = {
         let f = &st.frames[fi];
         let ctx = Ctx::from_v(f);
-        let ids: Vec<i64> = matches(st, &ctx, sel, default, 0).iter().filter(|h| fit.map_or(true, |f| f(st, h))).map(|h| h.2.iid).collect();
+        let found: Vec<Hit> = matches(st, &ctx, sel, default, 0).into_iter().filter(|h| fit.map_or(true, |f| f(st, h))).collect();
+        let asker = if chooser != 0 { chooser } else { f.g("controller").i() };
+        let blind = !sel.has("ref") && found.iter().any(|h| h.1 == Z_HAND && h.0 != asker && st.is_sealed(h.0));
+        let mut ids: Vec<i64> = found.iter().map(|h| h.2.iid).collect();
+        if blind {
+            ids = dealt_blind(st, &ids); // picked blind from a sealed hand
+        }
         let want = if sel.has("ref") { ref_ids(st, &ctx, sel.g("ref").s()).len() as i64 } else { sel.gi("n", 0) };
         (ids, set_rule(st, &ctx, sel), want, f.g("phase").s(), f.g("replacing").t(), f.g("controller").i(), f.g("src").l()[0].i(), f.g("ab").clone())
     };
@@ -1117,9 +1148,16 @@ pub fn pick(st: &mut State, fi: usize, sel: &V, key: &str, default: &str, purpos
     }
     let head: Vec<i64> = ids[..(high.max(0) as usize).min(ids.len())].to_vec();
     let forced = (high == 0 || low >= n || (low == high && fungible(st, &ids))) && set_ok(st, &rule, &head);
-    // sealed: whether a pick from a secret area was forced depends on cards the other seat cannot see, so it is asked
+    // sealed: when only cards the other seat cannot see made the pick forced, it is asked all the same. Not a pick that
+    // is forced whatever they are: every match, or none at all
     let asks = if chooser != 0 { chooser } else { controller };
-    let open_forced = forced && st.is_sealed(asks) && !sel.has("ref") && SECRET_ZONES.contains(&zone_name);
+    let limit = sel.get("up_to").or(sel.get("up_to_total")).or(sel.get("n"));
+    let open_forced = forced
+        && st.is_sealed(asks)
+        && !sel.has("ref")
+        && (span.is_some() || rule.t())
+        && limit.is_none_or(|l| l.i() != 0)
+        && reads_hidden(st, &Ctx::from_v(&st.frames[fi]), sel, default, masked);
     if forced && !open_forced {
         st.frames[fi].gm("answers").set(key_sym(key), head.clone());
         if span.is_some() && !sel.has("ref") && !head.is_empty() {
@@ -1462,6 +1500,9 @@ emit(st, ev, dict! {"type" => "damage", "seat" => seat, "attacker" => source, "c
             }
             _ => false,
         };
+        // only cards the other seat cannot see say that this [Trigger] is unusable
+        let guess_usable = trig.is_some_and(|t| could_pay(st, &Ctx::of(seat, find(st, top.iid).2), t.v.g("cost")));
+        let top_card_up = find(st, top.iid).2.face_up;
         if !banish {
             let got = replace_step(st, ev, fi, "life_to_hand", (seat, Z_LIFE, top.iid), &cause, &format!("rep{k}"), &[]);
             if got == Rep::Wait {
@@ -1474,8 +1515,9 @@ emit(st, ev, dict! {"type" => "damage", "seat" => seat, "attacker" => source, "c
         }
         if banish {
             mv(st, ev, top.iid, Z_TRASH, "banish", false, false, false, NULL);
-        } else if usable || st.is_sealed(seat) {
-            // sealed: the owner is asked about every Life card, usable or not
+        } else if usable || (st.is_sealed(seat) && (!top_card_up || guess_usable)) {
+            // sealed: the owner is asked about every Life card, usable or not; about a face-up one only when cards the
+            // other seat cannot see are what make its [Trigger] unusable
             let use_it = asked(st, fi, &format!("trigger{k}"), |_| {
                 let mut q = dict! {"seat" => seat, "kind" => "trigger", "iid" => top.iid, "num" => info(top.num).number, "source" => top.iid,
                 "ability" => if usable { V::Str(trig.unwrap().id) } else { V::Null }};

@@ -12,13 +12,17 @@ PY="$DEV/bin/python"
 RUFF="$DEV/bin/ruff"
 PYRIGHT="$DEV/bin/pyright"
 NODE_BIN="$ROOT/app/node_modules/.bin"
-# Verification must never use an installed game's settings or replay directory.
+# Verification must never use an installed game's settings or replay directory, nor other card data or another way of
+# running than the step names.
 unset GRANDLINE_CARDS GRANDLINE_PYTHON GRANDLINE_REPLAY_DIR GRANDLINE_SKIP_CHECKS
+unset GRANDLINE_ENGINE_DIR GRANDLINE_BUNDLE GRANDLINE_NO_MEMO GRANDLINE_NO_CLOCK GRANDLINE_TEST_LOAD
+# A server set from outside would make the Python tiers check that one; only the client tests may be pointed at another.
+[[ "$MODE" == client* ]] || unset GRANDLINE_SERVE_CMD
 unset PYTHONOPTIMIZE
 export PYTHONDONTWRITEBYTECODE=1
 
 
-if [[ "$MODE" == client || "$MODE" == client-python || "$MODE" == client-browser ]]; then
+if [[ "$MODE" == client || "$MODE" == client-python || "$MODE" == client-browser || "$MODE" == drill ]]; then
   if [[ ! -x "$PY" ]]; then
     PY=python3
   fi
@@ -56,7 +60,15 @@ step() {
 # `par command...` on the line after `step "name"` starts that command in the background instead of in place, at most
 # $JOBS at a time. `par_join` waits for all of them, prints each step's whole output under its heading in the order
 # queued, and fails if any step failed. Every queued step runs even when an earlier one fails, so one run names every
-# failure. A step that must not share the machine (a timing gate) stays a plain command. Plain bash 3.2.
+# failure. A step that must not share the machine (a timing gate) runs with `alone` before anything is queued: in place,
+# its failure counted like the others'. Plain bash 3.2.
+#
+# No step may run longer than $STEP_LIMIT seconds. The slowest takes minutes on a loaded machine, so the limit only ends
+# one that hangs: it and everything it started are stopped, and it is named with the failed steps. A Mac has no
+# `timeout` command, hence `limited`.
+STEP_LIMIT="${GRANDLINE_CHECK_LIMIT:-1800}"
+[[ "$STEP_LIMIT" =~ ^[1-9][0-9]*$ ]] || STEP_LIMIT=1800
+TIMED_OUT=124
 JOBS="${GRANDLINE_CHECK_JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)}"
 [[ "$JOBS" =~ ^[1-9][0-9]*$ ]] || JOBS=4
 PAR_DIR=""
@@ -64,6 +76,54 @@ PAR_NAMES=()
 PAR_PIDS=()
 PAR_FAILED=()
 PAR_SHOWN=0
+
+# limited command...: the command with a process group of its own, stopped after $STEP_LIMIT seconds ($TIMED_OUT is then
+# the exit code). Job control (`set -m`) is what gives a background command its own group. Call it in a subshell: the
+# trap that stops the group when the whole check is stopped stays there.
+limited() {
+  local code=0 job watch mark
+  mark="$(mktemp "${PAR_DIR:-${TMPDIR:-/tmp}}/grandline-limit.XXXXXXXX")"
+  set -m
+  "$@" &
+  job=$!
+  (
+    sleep "$STEP_LIMIT"
+    printf 'late\n' >"$mark"
+    kill -TERM -"$job" 2>/dev/null
+    sleep 5
+    kill -KILL -"$job" 2>/dev/null
+  ) </dev/null >/dev/null 2>&1 9>&- &
+  watch=$!
+  set +m
+  trap 'kill -TERM -"$job" -"$watch" 2>/dev/null; rm -f -- "$mark"; exit 143' TERM INT HUP
+  wait "$job" || code=$?
+  kill -TERM -"$watch" 2>/dev/null
+  wait "$watch" 2>/dev/null
+  if [[ -s "$mark" ]]; then
+    printf '\nNo end after %s seconds: stopped.\n' "$STEP_LIMIT"
+    code=$TIMED_OUT
+  fi
+  rm -f -- "$mark"
+  return "$code"
+}
+
+# How a step ended, for its heading and for the list of failed steps.
+ended_as() {
+  case "$1" in
+    0) echo ok ;;
+    "$TIMED_OUT") echo "TIMED OUT after ${STEP_LIMIT}s" ;;
+    *) echo "FAILED $1" ;;
+  esac
+}
+
+# alone command...: the step in place, beside nothing, its output as it comes.
+alone() {
+  local code=0
+  (set +e; limited "$@"; exit "$?") </dev/null || code=$?
+  [[ "$code" == 0 ]] && return 0
+  printf '\n==> %s [%s]\n' "$STEP_NAME" "$(ended_as "$code")"
+  PAR_FAILED+=("$STEP_NAME [$(ended_as "$code")]")
+}
 
 par_open() {
   PAR_DIR="$(mktemp -d "${TMPDIR:-/tmp}/grandline-check.XXXXXXXX")"
@@ -79,13 +139,13 @@ par() {
   local n="${#PAR_NAMES[@]}" slot
   PAR_NAMES+=("$STEP_NAME")
   par_show
-  read -r -u 9 slot
+  until read -r -t 5 -u 9 slot; do par_lost; done
   (
     trap - EXIT
     set +e  # nothing below may end this subshell before it hands its slot back
     started="$SECONDS"
     code=0
-    "$@" >"$PAR_DIR/$n.log" 2>&1 </dev/null || code=$?
+    limited "$@" >"$PAR_DIR/$n.log" 2>&1 </dev/null || code=$?
     # The step's own processor seconds (bash `times`, children line), so a step's cost shows whatever ran beside it.
     times >"$PAR_DIR/$n.times"
     cpu="$(awk 'NR == 2 { split($1 $2, t, /[ms]/); printf "%.0f", t[1] * 60 + t[2] + t[3] * 60 + t[4] }' "$PAR_DIR/$n.times")"
@@ -96,14 +156,25 @@ par() {
   PAR_PIDS+=("$!")
 }
 
+# A job killed before it handed its slot back would leave the queue waiting for ever: its slot is handed back for it.
+par_lost() {
+  local n
+  for ((n = PAR_SHOWN; n < ${#PAR_PIDS[@]}; n++)); do
+    if ! kill -0 "${PAR_PIDS[$n]}" 2>/dev/null && [[ ! -f "$PAR_DIR/$n.done" && ! -f "$PAR_DIR/$n.lost" ]]; then
+      : >"$PAR_DIR/$n.lost"
+      printf '\n' >&9
+    fi
+  done
+}
+
 # Prints the finished steps that come next in the order queued, and stops at the first one still running.
 par_show() {
   local code seconds cpu
   while [[ "$PAR_SHOWN" -lt "${#PAR_PIDS[@]}" && -f "$PAR_DIR/$PAR_SHOWN.done" ]]; do
     read -r code seconds cpu <"$PAR_DIR/$PAR_SHOWN.done"
-    printf '\n==> %s [%s, %ss, cpu %ss]\n' "${PAR_NAMES[$PAR_SHOWN]}" "$([[ "$code" == 0 ]] && echo ok || echo "FAILED $code")" "$seconds" "$cpu"
+    printf '\n==> %s [%s, %ss, cpu %ss]\n' "${PAR_NAMES[$PAR_SHOWN]}" "$(ended_as "$code")" "$seconds" "$cpu"
     cat "$PAR_DIR/$PAR_SHOWN.log"
-    [[ "$code" == 0 ]] || PAR_FAILED+=("${PAR_NAMES[$PAR_SHOWN]}")
+    [[ "$code" == 0 ]] || PAR_FAILED+=("${PAR_NAMES[$PAR_SHOWN]} [$(ended_as "$code")]")
     PAR_SHOWN=$((PAR_SHOWN + 1))
   done
 }
@@ -118,7 +189,7 @@ par_join() {
   while [[ "$PAR_SHOWN" -lt "${#PAR_PIDS[@]}" ]]; do
     printf '\n==> %s [FAILED, no result]\n' "${PAR_NAMES[$PAR_SHOWN]}"
     cat "$PAR_DIR/$PAR_SHOWN.log" 2>/dev/null || true
-    PAR_FAILED+=("${PAR_NAMES[$PAR_SHOWN]} (no result)")
+    PAR_FAILED+=("${PAR_NAMES[$PAR_SHOWN]} [no result]")
     PAR_SHOWN=$((PAR_SHOWN + 1))
     par_show
   done
@@ -165,6 +236,13 @@ client_files() {
   done
 }
 
+# One file of Python tests; a file in which no test is found fails (before Python 3.12 unittest passes it).
+unit_tests() {
+  "$PY" -B -c 'import sys, unittest
+run = unittest.main(module=None, argv=["unittest", "discover", "-s", "browser", "-p", sys.argv[1], "-v"], exit=False).result
+sys.exit(not run.wasSuccessful() or (print("no test ran", file=sys.stderr) or 1 if run.testsRun == 0 else 0))' "$1"
+}
+
 # run_client python: the Python client tests; browser: the browser scenarios; all: both.
 # Each test file is a step of its own, queued with `par`; the caller joins them.
 run_client() {
@@ -174,7 +252,7 @@ run_client() {
     # Together these are `unittest discover -s browser`, one file each.
     for file in $(client_files 'test*.py'); do
       step "Release client, terminal, rules integration and private host: $file"
-      par client_step "$PY" -B -m unittest discover -s browser -p "$(basename "$file")" -v
+      par client_step unit_tests "$(basename "$file")"
     done
   fi
   if [[ "$scope" != python ]]; then
@@ -195,16 +273,28 @@ run_rust_checks() {
   fi
 }
 
-run_fast() {
-  # A timing gate: it runs first and alone, before any step is queued beside it.
-  step "Silent fast engine2 import (GRANDLINE_SKIP_CHECKS=1)"
-  OUT="$(GRANDLINE_SKIP_CHECKS=1 "$PY" -c 'import sys, time; t0=time.perf_counter(); sys.path.insert(0, "engine"); import engine2; dt=time.perf_counter()-t0; assert dt < 2.0, f"slow import {dt:.2f}s"')"
-  if [[ -n "$OUT" ]]; then
-    echo "error: GRANDLINE_SKIP_CHECKS=1 import emitted stdout: $OUT" >&2
-    exit 1
+silent_import() {
+  local out
+  out="$(GRANDLINE_SKIP_CHECKS=1 "$PY" -c 'import sys, time; t0=time.perf_counter(); sys.path.insert(0, "engine"); import engine2; dt=time.perf_counter()-t0; assert dt < 2.0, f"slow import {dt:.2f}s"')" || return 1
+  if [[ -n "$out" ]]; then
+    echo "error: GRANDLINE_SKIP_CHECKS=1 import emitted stdout: $out" >&2
+    return 1
   fi
   echo "import engine2: silent and <2s"
+}
 
+# The timing gates: each asserts a time on the clock, so they run first and alone, before any step is queued.
+time_fast() {
+  step "Silent fast engine2 import (GRANDLINE_SKIP_CHECKS=1)"
+  alone silent_import
+}
+
+time_eval() {
+  step "AI latency regression eval (full against fast)"
+  alone "$PY" engine/eval_ai.py tiers
+}
+
+run_fast() {
   step "Python lint (ruff: engine, tools)"
   par "$RUFF" check engine/ tools/
 
@@ -256,22 +346,28 @@ run_mutations() {
 }
 
 run_eval() {
-  # One file in three steps: each part of eval_ai.py asserts only its own results.
+  # One file in three steps: each part of eval_ai.py asserts only its own results (the third is time_eval).
   step "AI strength eval (fast against random)"
   par "$PY" engine/eval_ai.py random
-  step "AI latency regression eval (full against fast)"
-  par "$PY" engine/eval_ai.py tiers
   step "AI rivals eval (styles differ, no hidden card read)"
   par "$PY" engine/eval_ai.py rivals
+}
+
+build_rust_engine() {
+  cd "$ROOT/engine-rs" && cargo build --release && cargo test --release
 }
 
 # The Rust engine (engine-rs) held to the Python engine: same games, same replies. Not part of fast or full.
 run_rust_engine() {
   local serve="GRANDLINE_SERVE_CMD=$ROOT/engine-rs/target/release/grandline-engine serve"
 
-  # In place: every step after it runs the program this one builds.
+  # In place: every step after it runs the program this one builds, so without it there is nothing to check.
   step "Rust engine: build and its own tests"
-  (cd "$ROOT/engine-rs" && cargo build --release && cargo test --release)
+  alone build_rust_engine
+  [[ "${#PAR_FAILED[@]}" == 0 ]] || return 0
+
+  step "A comparison without its games fails (dead, cut short or empty recordings)"
+  par "$PY" engine/check_recorder.py
 
   step "Rust engine against the Python engine, action by action (format decks)"
   par "$PY" engine/compare_engines.py --seeds 1-30 --decks all
@@ -280,12 +376,18 @@ run_rust_engine() {
   step "Rust engine against the Python engine, action by action (both seats sealed)"
   par "$PY" engine/compare_engines.py --seeds 1-15 --decks all --sealed 1,2
   step "Rust engine against the Python engine, action by action (the board of every scenario test)"
-  par bash -c '"$1" engine/corpus_boards.py | "$2" compare -' boards "$PY" "$ROOT/engine-rs/target/release/grandline-engine"
+  par "$PY" engine/compare_engines.py --boards
   step "Rust engine against the Python engine, action by action (AI choices)"
   par "$PY" engine/compare_engines.py --seeds 1-2 --decks all --ai fast
+  # Seeds in which an AI that searched the sealed game, one-answer questions and all, chooses something else.
+  step "Rust engine against the Python engine, action by action (AI choices in sealed games, rookie)"
+  par "$PY" engine/compare_engines.py --seeds 45,48 --decks all --ai rookie --sealed 1,2
+  step "Rust engine against the Python engine, action by action (AI choices in sealed games, fast)"
+  par "$PY" engine/compare_engines.py --seeds 15,23 --decks all --ai fast --sealed 1,2
 
   step "Rust server against serve.py, reply for reply"
-  par "$PY" engine/serve_diff.py --games 5 --solo-games 2 --ai-games 1
+  # Seeds 14 to 18: every way of sealing a seat, and decks that are shuffled while a seat knows a card in them.
+  par "$PY" engine/serve_diff.py --seed 14 --games 5 --shuffle-games 5 --solo-games 2 --ai-games 1
   step "Hidden-information leak check on the Rust server"
   par env "$serve" "$PY" -B engine/check_leaks.py 1 4 4 all
 
@@ -326,16 +428,33 @@ run_full() {
   run_client all
 }
 
+# The runner's own check (browser/test_check_runner.py): it must fail and name every step but the first and the last.
+run_drill() {
+  step "drill: passes in place"
+  alone true
+  step "drill: hangs in place"
+  alone sleep 600
+  step "drill: hangs in the pool with a child of its own"
+  par bash -c 'sleep 600 & sleep 600'
+  step "drill: fails"
+  par false
+  step "drill: its job is killed"
+  par bash -c 'kill -KILL "$PPID"'
+  step "drill: passes in the pool"
+  par echo "drill output"
+}
+
 case "$MODE" in
+  drill) run_drill ;;
   client) run_client all ;;
   client-python) run_client python ;;
   client-browser) run_client browser ;;
-  fast) run_fast ;;
+  fast) time_fast; run_fast ;;
   properties) run_properties ;;
   mutations) run_mutations ;;
-  eval) run_eval ;;
+  eval) time_eval; run_eval ;;
   rust) run_rust_engine ;;
-  full) run_full ;;
+  full) time_fast; time_eval; run_full ;;
   *)
     echo "usage: $0 [client-python|client-browser|client|fast|properties|mutations|eval|rust|full]" >&2
     exit 2

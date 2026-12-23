@@ -1,7 +1,8 @@
 """Recorded random-legal games of the Python reference engine, one JSON line per game, for comparing another engine
 action by action: every step keeps the deciding seat, the action taken, how many legal actions were listed, the index
 taken, a CRC-32 of the whole legal list, the state digest after the action (engine/replay.py state_digest) and a
-CRC-32 of the events game.apply returned (every event, power changes included, in order).
+CRC-32 of the events game.apply returned (every event, power changes included, in order). The last line is
+{"end": N}, the number of games before it: without it whoever reads the records knows that the recorder died.
 
     corpus_gen.py --seeds 1-200 [--decks all|ID,ID,...] [--pair A:B] [--out FILE] [--max-steps N] [--shard I/N]
                   [--sealed 2|1,2] [--no-digests] [--time]
@@ -118,9 +119,8 @@ def record_game(seed: int, deck_a: dict, deck_b: dict, max_steps: int, digests: 
                 sealed: tuple[int, ...] = ()) -> dict:
     """Play one seeded game (random-legal, or the AI of a level for both seats) and return its record."""
     first = (None, 1, 2)[seed % 3]
-    state = game.new_game(cards_of(deck_a), cards_of(deck_b), deck_a["leader"], deck_b["leader"], seed, first)
-    if sealed:
-        state["sealed"] = list(sealed)  # as serve.py start does, once the game is set up
+    state = game.new_game(cards_of(deck_a), cards_of(deck_b), deck_a["leader"], deck_b["leader"], seed, first,
+                          sealed=sealed)
     rng = random.Random(f"rl:{seed}")
     steps = []
     start = state_digest(state) if digests else ""
@@ -160,6 +160,8 @@ for SEED in seed_list(flag("--seeds", "1-10")):
     PLAYED, DECISIONS = PLAYED + 1, DECISIONS + len(RECORD["steps"])
     OUT.write(json.dumps(RECORD, separators=(",", ":")) + "\n")
     OUT.flush()
+OUT.write(json.dumps({"end": PLAYED}) + "\n")
+OUT.flush()
 if "--time" in sys.argv:
     WALL, CPU = time.perf_counter() - STARTED, time.process_time() - CPU_STARTED
     print(f"python: {PLAYED} games, {DECISIONS} decisions, wall {WALL:.3f}s = {PLAYED / WALL:.1f} games/s, "
