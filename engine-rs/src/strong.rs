@@ -317,8 +317,8 @@ impl Config {
 pub const LEVEL: &str = "admiral";
 pub const SHIPPED: &str = "leads=8,options=8,deals=16,sub_deals=16,most=128,sub_most=128";
 /// The settings the match review judges with: every candidate on every deal.
-pub const REVIEW: &str = "leads=10,options=10,deals=48,sub_deals=48,sure=0";
-pub const QUICK_REVIEW: &str = "leads=6,options=6,deals=16,sub_deals=16,sure=0";
+pub const REVIEW: &str = "leads=10,options=10,deals=128,sub_deals=128,sure=0";
+pub const QUICK_REVIEW: &str = "leads=8,options=8,deals=40,sub_deals=40,sure=0";
 
 struct Mind {
     value: &'static Net,

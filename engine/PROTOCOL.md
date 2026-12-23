@@ -369,6 +369,8 @@ For example, `"fast:pressure"`, `"full:control"` and `"rookie:guard"` use the sa
 as the plain levels. All three suffixes work with all three levels. `"lesson"` is reserved for the scripted tutorial.
 `"admiral"` plays from public information only: it guesses the opponent's hidden cards from the cards it has seen
 and never reads them, and scores positions with a value model fitted on recorded games (`engine2/ai_public.py`).
+The Rust server (`grandline-engine serve`) answers this level with a much stronger player under the same rule: networks
+trained by self-play and a search over dealt hidden cards (`engine-rs/src/strong.rs`, weights `engine2/ai_strong.bin`).
 Read the complete supported list from `hello.ai_levels`. The reply says how many
 decisions were played and nothing about them: read them as events, filtered for your seat.
 ```json
@@ -418,7 +420,8 @@ the `marked` turns that lost the most (at most `top`, default 3, worst first), a
 decision: what was `played`, what the review would have played (`better`), and the winning chance after each. The
 answers are ranked from what that seat could see at the time; `chance` is the reading of the real position at the
 end of each turn. Refused with `bad_request` until the game is over. It replays the whole game and takes ten seconds
-to a minute; `"quick": true` searches less and answers in a few seconds. Ask before `end`.
+to a minute; `"quick": true` searches less and answers in a few seconds. Ask before `end`. The Rust server's reviews
+use its stronger player, so the two servers can mark different turns.
 ```json
 {"id":30,"op":"review","game":"g3","seat":1,"quick":true}
 {"id":30,"ok":true,"result":{"seat":1,"winner":2,"won":false,"turns":[{"turn":5,"own_turn":true,"lost":0.24,"decisions":4,"worst":{"step":21,"kind":"main","played":"End the turn","better":"Attack Kaido with Monkey.D.Luffy","chance_best":0.47,"chance_played":0.23,"lost":0.24}}],"marked":[5],"total_lost":0.24,"chance":[{"turn":5,"chance":0.31}]}}

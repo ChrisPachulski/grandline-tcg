@@ -59,6 +59,8 @@ struct Turn {
     turn: i64,
     own: bool,
     lost: f64,
+    /// the best chance the seat had in the turn: it cannot have given away more
+    high: f64,
     decisions: i64,
     worst: Option<(f64, V)>,
 }
@@ -86,22 +88,27 @@ pub fn review(doc: &V, seat: i64, top: usize, cfg: &Config) -> Result<V, String>
                 plain.remove("don");
             }
             let rows = strong::judge(&mut st, seat, cfg, Some(&plain));
-            let best = &rows[0];
+            // the better answer is picked on the even deals and its lead measured on the odd ones: measured where it
+            // was picked, the best of many answers would always look better than it is
+            let half = |r: &strong::Judged, odd: usize| -> Vec<f64> { r.chances.iter().skip(odd).step_by(2).cloned().collect() };
+            let lead = |r: &strong::Judged| mean_and_error(&half(r, 0)).0;
+            let best = rows.iter().max_by(|a, b| lead(a).partial_cmp(&lead(b)).unwrap()).unwrap();
             let played = rows.iter().find(|r| r.act == plain).unwrap();
-            let gaps: Vec<f64> = best.chances.iter().zip(played.chances.iter()).map(|(a, b)| a - b).collect();
+            let gaps: Vec<f64> = half(best, 1).iter().zip(half(played, 1).iter()).map(|(a, b)| a - b).collect();
             let (gap, err) = mean_and_error(&gaps);
             let lost = if best.act != plain && gap > SURE * err { gap } else { 0.0 };
             let own = st.active == seat;
             if turns.last().map_or(true, |t| t.turn != st.turn) {
-                turns.push(Turn { turn: st.turn, own, lost: 0.0, decisions: 0, worst: None });
+                turns.push(Turn { turn: st.turn, own, lost: 0.0, high: 0.0, decisions: 0, worst: None });
             }
             let t = turns.last_mut().unwrap();
-            t.lost += lost;
+            t.high = t.high.max(mean_and_error(&half(best, 1)).0);
+            t.lost = (t.lost + lost).min(t.high.max(t.lost));
             t.decisions += 1;
             if lost > t.worst.as_ref().map_or(0.0, |w| w.0) {
                 let row = dict! {"step" => entry.g("step"), "kind" => kind, "played" => intern(&describe(&st, &plain)),
-                "better" => intern(&describe(&st, &best.act)), "chance_best" => V::Float(best.mean()),
-                "chance_played" => V::Float(played.mean()), "lost" => V::Float(lost)};
+                "better" => intern(&describe(&st, &best.act)), "chance_best" => V::Float(mean_and_error(&half(best, 1)).0),
+                "chance_played" => V::Float(mean_and_error(&half(played, 1)).0), "lost" => V::Float(lost)};
                 t.worst = Some((lost, row));
             }
         }
