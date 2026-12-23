@@ -11,6 +11,8 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -245,6 +247,61 @@ def test_a_stuck_server() -> None:
         close(stuck)
 
 
+def test_a_wrong_answer_is_not_shown() -> None:
+    """An answer the table's engine refuses, or of another shape, leaves the match as it was and says nothing of what it
+    held: the engine's own refusal prints the answer, which can name a card of the computer's hand."""
+    built()
+    with tables() as (_, make):
+        table = make()
+        assert table.admiral is not None
+        state = to_computer(table, begin(table))
+        now = state['ask']['decision']
+        secret = dict(do='play_card', card=99999, number='OP01-001')
+        wrong: list[Any] = [dict(seat=2, decision=now, answer=secret), dict(seat=2, decision=now + 7, answer=secret),
+                            dict(seat=1, decision=now, answer=secret), dict(seat=2, decision=now, answer=[1]), 5, [], 'x', {}]
+        for answer in wrong:
+            said = refused(table, dict(op='advance', token=state['token'], decision=now, _ai=answer))
+            assert said == gui.NO_ANSWER, (answer, said)
+            assert gui.Table.fingerprint(table.update(dict(op='state'))) == gui.Table.fingerprint(state)
+        worker = ai_worker.pick(table.admiral, str(table.game))
+        asked = ai_worker.request
+        for reply in (None, 5, [], {}, dict(trace=None), dict(trace=3), dict(trace=[])):
+            def odd(who: ai_worker.Worker, op: str, reply: Any = reply, **args: Any) -> Any:
+                return reply if op == 'ai' else asked(who, op, **args)
+            with patch.object(ai_worker, 'request', odd):
+                assert table.think(dict(op='advance', token=state['token'], decision=now)) is None, reply
+        state, move = test_ai_worker.advance(table, state)
+        assert move is not None and worker['process'] is not None
+
+
+def test_quitting_does_not_wait_for_a_stuck_server() -> None:
+    """The app ends at once while the Rust server hangs over a decision, and leaves none behind."""
+    hangs = ('import json, sys, time\nline = json.loads(sys.stdin.readline())\n'
+             'if line["op"] != "hello": time.sleep(60)\n'
+             'print(json.dumps({"id": line["id"], "ok": True, "result": {"ai_levels": ["admiral"]}}), flush=True)')
+    with stand_in(hangs):
+        with tables() as (_, make):
+            table = make()
+            assert table.admiral is not None
+            state = to_computer(table, begin(table))
+            data = dict(op='advance', token=state['token'], decision=state['ask']['decision'])
+            thinking = threading.Thread(target=table.think, args=(data,))
+            thinking.start()
+            worker = ai_worker.pick(table.admiral, str(table.game))
+            for _ in range(100):
+                if worker['process'] is not None:
+                    break
+                time.sleep(0.05)
+            process = worker['process']
+            assert process is not None
+            time.sleep(0.3)
+            assert thinking.is_alive() and process.poll() is None
+            closing = time.monotonic()
+        assert time.monotonic() - closing < 5 and process.poll() is not None
+        thinking.join(timeout=5)
+        assert not thinking.is_alive() and worker['process'] is None
+
+
 def test_a_captain_on_a_host() -> None:
     """A linked captain's solo match on a private host plays the level, is kept by the host and goes on after a restart."""
     built()
@@ -283,7 +340,8 @@ def test_a_captain_on_a_host() -> None:
 
 
 CASES = [test_a_whole_match, test_a_match_saved_half_way, test_no_server_no_level, test_a_broken_server_is_not_offered,
-         test_no_rival_plays_it, test_a_dying_server, test_a_stuck_server, test_a_captain_on_a_host]
+         test_no_rival_plays_it, test_a_dying_server, test_a_stuck_server, test_a_wrong_answer_is_not_shown,
+         test_quitting_does_not_wait_for_a_stuck_server, test_a_captain_on_a_host]
 
 
 def load_tests(loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: str | None) -> unittest.TestSuite:

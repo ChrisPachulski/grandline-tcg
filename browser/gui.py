@@ -29,6 +29,7 @@ ROOT = Path(__file__).resolve().parent
 WEB = ROOT / 'web'
 ART = ROOT.parent / 'assets' / 'cards'
 # The captain behind each Bot Match style: the names the board shows, from rivals in web/play.js.
+NO_ANSWER = 'The Admiral did not answer. Your match is safe. Refresh the table to ask again.'
 RIVALS = {'pressure': 'Rin', 'control': 'Mako', 'guard': 'Nori'}
 # The abilities whose options had no words up to client 0.4.1: mode_texts was null and a choice read "Modes [0]".
 UNWORDED_MODES = frozenset(('EB05-043#1', 'OP04-043#1', 'OP05-096#2', 'OP07-097#2', 'OP09-084#1', 'OP11-050#1',
@@ -197,6 +198,23 @@ class Table:
     def workers(self: 'Table') -> 'list[ai_worker.Worker] | None':
         """The engines that choose this match's computer moves outside the lock."""
         return self.admiral if self.game and self.ai_level() == play.ADMIRAL else self.ai
+
+    def play_learned(self: 'Table', answer: Any, decision: int) -> list[dict[str, Any]]:
+        """Play the Rust server's answer at the level Admiral. This table's engine checks it. One it refuses changes
+        nothing, and the refusal never reaches the player: its text can name a card of the computer's hand."""
+        assert self.game is not None and self.admiral is not None
+        fits = (isinstance(answer, dict) and set(answer) == {'seat', 'decision', 'answer'} and answer['seat'] == 2
+                and answer['decision'] == decision and isinstance(answer['answer'], dict))
+        try:
+            if not fits:
+                raise ValueError('not an answer to this decision')
+            self.call('act', game=self.game, **answer)
+        except (RuntimeError, ValueError):
+            if self.process.poll() is not None:
+                raise  # this table's own engine ended: that is not the answer's fault
+            ai_worker.forget(self.admiral, self.game)
+            raise ValueError(NO_ANSWER) from None
+        return [answer]
 
     def ai_level(self) -> str:
         """The engine AI level: the Guided First Game keeps the opponent its scripted moves were recorded against."""
@@ -411,12 +429,16 @@ class Table:
         if op == 'advance':
             if self.call('decision', game=self.game, seat=1)['kind'] != 'waiting':
                 raise ValueError('It is your turn. Refresh to resume.')
-            if recorded is None:
+            fresh = recorded is None
+            if fresh:
                 recorded = data.get('_ai')  # chosen by a worker outside the lock; checked like a saved move
-            if recorded is None and self.ai_level()==play.ADMIRAL:
-                raise ValueError('The Admiral did not answer. Your match is safe. Refresh the table to ask again.' if self.admiral else
+            learned = fresh and self.ai_level()==play.ADMIRAL
+            if learned and recorded is None:
+                raise ValueError(NO_ANSWER if self.admiral else
                                  'The Admiral is not available on this table. Your match is kept; you can start a new one at another level.')
-            if recorded is None:
+            if learned:
+                made=self.play_learned(recorded,data['decision'])
+            elif recorded is None:
                 made=self.call('ai',game=self.game,repeat=False,level=self.ai_level(),capture=True)['trace']
             elif (not isinstance(recorded,dict) or set(recorded)!={'seat','decision','answer'}
                   or recorded['seat']!=2):
@@ -454,7 +476,22 @@ def offer_admiral(table: Table, workers: ExitStack, log: Any) -> bool:
     binary = play.admiral_server()
     if binary is None or not play.knows_admiral(binary):
         return False
-    table.offer_admiral(lambda: workers.enter_context(play.open_server(log, binary)))
+    closing = threading.Event()
+
+    def end(process: subprocess.Popen) -> None:
+        """It keeps nothing of its own, so quitting does not wait for its answer, nor for one started in its place."""
+        closing.set()
+        process.kill()
+
+    def launch() -> subprocess.Popen:
+        """Another engine, ended with the app."""
+        if closing.is_set():
+            raise OSError('the app is closing')
+        process = workers.enter_context(play.open_server(log, binary))
+        workers.callback(end, process)
+        return process
+
+    table.offer_admiral(launch)
     return True
 
 

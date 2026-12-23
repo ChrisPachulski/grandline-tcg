@@ -184,8 +184,14 @@ def think(workers: list[Worker], snap: Snapshot, limit: float | None = None) -> 
             ready(worker)  # one that died since is started again here, without the mirrors it had
             mirror = synced(worker, snap)
             trace = request(worker, 'ai', game=mirror['game'], repeat=False, level=snap['level'], capture=True)['trace']
-        except (RuntimeError, OSError, ValueError, KeyError):
+            chosen = trace[0] if len(trace) == 1 else None
+        except (RuntimeError, OSError, ValueError, KeyError, TypeError, AttributeError):  # also an answer of another shape
             stop(worker)
             return None
         mirror['applied'] = len(snap['moves']) + 1  # the table records this move as one more accepted act
-        return trace[0] if len(trace) == 1 else None
+        return chosen
+
+
+def forget(workers: list[Worker], key: str) -> None:
+    """Drop a mirror whose answer the table refused, so the next question is asked of a fresh one."""
+    pick(workers, key)['mirrors'].pop(key, None)
