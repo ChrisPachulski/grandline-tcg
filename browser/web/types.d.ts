@@ -47,6 +47,8 @@ declare namespace Wire {
     seats?: [SeatKind, SeatKind];
     seed?: number;
     first?: Seat | null;
+    sealed?: Seat[];       // the seats whose hidden cards never decide who is asked; default both when two people play
+    id_seed?: number;      // what the card ids are shuffled from; default the seed
     allow_truth?: boolean;
     check_decks?: boolean;
   }
@@ -368,11 +370,12 @@ declare namespace Wire {
   // POST /table {op: "state" | "new" | "move" | "advance"}: the solo table (gui.Table.step, Table.update).
   interface SoloSettings {
     deck: DeckRef;
-    opponent: DeckRef;
+    opponent?: DeckRef;    // the computer's deck list: sent only once the match is over (Rematch, Next rival, Replay)
     first: "you" | "ai" | "roll";
     level: Difficulty;
     style?: RivalStyle;
-    seed: number;
+    seed?: number;         // sent only once the match is over (the history's Seed line and Replay)
+    sealed?: boolean;      // the computer's seat is sealed (PROTOCOL.md 5); absent in the lesson and in older saves
     mode: OpenString;      // a key of formats.MODES
     draft?: unknown;       // the draft record a draft match started from
   }

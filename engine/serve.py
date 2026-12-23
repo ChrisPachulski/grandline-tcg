@@ -748,20 +748,26 @@ def start(server: dict, req: dict) -> dict:
         state = game.new_game(deck_a, deck_b, lead_a, lead_b, seed, first)
     except ValueError as err:
         fail("bad_request", str(err))
-    if list(seats) == ["human", "human"]:
-        state["sealed"] = True  # two people: hidden cards never decide who is asked (Counter Step, Life cards, picks)
+    # sealed seats: their hidden cards never decide who is asked (Counter Step, Life cards, picks). Both seats of a
+    # game between two people; a host that plays the AI against a person seals the AI's seat with "sealed": [2].
+    seal = req.get("sealed", [1, 2] if list(seats) == ["human", "human"] else [])
+    id_seed = req.get("id_seed", seed)
+    if not (isinstance(seal, list) and set(seal) <= {1, 2}) or not isinstance(id_seed, int):
+        fail("bad_request", "sealed is a list of seats; id_seed is an integer")
+    if seal:
+        state["sealed"] = sorted(set(seal))
     core.check_invariants_fast(state)
     server["next"] += 1
     gid = f"g{server['next']}"
-    shared = {} if state.get("sealed") else public_ids(seed, state["next_iid"] - 1)
+    shared = {} if state.get("sealed") else public_ids(id_seed, state["next_iid"] - 1)
     ids = {1: {}, 2: {}} if state.get("sealed") else {1: shared, 2: shared}
     back = {v: k for k, v in shared.items()}
-    transcript = {"version": 1, "seed": seed, "first": first, "seats": list(seats),
+    transcript = {"version": 1, "seed": seed, "first": first, "seats": list(seats), "sealed": state.get("sealed", []),
                   "decks": [{"leader": lead_a, "cards": list(deck_a)}, {"leader": lead_b, "cards": list(deck_b)}],
                   "actions": []}
     g = {"id": gid, "state": state, "seats": {1: seats[0], 2: seats[1]}, "seed": seed, "ids": ids,
          "iids": {1: {}, 2: {}} if state.get("sealed") else {1: back, 2: back},
-         "id_pool": {seat: seat_ids(seed, seat) for seat in (1, 2)} if state.get("sealed") else {},
+         "id_pool": {seat: seat_ids(id_seed, seat) for seat in (1, 2)} if state.get("sealed") else {},
          "dropped": {1: 0, 2: 0}, "known": {1: set(), 2: set()}, "events": [], "seq": 0, "step": 0,
          "truth": bool(req.get("allow_truth")), "transcript": transcript}
     settle_ids(g)

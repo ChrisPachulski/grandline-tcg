@@ -1432,7 +1432,7 @@ def activate_entry(state: dict, ev: list[dict], entry: dict) -> None:
             state, seat, zone, obj, timings=tuple(entry.get("timings", ()))):
         return
     payable = not ab.get("cost") or can_pay(state, ctx_of(seat, obj, entry["event"]), ab["cost"])
-    if not payable and not state.get("sealed"):
+    if not payable and not sealed(state, seat):
         return
     f = push_frame(state, seat, obj, ab["id"], event=entry["event"], ask=bool(ab.get("optional") or ab.get("cost")))
     if not payable:
@@ -1701,7 +1701,7 @@ def replacements(state: dict, process: str, hit: tuple, cause: dict | None) -> l
                             and not negated(state, s_seat, z, src) and cause_ok(rep, s_seat, cause, process)
                             and covers(state, ctx, rep["target"], seat, zone, obj)
                             and conds_ok(state, ctx, ab.get("conditions", []))
-                            and (able := can_pay(state, ctx, ab["steps"]) or sealed_ask(state, ab.get("optional")))):
+                            and (able := can_pay(state, ctx, ab["steps"]) or sealed_ask(state, s_seat, ab.get("optional")))):
                         out.append({"key": f"{ab['id']}@{src['iid']}", "seat": s_seat, "src": [src["iid"], src["oid"]],
                                     "ab": ab["id"], "optional": bool(ab.get("optional")), "own": src is obj,
                                     **({} if able is True else {"unusable": True})})
@@ -1709,17 +1709,23 @@ def replacements(state: dict, process: str, hit: tuple, cause: dict | None) -> l
         rep, ctx = r["replaces"], {**r["ctx"], "last": {"it": [obj["iid"]]}}
         if (rep["event"] in events and cause_ok(rep, r["controller"], cause, process)
                 and row_covers(state, {**r, "ctx": ctx, "filter": rep["target"]}, seat, zone, obj, 0)
-                and (able := can_pay(state, ctx, r["steps"]) or sealed_ask(state, r["optional"]))):
+                and (able := can_pay(state, ctx, r["steps"]) or sealed_ask(state, r["controller"], r["optional"]))):
             out.append({"key": f"row{r['id']}", "seat": r["controller"], "src": r["source"], "row": r["id"],
                         "ab": None, "optional": r["optional"], "own": False,
                         **({} if able is True else {"unusable": True})})
     return sorted(out, key=lambda c: (not c["own"], order.index(c["seat"])))
 
 
-def sealed_ask(state: dict, optional: object) -> str:
-    """'ask' for an optional replacement that cannot be carried out in a sealed game: its owner is still asked (with
-    "no" the only answer), since whether it can be may depend on cards the other seat cannot see; else ''."""
-    return "ask" if state.get("sealed") and optional else ""
+def sealed(state: dict, seat: int) -> bool:
+    """True when seat's hidden cards are sealed: they never decide whether seat is asked a question (state["sealed"]
+    lists the sealed seats; serve.py seals both seats of a game between two people, and a host can seal one)."""
+    return seat in (state.get("sealed") or ())
+
+
+def sealed_ask(state: dict, seat: int, optional: object) -> str:
+    """'ask' for an optional replacement that a sealed seat cannot carry out: it is still asked (with "no" the only
+    answer), since whether it can be may depend on cards the other seat cannot see; else ''."""
+    return "ask" if sealed(state, seat) and optional else ""
 
 
 def apply_replacement(state: dict, ev: list[dict], c: dict, process: str, obj: dict,
@@ -1887,6 +1893,10 @@ def play_card(state: dict, ev: list[dict], f: dict, obj: dict, rested: bool, by_
     p = player(state, seat)
     kind = category(obj)
     if kind == "character" and len(p["characters"]) >= MAX_CHARACTERS:
+        if key not in f["answers"] and sealed(state, seat) and src in SECRET_ZONES:
+            # sealed: the card being played is shown before the question, as a card is declared before it is played;
+            # the other seat then knows what is entering while its owner chooses which Character to trash
+            ev.append({"type": "reveal", "seat": seat, "iids": [obj["iid"]]})
         picked = asked(state, f, key, {"seat": seat, "kind": "choose", "purpose": "trash_for_sixth",
                                        "source": obj["iid"], "ability": f["ab"], "min": 1, "max": 1,
                                        "options": [c["iid"] for c in p["characters"]], "zone": "characters"})
@@ -2104,7 +2114,8 @@ def pick(state: dict, f: dict, sel: dict, key: str, default: str = "field", purp
     rule = set_rule(state, f, sel)
     forced = (high == 0 or low >= len(ids) or (low == high and fungible(state, ids))) and set_ok(state, rule, ids[:high])
     # sealed: whether a pick from a secret area was forced depends on cards the other seat cannot see, so it is asked
-    open_forced = forced and state.get("sealed") and "ref" not in sel and (sel.get("zone") or default) in SECRET_ZONES
+    open_forced = (forced and sealed(state, chooser or f["controller"]) and "ref" not in sel
+                   and (sel.get("zone") or default) in SECRET_ZONES)
     if forced and not open_forced:
         f["answers"][key] = ids[:high]          # forced: kept so a re-run sees the same set
         if span and "ref" not in sel and ids[:high]:
@@ -2257,7 +2268,7 @@ def run_damage(state: dict, ev: list[dict], f: dict, step: dict) -> str:
                 return "frame"
         if step.get("banish"):
             take_life(state, ev, seat, top, "trash", "banish")
-        elif usable or state.get("sealed"):  # sealed: the owner is asked about every Life card, usable or not
+        elif usable or sealed(state, seat):  # sealed: the owner is asked about every Life card, usable or not
             use = asked(state, f, f"trigger{k}", {"seat": seat, "kind": "trigger", "iid": top["iid"],
                                                   "num": top["num"], "source": top["iid"],
                                                   "ability": trig[0]["id"] if usable else None,

@@ -56,6 +56,7 @@ PAIRS = int(ARGS[2]) if len(ARGS) > 2 else 4
 LAYER = ARGS[3] if len(ARGS) > 3 else "all"
 STEP_CAP = 500                               # answers before a first game stops (most end sooner)
 SEED_BASE = 7_000_000_000                    # game seeds are far from every id, count and step number on the wire
+OTHER_SEED = 3_000_000_000_000_000           # added for the second game of a pair (still a number a browser holds)
 # The areas every seat may see, written here on purpose and not read from serve.py.
 OPEN_AREAS = ("trash", "leader", "characters", "stage", "cost_area", "don_deck", "resolving", "attached")
 CARD_KEYS = ("iid", "target", "don")         # engine action fields holding one card
@@ -161,21 +162,29 @@ def decks_for(seed: int, catalog: list[dict]) -> list[dict]:
 ###############
 
 
-def tee_events(sink: list[dict], real: dict | None = None) -> None:
-    """Keep the raw events of every game.apply serve.py makes on the game state real, without changing what it
-    returns. A `try` request applies to a copy of the state: its events never happened and are not kept."""
-    if getattr(game.apply, "teed", None) is None:
-        inner = game.apply
+WATCH: dict = {"state": None, "events": [], "shuffle": None}   # the game state under watch, and what to do with it
 
-        def apply(state: dict, seat: int, action: dict) -> list[dict]:
-            """game.apply, with the events of the real game also kept for the check."""
-            events = inner(state, seat, action)
-            if state is apply.real:                                    # type: ignore[attr-defined]
-                apply.teed.extend(events)                              # type: ignore[attr-defined]
-            return events
 
-        game.apply = apply
-    game.apply.teed, game.apply.real = sink, real                      # type: ignore[attr-defined]
+def watch(state: dict | None, events: list[dict], shuffle: Callable[[list[dict]], list[dict]] | None) -> None:
+    """Keep the raw events of every game.apply on this game state, and hand each of its deck shuffles to shuffle.
+    A `try` request and the AI apply answers to copies of the state: those never happened and are left alone."""
+    if not WATCH.get("wrapped"):
+        inner_apply, inner_shuffled = game.apply, core.shuffled
+
+        def apply(state_: dict, seat: int, action: dict) -> list[dict]:
+            """game.apply, with the events of the watched game also kept for the check."""
+            happened = inner_apply(state_, seat, action)
+            if state_ is WATCH["state"]:
+                WATCH["events"].extend(happened)
+            return happened
+
+        def shuffled(state_: dict, cards: list[dict]) -> list[dict]:
+            """core.shuffled; the watched game's result goes through the check (kept, or given another order)."""
+            out = inner_shuffled(state_, cards)
+            return WATCH["shuffle"](out) if state_ is WATCH["state"] and WATCH["shuffle"] else out
+
+        game.apply, core.shuffled, WATCH["wrapped"] = apply, shuffled, True
+    WATCH.update(state=state, events=events, shuffle=shuffle)
 
 
 def seen_now(state: dict, raw: list[dict]) -> dict[int, set[int]]:
@@ -283,9 +292,15 @@ def observe(ctx: dict, seat: int, since: int, step: int) -> tuple[list[tuple[str
 ###############
 
 
-def start_args(decks: list[dict], seed: int) -> dict:
-    """The start request of a seed's game."""
-    return {"decks": decks, "seats": ["human", "human"], "seed": SEED_BASE + seed, "first": FIRSTS[seed % 3]}
+def game_seed(seed: int, second: bool) -> int:
+    """The shuffle seed of a pair's first or second game: the two differ, so a seed sent in any form shows."""
+    return SEED_BASE + seed + (OTHER_SEED if second else 0)
+
+
+def start_args(decks: list[dict], seed: int, second: bool = False) -> dict:
+    """The start request of a seed's game. The ids are shuffled from id_seed, which both games of a pair share."""
+    return {"decks": decks, "seats": ["human", "human"], "seed": game_seed(seed, second), "id_seed": SEED_BASE + seed,
+            "first": FIRSTS[seed % 3]}
 
 
 def pick(rng: random.Random, legal: list[dict]) -> dict:
@@ -298,9 +313,10 @@ def pick(rng: random.Random, legal: list[dict]) -> dict:
 
 
 def engine_start(decks: list[dict], seed: int, hook: Callable[[dict], None] | None = None) -> dict:
-    """A game started on serve.py itself; hook rearranges its hidden cards before anyone is told anything."""
+    """A game started on serve.py itself; hook (the second game's) rearranges its hidden cards before anyone is told
+    anything."""
     server = serve.new_server()
-    started = wire(server, "start", **start_args(decks, seed))
+    started = wire(server, "start", **start_args(decks, seed, hook is not None))
     g = server["games"][result(started)["game"]]
     if hook:
         hook(g)
@@ -320,10 +336,17 @@ def first_game(seed: int, decks: list[dict], begin: Callable[..., dict] = engine
     ctx = begin(decks, seed)
     started, g = ctx["started"], ctx["g"]
     state = g["state"]
-    tee_events(raw, state)
+    shuffles: list[list[int]] = []
+
+    def keep(out: list[dict]) -> list[dict]:
+        """Note the order a deck came out of a shuffle in."""
+        shuffles.append([c["iid"] for c in out])
+        return out
+
+    watch(state, raw, keep)
     rec = {"seed": seed, "decks": decks, "started": started, "lines": {1: [], 2: []}, "sights": [], "answers": [],
-           "id_faults": [],
-           "pending": [], "acts": {1: {}, 2: {}}, "shuffles": {}, "origin": {c["iid"]: p["seat"] for p in state["players"]
+           "id_faults": [], "state0": json.dumps(state), "shuffle_log": shuffles, "viewers": ctx.get("viewers", (1, 2)),
+           "pending": [], "acts": {1: {}, 2: {}}, "origin": {c["iid"]: p["seat"] for p in state["players"]
                                                                               for z in core.ZONES for c in p[z]}}
     rec["ids"] = dict(g["ids"][1])   # seat 1's ids as the game opens
     since = {1: 0, 2: 0}
@@ -331,9 +354,6 @@ def first_game(seed: int, decks: list[dict], begin: Callable[..., dict] = engine
     for step in itertools.count():
         rec["sights"].append(seen_now(state, raw))
         rec["id_faults"] += lapse_faults(g, raw, marks) if len(rec["id_faults"]) < 3 else []
-        mixed = {e["seat"] for e in raw if e["type"] == "shuffle" or (e["type"] == "mulligan" and e["redraw"])}
-        if mixed:
-            rec["shuffles"][step] = {seat: [c["iid"] for c in core.player(state, seat)["deck"]] for seat in mixed}
         raw.clear()
         pend = game.pending(state)
         rec["pending"].append((pend["seat"], pend["kind"]))
@@ -346,13 +366,14 @@ def first_game(seed: int, decks: list[dict], begin: Callable[..., dict] = engine
             break
         legal = game.legal_actions(state, pend["seat"])
         action = pick(rng, legal)
-        rec["answers"].append((pend["seat"], action, (state["choice"] or {}).get("purpose") == "effects"))
+        rec["answers"].append((pend["seat"], action, (state["choice"] or {}).get("purpose") == "effects",
+                               legal.index(action)))
         rec["acts"][pend["seat"]][step] = ctx["act"](ctx, pend["seat"], legal.index(action))
         assert '"error"' not in rec["acts"][pend["seat"]][step][:40], rec["acts"][pend["seat"]][step][:300]
     for seat in (1, 2):
         rec["lines"][seat][-1] += ctx["observe"](ctx, seat, 0, -1)[0][:3]
     told = [f"seat {seat} step {k} {name}" for seat in (1, 2) for k, lines in enumerate(rec["lines"][seat])
-            for name, line in lines if str(SEED_BASE + seed) in line]
+            for name, line in lines if str(SEED_BASE + seed) in line or f"{SEED_BASE + seed:x}" in line.lower()]
     told += ["the first answer a seat got"] if str(SEED_BASE + seed) in started and "started_for" in ctx else []
     rec["seed_told"] = told
     return rec
@@ -433,26 +454,57 @@ def unseen_until(rec: dict, viewer: int, cut: int) -> set[int]:
     return set(rec["origin"]) - seen
 
 
-def reshuffle(state: dict, rec: dict, viewer: int, step: int, cut: int, swap: dict[int, int], rng: random.Random) -> int:
-    """A deck shuffled at this step comes out in another order, apart from the cards viewer is shown again by cut;
-    returns how many decks were given another order."""
-    done = 0
-    later = set().union(*(rec["sights"][k][viewer] for k in range(step + 1, cut + 1))) if cut > step else set()
-    back = {new: old for old, new in swap.items()}
-    for seat, order in rec["shuffles"].get(step, {}).items():
-        deck = core.player(state, seat)["deck"]
-        if [back.get(c["iid"], c["iid"]) for c in deck] != order:
-            continue                                     # the second game is no longer card for card the first
-        loose = [i for i, old in enumerate(order) if old not in later]
-        dealt = list(loose)
-        rng.shuffle(dealt)
-        cards = [deck[i] for i in dealt]
-        for i, card in zip(loose, cards):
-            deck[i] = card
-        for i in loose:
-            swap[order[i]] = deck[i]["iid"]
-        done += 1
-    return done
+def reorder(rec: dict, viewer: int, cut: int, swap: dict[int, int], rng: random.Random, box: dict) -> Callable:
+    """What the second game does with a deck shuffle: the first game's order card for card, except that the cards the
+    viewer is not shown again by the cut come out in another order (another seed's shuffle, as far as it can see)."""
+    def dealt(out: list[dict]) -> list[dict]:
+        """The n-th shuffled deck of the second game, put in its order."""
+        n, box["n"] = box["n"], box["n"] + 1
+        if n >= len(rec["shuffle_log"]):
+            return out
+        first = rec["shuffle_log"][n]
+        by = {c["iid"]: c for c in out}
+        target: list[int] = [swap[i] if i in swap else i for i in first]
+        if sorted(target) != sorted(by):
+            return out                                   # the second game is no longer card for card the first
+        later = set().union(*(rec["sights"][k][viewer] for k in range(box["step"] + 1, cut + 1))) if cut > box["step"] else set()
+        loose = [k for k, old in enumerate(first) if old not in later]
+        moved = list(loose)
+        rng.shuffle(moved)
+        final: list[int] = list(target)
+        for k, source in zip(loose, moved):
+            final[k] = target[source]
+        for k in loose:
+            swap[first[k]] = final[k]
+        box["done"] += 1
+        return [by[i] for i in final]
+    return dealt
+
+
+def same_start(g: dict, rec: dict) -> None:
+    """Give the second game, started from another seed, the first game's opening table: the same cards in the same
+    places, the same roll for who chooses. Only the seed itself differs (and what the check then rearranges)."""
+    state = g["state"]
+    seed = state["seed"]
+    state.clear()
+    state.update(json.loads(rec["state0"]))
+    state["seed"] = seed
+    if state.get("sealed"):   # the ids each seat already holds are those of the cards it sees now
+        g["ids"], g["iids"], g["dropped"] = {1: {}, 2: {}}, {1: {}, 2: {}}, {1: 0, 2: 0}
+        serve.settle_ids(g)
+
+
+def other_order(action: dict, mine: dict, free: set[int], swap: dict[int, int], rng: random.Random) -> int:
+    """The other seat orders cards the viewer never sees: in the second game it puts them in another order."""
+    if not set(action["ids"]) <= free or len(action["ids"]) < 2:
+        return 0
+    order = list(mine["ids"])
+    rng.shuffle(order)
+    if order == mine["ids"]:
+        return 0
+    mine["ids"] = order
+    swap.update(zip(action["ids"], order))
+    return 1
 
 
 def other_copy(g: dict, viewer: int, swap: dict[int, int], rng: random.Random) -> int:
@@ -469,7 +521,8 @@ def other_copy(g: dict, viewer: int, swap: dict[int, int], rng: random.Random) -
     i, j = rng.choice(twins)
     one, two = int(hand[i]["iid"]), int(hand[j]["iid"])
     back: dict[int, int] = {new: old for old, new in swap.items()}
-    swap[back.get(one, one)], swap[back.get(two, two)] = two, one
+    first, second = back.get(one, one), back.get(two, two)
+    swap[first], swap[second] = two, one
     hand[i], hand[j] = hand[j], hand[i]
     return 1
 
@@ -497,13 +550,16 @@ def second_game(rec: dict, viewer: int, cut: int, variant: int, catalog_numbers:
     """Replay the first game to step cut with viewer's unseen cards elsewhere; compare every line viewer gets."""
     seed = rec["seed"]
     rng = random.Random(f"check-leaks-pair:{seed}:{viewer}:{cut}:{variant}")
-    tee_events([])
     free = unseen_until(rec, viewer, cut)
-    made: dict = {}
+    made: dict = {"swap": {}}
+    box = {"n": 0, "step": 0, "done": 0}
 
     def hook(g: dict) -> None:
-        """Move and replace the viewer's unseen cards before the first line is sent."""
-        made["swap"] = rearrange(g["state"], free, rng)
+        """The first game's opening table under another seed; then move and replace the viewer's unseen cards, all
+        before the first line is sent."""
+        same_start(g, rec)
+        watch(g["state"], [], reorder(rec, viewer, cut, made["swap"], rng, box))
+        made["swap"].update(rearrange(g["state"], free, rng))
         made["moved"] = sum(1 for old, new in made["swap"].items()
                             if core.find(g["state"], new)[2]["num"] != rec["nums"][old])
         pool = sorted(set(rec["decks"][0]["cards"] + rec["decks"][1]["cards"])) + rng.sample(catalog_numbers, 6)
@@ -514,9 +570,9 @@ def second_game(rec: dict, viewer: int, cut: int, variant: int, catalog_numbers:
     state, swap, moved, replaced = g["state"], made["swap"], made["moved"], made["replaced"]
     out = {"seed": seed, "viewer": viewer, "cut": cut, "variant": variant, "moved": moved, "replaced": replaced,
            "reached": 0, "stopped": None, "differences": [], "lines": 0, "kinds": Counter(), "events": Counter(),
-           "reshuffled": 0, "copies": 0,
+           "reshuffled": 0, "copies": 0, "orders": 0,
            "codes": Counter()}
-    if started != rec["started"] and ctx.get("started_for", viewer) == viewer:
+    if started != rec["started"] and ctx.get("started_for") == viewer:   # the engine's own start reply is the host's
         out["differences"].append(f"start: {first_difference(json.loads(rec['started']), json.loads(started))}")
     since = 0
     twin_steps = set(rng.sample(range(cut + 1), min(cut + 1, 12)))
@@ -535,9 +591,12 @@ def second_game(rec: dict, viewer: int, cut: int, variant: int, catalog_numbers:
             break
         if step in twin_steps:
             out["copies"] += other_copy(g, viewer, swap, rng)
-        seat, action, effects = rec["answers"][step]
+        seat, action, effects, number = rec["answers"][step]
         mine = translate(action, swap, effects)
+        if action["kind"] == "order" and not effects and seat != viewer:
+            out["orders"] += other_order(action, mine, free, swap, rng)
         legal = game.legal_actions(state, seat)
+        box["step"] = step
         if mine["kind"] == "choose":   # a set of cards: the engine lists each set once, in its own order
             mine = next((a for a in legal if sorted(a["targets"]) == sorted(mine["targets"])), mine)
         if mine not in legal and not game.is_legal(state, seat, mine):
@@ -546,10 +605,14 @@ def second_game(rec: dict, viewer: int, cut: int, variant: int, catalog_numbers:
         sent = ctx["act"](ctx, seat, legal.index(mine) if mine in legal else serve.choice_out(g, seat, mine))
         if seat == viewer:
             compare(out, [("act", rec["acts"][viewer][step])], [("act", sent)], step)
+            if mine in legal and legal.index(mine) != number:   # the viewer answers by number: the same number, the same
+                out["differences"].append(f"step {step}: the viewer's choice {number} is choice {legal.index(mine)} "
+                                          f"with the other cards ({action['kind']}): the order of its choices tells")
         elif '"error"' in sent[:40]:
             out["stopped"] = f"answer: step {step} refused: {sent[:120]}"
             break
-        out["reshuffled"] += reshuffle(state, rec, viewer, step + 1, cut, swap, rng)
+    out["reshuffled"] = box["done"]
+    watch(None, [], None)
     return out
 
 
@@ -590,8 +653,8 @@ def host_pipe(server: dict) -> types.SimpleNamespace:
     def write(line: str) -> None:
         """Answer one request line; a start gets the pair's seed, and its game the pair's hidden cards."""
         req = json.loads(line)
-        if req.get("op") == "start" and "seed" in HOST:
-            req["seed"] = HOST.pop("seed")
+        if req.get("op") == "start" and "id_seed" in HOST:
+            req.update(id_seed=HOST.pop("id_seed"), **({"seed": HOST.pop("seed")} if "seed" in HOST else {}))
         rep = serve.reply(server, json.dumps(req))
         if req.get("op") == "start" and rep["ok"]:
             HOST["g"] = server["games"][rep["result"]["game"]]
@@ -639,7 +702,7 @@ def host_start(decks: list[dict], seed: int, hook: Callable[[dict], None] | None
     HOST["server"]["next"] = 0       # the engine numbers its games; both games of a pair are its first
     made = rooms.update({"op": "create", "deck": specs[0], "name": "Ann", "first": first})
     joined = rooms.update({"op": "join", "code": made["code"], "deck": specs[1], "name": "Ben"})
-    HOST.update(seed=SEED_BASE + seed, hook=hook)
+    HOST.update(seed=game_seed(seed, hook is not None), id_seed=SEED_BASE + seed, hook=hook)
     began = rooms.update({"op": "start", "code": made["code"], "key": made["key"]})
     return {"server": HOST["server"], "g": HOST["g"], "started": room_line(began), "rooms": rooms, "code": made["code"],
             "keys": {1: made["key"], 2: joined["key"]}, "observe": host_observe, "act": host_act, "started_for": 1}
@@ -725,12 +788,13 @@ def paired_games(seed: int, decks: list[dict], numbers: list[str], pairs: int, b
     probe = serve.new_server()
     for p in probe["games"][result(wire(probe, "start", **start_args(rec["decks"], seed)))["game"]]["state"]["players"]:
         rec["nums"].update({c["iid"]: c["num"] for z in core.ZONES for c in p[z]})
+    viewers = rec["viewers"]
     last = len(rec["answers"])
     rng = random.Random(f"check-leaks-cuts:{seed}")
     out = []
     for n in range(pairs):
         cut = last if n < 2 else rng.randint(1, max(1, last))
-        out.append(second_game(rec, 1 + n % 2, cut, n, numbers, begin))
+        out.append(second_game(rec, viewers[n % len(viewers)], cut, n, numbers, begin))
     out[0]["differences"] += [f"the seed was sent: {where}" for where in rec["seed_told"][:3]] + rec["id_faults"][:3]
     out[0]["ids"] = rec["ids"]
     return out
@@ -758,7 +822,7 @@ def report(outs: list[dict], label: str, began: float) -> int:
           f"what is allowed (each one a leak): {len(stopped)} ({100 * len(stopped) / max(1, len(outs)):.1f}%); steps "
           f"compared {steps}/{asked} ({100 * steps / max(1, asked):.1f}%); deck shuffles given another order: "
           f"{sum(o['reshuffled'] for o in outs)}; times the other seat used its second copy of a card for its first: "
-          f"{sum(o['copies'] for o in outs)}")
+          f"{sum(o['copies'] for o in outs)}; private orderings it made differently: {sum(o['orders'] for o in outs)}")
     for why, count in Counter(o["stopped"].split(" at step ")[0] if o["stopped"].startswith("flow") else
                               "answer not allowed" for o in stopped).most_common(8):
         print(f"    {count} x {why}")

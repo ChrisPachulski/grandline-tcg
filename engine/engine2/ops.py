@@ -104,7 +104,7 @@ def ordered(state: dict, f: dict, ids: list[int], purpose: str) -> list[int] | N
     """The owner orders two or more distinct cards placed together (CR 3-1-7)."""
     found = hits(state, ids)
     # sealed: whether the cards differ is hidden from the other seat, so two or more are always ordered
-    if len({h[2]["num"] for h in found}) < 2 and not (state.get("sealed") and len(found) > 1):
+    if len({h[2]["num"] for h in found}) < 2 and not (len(found) > 1 and core.sealed(state, found[0][0])):
         return ids
     got = core.asked(state, f, f"order_{purpose}", {"seat": found[0][0], "kind": "order", "purpose": purpose,
                                                     "ids": ids, "source": f["src"][0], "ability": f["ab"]})
@@ -978,7 +978,7 @@ def op_if(state: dict, ev: list[dict], f: dict, step: dict) -> str:
 def op_may(state: dict, ev: list[dict], f: dict, step: dict) -> str:
     """'You may': a yes/no (CR 8-1-2); 'did' records the answer for "If you do"; impossible ones are not asked."""
     able = core.can_pay(state, f, step["steps"])
-    if not able and not state.get("sealed"):
+    if not able and not core.sealed(state, chooser_of(f, step)):
         f["did"] = False
         return "next"
     # sealed: whether it is possible can depend on hidden cards, so it is asked with "no" its only answer
