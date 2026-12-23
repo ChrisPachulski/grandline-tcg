@@ -1,6 +1,6 @@
 //! Mirrored games between two players: `grandline-engine arena A B DECKS SEEDS [procs=2] [out=FILE] [record=DIR]`.
 //! Each seed draws two decks and a first player (as engine/arena_levels.py does), then plays twice with the players
-//! swapped. DECKS is `train` (formats.json index % 5 in 1, 2), `tune` (3), `final` (4), `heldout` (0, for the
+//! swapped. DECKS is `train` (formats.json index % 5 in 1, 2), `tune` (3), `train+tune`, `final` (4), `heldout` (0, for the
 //! checker only), a comma list of deck ids or a path to a JSON list of ids. SEEDS is a-b, a comma list or a path to
 //! a JSON list. Rows go to FILE as they finish; a rerun plays only the seeds missing there. record
 //! writes one transcript a game (engine/replay.py's format), which `grandline-engine review` reads.
@@ -80,6 +80,7 @@ pub fn decks(spec: &str) -> Vec<Sym> {
     let part: &[usize] = match spec {
         "train" => &[1, 2],
         "tune" => &[3],
+        "train+tune" => &[1, 2, 3],
         "final" => &[4],
         "heldout" => &[0],
         _ => &[],
@@ -311,28 +312,35 @@ fn summary(a: &str, b: &str, decks: &str, seeds: &str, wanted: &[i64], rows: &[V
 
 // ---------- training games ----------
 
-/// A made-up deck of a random Leader: fours and threes drawn from the cards decks of its colours run and, with
-/// chance `odd` each, from every card of its colours.
-fn made_deck(rng: &mut strong::Rng, leaders: &[u16], odd: f64) -> (Vec<Sym>, Sym) {
+/// A made-up deck of a random Leader: mostly fours from every card of its colours, leaning by chance more or less
+/// towards the Leader's own types and towards what training decks of those colours run.
+fn made_deck(rng: &mut strong::Rng, leaders: &[u16]) -> (Vec<Sym>, Sym) {
     let d = data::db();
     let lead = leaders[rng.below(leaders.len())];
-    let colors = &data::info(lead).colors;
-    let wide: Vec<u16> = (0..d.cards.len() as u16)
-        .filter(|k| {
-            let c = data::info(*k);
-            matches!(c.category, "character" | "event" | "stage") && !c.banned && c.colors.iter().all(|x| colors.contains(x)) && data::implemented(*k)
-        })
-        .collect();
-    let mut nums = strong::made_up(lead, 50, rng);
-    for k in 0..50 {
-        if rng.unit() < odd {
-            let new = wide[rng.below(wide.len())];
-            if nums.iter().filter(|n| **n == new).count() < 4 {
-                nums[k] = new;
-            }
+    let info = data::info(lead);
+    let (kin, liked) = (rng.unit() * rng.unit() * 40.0, rng.unit() * rng.unit() * 6.0);
+    let mut total = 0.0;
+    let mut pool: Vec<(u16, f64)> = Vec::new();
+    for k in 0..d.cards.len() as u16 {
+        let c = data::info(k);
+        if !matches!(c.category, "character" | "event" | "stage") || c.banned || !c.colors.iter().all(|x| info.colors.contains(x)) || !data::implemented(k) {
+            continue;
+        }
+        let same = c.types.iter().any(|t| info.types.contains(t));
+        total += 1.0 + if same { kin } else { 0.0 } + liked * strong::seen_in(lead, k) as f64;
+        pool.push((k, total));
+    }
+    let mut nums: Vec<u16> = Vec::new();
+    while nums.len() < 50 {
+        let at = rng.unit() * total;
+        let num = pool[pool.partition_point(|p| p.1 <= at).min(pool.len() - 1)].0;
+        let have = nums.iter().filter(|n| **n == num).count();
+        let want = if rng.below(4) > 0 { 4 } else { 1 + rng.below(3) };
+        for _ in have..want.min(have + 50 - nums.len()) {
+            nums.push(num);
         }
     }
-    (nums.iter().map(|n| data::info(*n).number).collect(), data::info(lead).number)
+    (nums.iter().map(|n| data::info(*n).number).collect(), info.number)
 }
 
 /// `gen PLAYERS SEEDS out=FILE [stray=0.05] [made=0.4] [keep=0.5]`: games between players drawn from a list split by
@@ -360,8 +368,7 @@ pub fn cmd_gen(args: &[String]) {
         let mut rng = strong::Rng::new(seed as u64 ^ 0x5eed_0000_0000);
         let mut draw = || {
             if rng.unit() < made {
-                let odd = rng.unit() * 0.6;
-                made_deck(&mut rng, &leaders, odd)
+                made_deck(&mut rng, &leaders)
             } else {
                 data::deck_list(ids[rng.below(ids.len())]).unwrap()
             }
@@ -412,7 +419,8 @@ pub fn cmd_gen(args: &[String]) {
 }
 
 /// `drill NET[|OTHER...] SEEDS out=FILE [self=0.7] [heat=1.0] [made=0.5]`: games of the policy network alone, each
-/// answer drawn from its own chances, against itself or (one game in 1 - self) one of the others. Every decision of
+/// answer drawn from its own chances, against itself or (one game in 1 - self) one of the others. old=0.15 plays that
+/// share of the games against the ai.rs level named by foe= (full@quick). Every decision of
 /// NET's seats is written, with the log of the chance its answer had where a search value would stand. starts=1 writes
 /// only each turn's first free choice, as both seats see it: the positions a search's play-outs end in.
 pub fn cmd_drill(args: &[String]) {
@@ -424,11 +432,12 @@ pub fn cmd_drill(args: &[String]) {
     let nets: Vec<&net::Net> = args[0].split('|').map(net::net).collect();
     let (own, heat, made): (f64, f32, f64) =
         (flag(args, "self", "0.7").parse().unwrap(), flag(args, "heat", "1").parse().unwrap(), flag(args, "made", "0.5").parse().unwrap());
+    let (old, foe): (f64, Player) = (flag(args, "old", "0").parse().unwrap(), player(flag(args, "foe", "full@quick")));
     let starts = flag(args, "starts", "0") == "1";
-    let ids = decks("train");
+    let ids = decks(flag(args, "decks", "train"));
     let leaders: Vec<u16> = (0..data::db().cards.len() as u16).filter(|k| data::info(*k).category == "leader" && data::implemented(*k)).collect();
     let mut sink = std::io::BufWriter::new(std::fs::File::create(format!("{}.{i}", flag(args, "out", "drill.bin"))).unwrap());
-    let (mut wins, mut against) = (0, 0);
+    let (mut wins, mut against, mut old_wins, mut old_games) = (0, 0, 0, 0);
     for (k, seed) in seeds(&args[1]).into_iter().enumerate() {
         if k % n != i {
             continue;
@@ -436,8 +445,7 @@ pub fn cmd_drill(args: &[String]) {
         let mut rng = strong::Rng::new(seed as u64 ^ 0xd811_0000_0000);
         let mut draw = || {
             if rng.unit() < made {
-                let odd = rng.unit() * 0.6;
-                made_deck(&mut rng, &leaders, odd)
+                made_deck(&mut rng, &leaders)
             } else {
                 data::deck_list(ids[rng.below(ids.len())]).unwrap()
             }
@@ -446,6 +454,8 @@ pub fn cmd_drill(args: &[String]) {
         let Ok(mut st) = game::new_game(&a.0, &b.0, a.1, b.1, seed, Some(1 + (seed & 1))) else { continue };
         st.want_events = false;
         let other = if nets.len() > 1 && rng.unit() >= own { 1 + rng.below(nets.len() - 1) } else { 0 };
+        let versus = rng.unit() < old;
+        let other = if versus { nets.len() } else { other };
         let me = 1 + rng.below(2) as i64;
         let who = |seat: i64| if seat == me { 0 } else { other };
         let mut buf: Vec<u8> = Vec::new();
@@ -470,6 +480,11 @@ pub fn cmd_drill(args: &[String]) {
                     spots.push((at, viewer));
                 }
             }
+            if versus && seat != me {
+                let act = decide(&foe, &mut st, seat);
+                game::apply_unchecked(&mut st, seat, &act);
+                continue;
+            }
             let net = nets[who(seat)];
             let mut enc = net::encode(&st, seat);
             net::encode_acts(&st, seat, &mut enc, &legal);
@@ -492,14 +507,17 @@ pub fn cmd_drill(args: &[String]) {
         for (at, viewer) in spots.iter() {
             net::patch(&mut buf, *at, result(*viewer));
         }
-        if other != 0 {
+        if versus {
+            old_games += 1;
+            old_wins += (result(me) == 1.0) as i32;
+        } else if other != 0 {
             against += 1;
             wins += (result(me) == 1.0) as i32;
         }
         sink.write_all(&buf).unwrap();
     }
     sink.flush().unwrap();
-    println!("drill {i}: won {wins} of {against} against the others, {:.0}s", cpu_now());
+    println!("drill {i}: won {wins} of {against} against the others, {old_wins} of {old_games} against the old level, {:.0}s", cpu_now());
 }
 
 /// `blind PLAYER DECKS SEEDS`: at every decision of the player's own, a twin of the game in which every card it

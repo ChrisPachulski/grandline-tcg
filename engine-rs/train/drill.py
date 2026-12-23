@@ -1,9 +1,10 @@
 """Make the policy network stronger by letting it play itself: proximal policy optimisation on `grandline-engine drill`.
 
 Usage: drill.py ENGINE STATICS.bin START.pt OUTDIR [rounds=40] [games=6000] [lr=0.0003] [epochs=2] [batch=4096] [clip=0.2]
-                [bonus=0.01] [lam=0.95] [self=0.7] [seed0=20000000] [threads=1] [every=5]
+                [bonus=0.01] [lam=0.95] [self=0.7] [old=0] [made=0.5] [decks=train] [seed0=20000000] [threads=1] [every=5]
 
-Each round plays `games` games (answers drawn from the policy's own chances, some against earlier selves), works out
+Each round plays `games` games (answers drawn from the policy's own chances, some against earlier
+selves, a share `old` against today's full search), works out
 how much better each answer turned out than the value network expected, and moves the policy that way in small steps.
 The next round's games are played while this round's are learned from, so they lag one step. OUTDIR/pNNN.bin is kept
 every `every` rounds; OUTDIR/log.txt has one line a round. A rerun goes on from OUTDIR/state.pt.
@@ -48,7 +49,8 @@ def play(k):
     old = sorted(DIR.glob("p[0-9][0-9][0-9].bin"))
     pool = [str(p) for p in ([old[0]] + old[-6:] if len(old) > 6 else old)]
     seeds = f"{SEED0 + k * GAMES}-{SEED0 + (k + 1) * GAMES - 1}"
-    return subprocess.Popen([ENGINE, "drill", "|".join([str(DIR / "now.bin"), *pool]), seeds, f"out={DIR}/r{k % 2}", f"self={SELF}"],
+    return subprocess.Popen([ENGINE, "drill", "|".join([str(DIR / "now.bin"), *pool]), seeds, f"out={DIR}/r{k % 2}", f"self={SELF}", f"old={OPT.get('old', '0')}",
+                             f"made={OPT.get('made', '0.5')}", f"decks={OPT.get('decks', 'train')}"],
                             stdout=subprocess.PIPE, text=True)
 
 

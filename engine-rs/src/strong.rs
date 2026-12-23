@@ -146,9 +146,12 @@ fn guess_hidden(leader: u16, seen: &HashMap<u16, u8>, n: usize, rng: &mut Rng) -
     rest
 }
 
-/// n cards a deck of this Leader might hold.
-pub fn made_up(leader: u16, n: usize, rng: &mut Rng) -> Vec<u16> {
-    guess_hidden(leader, &HashMap::new(), n, rng)
+/// How much the training decks of this Leader's colours run a card.
+pub fn seen_in(leader: u16, num: u16) -> u32 {
+    with_pool(leader, |nums, sums| match nums.binary_search(&num) {
+        Ok(k) => sums[k] - if k > 0 { sums[k - 1] } else { 0 },
+        Err(_) => 0,
+    })
 }
 
 /// One deal of everything the seat cannot see. The numbers of the opponent's hidden cards are overwritten unread;
