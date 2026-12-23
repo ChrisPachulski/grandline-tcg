@@ -12,7 +12,7 @@ import json
 import os
 import random
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # bare run: OP/server holds engine2
@@ -40,9 +40,12 @@ def load_cards() -> dict[str, dict]:
 
 
 def new_game(deck_a: list[str], deck_b: list[str], leader_a: str, leader_b: str, seed: int,
-             first: int | None = 1, don: tuple | None = None) -> dict:
-    """Shuffled decks and DON!! decks; first=None asks a rolled seat (CR 5-2-1-4), else setup runs to the mulligan."""
+             first: int | None = 1, don: tuple | None = None, sealed: Sequence[int] = ()) -> dict:
+    """Shuffled decks and DON!! decks; first=None asks a rolled seat (CR 5-2-1-4), else setup runs to the mulligan.
+    sealed: the seats whose hidden cards never decide whether they are asked (core.sealed), from the first question on."""
     state = core.new_state(deck_a, deck_b, leader_a, leader_b, seed, dealt=False, don=don)
+    if sealed:
+        state["sealed"] = sorted(set(sealed))
     if first is None:
         state.update(phase="first_player", chooser=random.Random(f"{seed}:roll").choice((1, 2)))
         return state
@@ -586,7 +589,7 @@ def sealed_only(state: dict) -> int:
     the simultaneous-effect order and the AI's sampling do not depend on sealing."""
     c, battle = state["choice"], state["battle"]
     if c:
-        return (1 if c["key"] == "use" else 2) if c.get("unusable") or c.get("forced") else 0
+        return (1 if c["key"] == "use" else 2) if c.get("unusable") or c.get("forced") or c.get("extra") else 0
     return int(bool(battle and battle["step"] == "counter" and not battle.get("countered") and not counter_actions(state)))
 
 

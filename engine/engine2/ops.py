@@ -104,9 +104,9 @@ def ordered(state: dict, f: dict, ids: list[int], purpose: str, seat: int = 0) -
     """The owner (or the given seat) orders two or more distinct cards placed together (CR 3-1-7)."""
     found = hits(state, ids)
     asker = seat or (found[0][0] if found else 0)
-    # sealed: whether the cards differ is hidden from the other seat, so two or more are always ordered
+    # sealed: whether cards the other seat cannot see differ is hidden from it, so two or more are always ordered
     alike = len({h[2]["num"] for h in found}) < 2
-    if alike and not (len(found) > 1 and core.sealed(state, asker)):
+    if alike and not (len(found) > 1 and core.sealed(state, asker) and any(core.unseen(f, h[1], h[2]) for h in found)):
         return ids
     got = core.asked(state, f, f"order_{purpose}", {"seat": asker, "kind": "order", "purpose": purpose,
                                                     "ids": ids, "source": f["src"][0], "ability": f["ab"],
@@ -337,7 +337,7 @@ def op_play(state: dict, ev: list[dict], f: dict, step: dict) -> str:
     """Play Characters or Stages by effect (CR 3-7, 3-8): fifth-Character trash, Stage replacement, [On Play]."""
     cause = core.cause_of(f)
     ids = core.pick(state, f, play_selector(step), "t", default=FROM_ZONE.get(step.get("from") or "", "hand"),
-                    fit=lambda h: FITS["play"](state, cause, h))
+                    fit=lambda h: FITS["play"](state, cause, h), masked=True)
     if ids is None:
         return "wait"
     a = f["answers"]
@@ -355,7 +355,7 @@ def op_play(state: dict, ev: list[dict], f: dict, step: dict) -> str:
 def op_play_event(state: dict, ev: list[dict], f: dict, step: dict) -> str:
     """Activate Events' [Main] effects without paying their cost; each Event goes to the trash and resolves."""
     ids = core.pick(state, f, step["target"], "t", default=FROM_ZONE.get(step.get("from") or "", "hand"),
-                    fit=lambda h: core.category(h[2]) == "event" and core.window_ability(h[2]["num"], "main"))
+                    fit=lambda h: core.category(h[2]) == "event" and core.window_ability(h[2]["num"], "main"), masked=True)
     if ids is None:
         return "wait"
     f["stack"][-1]["i"] += 1
@@ -549,6 +549,12 @@ def whose(state: dict, f: dict, step: dict) -> int | None:
     return None if got is None else core.find(state, got[0])[0]
 
 
+def shown_hand(state: dict, p: dict, viewer: int = 0) -> list[int]:
+    """A hand as the other seat is shown it: a sealed hand in an order that does not say which card came last."""
+    ids = [c["iid"] for c in p["hand"]]
+    return core.dealt_blind(state, ids) if core.sealed(state, p["seat"]) and viewer != p["seat"] else ids
+
+
 @core.op("look")
 def op_look(state: dict, ev: list[dict], f: dict, step: dict) -> str:
     """Look at secret cards (private to the controller, CR 11-3); they become the 'looked' set and 'it'."""
@@ -563,7 +569,7 @@ def op_look(state: dict, ev: list[dict], f: dict, step: dict) -> str:
             return "wait"
     life = p["life"] if step.get("all") or "n" not in step else p["life"][:n]
     cards = {"deck_top": p["deck"][:n], "life": life, "life_top": p["life"][:n], "hand": p["hand"]}[zone]
-    f["looked"] = [c["iid"] for c in cards]
+    f["looked"] = [c["iid"] for c in cards] if zone != "hand" else shown_hand(state, p, f["controller"])
     core.bind(f, step, f["looked"], moved=False)
     core.emit(state, ev, {"type": "look", "seat": f["controller"], "owner": p["seat"], "iids": list(f["looked"])})
     return "next"
@@ -595,13 +601,14 @@ def op_reveal(state: dict, ev: list[dict], f: dict, step: dict) -> str:
 def op_choose_hidden(state: dict, ev: list[dict], f: dict, step: dict) -> str:
     """Pick face-down cards of a secret area by position, then reveal them (effects.md 5 hidden pick)."""
     p = core.player(state, side_seat(f, step["side"]))
-    ids, n = [c["iid"] for c in p[step.get("zone", "hand")]], step["n"]
+    zone, n = step.get("zone", "hand"), step["n"]
+    ids = shown_hand(state, p, f["controller"]) if zone == "hand" else [c["iid"] for c in p[zone]]
     if ids and len(ids) <= n and "hidden" not in f["answers"]:
         f["answers"]["hidden"] = ids
         state["picked"].append(ids)  # every card is taken: nothing to choose (D7)
     picked = ids if len(ids) <= n else core.asked(state, f, "hidden", {
         "seat": f["controller"], "kind": "choose", "purpose": "hidden_pick", "min": n, "max": n, "options": ids,
-        "source": f["src"][0], "ability": f["ab"], "zone": step.get("zone", "hand"), "hidden": True})
+        "source": f["src"][0], "ability": f["ab"], "zone": zone, "hidden": True})
     if not isinstance(picked, list):
         return "wait"
     if step.get("reveal"):
@@ -983,10 +990,10 @@ def op_if(state: dict, ev: list[dict], f: dict, step: dict) -> str:
 def op_may(state: dict, ev: list[dict], f: dict, step: dict) -> str:
     """'You may': a yes/no (CR 8-1-2); 'did' records the answer for "If you do"; impossible ones are not asked."""
     able = core.can_pay(state, f, step["steps"])
-    if not able and not core.sealed(state, chooser_of(f, step)):
+    if not able and not core.sealed_ask(state, chooser_of(f, step), f, step["steps"]):
         f["did"] = False
         return "next"
-    # sealed: whether it is possible can depend on hidden cards, so it is asked with "no" its only answer
+    # sealed: when only hidden cards say that it is impossible, it is asked with "no" its only answer
     yes = core.asked(state, f, "may", {"seat": chooser_of(f, step), "kind": "yes_no", "purpose": "optional_effect",
                                        "source": f["src"][0], "ability": f["ab"],
                                        **({} if able else {"unusable": True})})
@@ -1048,14 +1055,19 @@ def op_activate_self(state: dict, ev: list[dict], f: dict, step: dict) -> str:
                if which in (a["kind"], a.get("timing"), a.get("timing_also"), a.get("also"))), None)
     hit = core.locate(state, f["src"][0])
     timings = tuple(t for t in ((ab or {}).get("timing"), (ab or {}).get("timing_also")) if t == which)
-    if ab is None or hit is None or not core.can_pay(state, core.ctx_of(f["controller"], hit[2]), ab.get("cost", [])):
-        return "next"
     # a negated [On Play] activated by a [Trigger] does nothing (Teach Leader Q&A)
-    if core.negated(state, f["controller"], hit[1], hit[2], timings=timings):
+    if ab is None or hit is None or core.negated(state, f["controller"], hit[1], hit[2], timings=timings):
+        return "next"
+    seat, ctx, cost = f["controller"], core.ctx_of(f["controller"], hit[2]), ab.get("cost", [])
+    payable = core.can_pay(state, ctx, cost)
+    if not payable and not core.sealed_ask(state, seat, ctx, cost):
         return "next"
     f["stack"][-1]["i"] += 1
-    ask = ab["kind"] in ("auto", "trigger") and bool(ab.get("optional") or ab.get("cost"))  # as a queued auto
-    core.push_frame(state, f["controller"], hit[2], ab["id"], event=f["event"], ask=ask)
+    ask = ab["kind"] in ("auto", "trigger") and bool(ab.get("optional") or cost)  # as a queued auto
+    # sealed: a cost that hidden cards may rule out is always asked about, else the other seat learns that they did
+    extra = not ask and core.sealed(state, seat) and core.cost_reads_hidden(state, ctx, cost)
+    g = core.push_frame(state, seat, hit[2], ab["id"], event=f["event"], ask=ask or extra)
+    g.update({**({} if payable else {"unpayable": True}), **({"extra": True} if extra else {})})
     return "child"
 
 
@@ -1074,7 +1086,8 @@ def enough(state: dict, ctx: dict, step: dict, default: str, op: str) -> bool:
     for part in sel.get("all_of") or [sel]:
         whole = {**{k: v for k, v in sel.items() if k == "zone"}, **part}
         found = [h[2]["iid"] for h in core.matches(state, ctx, whole, default)
-                 if FITS[op](state, cause, h) and h[2]["iid"] not in taken]
+                 if (ctx.get("guess") and core.unseen(ctx, h[1], h[2]) or FITS[op](state, cause, h))
+                 and h[2]["iid"] not in taken]
         need = max(len(core.ref_ids(state, ctx, part["ref"])) if "ref" in part else part.get("n", 1), 1)
         if len(found) < need:
             return False

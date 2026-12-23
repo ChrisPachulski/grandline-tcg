@@ -118,9 +118,8 @@ def record_game(seed: int, deck_a: dict, deck_b: dict, max_steps: int, digests: 
                 sealed: tuple[int, ...] = ()) -> dict:
     """Play one seeded game (random-legal, or the AI of a level for both seats) and return its record."""
     first = (None, 1, 2)[seed % 3]
-    state = game.new_game(cards_of(deck_a), cards_of(deck_b), deck_a["leader"], deck_b["leader"], seed, first)
-    if sealed:
-        state["sealed"] = list(sealed)  # as serve.py start does, once the game is set up
+    state = game.new_game(cards_of(deck_a), cards_of(deck_b), deck_a["leader"], deck_b["leader"], seed, first,
+                          sealed=sealed)
     rng = random.Random(f"rl:{seed}")
     steps = []
     start = state_digest(state) if digests else ""

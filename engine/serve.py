@@ -745,18 +745,16 @@ def start(server: dict, req: dict) -> dict:
     if broken:
         fail("illegal_deck", " ".join(
             f"Deck {i}: {p['message']}" + (f" ({', '.join(p['cards'][:6])})" if p["cards"] else "") for i, p in broken))
-    try:
-        state = game.new_game(deck_a, deck_b, lead_a, lead_b, seed, first)
-    except ValueError as err:
-        fail("bad_request", str(err))
     # sealed seats: their hidden cards never decide who is asked (Counter Step, Life cards, picks). Both seats of a
     # game between two people; a host that plays the AI against a person seals the AI's seat with "sealed": [2].
     seal = req.get("sealed", [1, 2] if list(seats) == ["human", "human"] else [])
     id_seed = req.get("id_seed", seed)
     if not (isinstance(seal, list) and set(seal) <= {1, 2}) or not isinstance(id_seed, int):
         fail("bad_request", "sealed is a list of seats; id_seed is an integer")
-    if seal:
-        state["sealed"] = sorted(set(seal))
+    try:
+        state = game.new_game(deck_a, deck_b, lead_a, lead_b, seed, first, sealed=seal)
+    except ValueError as err:
+        fail("bad_request", str(err))
     core.check_invariants_fast(state)
     server["next"] += 1
     gid = f"g{server['next']}"

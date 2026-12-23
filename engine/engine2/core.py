@@ -394,6 +394,14 @@ def shuffled(state: dict, cards: list[dict]) -> list[dict]:
     return out
 
 
+def dealt_blind(state: dict, ids: list[int]) -> list[int]:
+    """Cards of a sealed hand in an order that says nothing about them: a seeded order of the set of cards, whatever
+    order they came to the hand in (the card that arrived last is not the last one offered)."""
+    out = sorted(ids)
+    random.Random(f"{state['seed']}:blind:{state['batch']}").shuffle(out)
+    return out
+
+
 def ctx_of(seat: int, obj: dict, event: dict | None = None) -> dict:
     """Evaluation context of a card's ability (the fields a frame has)."""
     return {"controller": seat, "src": [obj["iid"], obj["oid"]], "vars": {}, "last": {}, "looked": [],
@@ -846,19 +854,47 @@ def ref_ids(state: dict, ctx: dict, ref: str) -> list[int]:
     return [i for i in table[ref] if i]
 
 
+def unseen(ctx: dict, zone: str, obj: dict) -> bool:
+    """A card whose face is hidden from the other seat: in a hand, a deck or face-down Life, and not revealed by the
+    effect under way."""
+    return (zone in SECRET_ZONES and not obj.get("face_up")
+            and obj["iid"] not in (ctx.get("last") or {}).get("revealed", []))
+
+
+def passes(state: dict, ctx: dict, sel: dict, seat: int, zone: str, obj: dict, depth: int) -> bool:
+    """obj_ok for a selector's candidates; under a guess (could_pay) any unseen card may be one that fits."""
+    return (bool(ctx.get("guess")) and unseen(ctx, zone, obj)) or obj_ok(state, ctx, sel, seat, zone, obj, depth)
+
+
+def reads_hidden(state: dict, ctx: dict, sel: dict, default: str, masked: bool = False) -> bool:
+    """True when what a selector finds depends on the face of an unseen card, so how many it finds must not show.
+    masked: a filter outside the selector (an op's own, an enclosing union's) reads the card too."""
+    if "ref" in sel:
+        return False
+    parts = sel.get("any_of") or sel.get("all_of")
+    masked = masked or any(k not in UNCONDITIONED and k not in ("any_of", "all_of") for k in sel)
+    if parts:
+        return any(reads_hidden(state, ctx, inherit(sel, p), default, masked) for p in parts)
+    zone = sel.get("zone") or default
+    if not masked or zone not in SECRET_ZONES:
+        return False
+    plain = {k: v for k, v in sel.items() if k in PART_KEYS}
+    return any(unseen(ctx, h[1], h[2]) for h in candidates(state, ctx, plain, zone, 0))
+
+
 def candidates(state: dict, ctx: dict, sel: dict, default: str, depth: int) -> list[tuple[int, str, dict]]:
     """(seat, zone, object) of every object in the selector's zones that passes its filters."""
     zone = sel.get("zone") or default
     if zone in ("looked", "revealed"):
         ids = ctx.get("looked", []) if zone == "looked" else ctx.get("last", {}).get("revealed", [])
         hits = [locate(state, i) for i in ids]
-        return [h for h in hits if h and obj_ok(state, ctx, sel, *h, depth)]
+        return [h for h in hits if h and passes(state, ctx, sel, *h, depth)]
     out = []
     for seat in side_seats(state, ctx, sel.get("side"), zone):
         p = player(state, seat)
         for name in area_names(zone, sel):
             out += [(seat, name, o) for o in zone_objects(p, name)
-                    if implied_ok(zone, o) and obj_ok(state, ctx, sel, seat, name, o, depth)]
+                    if implied_ok(zone, o) and passes(state, ctx, sel, seat, name, o, depth)]
     return out
 
 
@@ -878,7 +914,7 @@ def matches(state: dict, ctx: dict, sel: dict, default: str = "field", depth: in
         out, seen = [], set()
         for part in parts:
             for hit in matches(state, ctx, inherit(sel, part), default, depth):
-                if hit[2]["iid"] not in seen and obj_ok(state, ctx, sel, *hit, depth):
+                if hit[2]["iid"] not in seen and passes(state, ctx, sel, *hit, depth):
                     seen.add(hit[2]["iid"])
                     out.append(hit)
         return out
@@ -1431,8 +1467,9 @@ def activate_entry(state: dict, ev: list[dict], entry: dict) -> None:
     if (ab.get("once_per_turn") and obj["opt"].get(ab["id"]) == state["turn"]) or negated(
             state, seat, zone, obj, timings=tuple(entry.get("timings", ()))):
         return
-    payable = not ab.get("cost") or can_pay(state, ctx_of(seat, obj, entry["event"]), ab["cost"])
-    if not payable and not sealed(state, seat):
+    ctx = ctx_of(seat, obj, entry["event"])
+    payable = can_pay(state, ctx, ab.get("cost", []))
+    if not payable and not sealed_ask(state, seat, ctx, ab["cost"]):
         return
     f = push_frame(state, seat, obj, ab["id"], event=entry["event"], ask=bool(ab.get("optional") or ab.get("cost")))
     if not payable:
@@ -1701,7 +1738,8 @@ def replacements(state: dict, process: str, hit: tuple, cause: dict | None) -> l
                             and not negated(state, s_seat, z, src) and cause_ok(rep, s_seat, cause, process)
                             and covers(state, ctx, rep["target"], seat, zone, obj)
                             and conds_ok(state, ctx, ab.get("conditions", []))
-                            and (able := can_pay(state, ctx, ab["steps"]) or sealed_ask(state, s_seat, ab.get("optional")))):
+                            and (able := can_pay(state, ctx, ab["steps"])
+                                 or bool(ab.get("optional")) and sealed_ask(state, s_seat, ctx, ab["steps"]))):
                         out.append({"key": f"{ab['id']}@{src['iid']}", "seat": s_seat, "src": [src["iid"], src["oid"]],
                                     "ab": ab["id"], "optional": bool(ab.get("optional")), "own": src is obj,
                                     **({} if able is True else {"unusable": True})})
@@ -1709,7 +1747,8 @@ def replacements(state: dict, process: str, hit: tuple, cause: dict | None) -> l
         rep, ctx = r["replaces"], {**r["ctx"], "last": {"it": [obj["iid"]]}}
         if (rep["event"] in events and cause_ok(rep, r["controller"], cause, process)
                 and row_covers(state, {**r, "ctx": ctx, "filter": rep["target"]}, seat, zone, obj, 0)
-                and (able := can_pay(state, ctx, r["steps"]) or sealed_ask(state, r["controller"], r["optional"]))):
+                and (able := can_pay(state, ctx, r["steps"])
+                     or bool(r["optional"]) and sealed_ask(state, r["controller"], ctx, r["steps"]))):
             out.append({"key": f"row{r['id']}", "seat": r["controller"], "src": r["source"], "row": r["id"],
                         "ab": None, "optional": r["optional"], "own": False,
                         **({} if able is True else {"unusable": True})})
@@ -1722,10 +1761,22 @@ def sealed(state: dict, seat: int) -> bool:
     return seat in (state.get("sealed") or ())
 
 
-def sealed_ask(state: dict, seat: int, optional: object) -> str:
-    """'ask' for an optional replacement that a sealed seat cannot carry out: it is still asked (with "no" the only
-    answer), since whether it can be may depend on cards the other seat cannot see; else ''."""
-    return "ask" if sealed(state, seat) and optional else ""
+def could_pay(state: dict, ctx: dict, cost: list[dict]) -> bool:
+    """can_pay as far as anyone can tell: every card the other seat cannot see may be one that fits. False means that
+    public facts alone rule the cost out (too few cards in the hand, a Life card already face-up)."""
+    return can_pay(state, {**ctx, "guess": True}, cost)
+
+
+def cost_reads_hidden(state: dict, ctx: dict, cost: list[dict]) -> bool:
+    """True when whether a cost can be paid depends on the face of a card the other seat cannot see."""
+    return any(reads_hidden(state, ctx, s["target"], "hand" if s["op"] in ("play", "discard", "reveal") else "field",
+                            s["op"] == "play") for s in cost if isinstance(s.get("target"), dict))
+
+
+def sealed_ask(state: dict, seat: int, ctx: dict, cost: list[dict]) -> str:
+    """'ask' when a sealed seat is still asked about something it cannot carry out (with "no" the only answer): only
+    cards the other seat cannot see say that it cannot, so not asking would tell it so. Else ''."""
+    return "ask" if sealed(state, seat) and could_pay(state, ctx, cost) else ""
 
 
 def apply_replacement(state: dict, ev: list[dict], c: dict, process: str, obj: dict,
@@ -2020,7 +2071,8 @@ def next_part(state: dict, ev: list[dict], f: dict) -> None:
             purpose = "optional_cost" if rec.get("cost") else "optional_effect"
             yes = asked(state, f, "use", {"seat": f["controller"], "kind": "yes_no", "purpose": purpose,
                                           "source": f["src"][0], "ability": f["ab"],
-                                          **({"unusable": True} if f.get("unpayable") else {})})
+                                          **({"unusable": True} if f.get("unpayable") else {}),
+                                          **({"extra": True} if f.get("extra") else {})})
             if yes is None:
                 return
             if not yes:
@@ -2084,22 +2136,28 @@ def asked(state: dict, f: dict, key: str, choice: dict) -> object:
 
 
 def pick(state: dict, f: dict, sel: dict, key: str, default: str = "field", purpose: str = "target",
-         chooser: int = 0, fit: Callable | None = None) -> list[int] | None:
-    """iids a step acts on: refs and unquantified selectors at once, a quantity as a choose decision (CR 8-4-4)."""
+         chooser: int = 0, fit: Callable | None = None, masked: bool = False) -> list[int] | None:
+    """iids a step acts on: refs and unquantified selectors at once, a quantity as a choose decision (CR 8-4-4).
+    masked: fit reads the face of a card (its category, a rule on it), not only where it is."""
     if key in f["answers"]:
         return f["answers"][key]
+    asker = chooser or f["controller"]
     if "all_of" in sel:
         out = []
+        whole = masked or any(k not in UNCONDITIONED and k != "all_of" for k in sel)
         for k, part in enumerate(sel["all_of"]):
             # each part inherits the whole's zone and side, and the whole's filters bind it
             got = pick(state, f, inherit(sel, part), f"{key}.{k}", default, purpose, chooser,
                        lambda h, taken=tuple(out): h[2]["iid"] not in taken and (not fit or fit(h))
-                       and obj_ok(state, f, sel, *h))
+                       and obj_ok(state, f, sel, *h), whole)
             if got is None:
                 return None
             out += got
         return out
-    ids = [h[2]["iid"] for h in matches(state, f, sel, default) if not fit or fit(h)]
+    found = [h for h in matches(state, f, sel, default) if not fit or fit(h)]
+    ids = [h[2]["iid"] for h in found]
+    if "ref" not in sel and any(h[1] == "hand" and h[0] != asker and sealed(state, h[0]) for h in found):
+        ids = dealt_blind(state, ids)           # picked blind from a sealed hand
     secret = "ref" not in sel and (sel.get("zone") or default) in SECRET_ZONES and any(
         k not in UNCONDITIONED for k in sel)    # only a pick with conditions may come up empty (CR 8-4-4-2)
     span = quantity(sel, len(ids), secret)
@@ -2113,9 +2171,11 @@ def pick(state: dict, f: dict, sel: dict, key: str, default: str = "field", purp
         f["short"] = f.get("short") or high < want
     rule = set_rule(state, f, sel)
     forced = (high == 0 or low >= len(ids) or (low == high and fungible(state, ids))) and set_ok(state, rule, ids[:high])
-    # sealed: whether a pick from a secret area was forced depends on cards the other seat cannot see, so it is asked
-    open_forced = (forced and sealed(state, chooser or f["controller"]) and "ref" not in sel
-                   and (sel.get("zone") or default) in SECRET_ZONES)
+    # sealed: when only cards the other seat cannot see made the pick forced, it is asked all the same. Not a pick that
+    # is forced whatever they are: every match, or none at all ("trash until you have 5", with 5 in hand)
+    limit = sel.get("up_to", sel.get("up_to_total", sel.get("n", 1)))
+    open_forced = (forced and sealed(state, asker) and "ref" not in sel and bool(span or rule) and limit != 0
+                   and reads_hidden(state, f, sel, default, masked))
     if forced and not open_forced:
         f["answers"][key] = ids[:high]          # forced: kept so a re-run sees the same set
         if span and "ref" not in sel and ids[:high]:
@@ -2125,7 +2185,7 @@ def pick(state: dict, f: dict, sel: dict, key: str, default: str = "field", purp
         low = high = len(ids[:high])
     elif rule and not span:
         low = 0                                 # "K.O. ... with a total cost of 4 or less": any fitting set
-    got = asked(state, f, key, {"seat": chooser or f["controller"], "kind": "choose", "purpose": purpose,
+    got = asked(state, f, key, {"seat": asker, "kind": "choose", "purpose": purpose,
                                 "source": f["src"][0], "ability": f["ab"], "options": ids, "min": low,
                                 "max": high, "zone": sel.get("zone") or default, **({"rule": rule} if rule else {}),
                                 **({"forced": True} if open_forced else {})})
@@ -2269,7 +2329,10 @@ def run_damage(state: dict, ev: list[dict], f: dict, step: dict) -> str:
                 return "frame"
         if step.get("banish"):
             take_life(state, ev, seat, top, "trash", "banish")
-        elif usable or sealed(state, seat):  # sealed: the owner is asked about every Life card, usable or not
+        # sealed: the owner is asked about every Life card, usable or not; about a face-up one only when cards the other
+        # seat cannot see are what make its [Trigger] unusable
+        elif usable or (sealed(state, seat) and (not top.get("face_up") or bool(
+                trig and could_pay(state, ctx_of(seat, top), trig[0].get("cost", []))))):
             use = asked(state, f, f"trigger{k}", {"seat": seat, "kind": "trigger", "iid": top["iid"],
                                                   "num": top["num"], "source": top["iid"],
                                                   "ability": trig[0]["id"] if usable else None,
