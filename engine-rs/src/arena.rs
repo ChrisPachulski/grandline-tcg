@@ -424,7 +424,7 @@ pub fn cmd_drill(args: &[String]) {
         let mut last_turn = 0;
         while st.phase != "game_over" && st.turn <= TURN_CAP {
             let seat = game::pending_seat(&st);
-            let legal = game::legal_actions(&mut st, seat);
+            let legal = net::telling(&mut st, seat);
             if legal.len() == 1 {
                 game::apply_unchecked(&mut st, seat, &legal[0]);
                 continue;

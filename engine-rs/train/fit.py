@@ -1,7 +1,7 @@
 """Fit the value and policy networks of engine-rs/src/net.rs on records written by `grandline-engine gen`.
 
 Usage: fit.py OUT.bin STATICS.bin DATA... [epochs=6] [batch=2048] [lr=0.002] [from=OLD.pt] [q=0.0] [pw=1.0]
-              [threads=2] [soft=0]
+              [threads=1] [soft=0]
 
 STATICS.bin comes from `grandline-engine statics`. q mixes the search's own value into the result as the value target
 where a record holds one. One game in twenty is held back; the printed losses are on those games. Needs torch and
@@ -18,7 +18,7 @@ from torch import nn
 
 OPT = dict(a.split("=", 1) for a in sys.argv[1:] if "=" in a)
 OUT, STATICS, *FILES = [a for a in sys.argv[1:] if "=" not in a]
-torch.set_num_threads(int(OPT.get("threads", 2)))
+torch.set_num_threads(int(OPT.get("threads", 1)))
 torch.manual_seed(int(OPT.get("seed", 1)))
 
 

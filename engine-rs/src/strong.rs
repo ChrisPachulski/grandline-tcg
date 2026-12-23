@@ -479,7 +479,7 @@ fn mind_of(cfg: &Config) -> Mind {
 /// The candidates of an open decision with more than one answer, best first. `also` is an action to judge whatever
 /// the policy thinks of it.
 pub fn judge(st: &mut State, seat: i64, cfg: &Config, also: Option<&V>) -> Vec<Judged> {
-    let acts = game::legal_actions(st, seat);
+    let acts = net::telling(st, seat);
     let kind = game::pending(st).g("kind").s();
     let mind = mind_of(cfg);
     let mut rng = Rng::new((st.turn as u64) << 32 ^ (st.batch as u64) << 8 ^ seat as u64);
@@ -553,7 +553,7 @@ pub fn judge(st: &mut State, seat: i64, cfg: &Config, also: Option<&V>) -> Vec<J
 
 /// One legal action for seat, from what seat can see.
 pub fn choose(st: &mut State, seat: i64, cfg: &Config) -> Result<V, String> {
-    let mut acts = game::legal_actions(st, seat);
+    let mut acts = net::telling(st, seat);
     if acts.is_empty() {
         return Err(format!("seat {seat} has no decision"));
     }

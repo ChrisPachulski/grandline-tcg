@@ -662,8 +662,43 @@ pub fn scores(net: &Net, st: &State, seat: i64, legal: &[V]) -> Vec<f32> {
     net.logits(&net.trunk(&enc), &enc)
 }
 
+/// The legal answers worth telling apart: one for each copy-for-copy equal card of a hand or another pile, and
+/// Counter cards for the attacked card alone. At least one is always left; what is left out has an equal that is not,
+/// or does nothing for the battle.
+pub fn telling(st: &mut State, seat: i64) -> Vec<V> {
+    let legal = game::legal_actions(st, seat);
+    if legal.len() < 3 {
+        return legal;
+    }
+    let target = st.battle.g("target").clone();
+    let mut seen: Vec<(&str, u16, u8, i64)> = Vec::new();
+    let mut out: Vec<V> = Vec::with_capacity(legal.len());
+    for a in legal {
+        let kind = a.g("kind").s();
+        let iid = match kind {
+            "counter" if a.has("target") && *a.g("target") != target => continue,
+            "counter" | "play" => a.g("iid").int_or(0),
+            "choose" if a.g("targets").l().len() == 1 && !st.choice.g("hidden").t() => a.g("targets").l()[0].int_or(0),
+            _ => 0,
+        };
+        if iid != 0 {
+            if let Some(h) = locate(st, iid) {
+                if h.2.kind == CK_CARD && matches!(h.1, Z_HAND | Z_DECK | Z_TRASH) && (h.1 != Z_HAND || h.0 == seat) {
+                    let key = (kind, h.2.num, h.1, h.0);
+                    if seen.contains(&key) {
+                        continue;
+                    }
+                    seen.push(key);
+                }
+            }
+        }
+        out.push(a);
+    }
+    out
+}
+
 pub fn best_of(net: &Net, st: &mut State, seat: i64) -> V {
-    let mut legal = game::legal_actions(st, seat);
+    let mut legal = telling(st, seat);
     if legal.len() == 1 {
         return legal.swap_remove(0);
     }

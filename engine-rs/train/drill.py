@@ -1,7 +1,7 @@
 """Make the policy network stronger by letting it play itself: proximal policy optimisation on `grandline-engine drill`.
 
 Usage: drill.py ENGINE STATICS.bin START.pt OUTDIR [rounds=40] [games=6000] [lr=0.0003] [epochs=2] [batch=4096] [clip=0.2]
-                [bonus=0.01] [lam=0.95] [self=0.7] [seed0=20000000] [threads=2] [every=5]
+                [bonus=0.01] [lam=0.95] [self=0.7] [seed0=20000000] [threads=1] [every=5]
 
 Each round plays `games` games (answers drawn from the policy's own chances, some against earlier selves), works out
 how much better each answer turned out than the value network expected, and moves the policy that way in small steps.
@@ -23,7 +23,7 @@ OPT = dict(a.split("=", 1) for a in sys.argv[1:] if "=" in a)
 ENGINE, STATICS, START, OUT = [a for a in sys.argv[1:] if "=" not in a]
 DIR = Path(OUT)
 DIR.mkdir(parents=True, exist_ok=True)
-torch.set_num_threads(int(OPT.get("threads", 2)))
+torch.set_num_threads(int(OPT.get("threads", 1)))
 ROUNDS, GAMES, EPOCHS, SIZE = (int(OPT.get(k, d)) for k, d in (("rounds", 40), ("games", 6000), ("epochs", 2), ("batch", 4096)))
 LR, CLIP, BONUS, LAM = (float(OPT.get(k, d)) for k, d in (("lr", 0.0003), ("clip", 0.2), ("bonus", 0.01), ("lam", 0.95)))
 SEED0, EVERY, SELF = int(OPT.get("seed0", 20000000)), int(OPT.get("every", 5)), OPT.get("self", "0.7")
@@ -35,6 +35,8 @@ if state.exists():
     NET.load_state_dict(kept["net"])
     optim.load_state_dict(kept["optim"])
     done = kept["round"]
+    for group in optim.param_groups:
+        group["lr"] = LR
 else:
     NET.load_state_dict(torch.load(START))
     save(NET, str(DIR / "p000.bin"))
