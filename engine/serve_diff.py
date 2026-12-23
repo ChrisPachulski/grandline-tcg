@@ -2,10 +2,12 @@
 the protocol (the Rust one: engine-rs/target/release/grandline-engine serve), and every reply line must be equal,
 character for character. Only an 'ai' reply's seconds and the wording of bad_json and internal errors may differ.
 
-    serve_diff.py --other "CMD ..." [--games N] [--ai-games N] [--seed S] [--decks starter|formats]
+    serve_diff.py --other "CMD ..." [--games N] [--solo-games N] [--ai-games N] [--seed S] [--decks starter|formats]
 
 It plays seeded random games through decision, act (by choice number and by answer), try, view, events and truth for
-both seats, then AI games at the count-bound levels, and the catalogue and deck-check ops with good and bad requests.
+both seats, then solo games (random answers against the AI) and AI games at the count-bound levels, and the catalogue
+and deck-check ops with good and bad requests. The games go round the ways of sealing a seat (SEALINGS): both seats,
+none, one, and both with the card ids and the shuffles drawn from different seeds of 128 bits.
 """
 
 ###############
@@ -25,6 +27,10 @@ SERVE = ENGINE_DIR / "serve.py"
 FORMATS = ENGINE_DIR.parent / "browser" / "web" / "formats.json"
 LOOSE_CODES = ("bad_json", "internal")  # their messages name the implementation
 STEP_CAP = 1500
+BIG = 0xC0FFEE_5EA1ED_0123456789ABCDEF
+# what a game's start request adds; nothing seals both seats of a game between two people
+SEALINGS: tuple[dict, ...] = ({}, {"sealed": []}, {"sealed": [2]}, {"sealed": [1]}, {"sealed": [2, 1, 2], "id_seed": BIG})
+SOLO_SEALINGS: tuple[dict, ...] = ({"sealed": [2]}, {}, {"sealed": [2], "id_seed": 5}, {"sealed": [1, 2]})
 
 
 ###############
@@ -121,6 +127,15 @@ def catalogue(pair: tuple, counts: dict) -> None:
     both(pair, counts, op="check_deck", deck={"leader": "ST01-001", "cards": [["ST01-002", "x"]]})
     both(pair, counts, op="check_deck", deck={"leader": None, "cards": [7, None, "ST01-002"]})
     both(pair, counts, op="start", seed=1.5)
+    odd: tuple[dict, ...] = (
+        {"sealed": None}, {"sealed": 2}, {"sealed": [3]}, {"sealed": ["1"]}, {"sealed": [[1]]}, {"id_seed": "x"},
+        {"id_seed": None}, {"id_seed": 1.5}, {"sealed": [0, 1]}, {"sealed": [2], "decks": ["ST-01", "ST-77"]})
+    for extra in odd:
+        both(pair, counts, op="start", seed=5, **extra)
+    both(pair, counts, op="end", game=both(pair, counts, op="start", seed=BIG ** 3)["result"]["game"])
+    both(pair, counts, op="end", game=both(pair, counts, op="start", seed=-BIG, first=None)["result"]["game"])
+    drawn = [json.loads(ask_raw(server, '{"op":"start"}'))["result"]["seed"] for server in pair for _ in range(3)]
+    assert len(set(drawn)) == 6 and max(drawn[:3]) >= 2 ** 64 and max(drawn[3:]) >= 2 ** 64, "a drawn seed is short"
     for line in ("[1, 2]", "{nope", "[1 2]", '{"id":1,"op":"hello",}', '{"id":1.5,"op":"hello"}', ' {"id":7,"op":"hello"} ',
                  '{"id":"a\\u00e9\\ud83d\\ude00\\n","op":"hello"}', '{"op":"hello"} x', "01", '{"id":-0.0,"op":"nope"}',
                  '{"id":[1,{"a":null}],"op":"hello","id":3}', '{"id":1e3,"op":"hello"}', "tru", '"\\x"', "{'id':1}"):
@@ -130,8 +145,9 @@ def catalogue(pair: tuple, counts: dict) -> None:
 def human_game(pair: tuple, counts: dict, seed: int, kind: str) -> None:
     """One seeded random game through every per-game op for both seats."""
     rng = random.Random(f"serve-diff:{seed}")
-    started = both(pair, counts, op="start", decks=deck_specs(kind, rng), seats=["human", "human"], seed=seed,
-                   first=(None, 1, 2)[seed % 3], allow_truth=True)
+    started = both(pair, counts, op="start", decks=deck_specs(kind, rng), seats=["human", "human"],
+                   seed=seed + (BIG if seed % 2 else 0), first=(None, 1, 2)[seed % 3], allow_truth=True,
+                   **SEALINGS[seed % len(SEALINGS)])
     game = started["result"]["game"]
     seen = {1: 0, 2: 0}
     both(pair, counts, op="act", game=game, seat=3, choice=0)
@@ -149,12 +165,14 @@ def human_game(pair: tuple, counts: dict, seed: int, kind: str) -> None:
                 both(pair, counts, op="view", game=game, seat=viewer)
         if step % 11 == 0:
             both(pair, counts, op="truth", game=game)
+            both(pair, counts, op="truth", game=game, seat=2)
             both(pair, counts, op="try", game=game, seat=seat, choice=pick["n"])
             both(pair, counts, op="act", game=game, seat=3 - seat, choice=0)
             both(pair, counts, op="act", game=game, seat=seat, choice=len(choices) + 3)
             both(pair, counts, op="act", game=game, seat=seat, choice=0, decision=asks[seat]["decision"] + 9)
             both(pair, counts, op="act", game=game, seat=seat, answer={"do": "dance"})
             both(pair, counts, op="act", game=game, seat=seat, answer={"do": "play_card", "card": 7})
+            both(pair, counts, op="act", game=game, seat=seat, answer={"do": "pick_cards", "cards": [1, 2, 999]})
         if step % 2:
             done = both(pair, counts, op="act", game=game, seat=seat, choice=pick["n"], decision=asks[seat]["decision"])
         else:
@@ -171,11 +189,34 @@ def human_game(pair: tuple, counts: dict, seed: int, kind: str) -> None:
     counts["games"] += 1
 
 
+def solo_game(pair: tuple, counts: dict, seed: int, level: str, kind: str) -> None:
+    """One game of random answers in seat 1 against the AI in seat 2, as a solo host plays it."""
+    rng = random.Random(f"serve-diff-solo:{seed}")
+    game = both(pair, counts, op="start", decks=deck_specs(kind, rng), seats=["human", "ai"], seed=seed,
+                allow_truth=True, **SOLO_SEALINGS[seed % len(SOLO_SEALINGS)])["result"]["game"]
+    seen = 0
+    for step in range(STEP_CAP):
+        ask = both(pair, counts, op="decision", game=game, seat=1)["result"]
+        if ask["kind"] == "game_over":
+            break
+        if ask["yours"]:
+            pick = rng.choice(ask["choices"])
+            answer: dict = {"choice": pick["n"]} if step % 2 else {"answer": {k: v for k, v in pick.items() if k != "n"}}
+            both(pair, counts, op="act", game=game, seat=1, decision=ask["decision"], **answer)
+        else:
+            both(pair, counts, op="ai", game=game, level=level, capture=step % 2 == 0)
+        seen = both(pair, counts, op="events", game=game, seat=1, since=seen)["result"]["seq"]
+        both(pair, counts, op="view", game=game, seat=1)
+    both(pair, counts, op="truth", game=game)
+    both(pair, counts, op="end", game=game)
+    counts["solo_games"] += 1
+
+
 def ai_game(pair: tuple, counts: dict, seed: int, level: str, kind: str) -> None:
     """One game the AI plays for both seats at a count-bound level, then what both seats see of it."""
     rng = random.Random(f"serve-diff-ai:{seed}")
     game = both(pair, counts, op="start", decks=deck_specs(kind, rng), seats=["ai", "ai"], seed=seed,
-                allow_truth=True)["result"]["game"]
+                allow_truth=True, **SEALINGS[seed % len(SEALINGS)])["result"]["game"]
     both(pair, counts, op="ai", game=game, level=level, capture=True)
     both(pair, counts, op="ai", game=game, level=level, repeat=True)
     for viewer in (1, 2):
@@ -194,17 +235,19 @@ def ai_game(pair: tuple, counts: dict, seed: int, level: str, kind: str) -> None
 OTHER = shlex.split(flag("--other", str(ENGINE_DIR.parent / "engine-rs" / "target" / "release" / "grandline-engine")
                          + " serve"))
 PAIR = (spawn([sys.executable, str(SERVE)]), spawn(OTHER))
-COUNTS: dict = {"id": 0, "games": 0, "ai_games": 0}
+COUNTS: dict = {"id": 0, "games": 0, "solo_games": 0, "ai_games": 0}
 BASE = int(flag("--seed", "1"))
 KIND = flag("--decks", "formats")
 catalogue(PAIR, COUNTS)
 for SEED in range(BASE, BASE + int(flag("--games", "10"))):
     human_game(PAIR, COUNTS, SEED, KIND)
+for K, SEED in enumerate(range(BASE, BASE + int(flag("--solo-games", "2")))):
+    solo_game(PAIR, COUNTS, SEED, ("lesson", "fast", "rookie", "fast:guard")[K % 4], KIND)
 for K, SEED in enumerate(range(BASE, BASE + int(flag("--ai-games", "2")))):
     ai_game(PAIR, COUNTS, SEED, ("fast", "rookie", "lesson", "fast:guard")[K % 4], KIND)
 for PROC in PAIR:
     assert PROC.stdin is not None
     PROC.stdin.close()
     PROC.wait(timeout=30)
-print(f"serve_diff: {COUNTS['id']} requests answered alike; {COUNTS['games']} random games and {COUNTS['ai_games']} AI "
-      f"games; ops " + ", ".join(f"{k[3:]}={v}" for k, v in sorted(COUNTS.items()) if k.startswith("op:")))
+print(f"serve_diff: {COUNTS['id']} requests answered alike; {COUNTS['games']} random, {COUNTS['solo_games']} solo and "
+      f"{COUNTS['ai_games']} AI games; ops " + ", ".join(f"{k[3:]}={v}" for k, v in sorted(COUNTS.items()) if k.startswith("op:")))

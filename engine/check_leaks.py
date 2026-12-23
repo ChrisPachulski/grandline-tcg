@@ -26,6 +26,12 @@ both games, and compared. Not compared at all: how
 long anything takes, the text of an engine crash, requests other than the ones observe() sends, the HTTP layer, and the
 profile and store requests of a private host.
 
+GRANDLINE_SERVE_CMD="engine-rs/target/release/grandline-engine serve" points the check at another server of the
+protocol: every line compared is then that server's. This check still moves the hidden cards about in serve.py's game,
+which plays along, and hands the other server the game each time it has (mirrored); it also fails when the two servers
+answer anything differently. A reply to an answer during which this check gave a deck another order is serve.py's own:
+the other server shuffled for itself.
+
 Usage: check_leaks.py [first seed=1] [games=40] [pairs per game=4] [engine|host|solo|all=all]
 Exit code 1 on any difference. The summary lists the decision kinds and event kinds the compared lines reached.
 """
@@ -43,6 +49,8 @@ import json
 import os
 import random
 import secrets
+import shlex
+import subprocess
 import sys
 import time
 import types
@@ -91,13 +99,64 @@ HOST: dict = {}   # what a run keeps: the host layer's one table and engine, and
 
 
 ###############
-# The wire: one request line in, one reply line out, through serve.py's own reply()
+# The wire: one request line in, one reply line out, through serve.py's own reply() (or another server's)
 ###############
+
+
+OTHER_CMD = shlex.split(os.environ.get("GRANDLINE_SERVE_CMD", ""))
+# touched: the state of the game this check changed in serve.py since the other server last had it
+MIRROR: dict = {"proc": None, "touched": None, "asked": 0, "loads": 0, "own": 0, "differ": []}
+
+
+def other_line(line: str) -> str:
+    """One request line to the other server, its reply line back."""
+    if MIRROR["proc"] is None:
+        MIRROR["proc"] = subprocess.Popen(OTHER_CMD, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+                                          env={**os.environ, "GRANDLINE_TEST_LOAD": "1"})
+    proc = MIRROR["proc"]
+    proc.stdin.write(line + "\n")
+    proc.stdin.flush()
+    return proc.stdout.readline().rstrip("\n")
+
+
+def hand_over(g: dict) -> None:
+    """Give the other server the game as serve.py has it."""
+    put = {"id": g["id"], "state": g["state"], "seats": [g["seats"][1], g["seats"][2]], "seed": g["seed"],
+           "ids": [list(g["ids"][seat].items()) for seat in (1, 2)], "pool": [g["id_pool"].get(seat, []) for seat in (1, 2)],
+           "dropped": [g["dropped"][1], g["dropped"][2]], "known": [sorted(g["known"][seat]) for seat in (1, 2)],
+           "events": [[e["seq"], e[1], e[2]] for e in g["events"]], "seq": g["seq"], "step": g["step"], "truth": g["truth"]}
+    assert json.loads(other_line(json.dumps({"op": "_load", "put": put})))["ok"], "the other server took no game"
+    MIRROR.update(touched=None, loads=MIRROR["loads"] + 1)
+
+
+def answered(server: dict, line: str) -> dict:
+    """The reply to one request line: serve.py's, or the other server's when one is named."""
+    if not OTHER_CMD:
+        return serve.reply(server, line)
+    req = json.loads(line)
+    g = server["games"].get(req.get("game"))
+    if g and MIRROR["touched"] is g["state"]:
+        hand_over(g)
+    if req.get("op") == "start":
+        other_line(json.dumps({"op": "_load", "next": server["next"]}))
+    ours = serve.reply(server, line)
+    MIRROR["asked"] += 1
+    if g and MIRROR["touched"] is g["state"]:   # this check gave a deck another order inside this answer
+        MIRROR["own"] += 1
+        return ours
+    if req.get("op") == "start" and ours["ok"]:
+        req["seed"] = ours["result"]["seed"]
+    theirs, want = other_line(json.dumps(req)), json.dumps(ours, separators=(",", ":"))
+    if theirs != want and len(MIRROR["differ"]) < 5:
+        at = next((i for i, (a, b) in enumerate(zip(want, theirs)) if a != b), min(len(want), len(theirs)))
+        MIRROR["differ"].append(f"{line[:200]}\n    serve.py: ...{want[max(0, at - 100):at + 200]}\n"
+                                f"    other:    ...{theirs[max(0, at - 100):at + 200]}")
+    return json.loads(theirs)
 
 
 def wire(server: dict, op: str, **params: object) -> str:
     """The reply line serve.py writes for one request line."""
-    return json.dumps(serve.reply(server, json.dumps({"id": 0, "op": op, **params})), separators=(",", ":"))
+    return json.dumps(answered(server, json.dumps({"id": 0, "op": op, **params})), separators=(",", ":"))
 
 
 def result(line: str) -> dict:
@@ -478,6 +537,7 @@ def reorder(rec: dict, viewer: int, cut: int, swap: dict[int, int], rng: random.
     viewer is not shown again by the cut come out in another order (another seed's shuffle, as far as it can see)."""
     def dealt(out: list[dict]) -> list[dict]:
         """The n-th shuffled deck of the second game, put in its order."""
+        MIRROR["touched"] = WATCH["state"]
         n, box["n"] = box["n"], box["n"] + 1
         if n >= len(rec["shuffle_log"]):
             return out
@@ -503,7 +563,7 @@ def reorder(rec: dict, viewer: int, cut: int, swap: dict[int, int], rng: random.
 def same_start(g: dict, rec: dict) -> None:
     """Give the second game, started from another seed, the first game's opening table: the same cards in the same
     places, the same roll for who chooses. Only the seed itself differs (and what the check then rearranges)."""
-    state = g["state"]
+    state = MIRROR["touched"] = g["state"]
     seed = state["seed"]
     state.clear()
     state.update(json.loads(rec["state0"]))
@@ -543,6 +603,7 @@ def other_copy(g: dict, viewer: int, swap: dict[int, int], rng: random.Random) -
     first, second = back.get(one, one), back.get(two, two)
     swap[first], swap[second] = two, one
     hand[i], hand[j] = hand[j], hand[i]
+    MIRROR["touched"] = state
     return 1
 
 
@@ -706,7 +767,7 @@ def host_pipe(server: dict) -> types.SimpleNamespace:
         req = json.loads(line)
         if req.get("op") == "start" and "id_seed" in HOST:
             req.update(id_seed=HOST.pop("id_seed"), **({"seed": HOST.pop("seed")} if "seed" in HOST else {}))
-        rep = serve.reply(server, json.dumps(req))
+        rep = answered(server, json.dumps(req))
         if req.get("op") == "start" and rep["ok"]:
             HOST["g"] = server["games"][rep["result"]["game"]]
             if callable(HOST.get("hook")):
@@ -1024,6 +1085,12 @@ if LAYER in ("solo", "all"):
     SOLO_OUTS = [o for s in range(FIRST_SEED, FIRST_SEED + SOLO_GAMES)
                  for o in paired_games(s, host_decks(s + 500_000), NUMBERS, PAIRS, solo_start)]
     FOUND += report(SOLO_OUTS, "solo (browser/gui.py, a person against the computer)", SOLO_BEGAN)
+if OTHER_CMD:
+    print(f"check_leaks: every line above is from {OTHER_CMD[0]}: {MIRROR['asked'] - MIRROR['own']} replies, "
+          f"{MIRROR['own']} more are serve.py's own (a deck given another order inside the answer), {MIRROR['loads']} "
+          f"times the game was handed over; replies that differ from serve.py's: {len(MIRROR['differ'])}")
+    print("".join(f"  DIFFERS {d}\n" for d in MIRROR["differ"]), end="")
+    FOUND += len(MIRROR["differ"])
 print(f"check_leaks: {'FAILED' if FOUND else 'passed'}; seeds {FIRST_SEED}..{FIRST_SEED + GAMES - 1}, "
       f"{PAIRS} second games each; {FOUND} differences")
 sys.exit(1 if FOUND else 0)

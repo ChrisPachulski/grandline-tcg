@@ -1420,6 +1420,46 @@ fn truth(g: &Game, seat: i64) -> Result<V, PErr> {
     Ok(dict! {"seats" => out})
 }
 
+/// Tests only (GRANDLINE_TEST_LOAD=1; not a request of the protocol): put a game of serve.py in this server exactly as
+/// it stands there, or with `next` alone set the number the next game gets. engine/check_leaks.py moves the hidden
+/// cards of a running game about, which no request can do.
+fn load_game(server: &mut Server, req: &V) -> Result<V, PErr> {
+    let g = req.g("put");
+    if g.is_null() {
+        server.next = req.g("next").i();
+        let coming = format!("g{}", server.next + 1);
+        server.games.retain(|x| x.id != coming);
+        return Ok(V::Null);
+    }
+    let state = State::from_v(g.g("state"));
+    let map = |k: usize| -> HashMap<i64, i64> { g.g("ids").l()[k].l().iter().map(|e| (e.l()[0].i(), e.l()[1].i())).collect() };
+    let two = |key: &str, k: usize| g.g(key).l()[k].clone();
+    let ids: [HashMap<i64, i64>; 2] = [map(0), map(1)];
+    let game = Game {
+        id: g.g("id").s(),
+        seats: [two("seats", 0).s(), two("seats", 1).s()],
+        seed: g.g("seed").clone(),
+        ids: Ids {
+            sealed: state.sealed != 0,
+            iids: std::array::from_fn(|k| ids[k].iter().map(|(iid, id)| (*id, *iid)).collect()),
+            ids,
+            pool: std::array::from_fn(|k| two("pool", k).ints()),
+            dropped: std::array::from_fn(|k| two("dropped", k).i()),
+            known: std::array::from_fn(|k| two("known", k).ints().into_iter().collect()),
+            blind: Vec::new(),
+        },
+        events: g.g("events").l().iter().map(|e| (e.l()[0].i(), e.l()[1].clone(), e.l()[2].clone())).collect(),
+        seq: g.g("seq").i(),
+        step: g.g("step").i(),
+        truth: g.g("truth").t(),
+        transcript: dict! {"actions" => V::empty_list()},
+        state,
+    };
+    server.games.retain(|x| x.id != game.id);
+    server.games.push(game);
+    Ok(V::Null)
+}
+
 fn dispatch(server: &mut Server, req: &V) -> Result<V, PErr> {
     let d = db();
     let op = req.g("op").so();
@@ -1471,6 +1511,7 @@ fn dispatch(server: &mut Server, req: &V) -> Result<V, PErr> {
         }
         "check_deck" => return check_deck(req),
         "start" => return start(server, req),
+        "_load" if std::env::var("GRANDLINE_TEST_LOAD").is_ok_and(|v| v == "1") => return load_game(server, req),
         _ => {}
     }
     let known_op = matches!(op, "end" | "view" | "decision" | "act" | "try" | "ai" | "events" | "truth");

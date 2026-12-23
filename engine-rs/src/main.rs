@@ -150,11 +150,16 @@ fn compare_game(rec: &V) -> Result<usize, Mismatch> {
         V::Null => None,
         v => Some(v.i()),
     };
-    let mut st = game::new_game(&cards(&decks[0]), &cards(&decks[1]), decks[0].g("leader").s(), decks[1].g("leader").s(), rec.g("seed"), first)
-        .map_err(|e| Mismatch { step: 0, what: e })?;
+    // a record of engine/corpus_boards.py brings its board; every other one starts from two decks
+    let mut st = if rec.has("state") {
+        Ok(State::from_v(rec.g("state")))
+    } else {
+        game::new_game(&cards(&decks[0]), &cards(&decks[1]), decks[0].g("leader").s(), decks[1].g("leader").s(), rec.g("seed"), first)
+    }
+    .map_err(|e| Mismatch { step: 0, what: e })?;
     st.want_events = true;
     for seat in rec.g("sealed").l() {
-        st.sealed |= 1 << (seat.i() - 1); // as serve.py: sealed once the game is set up
+        st.sealed |= 1 << (seat.i() - 1); // as serve.py: sealed once the game is set up (a board is already)
     }
     if rec.g("start").so() != "" && st.digest() != rec.g("start").s() {
         return Err(Mismatch { step: 0, what: format!("start digest {} != {}", st.digest(), rec.g("start").s()) });
@@ -166,7 +171,7 @@ fn compare_game(rec: &V) -> Result<usize, Mismatch> {
     };
     for (k, step) in steps.iter().enumerate() {
         let s = step.l();
-        let (seat, action, nlegal, idx, crc, digest) = (s[0].i(), &s[1], s[2].i() as usize, s[3].i() as usize, s[4].i() as u32, s[5].so());
+        let (seat, action, nlegal, idx, crc, digest) = (s[0].i(), &s[1], s[2].i() as usize, s[3].i(), s[4].i() as u32, s[5].so());
         let fail = |what: String| Mismatch { step: k, what: format!("{what}; action {}", dumps(action)) };
         if game::pending_seat(&st) != seat {
             return Err(fail(format!("pending seat {} != {}", game::pending_seat(&st), seat)));
@@ -176,8 +181,9 @@ fn compare_game(rec: &V) -> Result<usize, Mismatch> {
             if legal.len() != nlegal {
                 return Err(fail(format!("legal count {} != {}; ours {}", legal.len(), nlegal, dumps(&V::from(legal.clone())))));
             }
-            if lim.is_none() && legal[idx] != *action {
-                return Err(fail(format!("legal[{idx}] is {}", dumps(&legal[idx]))));
+            // -1: the AI's action (checked below) or a written test's, which need not be on the list word for word
+            if idx >= 0 && legal[idx as usize] != *action {
+                return Err(fail(format!("legal[{idx}] is {}", dumps(&legal[idx as usize]))));
             }
             if crc32(dumps(&V::from(legal.clone())).as_bytes()) != crc {
                 return Err(fail(format!("legal list differs (crc); ours {}", dumps(&V::from(legal.clone())))));

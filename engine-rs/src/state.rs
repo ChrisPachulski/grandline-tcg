@@ -78,6 +78,21 @@ impl Card {
     pub fn number(&self) -> Sym {
         info(self.num).number
     }
+    /// The card or DON!! to_v wrote.
+    pub fn from_v(v: &V) -> Card {
+        let iid = v.g("iid").i();
+        let mut c = if v.g("num").s() == "DON" { Card::don(iid) } else { Card::new(iid, db().by_num[v.g("num").s()]) };
+        c.oid = v.g("oid").i();
+        c.rested = v.g("rested").t();
+        if c.kind != CK_DON {
+            c.att = v.g("attached_don").l().iter().map(Card::from_v).collect();
+            c.played = v.g("played").i();
+            c.opt = v.g("opt").d().iter().map(|(k, t)| (*k, t.i())).collect();
+            c.face_up = v.g("face_up").t();
+            c.kept = v.get("kept").cloned();
+        }
+        c
+    }
     pub fn to_v(&self) -> V {
         if self.kind == CK_DON {
             return dict! {"iid" => self.iid, "num" => "DON", "oid" => self.oid, "rested" => self.rested};
@@ -355,6 +370,59 @@ impl State {
             v.set("sealed", self.sealed_seats());
         }
         v
+    }
+    /// The state a JSON state describes (what to_v writes): a recorded board to play on from.
+    pub fn from_v(v: &V) -> State {
+        let two = |k: &str| [v.g(k).g("1").i(), v.g(k).g("2").i()];
+        let rules = |s: &str| {
+            let r = v.g("rules").g(s);
+            Rules { don_deck_size: r.g("don_deck_size").i(), deck_out: r.g("deck_out").s(), custom: r.g("custom").l().iter().map(|x| x.s()).collect() }
+        };
+        let player = |k: usize| {
+            let p = &v.g("players").l()[k];
+            let zones = std::array::from_fn(|z| p.g(ZONE_NAMES[z]).l().iter().map(Card::from_v).collect());
+            Player { seat: p.g("seat").i(), cards: p.g("cards").i(), zones }
+        };
+        let seat_of = |k: Sym| if k == "1" { 1 } else { 2 };
+        let list = |x: &V| x.l().to_vec();
+        let mut st = State {
+            seed: v.g("seed").clone(),
+            shuffles: v.g("shuffles").i(),
+            turn: v.g("turn").i(),
+            first: v.g("first").i(),
+            active: v.g("active").i(),
+            phase: v.g("phase").s(),
+            winner: v.g("winner").i(),
+            draw: v.g("draw").t(),
+            reason: v.g("reason").s(),
+            turns: two("turns"),
+            rules: [rules("1"), rules("2")],
+            effects: list(v.g("effects")),
+            next_eid: v.g("next_eid").i(),
+            queue: [list(v.g("queue").g("1")), list(v.g("queue").g("2"))],
+            next_qid: v.g("next_qid").i(),
+            batch: v.g("batch").i(),
+            frames: list(v.g("frames")),
+            choice: v.g("choice").clone(),
+            battle: v.g("battle").clone(),
+            lost: v.g("lost").d().iter().map(|(k, r)| (seat_of(k), r.s())).collect(),
+            deck_out_end: v.g("deck_out_end").d().iter().map(|(k, t)| (seat_of(k), t.i())).collect(),
+            mull_seat: v.g("mull_seat").i(),
+            chooser: v.g("chooser").i(),
+            extra_turns: two("extra_turns"),
+            picked: list(v.g("picked")),
+            players: [player(0), player(1)],
+            next_iid: v.g("next_iid").i(),
+            history: v.get("history").map(list),
+            sealed: v.g("sealed").l().iter().fold(0, |m, s| m | 1 << (s.i() - 1)),
+            want_events: true,
+            sources: Default::default(),
+            loc: Vec::new(),
+            memo: Memo::default(),
+            game_auto_mask: u32::MAX,
+        };
+        st.rebuild_loc();
+        st
     }
     pub fn json(&self) -> String {
         dumps(&self.to_v())

@@ -179,7 +179,8 @@ function begin(seed) {
   el("log").textContent = "";
   seen = 0;
   pickState = seed >>> 0 || 1;
-  game = ask("start", { decks: ["ST-01", "ST-02"], seats: ["human", "ai"], seed, first: null }).game;
+  // The computer's seat is sealed, as the game's own solo host seals it (browser/gui.py): what it is asked never tells its hand.
+  game = ask("start", { decks: ["ST-01", "ST-02"], seats: ["human", "ai"], sealed: [2], seed, first: null }).game;
   return refresh();
 }
 
