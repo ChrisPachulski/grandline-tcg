@@ -482,7 +482,8 @@ person the header ends with a plain button, never gold or red: **Concede** where
 friend's challenge. Both ask first. On small screens it shrinks to its white flag, like the other header buttons. A solo
 match has **Concede** too, after New match, for as long as it is under way; meanwhile Decks and How to play shrink to their
 icons up to 1500px wide, and New match up to 1250px, so the status between them and the brand keeps clear. It asks "Concede this match? Rin will win."
-(or "The computer will win."), and it is the one header button that still answers while the computer is deciding.
+(or "The computer will win."), and it is the one header button that still answers while the computer is deciding. Its
+result reads "Defeat" and "You conceded" with no reward line, because a solo match given up pays nothing.
 
 ## Shared addresses
 

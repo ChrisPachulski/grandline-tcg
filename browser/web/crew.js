@@ -26,6 +26,8 @@ const crew=(()=>{
     state.xp+=xp;state.packs++;
     return xp;
   }
+  // A solo match given up pays nothing: starting one and conceding at once would otherwise pay every time.
+  const unpaid=(result,human)=>result.reason==='concession'&&!human;
   function init(data){
     catalog=data;
     if(harbor.profile){state=structuredClone(harbor.profile.captain);apply();return;}
@@ -37,7 +39,7 @@ const crew=(()=>{
     // Never write a fresh captain over a damaged one. It plays from memory until the player decides.
     if(localRecords.broken(key)){state.started=true;return;}
     try{
-      for(const r of JSON.parse(localStorage.getItem('grandline.matches')||'[]')) if(r.settings?.mode!=='guided') reward(r.token,r.result.winner===(r.seat||1));
+      for(const r of JSON.parse(localStorage.getItem('grandline.matches')||'[]')) if(r.settings?.mode!=='guided'&&!unpaid(r.result,r.settings?.level==='human')) reward(r.token,r.result.winner===(r.seat||1));
     }catch{}
     state.started=true;save();
   }
@@ -49,6 +51,7 @@ const crew=(()=>{
     save();
   }
   function finish(match){
+    if(unpaid(match.view.result,!!match.players))return;
     const xp=reward(match.token,match.view.result.winner===match.view.seat);
     if(xp){save();match.earned=xp;}
   }

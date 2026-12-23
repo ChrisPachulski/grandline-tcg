@@ -937,8 +937,33 @@ class Store:
         stamp=int(time.time()*1000)
         inserted=self.db.execute('INSERT OR IGNORE INTO results VALUES(?,?,?,?)',
                                  (token,stamp,mode,encode(result))).rowcount
-        if inserted:
+        if inserted and personal and result['reason']=='concession':
+            self.record_given_up(personal,state,stamp)
+        elif inserted:
             self.profiles.settle(personal or self.table.rooms.rooms[reply['code']],state,stamp)
+
+    def record_given_up(self: 'Store', personal: dict[str, Any], state: dict[str, Any], stamp: int) -> None:
+        """A solo match its captain conceded: a loss in the history, the draft run and the rank, and nothing gained by it.
+        Otherwise starting a match and giving it up at once would pay every time."""
+        player,other=personal['players']
+        entry=self.profiles.read(player['captain'])
+        if any(r['token']==state['token'] for r in entry['results']):
+            return
+        settings=state['settings']
+        mode=settings['mode']
+        track='draftRank' if mode=='draft' else 'rank'
+        before=entry.get(track,0)
+        entry[track]=before-1 if (mode.endswith('_ranked') or mode=='draft') and before%6 else before
+        if mode=='draft':
+            run=entry['drafts'][settings['draft']['edition']]
+            run['results'][state['token']]=False
+            run['version']+=1
+        # brought: the mark of a result that is history only, which no bounty or achievement counts (Profiles.claim).
+        entry['results'].append(dict(token=state['token'],mode=mode,seat=1,result=state['view']['result'],
+            turn=state['view']['turn'],finished=stamp,you=player['leader'],opponent=other['leader'],name=other['name'],
+            face=other['face'],before=before,after=entry[track],human=False,brought=True,
+            **({'style':settings['style'],'level':settings['level']} if mode=='bot' and settings.get('style') else {})))
+        self.profiles.save(player['captain'],entry)
 
     def request(self: 'Store', path: str, body: dict[str, Any]) -> dict[str, Any]:
         if self.failed:

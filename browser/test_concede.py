@@ -75,6 +75,18 @@ def solo(store: host_store.Store, device: str, op: str = 'state', **data: Any) -
     return cast(dict, store.request('/table', dict(profileDevice=device, op=op, **data)))
 
 
+def gains(reply: dict[str, Any]) -> list[Any]:
+    """Everything of a captain's that a finished match can add to."""
+    record = reply['profile']
+    return [record['captain'].get(k) for k in ('xp', 'packs', 'berries', 'pearls', 'awards', 'claimed', 'paid', 'owned')] + [
+        record.get('rank', 0), record.get('draftRank', 0)]
+
+
+def claim(name: str) -> dict[str, Any]:
+    """A request for an achievement's reward."""
+    return dict(op='claim', claim=name, nonce=secrets.token_hex(16))
+
+
 def slow(asked: threading.Event, answer: threading.Event, chosen: dict[str, Any]) -> Callable[..., dict[str, Any]]:
     """A computer that says when it is asked, and answers when it is told to."""
     def think(*_: Any) -> dict[str, Any]:
@@ -184,7 +196,7 @@ def test_a_match_already_over_keeps_its_result() -> None:
 
 
 def test_a_captains_conceded_match_comes_back_finished() -> None:
-    """It pays the loser's share once, as between two people, and after a restart it is over and not offered again."""
+    """It is in the history once and pays nothing, and after a restart it is over and not offered again."""
     with engines() as (folder, opened):
         device = secrets.token_hex(32)
         store = host_store.Store(folder / 'host', opened())
@@ -195,8 +207,9 @@ def test_a_captains_conceded_match_comes_back_finished() -> None:
         over = solo(store, device, 'concede', token=state['token'])
         solo(store, device, 'concede', token=state['token'])
         after = profile(store, device)
+        assert gains(after) == gains(dict(profile=before))
+        assert refused(lambda command: profile(store, device, **command), claim('First voyage'), 'unavailable')
         assert [(r['token'], r['result'], r['mode']) for r in after['profile']['results']] == [(state['token'], LOSS, 'bot')]
-        assert after['profile']['captain']['xp'] == before['captain']['xp'] + 100
         assert after['solo'] is None and store.status()['solos'] == 0
         store.close()
 
@@ -231,8 +244,38 @@ def test_a_conceded_draft_match_is_a_loss_of_the_run() -> None:
         kept = profile(store, device)['profile']['drafts']['OP-01']
         state = solo(store, device, 'new', **at(solo(store, device)), mode='draft', first='roll', level='fast',
                      draft=dict(kept, opponent=0))
+        before = profile(store, device)
         solo(store, device, 'concede', token=state['token'])
-        assert profile(store, device)['profile']['drafts']['OP-01']['results'] == {state['token']: False}
+        after = profile(store, device)
+        assert after['profile']['drafts']['OP-01']['results'] == {state['token']: False}
+        assert gains(after) == gains(before)
+        assert refused(lambda command: profile(store, device, **command), claim('Draft crew'), 'unavailable')
+        store.close()
+
+
+def test_a_match_played_to_a_loss_still_pays() -> None:
+    """Losing on the board pays what it did before, and counts toward an achievement."""
+    with engines() as (folder, opened):
+        store = host_store.Store(folder / 'host', opened())
+        device = secrets.token_hex(32)
+        before = profile(store, device, 'enable', library={})['profile']['captain']
+        state = solo(store, device, 'new', **at(solo(store, device)), seed=4, level='rookie')
+        while not state['view']['result']:
+            if state['ask']['kind'] == 'waiting':
+                state = solo(store, device, 'advance', **at(state))
+                continue
+            # The player passes every turn and defends nothing.
+            passing = ('end_turn', 'no_block', 'no_counter', 'skip_trigger')
+            choices = state['ask']['choices']
+            chosen = next((c for c in choices if c['do'] in passing), choices[0])
+            state = solo(store, device, 'move', **at(state), choice=chosen['n'])
+        assert (state['view']['result']['winner'], state['view']['result']['reason']) == (2, 'life')
+        after = profile(store, device)['profile']
+        assert after['captain']['xp'] == before['xp'] + 100
+        assert after['captain']['berries'] == before['berries'] + 100
+        assert after['captain']['awards'] == {state['token']: 100}
+        assert 'brought' not in after['results'][-1]
+        assert profile(store, device, **claim('First voyage'))['paid'] == 100
         store.close()
 
 
@@ -242,7 +285,8 @@ def test_a_conceded_draft_match_is_a_loss_of_the_run() -> None:
 
 CASES = (test_a_conceded_match_is_a_finished_loss_and_stays_one, test_the_players_own_decision_can_be_left_open,
          test_a_concession_does_not_wait_for_the_computer, test_a_match_already_over_keeps_its_result,
-         test_a_captains_conceded_match_comes_back_finished, test_a_conceded_draft_match_is_a_loss_of_the_run)
+         test_a_captains_conceded_match_comes_back_finished, test_a_conceded_draft_match_is_a_loss_of_the_run,
+         test_a_match_played_to_a_loss_still_pays)
 
 
 def load_tests(loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: str | None) -> unittest.TestSuite:

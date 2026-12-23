@@ -35,8 +35,9 @@ const voyage=(()=>{
   }
   const pad=n=>String(n).padStart(2,'0');
   const stamp=d=>[d.getFullYear(),pad(d.getMonth()+1),pad(d.getDate())].join('-');
-  // Bounties count games this host or browser recorded; results brought in with a library stay in history only.
-  const played=()=>Object.values(read().receipts||{}).filter(r=>r.mode!=='guided'&&!r.brought);
+  // Bounties count games this host or browser recorded; results brought in with a library stay in history only,
+  // and so does a solo match given up. Only a match against a person has an opponent's name.
+  const played=()=>Object.values(read().receipts||{}).filter(r=>r.mode!=='guided'&&!r.brought&&!(r.conceded&&!r.opponent));
   const shown=()=>Object.values(read().receipts||{}).filter(r=>r.mode!=='guided');
   function goals(games,now=new Date()){
     const day=stamp(now),month=day.slice(0,7);
@@ -99,7 +100,7 @@ const voyage=(()=>{
       ['Draft crew','Finish a draft match',games.filter(r=>r.kind==='draft').length,1],['Captain','Play five Leaders',new Set(games.map(r=>r.you)).size,5]]);
     $('#pageBody').innerHTML='<div class="pageTitle"><h1>Voyage</h1>'+crew.packLink()+'<a href="#play" class="setSail">Set sail</a></div>'+
       board(games,paid)+'<p class="subtle bountyNote">Local resets at midnight, Monday and the first of each month. Lessons and concessions don’t count toward these rewards'+
-        (shown().some(r=>r.brought)?', nor games brought from another device':'')+'.</p>'+
+        (shown().some(r=>r.brought&&!r.conceded)?', nor games brought from another device':'')+'.</p>'+
       '<div class="rankPair">'+progress('deck')+progress('draft')+'</div>'+
       rivals(shown())+'<h2>Captain’s log</h2><p class="subtle">Complete each bounty to claim '+(harbor.profile?prize('once'):'a pack')+'.</p><div class="milestones">'+achievements.map(([title,desc,n,max])=>
         '<article>'+icon(n>=max?'check':'sail')+'<div><strong>'+title+'</strong><p>'+desc+'</p></div><b>'+Math.min(max,n)+' / '+max+'</b>'+(n>=max?(crew.claimed(title)?claimedLabel(title,paid):'<button class="gold" data-claim="'+title+'">Claim '+(harbor.profile?prize(title):'pack')+'</button>'):'')+'</article>').join('')+

@@ -34,6 +34,9 @@ async function run(){
       assert.match(await page.textContent('.actions'),/You conceded/,why);
       assert(await page.isHidden('#concede'),why+': no Concede once the match is over');
       assert(await page.isHidden('#notice'),why+': nothing is reported as a problem');
+      assert.doesNotMatch(await page.textContent('.actions'),/XP|Berries|pack/,why+': no reward is shown');
+      assert.deepEqual(await page.evaluate(()=>{const c=localRecords.read('grandline.captain.v1',{});return [match.earned,c.xp||0,c.packs??1,Object.keys(c.awards||{}).length];}),
+        [undefined,0,1,0],why+': nothing is paid');
       const seen=await page.evaluate(()=>({result:match.view.result,hand:match.view.opponent.hand,token:match.token,
         current:localRecords.read('grandline.current',null),receipt:localRecords.read('grandline.voyage.v1',{}).receipts?.[match.token],
         rows:localRecords.read('grandline.matches',[]).filter(r=>r.token===match.token).map(r=>r.result.reason)}));
@@ -78,6 +81,11 @@ async function run(){
     await page.goto(url+'#history');
     await page.waitForSelector('.record');
     assert.equal(await page.locator('.record strong:text-is("Defeat")').count(),1);
+
+    await page.goto(url+'#voyage');
+    await page.waitForSelector('.milestones');
+    assert.equal(await page.locator('[data-claim]').count(),0,'no reward to claim');
+    assert.equal(await page.textContent('.milestones article b'),'0 / 1','no achievement counts it');
 
     // The computer is deciding and its answer does not come. The table is held meanwhile, but not Concede.
     await page.goto(url+'#table');
