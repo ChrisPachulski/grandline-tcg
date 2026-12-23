@@ -8,6 +8,7 @@ const {cpSync,mkdtempSync,readFileSync,rmSync,writeFileSync}=require('node:fs');
 const os=require('node:os');
 const path=require('node:path');
 const assert=require('node:assert/strict');
+const {resized}=require('./settle.cjs');
 
 async function serve(args,home,extra={}){
   const server=spawn('python3',['-Bu',...args],{env:{...process.env,HOME:home,...extra}});
@@ -266,8 +267,7 @@ async function buying(browser,errors){
     assert.equal(await page.locator('.pull').last().evaluate(e=>e.style.getPropertyValue('--deal')),'11');
     assert.equal(await page.locator('.pullCell .new').count(),12);
     for(const [w,h] of [[1280,800],[844,390],[750,292],[390,844]]){
-      await page.setViewportSize({width:w,height:h});
-      await page.waitForTimeout(100);
+      await resized(page,w,h);
       await fits(page,'opening '+w+'x'+h);
     }
     await page.setViewportSize({width:1280,height:800});

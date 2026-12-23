@@ -8,6 +8,7 @@ const net=require('node:net');
 const os=require('node:os');
 const path=require('node:path');
 const assert=require('node:assert/strict');
+const {resized}=require('./settle.cjs');
 
 const free=()=>new Promise(resolve=>{const s=net.createServer().listen(0,'127.0.0.1',()=>{const {port}=s.address();s.close(()=>resolve(port));});});
 const sizes=[[1440,900],[750,292],[390,844]];
@@ -116,8 +117,7 @@ async function run(){
 
     // Maintenance fits with the code showing, and its labels keep their own lines.
     for(const [width,height] of sizes){
-      await window.setViewportSize({width,height});
-      await window.waitForTimeout(300);
+      await resized(window,width,height);
       assert.equal(await output.textContent(),code,'the code is still showing at '+width+'x'+height);
       assert.deepEqual(await window.evaluate(faults),[],'layout at '+width+'x'+height);
       const {solo,roster}=await window.evaluate(lines);

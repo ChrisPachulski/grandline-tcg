@@ -28,6 +28,13 @@ Repo-specific contracts that automated tools cannot infer. Run `./check fast` af
 | `./check client` | ~5m | Python client tests (`browser/test_*.py`) and every browser scenario (`browser/test_*.cjs`); `./check client-python` runs the Python part alone. CI runs it on both Macs |
 | `./check full` | ~8-12m | Everything above + `engine2/suite.py`, `engine2/check.py` (24 AI games + spec audit), random-deck `selfplay.py`, the paired-game hidden-information check (`engine/check_leaks.py 1 12 4 all`: each game twice through `serve.py`, the room host and the solo table, the second time under another seed with every card the viewer has not seen somewhere else; any line that differs is a leak), and `./check client` |
 
+Every tier runs its steps side by side in one pool of jobs: one per processor, or `GRANDLINE_CHECK_JOBS=<n>` (`1` runs them one after another). Each step's whole output is printed under its heading, in the order queued, with its wall and processor seconds. Every step runs even after one fails, and the failed ones are listed at the end. The times in the table were measured one after another, before the pool.
+
+- `./check client` is one step per test file, each in a home directory of its own; `./check client-browser` runs the browser scenarios alone. `./check full` plays `engine2/check.py`'s 24 games as 8 steps of 3 (`check.py K/8`) and runs `eval_ai.py` as three steps (`random`, `tiers`, `rivals`). `./check rust` builds `engine-rs` in place first, then runs its comparisons side by side.
+- A new step is `step "name"` and, on the next line, `par command...`. A plain command after `step` runs in place, as before. A timing gate stays a plain command at the top of its tier, before anything is queued beside it (the silent import gate in `run_fast`).
+- Steps that run side by side must share nothing: take a port from the system (`--port 0`), and keep files in a temporary folder or under `$HOME`, which is the step's own.
+- A browser scenario waits for the page, not for a time: `browser/settle.cjs` (`resized`, `settled`) returns once a new window size is drawn. Something the page shows only briefly is seen and measured in one step in the page.
+
 ## Do Not
 
 - Do not copy code, message shapes, or layouts from any other card game client (`PRODUCT.md`).
