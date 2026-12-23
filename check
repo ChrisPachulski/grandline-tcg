@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Unified tiered verification gate for Grandline.
-# Usage: ./check [client-python|client|fast|properties|mutations|eval|full]
+# Usage: ./check [client-python|client|fast|properties|mutations|eval|rust|full]
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -156,6 +156,28 @@ run_eval() {
   "$PY" engine/eval_ai.py
 }
 
+# The Rust engine (engine-rs) held to the Python engine: same games, same replies. Not part of fast or full.
+run_rust_engine() {
+  local serve="$ROOT/engine-rs/target/release/grandline-engine serve"
+
+  step "Rust engine: build and its own tests"
+  (cd "$ROOT/engine-rs" && cargo build --release && cargo test --release)
+
+  step "Rust engine against the Python engine, action by action (format decks, random decks, AI choices)"
+  "$PY" engine/compare_engines.py --seeds 1-30 --decks all
+  "$PY" engine/compare_engines.py --seeds 1-10 --decks random
+  "$PY" engine/compare_engines.py --seeds 1-2 --decks all --ai fast
+
+  step "Rust server against serve.py, reply for reply"
+  "$PY" engine/serve_diff.py --games 2 --ai-games 1
+
+  step "Wire contract, replay roundtrip, protocol fuzzer and self-play on the Rust server"
+  GRANDLINE_SERVE_CMD="$serve" "$PY" engine/check_contract.py
+  GRANDLINE_SERVE_CMD="$serve" GRANDLINE_SKIP_CHECKS=1 "$PY" engine/replay.py
+  GRANDLINE_SERVE_CMD="$serve" "$PY" engine/selfplay.py 0 fast fuzz
+  GRANDLINE_SERVE_CMD="$serve" "$PY" engine/selfplay.py 3 fast random
+}
+
 run_full() {
   run_fast
   run_properties
@@ -186,9 +208,10 @@ case "$MODE" in
   properties) run_properties ;;
   mutations) run_mutations ;;
   eval) run_eval ;;
+  rust) run_rust_engine ;;
   full) run_full ;;
   *)
-    echo "usage: $0 [client-python|client|fast|properties|mutations|eval|full]" >&2
+    echo "usage: $0 [client-python|client|fast|properties|mutations|eval|rust|full]" >&2
     exit 2
     ;;
 esac

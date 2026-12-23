@@ -10,6 +10,7 @@ import json
 import os
 import random
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -45,8 +46,12 @@ REMINDER = re.compile(r"\s*\(You may re(?:turn|st) the specified[^)]*\)")
 
 def open_server(log) -> subprocess.Popen:
     """Start a local engine without the development self-tests or a permanent log."""
-    return subprocess.Popen([sys.executable, "-B", str(SERVE)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                            stderr=log, env={**os.environ, "GRANDLINE_SKIP_CHECKS": "1"},
+    # GRANDLINE_SERVE_CMD starts another server of the same protocol instead (the Rust engine's)
+    # and tells it which engine folder holds the cards in play (GRANDLINE_ENGINE_DIR), as SERVE's own folder does
+    cmd = shlex.split(os.environ.get("GRANDLINE_SERVE_CMD", "")) or [sys.executable, "-B", str(SERVE)]
+    return subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                            stderr=log, env={"GRANDLINE_ENGINE_DIR": str(SERVE.parent), **os.environ,
+                                             "GRANDLINE_SKIP_CHECKS": "1"},
                             text=True, encoding="utf-8", bufsize=1)
 
 

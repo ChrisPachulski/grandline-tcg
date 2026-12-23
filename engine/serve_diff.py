@@ -1,0 +1,210 @@
+"""Differential check of the wire protocol: the same request lines go to engine/serve.py and to another server of
+the protocol (the Rust one: engine-rs/target/release/grandline-engine serve), and every reply line must be equal,
+character for character. Only an 'ai' reply's seconds and the wording of bad_json and internal errors may differ.
+
+    serve_diff.py --other "CMD ..." [--games N] [--ai-games N] [--seed S] [--decks starter|formats]
+
+It plays seeded random games through decision, act (by choice number and by answer), try, view, events and truth for
+both seats, then AI games at the count-bound levels, and the catalogue and deck-check ops with good and bad requests.
+"""
+
+###############
+# Imports and constants
+###############
+
+import json
+import os
+import random
+import shlex
+import subprocess
+import sys
+from pathlib import Path
+
+ENGINE_DIR = Path(__file__).resolve().parent
+SERVE = ENGINE_DIR / "serve.py"
+FORMATS = ENGINE_DIR.parent / "browser" / "web" / "formats.json"
+LOOSE_CODES = ("bad_json", "internal")  # their messages name the implementation
+STEP_CAP = 1500
+
+
+###############
+# Two servers, one request at a time
+###############
+
+
+def flag(name: str, default: str) -> str:
+    """The value after --name on the command line, else default."""
+    return sys.argv[sys.argv.index(name) + 1] if name in sys.argv else default
+
+
+def spawn(cmd: list[str]) -> subprocess.Popen:
+    """A server process answering lines on its stdout."""
+    env = {**os.environ, "GRANDLINE_SKIP_CHECKS": "1"}
+    return subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+                            env=env)
+
+
+def ask_raw(proc: subprocess.Popen, line: str) -> str:
+    """One request line in, one reply line out."""
+    assert proc.stdin is not None and proc.stdout is not None
+    proc.stdin.write(line + "\n")
+    proc.stdin.flush()
+    out = proc.stdout.readline()
+    if not out:
+        raise RuntimeError(f"a server closed its output on {line[:200]}")
+    return out.rstrip("\n")
+
+
+def loosened(text: str) -> str:
+    """A reply line without what may differ: an ai reply's seconds, a loose error's message."""
+    rep = json.loads(text)
+    if isinstance(rep.get("result"), dict):
+        rep["result"].pop("seconds", None)
+    if not rep.get("ok") and rep.get("error", {}).get("code") in LOOSE_CODES:
+        rep["error"]["message"] = ""
+    return json.dumps(rep, separators=(",", ":"))
+
+
+def both(pair: tuple[subprocess.Popen, subprocess.Popen], counts: dict, line: str | None = None,
+         **req: object) -> dict:
+    """Send one request to both servers, require equal replies, return the parsed reply."""
+    counts["id"] += 1
+    text = line if line is not None else json.dumps({"id": counts["id"], **req})
+    ours, theirs = ask_raw(pair[0], text), ask_raw(pair[1], text)
+    if ours != theirs and loosened(ours) != loosened(theirs):
+        at = next((i for i, (a, b) in enumerate(zip(ours, theirs)) if a != b), min(len(ours), len(theirs)))
+        print(f"serve_diff: replies differ after {counts['id']} requests\nrequest: {text[:600]}\n"
+              f"python: ...{ours[max(0, at - 200):at + 300]}\nother:  ...{theirs[max(0, at - 200):at + 300]}")
+        sys.exit(1)
+    counts["op:" + str(req.get("op", "raw"))] = counts.get("op:" + str(req.get("op", "raw")), 0) + 1
+    return json.loads(ours)
+
+
+###############
+# Sessions
+###############
+
+
+def deck_specs(kind: str, rng: random.Random) -> list:
+    """Two decks for a start request: the starter ids, or two format decks as card lists."""
+    if kind == "starter":
+        return rng.sample(["ST-01", "ST-02"], 2)
+    decks = json.loads(FORMATS.read_text(encoding="utf-8"))["decks"]
+    return [{"leader": d["leader"], "cards": d["cards"]} for d in rng.sample(decks, 2)]
+
+
+def catalogue(pair: tuple, counts: dict) -> None:
+    """The ops that need no game, with good and bad requests."""
+    both(pair, counts, op="hello")
+    both(pair, counts, op="decks")
+    both(pair, counts, op="cards", deck="ST-01")
+    both(pair, counts, op="cards", numbers=["OP01-016", "ST01-011", "OP05-119", "OP08-043", "OP13-079"])
+    both(pair, counts, op="cards", numbers=["nope"])
+    both(pair, counts, op="card_list")
+    both(pair, counts, op="check_deck", deck="ST-01")
+    both(pair, counts, op="check_deck", deck="ST-99")
+    both(pair, counts, op="check_deck", deck={"cards": []})
+    both(pair, counts, op="check_deck", deck={"leader": "ST01-001", "cards": [["ST01-002", 5], "OP01-016", "ST02-001"]})
+    both(pair, counts, op="check_deck", deck={"leader": "ST01-002", "cards": [["ST01-003", 4]]})
+    for deck in json.loads(FORMATS.read_text(encoding="utf-8"))["decks"]:
+        both(pair, counts, op="check_deck", deck={"leader": deck["leader"], "cards": deck["cards"]})
+    both(pair, counts, op="nope")
+    both(pair, counts, op="view", game="g404", seat=1)
+    both(pair, counts, op="start", decks=["ST-01"], seats=["human", "ai"])
+    both(pair, counts, op="start", decks=["ST-01", "ST-77"])
+    both(pair, counts, op="start", seats=["human", "robot"])
+    both(pair, counts, op="start", seed="x")
+    both(pair, counts, op="start", decks=["ST-01", {"leader": "ST01-002", "cards": ["ST01-003"]}], seed=5)
+    both(pair, counts, op="start", decks=["ST-01", "ST-02"], check_decks=True, seed=5)
+    both(pair, counts, op="check_deck", deck={"leader": "ST01-001", "cards": [["ST01-002", "2"], ["ST01-003", 1.9]]})
+    both(pair, counts, op="check_deck", deck={"leader": "ST01-001", "cards": [["ST01-002"]]})
+    both(pair, counts, op="check_deck", deck={"leader": "ST01-001", "cards": [["ST01-002", "x"]]})
+    both(pair, counts, op="check_deck", deck={"leader": None, "cards": [7, None, "ST01-002"]})
+    both(pair, counts, op="start", seed=1.5)
+    for line in ("[1, 2]", "{nope", "[1 2]", '{"id":1,"op":"hello",}', '{"id":1.5,"op":"hello"}', ' {"id":7,"op":"hello"} ',
+                 '{"id":"a\\u00e9\\ud83d\\ude00\\n","op":"hello"}', '{"op":"hello"} x', "01", '{"id":-0.0,"op":"nope"}',
+                 '{"id":[1,{"a":null}],"op":"hello","id":3}', '{"id":1e3,"op":"hello"}', "tru", '"\\x"', "{'id':1}"):
+        both(pair, counts, line=line)
+
+
+def human_game(pair: tuple, counts: dict, seed: int, kind: str) -> None:
+    """One seeded random game through every per-game op for both seats."""
+    rng = random.Random(f"serve-diff:{seed}")
+    started = both(pair, counts, op="start", decks=deck_specs(kind, rng), seats=["human", "human"], seed=seed,
+                   first=(None, 1, 2)[seed % 3], allow_truth=True)
+    game = started["result"]["game"]
+    seen = {1: 0, 2: 0}
+    both(pair, counts, op="act", game=game, seat=3, choice=0)
+    both(pair, counts, op="ai", game=game, level="fast")
+    both(pair, counts, op="ai", game=game, level="grandmaster")
+    for step in range(STEP_CAP):
+        asks = {seat: both(pair, counts, op="decision", game=game, seat=seat)["result"] for seat in (1, 2)}
+        if asks[1]["kind"] == "game_over":
+            break
+        seat = asks[1]["deciding_seat"]
+        choices = asks[seat]["choices"]
+        pick = rng.choice(choices)
+        if step % 7 == 0:
+            for viewer in (1, 2):
+                both(pair, counts, op="view", game=game, seat=viewer)
+        if step % 11 == 0:
+            both(pair, counts, op="truth", game=game)
+            both(pair, counts, op="try", game=game, seat=seat, choice=pick["n"])
+            both(pair, counts, op="act", game=game, seat=3 - seat, choice=0)
+            both(pair, counts, op="act", game=game, seat=seat, choice=len(choices) + 3)
+            both(pair, counts, op="act", game=game, seat=seat, choice=0, decision=asks[seat]["decision"] + 9)
+            both(pair, counts, op="act", game=game, seat=seat, answer={"do": "dance"})
+            both(pair, counts, op="act", game=game, seat=seat, answer={"do": "play_card", "card": 7})
+        if step % 2:
+            done = both(pair, counts, op="act", game=game, seat=seat, choice=pick["n"], decision=asks[seat]["decision"])
+        else:
+            done = both(pair, counts, op="act", game=game, seat=seat, answer={k: v for k, v in pick.items() if k != "n"})
+        seen[seat] = done["result"]["seq"]
+        other = 3 - seat
+        seen[other] = both(pair, counts, op="events", game=game, seat=other, since=seen[other])["result"]["seq"]
+    for viewer in (1, 2):
+        both(pair, counts, op="view", game=game, seat=viewer)
+        both(pair, counts, op="events", game=game, seat=viewer, since=0)
+    both(pair, counts, op="act", game=game, seat=1, choice=0)
+    both(pair, counts, op="end", game=game)
+    both(pair, counts, op="end", game=game)
+    counts["games"] += 1
+
+
+def ai_game(pair: tuple, counts: dict, seed: int, level: str, kind: str) -> None:
+    """One game the AI plays for both seats at a count-bound level, then what both seats see of it."""
+    rng = random.Random(f"serve-diff-ai:{seed}")
+    game = both(pair, counts, op="start", decks=deck_specs(kind, rng), seats=["ai", "ai"], seed=seed,
+                allow_truth=True)["result"]["game"]
+    both(pair, counts, op="ai", game=game, level=level, capture=True)
+    both(pair, counts, op="ai", game=game, level=level, repeat=True)
+    for viewer in (1, 2):
+        both(pair, counts, op="decision", game=game, seat=viewer)
+        both(pair, counts, op="view", game=game, seat=viewer)
+        both(pair, counts, op="events", game=game, seat=viewer, since=0)
+    both(pair, counts, op="truth", game=game)
+    both(pair, counts, op="end", game=game)
+    counts["ai_games"] += 1
+
+
+###############
+# Entry
+###############
+
+OTHER = shlex.split(flag("--other", str(ENGINE_DIR.parent / "engine-rs" / "target" / "release" / "grandline-engine")
+                         + " serve"))
+PAIR = (spawn([sys.executable, str(SERVE)]), spawn(OTHER))
+COUNTS: dict = {"id": 0, "games": 0, "ai_games": 0}
+BASE = int(flag("--seed", "1"))
+KIND = flag("--decks", "formats")
+catalogue(PAIR, COUNTS)
+for SEED in range(BASE, BASE + int(flag("--games", "10"))):
+    human_game(PAIR, COUNTS, SEED, KIND)
+for K, SEED in enumerate(range(BASE, BASE + int(flag("--ai-games", "2")))):
+    ai_game(PAIR, COUNTS, SEED, ("fast", "rookie", "lesson", "fast:guard")[K % 4], KIND)
+for PROC in PAIR:
+    assert PROC.stdin is not None
+    PROC.stdin.close()
+    PROC.wait(timeout=30)
+print(f"serve_diff: {COUNTS['id']} requests answered alike; {COUNTS['games']} random games and {COUNTS['ai_games']} AI "
+      f"games; ops " + ", ".join(f"{k[3:]}={v}" for k, v in sorted(COUNTS.items()) if k.startswith("op:")))

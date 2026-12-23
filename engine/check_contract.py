@@ -11,6 +11,7 @@ import ast
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -89,7 +90,9 @@ def rpc(proc: subprocess.Popen, rid: int, req: dict) -> dict:
 def check_live_contract(ts: dict[str, set[str]]) -> dict[str, int]:
     """Exercise every op against a live serve.py process and validate shapes."""
     env = {**os.environ, "GRANDLINE_SKIP_CHECKS": "1"}
-    proc = subprocess.Popen([sys.executable, str(SERVE)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+    # GRANDLINE_SERVE_CMD exercises another server of the protocol (the Rust engine's) against the same shapes
+    cmd = shlex.split(os.environ.get("GRANDLINE_SERVE_CMD", "")) or [sys.executable, str(SERVE)]
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE, text=True, bufsize=1, env=env)
     seen_ops: set[str] = set()
     seen_decisions: set[str] = set()
