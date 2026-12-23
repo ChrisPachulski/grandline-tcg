@@ -28,8 +28,8 @@ if TYPE_CHECKING:
 ROOT = Path(__file__).resolve().parent
 WEB = ROOT / 'web'
 ART = ROOT.parent / 'assets' / 'cards'
-# The captain behind each Bot Match style: the names the board shows, from rivals in web/play.js.
 NO_ANSWER = 'The Admiral did not answer. Your match is safe. Refresh the table to ask again.'
+# The captain behind each Bot Match style: the names the board shows, from rivals in web/play.js.
 RIVALS = {'pressure': 'Rin', 'control': 'Mako', 'guard': 'Nori'}
 # The abilities whose options had no words up to client 0.4.1: mode_texts was null and a choice read "Modes [0]".
 UNWORDED_MODES = frozenset(('EB05-043#1', 'OP04-043#1', 'OP05-096#2', 'OP07-097#2', 'OP09-084#1', 'OP11-050#1',
@@ -404,6 +404,8 @@ class Table:
             if self.checkpoint and op=='state' and not self.game and self.checkpoint.exists():
                 try:
                     return self.restore()
+                except play.Closing:
+                    raise  # the app quit in the middle: nothing is wrong with the save
                 except (KeyError,ValueError,TypeError,RuntimeError,OSError,IndexError,AttributeError):
                     if self.game:
                         self.call('end',game=self.game)

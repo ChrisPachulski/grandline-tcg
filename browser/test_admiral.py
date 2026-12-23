@@ -275,7 +275,8 @@ def test_a_wrong_answer_is_not_shown() -> None:
 
 
 def test_quitting_does_not_wait_for_a_stuck_server() -> None:
-    """The app ends at once while the Rust server hangs over a decision, and leaves none behind."""
+    """The app ends at once while the Rust server hangs over a decision, and leaves none behind. The request still open
+    gets a plain sentence."""
     hangs = ('import json, sys, time\nline = json.loads(sys.stdin.readline())\n'
              'if line["op"] != "hello": time.sleep(60)\n'
              'print(json.dumps({"id": line["id"], "ok": True, "result": {"ai_levels": ["admiral"]}}), flush=True)')
@@ -285,7 +286,8 @@ def test_quitting_does_not_wait_for_a_stuck_server() -> None:
             assert table.admiral is not None
             state = to_computer(table, begin(table))
             data = dict(op='advance', token=state['token'], decision=state['ask']['decision'])
-            thinking = threading.Thread(target=table.think, args=(data,))
+            said: list[str] = []
+            thinking = threading.Thread(target=lambda: said.append(refused(table, dict(data, _ai=table.think(data)))))
             thinking.start()
             worker = ai_worker.pick(table.admiral, str(table.game))
             for _ in range(100):
@@ -300,6 +302,10 @@ def test_quitting_does_not_wait_for_a_stuck_server() -> None:
         assert time.monotonic() - closing < 5 and process.poll() is not None
         thinking.join(timeout=5)
         assert not thinking.is_alive() and worker['process'] is None
+        closed = str(play.Closing())
+        # The table's engine may or may not have been closed yet when the level gave up.
+        assert said in ([closed], [gui.NO_ANSWER]), said
+        assert refused(table, data) == closed and closed == 'Grandline is closing. Open it again to go on.'
 
 
 def test_a_captain_on_a_host() -> None:

@@ -49,6 +49,13 @@ REMINDER = re.compile(r"\s*\(You may re(?:turn|st) the specified[^)]*\)")
 ###############
 
 
+class Closing(ValueError):
+    """The app is quitting and has closed its engines' pipes while a request was still open."""
+
+    def __init__(self: "Closing") -> None:
+        super().__init__("Grandline is closing. Open it again to go on.")
+
+
 def admiral_server() -> Path | None:
     """The Rust server that plays the level Admiral: the Mac app's own (Contents/MacOS, beside the shell), else the one a
     checkout built. GRANDLINE_ADMIRAL names another file; empty, it says there is none."""
@@ -78,6 +85,8 @@ def open_server(log, binary: Path | None = None) -> subprocess.Popen:
     """Start a local engine without the development self-tests or a permanent log: serve.py, or the given Rust server."""
     # GRANDLINE_SERVE_CMD starts another server of the same protocol instead (the Rust engine's)
     # and tells it which engine folder holds the cards in play (GRANDLINE_ENGINE_DIR), as SERVE's own folder does
+    if getattr(log, "closed", False):
+        raise Closing
     cmd = shlex.split(os.environ.get("GRANDLINE_SERVE_CMD", "")) or [sys.executable, "-B", str(SERVE)]
     if binary:
         cmd = [str(binary), "serve"]
@@ -90,9 +99,16 @@ def open_server(log, binary: Path | None = None) -> subprocess.Popen:
 def call(proc: subprocess.Popen, ids: Iterator[int], op: str, **params: object) -> dict:
     """One request out, its result back (RuntimeError on a protocol error)."""
     rid = next(ids)
-    proc.stdin.write(json.dumps({"id": rid, "op": op, **params}) + "\n")
-    proc.stdin.flush()
-    rep = json.loads(proc.stdout.readline() or "null")
+    line = json.dumps({"id": rid, "op": op, **params}) + "\n"
+    try:
+        proc.stdin.write(line)
+        proc.stdin.flush()
+        answer = proc.stdout.readline()
+    except ValueError:
+        if proc.stdin.closed or proc.stdout.closed:
+            raise Closing from None  # "I/O operation on closed file"
+        raise
+    rep = json.loads(answer or "null")
     if not rep or rep["id"] != rid:
         raise RuntimeError(f"serve.py stopped answering (exit {proc.poll()})")
     if not rep["ok"]:

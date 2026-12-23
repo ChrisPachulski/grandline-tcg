@@ -22,7 +22,7 @@ unset PYTHONOPTIMIZE
 export PYTHONDONTWRITEBYTECODE=1
 
 
-if [[ "$MODE" == client || "$MODE" == client-python || "$MODE" == client-browser || "$MODE" == drill ]]; then
+if [[ "$MODE" == client || "$MODE" == client-python || "$MODE" == client-browser || "$MODE" == drill* ]]; then
   if [[ ! -x "$PY" ]]; then
     PY=python3
   fi
@@ -81,14 +81,21 @@ PAR_SHOWN=0
 # the exit code). Job control (`set -m`) is what gives a background command its own group. Call it in a subshell: the
 # trap that stops the group when the whole check is stopped stays there.
 limited() {
-  local code=0 job watch mark
+  local code=0 job watch mark me
   mark="$(mktemp "${PAR_DIR:-${TMPDIR:-/tmp}}/grandline-limit.XXXXXXXX")"
+  me="$(exec sh -c 'echo "$PPID"')"  # this subshell's own number, which $$ is not (bash 3.2 has no BASHPID)
   set -m
   "$@" &
   job=$!
   (
-    sleep "$STEP_LIMIT"
-    printf 'late\n' >"$mark"
+    # It goes with the subshell that waits for the step: one that was killed can no longer end it, and half an hour later
+    # the step's process group could be another program's. The step is stopped with it.
+    left="$STEP_LIMIT"
+    while [[ "$left" -gt 0 ]] && kill -0 "$me" 2>/dev/null; do
+      sleep 1
+      left=$((left - 1))
+    done
+    if kill -0 "$me" 2>/dev/null; then printf 'late\n' >"$mark"; else rm -f -- "$mark"; fi
     kill -TERM -"$job" 2>/dev/null
     sleep 5
     kill -KILL -"$job" 2>/dev/null
@@ -438,8 +445,15 @@ run_drill() {
   par echo "drill output"
 }
 
+# A step whose own subshell is killed leaves neither its command nor its time-limit watcher behind.
+run_drill_killed() {
+  step "drill: its job is killed and its command would go on"
+  par bash -c 'kill -KILL "$PPID"; sleep 600; :'
+}
+
 case "$MODE" in
   drill) run_drill ;;
+  drill-killed) run_drill_killed ;;
   client) run_client all ;;
   client-python) run_client python ;;
   client-browser) run_client browser ;;

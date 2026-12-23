@@ -55,6 +55,22 @@ class CheckRunner(unittest.TestCase):
             time.sleep(0.25)
         self.assertEqual(left, [], 'a step went on after the check was stopped')
 
+    def test_a_killed_job_leaves_nothing_behind(self) -> None:
+        def left() -> list[str]:
+            """The processes of this drill still running: the check's own and the step's."""
+            words = (f'{SHELL} check drill-killed', 'bash -c kill -KILL "$PPID"; sleep 600; :')
+            return [row for row in self.children() if row.split(None, 1)[-1] in words]
+        run = subprocess.run([SHELL, 'check', 'drill-killed'], cwd=ROOT, env={**os.environ, 'GRANDLINE_CHECK_LIMIT': '30'},
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
+                             timeout=20)
+        self.assertEqual(run.returncode, 1)
+        self.assertIn('[no result]', run.stderr)
+        for _ in range(48):
+            if not left():
+                break
+            time.sleep(0.25)
+        self.assertEqual(left(), [], 'the step or its watcher went on after its job was killed')
+
     @staticmethod
     def children() -> list[str]:
         """'pid command' of every process."""
