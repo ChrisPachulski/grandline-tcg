@@ -505,12 +505,23 @@ def lose_track(g: dict, viewer: int, iids: Iterable[int]) -> None:
             forget_id(g, viewer, iid)
 
 
+def lay_then(g: dict, seat: int, zone: str) -> set[int]:
+    """The cards of seat's deck or hand when the event being told happened. The state is the one after the whole action:
+    a card that came later in it was not there yet, and one that left later still was. A game with no sealed seat takes
+    the zone as it is now, as its saves were recorded."""
+    lay = {c["iid"] for c in core.player(g["state"], seat)[zone]}
+    for e in reversed(g["later"]) if g["state"].get("sealed") else ():
+        if e["type"] == "zone_move" and e["seat"] == seat and zone in (e["from"], e["to"]):
+            lay = lay | {e["iid"]} if e["from"] == zone else lay - {e["iid"]}
+    return lay
+
+
 def moved(g: dict, viewer: int, e: dict) -> dict | None:
     """The card of a move when viewer saw it leave or arrive; knowledge of it lapses once it lands out of sight."""
     known = g["known"][viewer]
     if (e["from"] == "hand" and e["seat"] != viewer and e["to"] not in PUBLIC_ZONES and e["iid"] not in g["fresh"]):
         # the other hand gave up a card face-down, not one it had just revealed: any card in it may be the one
-        lose_track(g, viewer, [e["iid"], *(c["iid"] for c in core.player(g["state"], e["seat"])["hand"])])
+        lose_track(g, viewer, {e["iid"]} | lay_then(g, e["seat"], "hand"))
     seen = (e["from"] in PUBLIC_ZONES or e["to"] in PUBLIC_ZONES or e["iid"] in known
             or (e["seat"] == viewer and "hand" in (e["from"], e["to"])))
     out = {"id": pid(g, viewer, e["iid"]), "number": e["num"]} if seen else None
@@ -583,9 +594,9 @@ def event_out(g: dict, viewer: int, e: dict) -> dict | None:
         return {"kind": "cards_looked_at", "seat": e["seat"], "owner": e["owner"], "count": len(e["iids"]),
                 "cards": shown(g, viewer, e["iids"]) if mine else None}
     if t == "shuffle":
-        g["known"][viewer] -= {c["iid"] for c in core.player(g["state"], e["seat"])["deck"]}
-        for card in core.player(g["state"], e["seat"])["deck"]:
-            forget_id(g, viewer, card["iid"])
+        for iid in lay_then(g, e["seat"], "deck"):
+            g["known"][viewer].discard(iid)
+            forget_id(g, viewer, iid)
         return {"kind": "deck_shuffled", "seat": e["seat"]}
     if t == "face":
         card = shown(g, viewer, [e["iid"]])[0]  # turned face-down it stays known: it lay face-up until now
@@ -645,7 +656,8 @@ def record(g: dict, raw: list[dict]) -> None:
     """Number the events of one action and keep each seat's version of them."""
     g["fresh"] = set()           # the cards revealed so far in this action
     outs: dict[int, list] = {1: [], 2: []}
-    for e in raw:
+    for n, e in enumerate(raw):
+        g["later"] = raw[n + 1:]
         for seat in (1, 2):
             outs[seat].append(event_out(g, seat, e))
         g["fresh"].update(e["iids"] if e["type"] == "reveal" else ())
@@ -829,7 +841,7 @@ def start(server: dict, req: dict) -> dict:
     g = {"id": gid, "state": state, "seats": {1: seats[0], 2: seats[1]}, "seed": seed, "ids": ids,
          "iids": {1: {}, 2: {}} if state.get("sealed") else {1: back, 2: back},
          "id_pool": {seat: seat_ids(id_seed, seat) for seat in (1, 2)} if state.get("sealed") else {},
-         "dropped": {1: 0, 2: 0}, "known": {1: set(), 2: set()}, "fresh": set(), "events": [], "seq": 0, "step": 0,
+         "dropped": {1: 0, 2: 0}, "known": {1: set(), 2: set()}, "fresh": set(), "later": [], "events": [], "seq": 0, "step": 0,
          "truth": bool(req.get("allow_truth")), "transcript": transcript}
     settle_ids(g)
     began = {"kind": "game_started", "seats": seats, "first_seat": state["first"] or None}
@@ -1108,6 +1120,19 @@ if os.environ.get("GRANDLINE_SKIP_CHECKS") != "1":
     assert [e.get("card") for e in events_since(LINKS, 1, LINKED)[1:]] == [None, None], "a private reorder names a card"
     assert not {c["iid"] for c in PAIR} & (LINKS["known"][1] | set(LINKS["ids"][1])), "a card is known after a private reorder"
     assert [e["card"]["number"] for e in events_since(LINKS, 2, LINKED)[1:]] == [c["num"] for c in PAIR[::-1]]
+    record(LINKS, [{"type": "reveal", "seat": 2, "iids": [c["iid"] for c in PAIR]}])
+    LINKED = LINKS["seq"]
+    record(LINKS, [{"type": "zone_move", "seat": 2, "iid": c["iid"], "num": c["num"], "from": "trash", "to": "life",
+                    "reason": "to_life", "cause": {"kind": "effect", "controller": 2}}
+                   for c in sorted(PAIR, key=lambda c: -pid(LINKS, 1, c["iid"]))])
+    LINK_IDS = [e["card"]["id"] for e in events_since(LINKS, 1, LINKED)]
+    assert len(LINK_IDS) == 2 and LINK_IDS == sorted(LINK_IDS), "the order of open cards put into Life is told"
+    DRAWN = core.player(LINKS["state"], 2)["hand"][0]
+    LINKS["known"][1].add(DRAWN["iid"])   # seat 1 knew it in the deck, which was shuffled before it was drawn
+    LINKED = LINKS["seq"]
+    record(LINKS, [{"type": "shuffle", "seat": 2}, {"type": "zone_move", "seat": 2, "iid": DRAWN["iid"], "num": DRAWN["num"],
+                                                    "from": "deck", "to": "hand", "reason": "draw", "cause": None}])
+    assert events_since(LINKS, 1, LINKED)[-1]["card"] is None, "a card is known after a shuffle, for it was then drawn"
     AI_GAME = ask(CHECK, {"id": 15, "op": "start", "seats": ["ai", "ai"], "seed": 11})["result"]["game"]
     AI_RUN = ask(CHECK, {"id": 16, "op": "ai", "game": AI_GAME, "repeat": True, "level": "fast"})["result"]
     AI_OVER = ask(CHECK, {"id": 17, "op": "decision", "game": AI_GAME, "seat": 2})["result"]

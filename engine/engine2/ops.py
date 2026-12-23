@@ -154,15 +154,35 @@ FITS: dict[str, Callable] = {  # what a targeted op may act on; its handler and 
 
 
 def each(state: dict, ev: list[dict], f: dict, ids: list[int], mover: Callable, process: str,
-         cause: dict | None) -> list[int] | str:
-    """move_each one card at a time; a replacement of the process may pause it: 'wait' or 'frame' (R3, CR 8-1-3-4)."""
+         cause: dict | None, placed: bool = False) -> list[int] | str:
+    """move_each one card at a time; a replacement of the process may pause it: 'wait' or 'frame' (R3, CR 8-1-3-4).
+    placed: the ids are in an order one seat chose. In a sealed game every replacement is then settled before the first
+    card moves, over the cards as they lie: one settled between two moves would tell the other seat which card went first."""
     done = f["answers"].setdefault("_each", {"i": 0, "acted": [], "covered": []})
     paying = f["phase"] == "cost"
-    for k in range(done["i"], len(ids)):
-        hit = core.locate(state, ids[k]) if ids[k] not in done["covered"] else None
+    settle = placed and len(ids) > 1 and bool(state.get("sealed"))
+    if settle and "lying" not in done:
+        done["lying"] = [[c["iid"], c["oid"]] for p in state["players"] for zone in core.ZONES for c in p[zone]
+                         if c["iid"] in ids]
+    line = [iid for iid, _ in done["lying"]] if settle else ids
+
+    def still(iid: int) -> tuple | None:
+        """The card where it lies, unless a replacement covered it or, settled first, it has become a new object since."""
+        hit = core.locate(state, iid) if iid not in done["covered"] else None
+        return hit if hit and (not settle or [iid, hit[2]["oid"]] in done["lying"]) else None
+
+    def act(hit: tuple, iid: int) -> None:
+        """Process one card that no replacement took."""
+        if mover(hit):
+            done["acted"].append(iid)
+        else:
+            f["short"] = f.get("short") or paying                              # a part it could not pay (8-3-1-3-1)
+
+    for k in range(done["i"], len(line)):
+        hit = still(line[k])
         if hit:
             # a card an earlier replacement already covered is no longer being processed: no later one reaches it
-            rest = [i for i in ids[k + 1:] if i not in done["covered"]]
+            rest = [i for i in line[k + 1:] if i not in done["covered"]]
             got = core.replace_step(state, ev, f, process, hit, cause, f"rep{k}", hits(state, rest))
             if got != "go":
                 done["i"] = k + (got == "replaced")
@@ -170,11 +190,13 @@ def each(state: dict, ev: list[dict], f: dict, ids: list[int], mover: Callable, 
                 if got == "replaced":                                          # one replacement covers them all
                     done["covered"] += state["frames"][-1]["last"]["it"]
                 return "wait" if got == "wait" else "frame"
-            if mover(hit):
-                done["acted"].append(ids[k])
-            else:
-                f["short"] = f.get("short") or paying                          # a part it could not pay (8-3-1-3-1)
+            if not settle:
+                act(hit, line[k])
         done["i"] = k + 1
+    for iid in ids if settle else ():
+        hit = still(iid)
+        if hit:
+            act(hit, iid)
     return done["acted"]
 
 
@@ -296,7 +318,7 @@ def op_to_deck(state: dict, ev: list[dict], f: dict, step: dict) -> str:
         top, bottom = (order, []) if step["pos"] == "top" else ([], order)
     got = each(state, ev, f, list(reversed(top)) + bottom, lambda h: core.remove(
         state, ev, h[2], "deck", "deck_top" if h[2]["iid"] in top else "deck_bottom", cause,
-        top=h[2]["iid"] in top) is not None, "remove", cause)
+        top=h[2]["iid"] in top) is not None, "remove", cause, placed=True)
     if isinstance(got, str):
         return got
     core.bind(f, step, got)
@@ -450,7 +472,7 @@ def op_to_life(state: dict, ev: list[dict], f: dict, step: dict) -> str:
         return step["face_up"] if "face_up" in step else h[1] == "life" and h[2]["face_up"]
     got = each(state, ev, f, list(reversed(top)) + bottom, lambda h: core.remove(
         state, ev, h[2], "life", "to_life", cause, top=h[2]["iid"] in top, face_up=face(h)) is not None, "remove",
-        cause)
+        cause, placed=True)
     if isinstance(got, str):
         return got
     core.bind(f, step, got)

@@ -1921,7 +1921,28 @@
     "1": {"leader": "ST01-001", "life": ["OP01-010", "OP01-010", "OP01-010"], "don": {"active": 10}, "hand": [{"num": "OP07-090", "as": "card"}]},
     "2": {"leader": "ST02-001", "life": ["OP01-010", "OP01-010", "OP01-010"], "don": {"active": 5}, "hand": ["OP01-010", "OP01-012", {"num": "OP01-018", "as": "gone"}, "OP01-023", "EB01-018", "OP04-047"]}}},
    "act": [{"seat": 1, "do": "play", "card": "card"}, {"seat": 2, "do": "choose", "pick": ["gone"]}],
-   "expect": [{"event": "reveal"}, {"in": "2.hand", "count": 6}, {"in": "2.trash", "has": ["gone"], "count": 1}, {"pending": {"seat": 1, "kind": "main"}}]}
+   "expect": [{"event": "reveal"}, {"in": "2.hand", "count": 6}, {"in": "2.trash", "has": ["gone"], "count": 1}, {"pending": {"seat": 1, "kind": "main"}}]},
+  {"name": "sealed_replacement_is_settled_before_any_card_is_placed",
+   "changed": "a replacement asked about between two cards placed in a private order told the rival which one went first",
+   "setup": {"turn": 7, "active": 1, "phase": "main", "sealed": [1, 2], "players": {
+    "1": {"leader": "ST01-001", "life": ["OP01-010", "OP01-010", "OP01-010"], "don": {"active": 9}, "hand": [{"num": "OP05-058", "as": "card"}]},
+    "2": {"leader": "ST02-001", "life": ["OP01-010", "OP01-010", "OP01-010"], "don": {"active": 5}, "characters": [{"num": "OP01-012", "as": "a"}, {"num": "OP10-037", "as": "saved"}, {"num": "OP01-036", "as": "b"}]}}},
+   "act": [{"seat": 1, "do": "play", "card": "card"}, {"seat": 2, "do": "order", "ids": ["b", "saved", "a"]}],
+   "expect": [{"pending": {"seat": 2, "kind": "yes_no"}}, {"in": "2.characters", "has": ["a", "saved", "b"], "count": 3}, {"in": "2.deck", "count": 10}]},
+  {"name": "sealed_card_that_saves_itself_stays_and_the_others_go_in_order",
+   "changed": "a replacement asked about between two cards placed in a private order told the rival which one went first",
+   "setup": {"turn": 7, "active": 1, "phase": "main", "sealed": [1, 2], "players": {
+    "1": {"leader": "ST01-001", "life": ["OP01-010", "OP01-010", "OP01-010"], "don": {"active": 9}, "hand": [{"num": "OP05-058", "as": "card"}]},
+    "2": {"leader": "ST02-001", "life": ["OP01-010", "OP01-010", "OP01-010"], "don": {"active": 5}, "characters": [{"num": "OP01-012", "as": "a"}, {"num": "OP10-037", "as": "saved"}, {"num": "OP01-036", "as": "b"}]}}},
+   "act": [{"seat": 1, "do": "play", "card": "card"}, {"seat": 2, "do": "order", "ids": ["b", "saved", "a"]}, {"seat": 2, "do": "answer", "yes": true}],
+   "expect": [{"in": "2.characters", "has": ["saved"], "count": 1}, {"in": "2.deck", "has": ["a", "b"], "count": 12}, {"pending": {"seat": 1, "kind": "main"}}]},
+  {"name": "sealed_card_that_does_not_save_itself_goes_with_the_others",
+   "changed": "a replacement asked about between two cards placed in a private order told the rival which one went first",
+   "setup": {"turn": 7, "active": 1, "phase": "main", "sealed": [1, 2], "players": {
+    "1": {"leader": "ST01-001", "life": ["OP01-010", "OP01-010", "OP01-010"], "don": {"active": 9}, "hand": [{"num": "OP05-058", "as": "card"}]},
+    "2": {"leader": "ST02-001", "life": ["OP01-010", "OP01-010", "OP01-010"], "don": {"active": 5}, "characters": [{"num": "OP01-012", "as": "a"}, {"num": "OP10-037", "as": "saved"}, {"num": "OP01-036", "as": "b"}]}}},
+   "act": [{"seat": 1, "do": "play", "card": "card"}, {"seat": 2, "do": "order", "ids": ["b", "saved", "a"]}, {"seat": 2, "do": "answer", "yes": false}],
+   "expect": [{"in": "2.characters", "count": 0}, {"in": "2.deck", "has": ["a", "saved", "b"], "count": 13}, {"pending": {"seat": 1, "kind": "main"}}]}
  ],
  "rules": [
   {"row": "3.1", "cr": "1-2-1-1-2, 1-2-2-2, 9-1-2, 9-2-1-2", "rule": "0 cards in deck is a defeat, judged at once", "status": "W",

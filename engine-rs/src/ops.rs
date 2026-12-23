@@ -245,18 +245,56 @@ fn each_set(st: &mut State, fi: usize, k: Sym, v: V) {
     st.frames[fi].gm("answers").gm("_each").set(k, v);
 }
 
-/// move_each one card at a time; a replacement of the process may pause it.
-fn each(st: &mut State, ev: &mut Vec<V>, fi: usize, ids: &[i64], mover: Mover, process: &str, cause: &V) -> Result<Vec<i64>, R> {
+/// The card where it lies, unless a replacement covered it or, settled first, it has become a new object since.
+fn still(st: &State, fi: usize, settle: bool, iid: i64) -> Option<(i64, u8, i64)> {
+    if each_get(st, fi, "covered").has_int(iid) {
+        return None;
+    }
+    let hit = locate(st, iid)?;
+    if settle && !each_get(st, fi, "lying").l().iter().any(|x| x.l()[0].i() == iid && x.l()[1].i() == hit.2.oid) {
+        return None;
+    }
+    Some((hit.0, hit.1, iid))
+}
+
+/// Process one card that no replacement took.
+fn act_on(st: &mut State, ev: &mut Vec<V>, fi: usize, hit: (i64, u8, i64), mover: Mover, paying: bool) {
+    if mover(st, ev, hit) {
+        if fi < st.frames.len() && st.frames[fi].g("answers").has("_each") {
+            let mut acted = each_get(st, fi, "acted").ints();
+            acted.push(hit.2);
+            each_set(st, fi, "acted", V::from(acted));
+        }
+    } else {
+        set_short(st, fi, paying);
+    }
+}
+
+/// move_each one card at a time; a replacement of the process may pause it. placed: the ids are in an order one seat
+/// chose. In a sealed game every replacement is then settled before the first card moves, over the cards as they lie: one
+/// settled between two moves would tell the other seat which card went first.
+#[allow(clippy::too_many_arguments)]
+fn each(st: &mut State, ev: &mut Vec<V>, fi: usize, ids: &[i64], mover: Mover, process: &str, cause: &V, placed: bool) -> Result<Vec<i64>, R> {
     if !st.frames[fi].g("answers").has("_each") {
         st.frames[fi].gm("answers").set("_each", dict! {"i" => 0i64, "acted" => V::empty_list(), "covered" => V::empty_list()});
     }
     let paying = phase(st, fi) == "cost";
+    let settle = placed && ids.len() > 1 && st.sealed != 0;
+    if settle && !st.frames[fi].g("answers").g("_each").has("lying") {
+        let lying: Vec<V> = (1..=2)
+            .flat_map(|seat| (Z_DECK..=Z_RESOLVING).map(move |zone| (seat, zone)))
+            .flat_map(|(seat, zone)| st.p(seat).z(zone).iter())
+            .filter(|c| ids.contains(&c.iid))
+            .map(|c| V::from(vec![c.iid, c.oid]))
+            .collect();
+        each_set(st, fi, "lying", V::from(lying));
+    }
+    let line: Vec<i64> = if settle { each_get(st, fi, "lying").l().iter().map(|x| x.l()[0].i()).collect() } else { ids.to_vec() };
     let start = each_get(st, fi, "i").i() as usize;
-    for k in start..ids.len() {
-        let covered = each_get(st, fi, "covered").ints();
-        let hit = if covered.contains(&ids[k]) { None } else { locate(st, ids[k]).map(|h| (h.0, h.1, h.2.iid)) };
-        if let Some(h) = hit {
-            let rest: Vec<i64> = ids[k + 1..].iter().filter(|i| !covered.contains(i)).cloned().collect();
+    for k in start..line.len() {
+        if let Some(h) = still(st, fi, settle, line[k]) {
+            let covered = each_get(st, fi, "covered").ints();
+            let rest: Vec<i64> = line[k + 1..].iter().filter(|i| !covered.contains(i)).cloned().collect();
             let others: Vec<i64> = hits(st, &rest).iter().map(|x| x.2).collect();
             let got = replace_step(st, ev, fi, process, h, cause, &format!("rep{k}"), &others);
             if got != Rep::Go {
@@ -269,20 +307,22 @@ fn each(st: &mut State, ev: &mut Vec<V>, fi: usize, ids: &[i64], mover: Mover, p
                 }
                 return Err(if got == Rep::Wait { R::Wait } else { R::Frame });
             }
-            if mover(st, ev, h) {
-                if fi < st.frames.len() && st.frames[fi].g("answers").has("_each") {
-                    let mut acted = each_get(st, fi, "acted").ints();
-                    acted.push(ids[k]);
-                    each_set(st, fi, "acted", V::from(acted));
-                }
-            } else {
-                set_short(st, fi, paying);
+            if !settle {
+                act_on(st, ev, fi, h, mover, paying);
             }
         }
         if fi >= st.frames.len() {
             return Err(R::Stop); // the game ended inside the move
         }
         each_set(st, fi, "i", V::Int(k as i64 + 1));
+    }
+    for iid in if settle { ids } else { &[] } {
+        if let Some(h) = still(st, fi, settle, *iid) {
+            act_on(st, ev, fi, h, mover, paying);
+            if fi >= st.frames.len() {
+                return Err(R::Stop);
+            }
+        }
     }
     Ok(each_get(st, fi, "acted").ints())
 }
@@ -512,7 +552,7 @@ pub fn run_op(st: &mut State, ev: &mut Vec<V>, fi: usize, step: &V) -> R {
             let cause = cause_of(&st.frames[fi]);
             let ids = wait!(targeted(st, fi, step, "ko", "ko", &cause));
             let c2 = cause.clone();
-            let done = got!(each(st, ev, fi, &ids, &mut |s, e, h| ko(s, e, h.2, &c2), "ko", &cause));
+            let done = got!(each(st, ev, fi, &ids, &mut |s, e, h| ko(s, e, h.2, &c2), "ko", &cause, false));
             bind(st, fi, step, &done, true);
             R::Next
         }
@@ -527,7 +567,8 @@ pub fn run_op(st: &mut State, ev: &mut Vec<V>, fi: usize, step: &V) -> R {
                 &ids,
                 &mut |s, e, h| remove(s, e, h.2, Z_TRASH, if h.1 == Z_HAND { "discard" } else { "trash" }, &c2, false, false).is_some(),
                 "remove",
-                &cause
+                &cause,
+                false
             ));
             bind(st, fi, step, &done, true);
             R::Next
@@ -536,7 +577,7 @@ pub fn run_op(st: &mut State, ev: &mut Vec<V>, fi: usize, step: &V) -> R {
             let cause = cause_of(&st.frames[fi]);
             let ids = wait!(targeted(st, fi, step, "rest", "target", &cause));
             let c2 = cause.clone();
-            let done = got!(each(st, ev, fi, &ids, &mut |s, e, h| rest(s, e, h.2, &c2), "rest", &cause));
+            let done = got!(each(st, ev, fi, &ids, &mut |s, e, h| rest(s, e, h.2, &c2), "rest", &cause, false));
             bind(st, fi, step, &done, false);
             R::Next
         }
@@ -558,7 +599,7 @@ pub fn run_op(st: &mut State, ev: &mut Vec<V>, fi: usize, step: &V) -> R {
             let cause = cause_of(&st.frames[fi]);
             let ids = wait!(targeted(st, fi, step, "bounce", "target", &cause));
             let c2 = cause.clone();
-            let done = got!(each(st, ev, fi, &ids, &mut |s, e, h| remove(s, e, h.2, Z_HAND, "bounce", &c2, false, false).is_some(), "remove", &cause));
+            let done = got!(each(st, ev, fi, &ids, &mut |s, e, h| remove(s, e, h.2, Z_HAND, "bounce", &c2, false, false).is_some(), "remove", &cause, false));
             bind(st, fi, step, &done, true);
             R::Next
         }
@@ -597,7 +638,8 @@ pub fn run_op(st: &mut State, ev: &mut Vec<V>, fi: usize, step: &V) -> R {
                     remove(s, e, h.2, Z_DECK, if on_top { "deck_top" } else { "deck_bottom" }, &c2, on_top, false).is_some()
                 },
                 "remove",
-                &cause
+                &cause,
+                true
             ));
             bind(st, fi, step, &done, true);
             R::Next
@@ -619,7 +661,8 @@ emit(st, ev, dict! {"type" => "reveal", "seat" => me, "iids" => ids.clone()});
                 &ids,
                 &mut |s, e, h| remove(s, e, h.2, Z_HAND, if h.1 == Z_DECK { "search" } else { "to_hand" }, &c2, false, false).is_some(),
                 "remove",
-                &cause
+                &cause,
+                false
             ));
             bind(st, fi, step, &done, true);
             R::Next
@@ -767,7 +810,8 @@ emit(st, ev, dict! {"type" => "event_cast", "seat" => seat, "iid" => card.iid, "
                     remove(s, e, h.2, Z_LIFE, "to_life", &c2, top.contains(&h.2), face).is_some()
                 },
                 "remove",
-                &cause
+                &cause,
+                true
             ));
             bind(st, fi, step, &done, true);
             R::Next

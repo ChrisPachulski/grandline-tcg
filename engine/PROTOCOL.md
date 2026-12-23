@@ -53,7 +53,8 @@ Error codes (the message is for people, the code is for programs):
   of its hand face-down into a deck or Life, this seat knows none of them any more, a card it had seen before included.
   Their moves then come with `"card": null`. When cards this seat does see (from the trash, or just revealed) are placed
   together in an order the other seat chose, their `card_moved` events come in the order of their ids, which says nothing
-  about the order they lie in. A client uses only ids it received for its own seat
+  about the order they lie in. Where one of them can be saved by a replacement, that is settled before the first of them
+  moves, so no question comes between two of their moves. A client uses only ids it received for its own seat
   and treats an id it has not seen before as a new card. A battle's `attacker` or `target` is `null` for a seat once
   that card has left its sight (returned to the other hand while the battle goes on). `truth` takes `seat` (default 1) and gives that seat's ids,
   `null` for a card it has none for.

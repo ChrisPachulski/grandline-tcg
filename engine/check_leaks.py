@@ -16,6 +16,10 @@ in hand can meet, cards placed in an order, a blind pick (asked_pools). `orders`
 them where only their owner can follow: Life turned up and reordered, a hand revealed and put into the deck
 (order_decks). Half of its second games differ from the first in nothing but such a private move.
 
+`boards` plays a few set boards whose cards random decks seldom bring together (BOARDS): each is played through
+several times with nothing changed but one private choice of the other seat, and every line the viewer gets must be the
+same. A board also names the cards the viewer is entitled to be told, so hiding too much fails too.
+
 `host` plays the same pairs through browser/rooms.py, the table a friend's browser talks to: private tables,
 matchmaking, and matches begun by a rematch. The second game tells the host another deck list for the rival. In
 matchmaking either player also concedes every few answers, and what both are then sent is compared; the room is put
@@ -44,7 +48,8 @@ which plays along, and hands the other server the game each time it has (mirrore
 answer anything differently. A reply to an answer during which this check gave a deck another order is serve.py's own:
 the other server shuffled for itself.
 
-Usage: check_leaks.py [first seed=1] [games=40] [pairs per game=4] [engine|asked|orders|host|solo|all=all]
+Usage: check_leaks.py [first seed=1] [games=40] [pairs per game=4] [engine|asked|orders|boards|host|solo|all=all]
+(boards takes no seeds: it is always played whole)
 Exit code 1 on any difference. The summary lists the decision kinds and event kinds the compared lines reached.
 """
 
@@ -79,9 +84,9 @@ SKIP_BEFORE = os.environ.get("GRANDLINE_SKIP_CHECKS")
 os.environ["GRANDLINE_SKIP_CHECKS"] = "1"   # this check drives the engine; the engine's own self-checks run elsewhere
 REAL_STDIN = sys.stdin
 sys.stdin = io.StringIO("")                 # serve.py serves stdin when it is loaded: give it nothing to serve
-with contextlib.redirect_stderr(io.StringIO()):
+with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
     import serve
-    from engine2 import core, game
+    from engine2 import core, game, scenario
 sys.stdin = REAL_STDIN
 if SKIP_BEFORE is None:
     del os.environ["GRANDLINE_SKIP_CHECKS"]
@@ -115,6 +120,38 @@ RARE_OPS = frozenset(("choose_hidden", "reveal_hand", "shuffle", "life_face", "r
                       "redirect_attack", "play_event", "add_replacement", "replaces", "deck", "mode", "number"))
 COMMON_OPS = frozenset(("look", "to_life", "life_to_hand", "life_trash", "bounce", "mill", "may", "to_deck", "discard",
                         "to_hand", "deck_top", "looked", "life", "hand"))
+# The boards layer. "c" is played, then the version's card "then" when it has one, and each question is answered: an order
+# as the version says (names, first to last), a yes_no with its "yes", a choice of cards with its "pick" or else as many
+# as may be. Nobody but the seat that chose may tell the versions apart. known: the seat 1 cards seat 2 has seen. told: the cards seat 2 must hear named when they move.
+FILL: dict = {"leader": "ST02-001", "life": ["OP01-010"] * 4, "don": {"active": 6}, "hand": ["OP01-010"] * 4,
+              "deck": ["OP01-010"] * 9}
+
+
+def sweep_board(middle: dict) -> dict:
+    """OP05-058 against three Characters: seat 2 puts them at the bottom of its deck in an order of its own."""
+    foe = [{"num": "OP01-012", "as": "A"}, {"as": "B", **middle}, {"num": "OP01-036", "as": "C"}]
+    return {"1": {**FILL, "leader": "ST01-001", "don": {"active": 9}, "hand": [{"num": "OP05-058", "as": "c"}, "OP01-010"]},
+            "2": {**FILL, "characters": foe}}
+
+
+def orders_of(extra: dict) -> list[dict]:
+    """Every order of the three cards of a sweep_board."""
+    return [{"order": order, **extra} for order in itertools.permutations("ABC")]
+
+
+HAND_BOARD = {"1": {**FILL, "leader": "ST01-001", "hand": [{"num": "OP01-011", "as": "c"}, {"num": "OP01-012", "as": "A"},
+                                                            {"num": "OP01-012", "as": "B"}, "OP01-036"],
+                    "deck": [{"num": "OP01-018", "as": "D"}] + ["OP01-010"] * 8}, "2": FILL}
+BOARDS: tuple[dict, ...] = (
+    {"name": "cards put into a deck, one with a given DON!!", "viewer": 1, "players": sweep_board({"num": "OP01-023", "don": 1}),
+     "versions": orders_of({}), "asks": "order", "told": ("OP01-012", "OP01-023", "OP01-036")},
+    *({"name": f"cards put into a deck, {number} {'saves itself' if yes else 'may save itself and does not'}", "viewer": 1,
+       "players": sweep_board({"num": number}), "versions": orders_of({"yes": yes}), "asks": "yes_no",
+       "told": ("OP01-012", "OP01-036") + (() if yes else (number,))}
+      for number in ("OP10-037", "OP12-070") for yes in (True, False)),
+    {"name": "one of two known copies put away and a known card drawn, then the other copy played", "viewer": 2,
+     "players": HAND_BOARD, "known": ("A", "B", "D"),
+     "versions": [{"pick": "A", "then": "B"}, {"pick": "B", "then": "A"}], "asks": "choose", "told": ("OP01-018",)})
 HOST: dict = {}   # what a run keeps: the host layer's one table and engine, and the card pools of the secret decks
 
 
@@ -1312,6 +1349,71 @@ def paired_games(seed: int, decks: list[dict], numbers: list[str], pairs: int, b
     return out
 
 
+def play_board(board: dict, version: dict) -> dict:
+    """One version of a board: every line the viewer gets, the kinds of question asked and the state at the end."""
+    server = serve.new_server()
+    begun = wire(server, "start", decks=["ST-01", "ST-02"], seats=["human", "human"], seed=SEED_BASE, id_seed=SEED_BASE)
+    g = server["games"][result(begun)["game"]]
+    state, names, _ = scenario.scenario_state({"turn": 7, "active": 1, "phase": "main", "sealed": [1, 2],
+                                               "players": board["players"]}, 1)
+    g.update(state=state, ids={1: {}, 2: {}}, iids={1: {}, 2: {}},
+             known={1: set(), 2: {names[n][0] for n in board.get("known", ())}})
+    serve.settle_ids(g)
+    MIRROR["touched"] = state   # the other server is handed the board before it answers
+    viewer, ctx = board["viewer"], {"server": server, "g": g}
+    lines, asked = observe(ctx, viewer, 0, 0)[0], []
+    for card in ("c", *version.get("then", ())):
+        seat, legal = 1, game.legal_actions(state, 1)
+        action = next(a for a in legal if a["kind"] == "play" and a["iid"] == names[card][0])
+        while True:
+            result(engine_act(ctx, seat, legal.index(action)))
+            lines += observe(ctx, viewer, 0, 0)[0]
+            if not state["choice"]:
+                break
+            seat, kind = state["choice"]["seat"], state["choice"]["kind"]
+            legal = game.legal_actions(state, seat)
+            asked.append(kind)
+            action = max(legal, key=lambda a: len(a.get("targets", ())))
+            if kind == "order":
+                action = next(a for a in legal if a["ids"] == [names[c][0] for c in version["order"]])
+            elif kind == "yes_no":
+                action = next(a for a in legal if a["yes"] == version.get("yes", True))
+            elif kind == "choose" and "pick" in version:
+                action = next(a for a in legal if a["targets"] == names[version["pick"]])
+    return {"lines": lines, "asked": asked, "state": state}
+
+
+def board_faults(board: dict) -> tuple[int, list[str]]:
+    """How many lines a board's versions were compared on, and what is wrong with them."""
+    runs = [play_board(board, version) for version in board["versions"]]
+    first, out = runs[0], []
+    for run, version in zip(runs[1:], board["versions"][1:]):
+        out += [f"{version}: {a[0]} differs at {a[1][max(0, at - 60):at + 60]!r} / {b[1][max(0, at - 60):at + 60]!r}"
+                for a, b in zip(first["lines"], run["lines"]) if a != b
+                for at in [next((i for i, (x, y) in enumerate(zip(a[1], b[1])) if x != y), 0)]][:3]
+        out += [f"{version}: another number of lines"] if len(run["lines"]) != len(first["lines"]) else []
+    if len({json.dumps([p["deck"] for p in run["state"]["players"]]) for run in runs}) < 2:
+        out.append("the private choice changes no deck, so the board checks nothing")
+    events = result(next(text for what, text in reversed(first["lines"]) if what == "events"))["events"]
+    told = sorted(e["card"]["number"] for e in events if e["kind"] == "card_moved" and e["card"]
+                  and e["reason"] in ("deck_bottom", "draw_effect"))
+    out += [f"the viewer was told {told}, not {sorted(board['told'])}"] if told != sorted(board["told"]) else []
+    out += [f"nobody was asked {board['asks']}, only {first['asked']}"] if board["asks"] not in first["asked"] else []
+    return sum(len(run["lines"]) for run in runs[1:]), out
+
+
+def board_report() -> int:
+    """Play every board, print the totals and the differences; returns how many differences there were."""
+    began, found = time.perf_counter(), [(board, *board_faults(board)) for board in BOARDS]
+    faults = [(board["name"], fault) for board, _, out in found for fault in out]
+    print(f"check_leaks boards: {len(BOARDS)} boards, {sum(len(b['versions']) for b in BOARDS)} versions in "
+          f"{time.perf_counter() - began:.1f} s; {sum(lines for _, lines, _ in found)} lines compared")
+    for name, fault in faults[:20]:
+        print(f"  LEAK {name}: {fault[:300]}")
+    print(f"  differences: {len(faults)}")
+    return len(faults)
+
+
 def report(outs: list[dict], label: str, began: float) -> int:
     """Print one layer's totals and its differences; returns how many differences there were."""
     lines = sum(o["lines"] for o in outs)
@@ -1360,7 +1462,7 @@ def report(outs: list[dict], label: str, began: float) -> int:
     return len(differences)
 
 
-if GAMES <= 0 or PAIRS <= 0 or LAYER not in ("engine", "asked", "orders", "host", "solo", "all"):
+if GAMES <= 0 or PAIRS <= 0 or LAYER not in ("engine", "asked", "orders", "boards", "host", "solo", "all"):
     sys.exit("check_leaks: no pair of games was asked for, so nothing was compared")
 BEGAN = time.perf_counter()
 CATALOG = result(wire(serve.new_server(), "card_list"))["cards"]
@@ -1382,6 +1484,8 @@ if LAYER in ("orders", "all"):
     ORDERS_OUTS = [o for n in range(FIRST_SEED, FIRST_SEED + ORDERS_GAMES) for s in [ORDERS_SHIFT + ORDERS_FIRST.get(n, n)]
                    for o in paired_games(s, order_decks(s, CATALOG), NUMBERS, PAIRS, order_only=True)]
     FOUND += report(ORDERS_OUTS, "orders (decks that show cards, then move them unseen)", ORDERS_BEGAN)
+if LAYER in ("boards", "all"):
+    FOUND += board_report()
 if LAYER in ("host", "all"):
     HOST_BEGAN = time.perf_counter()
     HOST_GAMES = GAMES if LAYER == "host" else max(4, GAMES // 4)      # one of each way into a room

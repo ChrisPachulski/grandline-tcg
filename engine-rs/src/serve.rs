@@ -850,8 +850,26 @@ fn lose_track(st: &State, ids: &mut Ids, viewer: i64, iids: &[i64]) {
     }
 }
 
-/// One engine event as viewer may see it; None for a timing window that changes nothing.
-fn event_out(st: &State, ids: &mut Ids, viewer: i64, e: &V) -> Option<V> {
+/// The cards of seat's deck or hand when the event being told happened; later: the events of the action after it. A card
+/// that came later was not there yet, one that left later still was. A game with no sealed seat takes the zone as it is.
+fn lay_then(st: &State, ids: &Ids, later: &[V], seat: i64, zone: u8) -> HashSet<i64> {
+    let mut lay: HashSet<i64> = st.p(seat).z(zone).iter().map(|c| c.iid).collect();
+    let name = zname(zone);
+    for e in later.iter().rev().filter(|_| ids.sealed) {
+        if e.g("type").s() == "zone_move" && e.g("seat").i() == seat {
+            if e.g("from").s() == name {
+                lay.insert(e.g("iid").i());
+            } else if e.g("to").s() == name {
+                lay.remove(&e.g("iid").i());
+            }
+        }
+    }
+    lay
+}
+
+/// One engine event as viewer may see it (later: the events of the action after it); None for a timing window that
+/// changes nothing.
+fn event_out(st: &State, ids: &mut Ids, viewer: i64, e: &V, later: &[V]) -> Option<V> {
     let t = e.g("type").s();
     let p = |ids: &mut Ids, key: &str| if e.g(key).t() { table_id(st, ids, viewer, e.g(key).i()) } else { V::Null };
     Some(match t {
@@ -861,7 +879,7 @@ fn event_out(st: &State, ids: &mut Ids, viewer: i64, e: &V) -> Option<V> {
             if from == "hand" && seat != viewer && !public_zone(to) && !ids.fresh.contains(&iid) {
                 // the other hand gave up a card face-down, not one it had just revealed: any card in it may be the one
                 let mut hand = vec![iid];
-                hand.extend(st.p(seat).z(Z_HAND).iter().map(|c| c.iid));
+                hand.extend(lay_then(st, ids, later, seat, Z_HAND));
                 lose_track(st, ids, viewer, &hand);
             }
             let known = &ids.known[(viewer - 1) as usize];
@@ -930,12 +948,9 @@ fn event_out(st: &State, ids: &mut Ids, viewer: i64, e: &V) -> Option<V> {
             dict! {"kind" => "cards_looked_at", "seat" => e.g("seat"), "owner" => e.g("owner"), "count" => e.g("iids").l().len() as i64, "cards" => cards}
         }
         "shuffle" => {
-            let known = &mut ids.known[(viewer - 1) as usize];
-            for c in st.p(e.g("seat").i()).z(Z_DECK).iter() {
-                known.remove(&c.iid);
-            }
-            for c in st.p(e.g("seat").i()).z(Z_DECK).iter() {
-                forget_id(ids, viewer, c.iid);
+            for iid in lay_then(st, ids, later, e.g("seat").i(), Z_DECK) {
+                ids.known[(viewer - 1) as usize].remove(&iid);
+                forget_id(ids, viewer, iid);
             }
             dict! {"kind" => "deck_shuffled", "seat" => e.g("seat")}
         }
@@ -1010,9 +1025,9 @@ fn in_no_order(raw: &[V], outs: Vec<Option<V>>, viewer: i64) -> Vec<Option<V>> {
 fn record(g: &mut Game, raw: &[V]) {
     g.ids.fresh.clear();
     let mut outs: [Vec<Option<V>>; 2] = Default::default();
-    for e in raw {
+    for (n, e) in raw.iter().enumerate() {
         for seat in 1..=2 {
-            let told = event_out(&g.state, &mut g.ids, seat, e);
+            let told = event_out(&g.state, &mut g.ids, seat, e, &raw[n + 1..]);
             outs[(seat - 1) as usize].push(told);
         }
         if e.g("type").s() == "reveal" {

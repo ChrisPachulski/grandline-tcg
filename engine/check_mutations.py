@@ -25,6 +25,7 @@ DATA_DIRS = ("cards", "data")  # read-only data directories symlinked into mutan
 CORE_CHECK = ("-c", "import engine2.core")
 GAME_CHECK = ("-c", "import engine2.game")
 LEAK_CHECK = ("check_leaks.py", "2", "3", "4", "engine")  # seeds 2 to 4: an unasked Counter Step, Life card and a kept id
+BOARD_CHECK = ("check_leaks.py", "1", "1", "1", "boards")
 BROKEN = re.compile(r"^(ImportError|ModuleNotFoundError|SyntaxError|IndentationError|TabError)\b", re.MULTILINE)
 WHERE = re.compile(r'^\s*File "([^"]+)", line (\d+)', re.MULTILINE)
 
@@ -147,6 +148,26 @@ MUTANTS: tuple[tuple[str, str, str, str, tuple[str, ...], str], ...] = (
      "pass",
      ("check_leaks.py", "3", "1", "4", "orders"), "1"),
     # A pair in which "play it" plays nothing in one game: no leak by itself, but a word about the card is one.
+    ("serve_order_into_life_told", "serve.py",
+     'if e["type"] != "zone_move" or e["to"] not in ("deck", "life"):',
+     'if e["type"] != "zone_move" or e["to"] not in ("deck",):',
+     ("serve.py",), "0"),
+    ("serve_given_don_breaks_a_group", "serve.py",
+     'while end < len(raw) and raw[end]["type"] == "don_detach":',
+     'while False and end < len(raw) and raw[end]["type"] == "don_detach":',
+     BOARD_CHECK, "1"),
+    ("serve_rest_of_a_hand_stays_known", "serve.py",
+     'lose_track(g, viewer, {e["iid"]} | lay_then(g, e["seat"], "hand"))',
+     'lose_track(g, viewer, {e["iid"]})',
+     BOARD_CHECK, "1"),
+    ("serve_known_card_unnamed_when_drawn", "serve.py",
+     'for e in reversed(g["later"]) if g["state"].get("sealed") else ():',
+     "for e in ():",
+     BOARD_CHECK, "1"),
+    ("ops_question_between_cards_placed_in_order", "engine2/ops.py",
+     'settle = placed and len(ids) > 1 and bool(state.get("sealed"))',
+     "settle = False",
+     BOARD_CHECK, "1"),
     ("serve_kind_of_a_picked_card_told", "serve.py",
      '"waiting_on": kind if pend["kind"] in OPEN_KINDS else "effect"}',
      ('"waiting_on": kind if pend["kind"] in OPEN_KINDS else "effect" + "s" * (pend["kind"] == "mode" and any('
