@@ -92,7 +92,7 @@ limited() {
     kill -TERM -"$job" 2>/dev/null
     sleep 5
     kill -KILL -"$job" 2>/dev/null
-  ) </dev/null >/dev/null 2>&1 9>&- &
+  ) </dev/null >/dev/null 2>&1 &
   watch=$!
   set +m
   trap 'kill -TERM -"$job" -"$watch" 2>/dev/null; rm -f -- "$mark"; exit 143' TERM INT HUP
@@ -128,21 +128,19 @@ alone() {
 par_open() {
   PAR_DIR="$(mktemp -d "${TMPDIR:-/tmp}/grandline-check.XXXXXXXX")"
   trap 'kill "${PAR_PIDS[@]:-}" 2>/dev/null || true; rm -rf -- "$PAR_DIR"' EXIT
-  mkfifo "$PAR_DIR/slots"
-  exec 9<>"$PAR_DIR/slots"
-  local i
-  for ((i = 0; i < JOBS; i++)); do printf '\n' >&9; done
 }
 
 par() {
   [[ -n "$PAR_DIR" ]] || par_open
-  local n="${#PAR_NAMES[@]}" slot
+  local n="${#PAR_NAMES[@]}" running
   PAR_NAMES+=("$STEP_NAME")
   par_show
-  until read -r -t 5 -u 9 slot; do par_lost; done
+  # The shell's own list of jobs still running says when there is room. A job that dies in any way leaves the list, so no
+  # token can go missing and leave the queue waiting for ever.
+  while running=($(jobs -rp)) && [[ "${#running[@]}" -ge "$JOBS" ]]; do sleep 0.2; done
   (
     trap - EXIT
-    set +e  # nothing below may end this subshell before it hands its slot back
+    set +e  # nothing below may end this subshell before it writes its result
     started="$SECONDS"
     code=0
     limited "$@" >"$PAR_DIR/$n.log" 2>&1 </dev/null || code=$?
@@ -151,20 +149,8 @@ par() {
     cpu="$(awk 'NR == 2 { split($1 $2, t, /[ms]/); printf "%.0f", t[1] * 60 + t[2] + t[3] * 60 + t[4] }' "$PAR_DIR/$n.times")"
     printf '%s %s %s\n' "$code" "$((SECONDS - started))" "$cpu" >"$PAR_DIR/$n.tmp"
     mv "$PAR_DIR/$n.tmp" "$PAR_DIR/$n.done"
-    printf '\n' >&9
   ) &
   PAR_PIDS+=("$!")
-}
-
-# A job killed before it handed its slot back would leave the queue waiting for ever: its slot is handed back for it.
-par_lost() {
-  local n
-  for ((n = PAR_SHOWN; n < ${#PAR_PIDS[@]}; n++)); do
-    if ! kill -0 "${PAR_PIDS[$n]}" 2>/dev/null && [[ ! -f "$PAR_DIR/$n.done" && ! -f "$PAR_DIR/$n.lost" ]]; then
-      : >"$PAR_DIR/$n.lost"
-      printf '\n' >&9
-    fi
-  done
 }
 
 # Prints the finished steps that come next in the order queued, and stops at the first one still running.
