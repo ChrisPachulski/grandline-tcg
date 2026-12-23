@@ -5,6 +5,7 @@ const {spawn}=require('node:child_process');
 const {once}=require('node:events');
 const path=require('node:path'),os=require('node:os'),fs=require('node:fs');
 const assert=require('node:assert/strict');
+const {resized}=require('./settle.cjs');
 
 const built=process.env.GRANDLINE_ADMIRAL||path.join(__dirname,'..','engine-rs','target','release','grandline-engine');
 const home=fs.mkdtempSync(path.join(os.tmpdir(),'grandline-admiral-'));
@@ -39,7 +40,7 @@ async function run(){
     // Chosen among the levels at every size, never with a rival.
     await p.goto(url+'/#play');
     for(const [width,height] of [[844,390],[390,844],[667,320],[1280,800]]){
-      await p.setViewportSize({width,height});
+      await resized(p,width,height);
       await p.waitForSelector('[name=level][value=admiral]+span');
       for(const selector of ['#startDuel','[name=level][value=rookie]+span','[name=level][value=admiral]+span','[name=first][value=ai]+span']){
         const box=await p.locator(selector).boundingBox();

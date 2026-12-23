@@ -84,9 +84,13 @@ def idle(kept: list[subprocess.Popen], text: str) -> subprocess.Popen:
 
 def close(kept: list[subprocess.Popen]) -> None:
     """Close what is left of idle's processes."""
+    # Not communicate(): on Python 3.11 it flushes stdin first, and fails on one the worker has already closed.
     for process in kept:
-        with contextlib.suppress(BrokenPipeError):
-            process.communicate(timeout=5)
+        for pipe in (process.stdin, process.stdout):
+            if pipe and not pipe.closed:
+                with contextlib.suppress(BrokenPipeError):
+                    pipe.close()
+        process.wait(timeout=5)
 
 
 def begin(table: gui.Table, **settings: Any) -> dict[str, Any]:
