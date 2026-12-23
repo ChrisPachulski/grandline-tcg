@@ -8,7 +8,9 @@ use crate::data::*;
 use crate::dict;
 use crate::game;
 use crate::pyrand::PyRandom;
+use crate::review;
 use crate::state::*;
+use crate::strong;
 use crate::value::*;
 use regex::Regex;
 use std::collections::{HashMap, HashSet};
@@ -1177,7 +1179,9 @@ fn try_choice(g: &mut Game, req: &V) -> Result<V, PErr> {
 }
 
 fn ai_play(g: &mut Game, req: &V) -> Result<V, PErr> {
+    let strong = req.g("level").so() == strong::LEVEL;
     let lim = match req.get("level") {
+        Some(_) if strong => Some(ai::LIMITS),
         None => Some(ai::LIMITS),
         Some(V::Str(name)) => ai::level(name),
         Some(_) => None,
@@ -1186,6 +1190,7 @@ fn ai_play(g: &mut Game, req: &V) -> Result<V, PErr> {
         Some(l) => l,
         None => return fail("bad_request", format!("level is one of {}", py_repr(&str_list(&ai::LEVEL_NAMES)))),
     };
+    let mind = if strong { Some(strong::Config::parse(strong::SHIPPED)) } else { None };
     let capture = matches!(req.g("capture"), V::Bool(true));
     let mut trace: Vec<V> = Vec::new();
     let (mut played, started) = (0i64, ai::now());
@@ -1196,7 +1201,11 @@ fn ai_play(g: &mut Game, req: &V) -> Result<V, PErr> {
         if pend.g("kind").s() == "game_over" || g.seats[(seat - 1) as usize] != "ai" || (played != 0 && !req.g("repeat").t()) {
             break;
         }
-        let action = ai::ai_choose(&mut g.state, seat, &lim).map_err(|e| ("internal", e))?;
+        let action = match &mind {
+            Some(c) => strong::choose(&mut g.state, seat, c),
+            None => ai::ai_choose(&mut g.state, seat, &lim),
+        }
+        .map_err(|e| ("internal", e))?;
         if !game::is_legal(&mut g.state, seat, &action) {
             return fail("internal", format!("the AI chose an illegal action {}", dumps(&action)));
         }
@@ -1216,6 +1225,19 @@ fn ai_play(g: &mut Game, req: &V) -> Result<V, PErr> {
         out.set("trace", trace);
     }
     Ok(out)
+}
+
+fn review_game(g: &mut Game, req: &V) -> Result<V, PErr> {
+    if game::pending(&g.state).g("kind").s() != "game_over" {
+        return fail("bad_request", "a review needs a finished game".to_string());
+    }
+    let top = match req.get("top") {
+        None => 3,
+        Some(V::Int(n)) if (1..=10).contains(n) => *n,
+        _ => return fail("bad_request", "top is an integer from 1 to 10".to_string()),
+    };
+    let spec = if matches!(req.g("quick"), V::Bool(true)) { strong::QUICK_REVIEW } else { strong::REVIEW };
+    review::review(&g.transcript, seat_of(req)?, top as usize, &strong::Config::parse(spec)).map_err(|e| ("internal", e))
 }
 
 fn truth(g: &mut Game) -> Result<V, PErr> {
@@ -1292,7 +1314,7 @@ fn dispatch(server: &mut Server, req: &V) -> Result<V, PErr> {
         "start" => return start(server, req),
         _ => {}
     }
-    let known_op = matches!(op, "end" | "view" | "decision" | "act" | "try" | "ai" | "events" | "truth");
+    let known_op = matches!(op, "end" | "view" | "decision" | "act" | "try" | "ai" | "events" | "truth" | "review");
     if !known_op {
         return fail("unknown_op", format!("unknown op {}", py_repr(req.g("op"))));
     }
@@ -1316,6 +1338,7 @@ fn dispatch(server: &mut Server, req: &V) -> Result<V, PErr> {
         "act" => act(g, req),
         "try" => try_choice(g, req),
         "ai" => ai_play(g, req),
+        "review" => review_game(g, req),
         "events" => {
             let since = match req.g("since") {
                 V::Int(s) => *s,

@@ -4,7 +4,8 @@
 //! checker only), a comma list of deck ids or a path to a JSON list of ids. SEEDS is a-b, a comma list or a path to
 //! a JSON list. Rows go to FILE as they finish; a rerun plays only the seeds missing there.
 //! Players: an ai.rs level with its clocks off (`full`), with them on (`full@clock`), with
-//! only the search of a defence cut at 20 ms (`full@quick`, training games), or `strong[:key=value,...]`.
+//! only the search of a defence cut at 20 ms (`full@quick`, training games), `admiral`
+//! (the player of strong.rs as it ships) or `strong[:key=value,...]` (the same with other settings).
 
 use crate::ai;
 use crate::data;
@@ -25,6 +26,9 @@ pub enum Player {
 }
 
 pub fn player(name: &str) -> Player {
+    if name == strong::LEVEL {
+        return Player::Strong(Box::new(strong::Config::parse(strong::SHIPPED)));
+    }
     if let Some(rest) = name.strip_prefix("strong") {
         return Player::Strong(Box::new(strong::Config::parse(rest.trim_start_matches(':'))));
     }
@@ -465,21 +469,20 @@ pub fn cmd_drill(args: &[String]) {
 /// `blind PLAYER DECKS SEEDS`: at every decision of the player's own, a twin of the game in which every card it
 /// cannot see is another card (the opponent's hand, deck and face-down Life at random from all cards; its own deck
 /// and face-down Life in another order; another seed). The answer and what the networks read must not change.
-pub fn cmd_blind(args: &[String]) {
-    let (p, ids) = (player(&args[0]), decks(&args[1]));
+pub fn blind(p: &Player, ids: &[Sym], seeds: &[i64]) -> (usize, usize) {
     let all: Vec<u16> = (0..data::db().cards.len() as u16).filter(|k| matches!(data::info(*k).category, "character" | "event" | "stage")).collect();
     let (mut asked, mut differ) = (0, 0);
-    for seed in seeds(&args[2]) {
+    for seed in seeds {
         let (x, y) = two_of(&format!("arena-levels:{seed}"), ids.len());
         let ((a, la), (b, lb)) = (data::deck_list(ids[x]).unwrap(), data::deck_list(ids[y]).unwrap());
-        let mut st = game::new_game(&a, &b, la, lb, seed, Some(1 + (seed & 1))).expect("deck");
+        let mut st = game::new_game(&a, &b, la, lb, *seed, Some(1 + (seed & 1))).expect("deck");
         st.want_events = false;
-        let mut rng = strong::Rng::new(seed as u64);
+        let mut rng = strong::Rng::new(*seed as u64);
         while st.phase != "game_over" && st.turn <= TURN_CAP {
             let seat = game::pending_seat(&st);
-            let act = decide(&p, &mut st, seat);
+            let act = decide(p, &mut st, seat);
             let mut twin = strong::disguise(&st, seat, &all, &mut rng);
-            let other = decide(&p, &mut twin, seat);
+            let other = decide(p, &mut twin, seat);
             asked += 1;
             if other != act || net::encode(&st, seat).scalars != net::encode(&twin, seat).scalars {
                 differ += 1;
@@ -488,6 +491,11 @@ pub fn cmd_blind(args: &[String]) {
             game::apply(&mut st, seat, &act).expect("legal");
         }
     }
+    (asked, differ)
+}
+
+pub fn cmd_blind(args: &[String]) {
+    let (asked, differ) = blind(&player(&args[0]), &decks(&args[1]), &seeds(&args[2]));
     println!("blind: {asked} decisions asked twice, {differ} answers changed with the hidden cards");
     if differ > 0 {
         std::process::exit(1);

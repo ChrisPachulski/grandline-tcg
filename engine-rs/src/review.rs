@@ -1,6 +1,6 @@
 //! The match review with the strong player: replay a finished game, judge each of one seat's decisions from what the
 //! seat could see, and mark the turns that gave away the most winning chance. The reply has the shape of
-//! engine/review.py's. `grandline-engine review TRANSCRIPT.json SEAT [top=3] [player=strong:...] [out=FILE]`.
+//! engine/review.py's. `grandline-engine review TRANSCRIPT.json SEAT [top=3] [player=SETTINGS] [out=FILE]`.
 
 use crate::ai;
 use crate::core::{find, locate};
@@ -146,7 +146,7 @@ pub fn cmd_review(args: &[String]) {
     let seat: i64 = args[1].parse().expect("seat 1 or 2");
     let spec = opt("player", strong::REVIEW);
     let started = ai::now();
-    let out = review(&doc, seat, opt("top", "3").parse().unwrap(), &Config::parse(spec.trim_start_matches("strong").trim_start_matches(':'))).expect("a game that replays");
+    let out = review(&doc, seat, opt("top", "3").parse().unwrap(), &Config::parse(&spec)).expect("a game that replays");
     if !opt("out", "").is_empty() {
         std::fs::write(opt("out", ""), dumps_wire(&out)).unwrap();
     }

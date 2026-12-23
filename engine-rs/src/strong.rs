@@ -254,9 +254,9 @@ pub struct Config {
 impl Config {
     pub fn parse(text: &str) -> Config {
         let mut c = Config {
-            net: "strong.bin".into(),
+            net: "ai_strong.bin".into(),
             pnet: String::new(),
-            beams: 2,
+            beams: 0,
             width: 4,
             depth: 12,
             children: 400,
@@ -265,7 +265,7 @@ impl Config {
             ahead: 1,
             options: 24,
             sub_deals: 8,
-            leads: 0,
+            leads: 8,
             reach: 7.0,
             prior: 0.0,
             rounds: 1,
@@ -303,8 +303,12 @@ impl Config {
     }
 }
 
-/// The settings the review judges with.
-pub const REVIEW: &str = "strong:leads=10,deals=48,sub_deals=48,beams=0";
+/// The name of this player on the wire, and its settings there.
+pub const LEVEL: &str = "admiral";
+pub const SHIPPED: &str = "leads=8,options=8,deals=16,sub_deals=16,rounds=3";
+/// The settings the match review judges with: every candidate on every deal.
+pub const REVIEW: &str = "leads=10,options=10,deals=48,sub_deals=48";
+pub const QUICK_REVIEW: &str = "leads=6,options=6,deals=16,sub_deals=16";
 
 struct Mind {
     value: &'static Net,
