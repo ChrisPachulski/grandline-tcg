@@ -576,6 +576,8 @@ def ai_choose(state: dict, seat: int, limits: dict | None = None) -> dict:
         return {"kind": "go_first", "first": True}
     if len(acts) == 1:
         return acts[0]
+    if state.get("sealed"):  # the AI thinks in a game that skips the questions with one answer: sealing costs no search
+        state = {k: v for k, v in state.items() if k != "sealed"}
     if kind == "main":
         return plan_turn(state, seat, lim, start)
     deadline = start + lim["sub_total"]

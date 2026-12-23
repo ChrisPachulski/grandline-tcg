@@ -241,9 +241,11 @@ class Table:
             raise ValueError('Choose a valid Bot Match rival and difficulty.')
         seed = data.get('seed')
         if seed is None:
-            seed = random.SystemRandom().randrange(1, 2**31)
+            # 53 bits: the card ids are shuffled from the seed, and 31 bits could be searched for from them. The page
+            # shows the seed after the match, so it stays a number a browser holds exactly.
+            seed = random.SystemRandom().randrange(1, 2**53)
         if (first not in ('you', 'ai', 'roll')
-                or level not in ('rookie', 'fast', 'full') or type(seed) is not int or not 0 <= seed < 2**31):
+                or level not in ('rookie', 'fast', 'full') or type(seed) is not int or not 0 <= seed < 2**53):
             raise ValueError('Invalid match settings.')
         opponent = self.deck_spec(data.get('opponent', 'ST-01' if deck == 'ST-02' else 'ST-02'))
         if mode=='draft':
@@ -255,14 +257,15 @@ class Table:
                        else formats.verdict(self,candidate,mode))
                 if not check['legal']:
                     raise ValueError(' '.join(p['message'] for p in check['problems']))
-        numbers = set()
-        for spec in (deck, opponent):
-            if isinstance(spec, str):
-                spec = next(d for d in self.starters if d['id'] == spec)
-            numbers.add(spec['leader'])
-            numbers.update(n for n, _ in spec['cards'])
+        # The browser gets the records of the player's own deck, and of other cards as the table shows them (step).
+        own = next(d for d in self.starters if d['id'] == deck) if isinstance(deck, str) else deck
+        numbers = {own['leader'], *(n for n, _ in own['cards'])}
+        # The computer's seat is sealed: its hidden cards never decide whether it is asked (engine/PROTOCOL.md 5), so the
+        # player cannot read them from the pace of the game. The Guided First Game replays a recorded line, and a save
+        # made before sealing replays as it was played.
+        sealed = mode != 'guided' and (not replay or bool(data.get('sealed')))
         game = self.call('start', decks=[deck, opponent], check_decks=False, seed=seed, seats=['human', 'ai'],
-                         first={'you': 1, 'ai': 2, 'roll': None}[first])['game']
+                         first={'you': 1, 'ai': 2, 'roll': None}[first], **({'sealed': [2]} if sealed else {}))['game']
         if self.game:
             self.call('end', game=self.game)
         self.cards: dict[str, dict[str, Any]] = {n: self.library[n] for n in numbers}
@@ -271,6 +274,8 @@ class Table:
         self.settings: dict[str, Any] = dict(deck=deck, opponent=opponent, first=first, level=level, seed=seed, mode=mode)
         if style:
             self.settings['style']=style
+        if sealed:
+            self.settings['sealed']=True
         if mode=='draft':
             self.settings['draft']=data['draft']
         self.moves=[]
@@ -280,6 +285,12 @@ class Table:
         self.names = {}
         self.board = None
         self.seq = 0
+
+    def shown_settings(self: 'Table', over: bool) -> dict[str, Any]:
+        """The settings the browser gets. The seed and the computer's deck list go only once the match is over: the
+        history's Seed line and Replay button, Rematch and Next rival read them then. Before that, whoever holds the
+        seed could work out every deck order, and the list tells what the computer can still draw."""
+        return self.settings if over else {k: v for k, v in self.settings.items() if k not in ('seed', 'opponent')}
 
     @staticmethod
     def fingerprint(state: dict[str, Any]) -> str:
@@ -395,6 +406,9 @@ class Table:
         view = self.call('view', game=self.game, seat=1)
         news = self.call('events', game=self.game, seat=1, since=self.seq)
         self.seq = news['seq']
+        for n in play.numbers_in([view, ask, news['events']]):
+            if n in self.library and n not in self.cards:
+                self.cards[n] = self.library[n]
         names = {i: f"{play.name(self.cards, n)} #{i}" for i, n in play.visible_numbers(view, ask).items()}
         for choice in ask.get('choices', []):
             choice['label'] = play.choice_text(choice, names, self.cards, ask)
@@ -404,7 +418,7 @@ class Table:
                                           self.board or play.opening_board(view, self.cards))
         self.board = play.board_of(view)
         self.history += [re.sub(r"^(Turn \d+ · .+)'s turn$", r'\1’s turn', line) for line in lines]
-        return dict(token=self.token, settings=self.settings, view=view, ask=ask,
+        return dict(token=self.token, settings=self.shown_settings(bool(view['result'])), view=view, ask=ask,
                     history=self.history[-150:], cards=self.cards, events=news['events'] if op in ('move','advance') else [])
 
 

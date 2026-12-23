@@ -88,6 +88,16 @@ def visible_numbers(view: dict, ask: dict) -> dict[int, str]:
     return {c["id"]: c["number"] for c in shown if isinstance(c, dict) and c.get("number")}
 
 
+def numbers_in(node: object) -> set[str]:
+    """Every card number anywhere in what a seat was sent (views, decisions, events)."""
+    if isinstance(node, list):
+        return set().union(*(numbers_in(x) for x in node)) if node else set()
+    if not isinstance(node, dict):
+        return set()
+    own = {node['number']} if isinstance(node.get('number'), str) else set()
+    return own.union(*(numbers_in(v) for v in node.values()))
+
+
 def decision_text(ask: dict, cards: dict) -> str:
     lines = ["Your decision: " + ask["kind"].replace("_", " ")]
     if ask.get("purpose"):

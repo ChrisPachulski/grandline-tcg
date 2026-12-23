@@ -103,10 +103,14 @@ def pick_dons(state: dict, f: dict, seat: int, n: int, key: str, purpose: str, c
 def ordered(state: dict, f: dict, ids: list[int], purpose: str, seat: int = 0) -> list[int] | None:
     """The owner (or the given seat) orders two or more distinct cards placed together (CR 3-1-7)."""
     found = hits(state, ids)
-    if len({h[2]["num"] for h in found}) < 2:
+    asker = seat or (found[0][0] if found else 0)
+    # sealed: whether the cards differ is hidden from the other seat, so two or more are always ordered
+    alike = len({h[2]["num"] for h in found}) < 2
+    if alike and not (len(found) > 1 and core.sealed(state, asker)):
         return ids
-    got = core.asked(state, f, f"order_{purpose}", {"seat": seat or found[0][0], "kind": "order", "purpose": purpose,
-                                                    "ids": ids, "source": f["src"][0], "ability": f["ab"]})
+    got = core.asked(state, f, f"order_{purpose}", {"seat": asker, "kind": "order", "purpose": purpose,
+                                                    "ids": ids, "source": f["src"][0], "ability": f["ab"],
+                                                    **({"forced": True} if alike else {})})
     return got if isinstance(got, list) else None
 
 
@@ -978,11 +982,14 @@ def op_if(state: dict, ev: list[dict], f: dict, step: dict) -> str:
 @core.op("may")
 def op_may(state: dict, ev: list[dict], f: dict, step: dict) -> str:
     """'You may': a yes/no (CR 8-1-2); 'did' records the answer for "If you do"; impossible ones are not asked."""
-    if not core.can_pay(state, f, step["steps"]):
+    able = core.can_pay(state, f, step["steps"])
+    if not able and not core.sealed(state, chooser_of(f, step)):
         f["did"] = False
         return "next"
+    # sealed: whether it is possible can depend on hidden cards, so it is asked with "no" its only answer
     yes = core.asked(state, f, "may", {"seat": chooser_of(f, step), "kind": "yes_no", "purpose": "optional_effect",
-                                       "source": f["src"][0], "ability": f["ab"]})
+                                       "source": f["src"][0], "ability": f["ab"],
+                                       **({} if able else {"unusable": True})})
     if yes is None:
         return "wait"
     f["did"] = yes

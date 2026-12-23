@@ -196,7 +196,7 @@ def fixture_record(num: str, k: int, by: str, other: int) -> dict:
 
 def offered_ids(state: dict, process: str, hit: tuple[int, str, dict], cause: dict) -> list[str]:
     """Ability ids of the replacements core would offer for a process on hit."""
-    return [c["ab"] for c in core.replacements(state, process, hit, cause)]
+    return [c["ab"] for c in core.replacements(state, process, hit, cause) if not c.get("unusable")]
 
 
 def fixture(num: str, ability: dict) -> dict:
