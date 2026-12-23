@@ -22,13 +22,16 @@ function steady(size){
   });
 }
 
+// Says so in the step's output when the five seconds ran out, so a page that never comes to rest is seen.
+const told=(calm,what)=>{if(!calm)console.warn('settle.cjs: '+what+' was still changing after 5 s');};
+
 // The page once its layout has stopped changing.
-const settled=page=>page.evaluate(steady,null);
+const settled=async page=>told(await page.evaluate(steady,null),'the page');
 
 // Gives the window a new size and returns once the page has drawn it.
 async function resized(page,width,height){
   await page.setViewportSize({width,height});
-  await page.evaluate(steady,[width,height]);
+  told(await page.evaluate(steady,[width,height]),'the page at '+width+'x'+height);
 }
 
 module.exports={resized,settled,steady};
