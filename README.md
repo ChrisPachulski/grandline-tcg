@@ -310,11 +310,13 @@ It runs `./check fast` and `./check full` and compares both regenerated roster f
 Uncommitted edits are excluded. See the [verification prerequisites](docs/RELEASE.md#verification-gates).
 
 Run `./check client` for the Python integration tests and all browser scenarios, including private friend
-challenges. It uses a disposable home directory and starts its own loopback tables. It looks for Playwright
+challenges. Each test file runs as a step of its own, several side by side (one per processor; set
+`GRANDLINE_CHECK_JOBS` to change that), each in a disposable home directory with its own loopback tables. It looks for Playwright
 in `app/node_modules` and uses an existing Chromium installation. Set `PLAYWRIGHT_BROWSERS_PATH` if your
 browser cache is elsewhere. No software is installed by this command.
 
-For the Python portion alone, run `./check client-python`. Both commands use the project virtual
+For the Python portion alone, run `./check client-python`; for the browser scenarios alone, `./check client-browser`.
+These commands use the project virtual
 environment when available and otherwise require Python 3.11 or newer on PATH. The separate `fast` and
 `full` gates still require the development environment. The full gate includes the browser
 scenarios. `./check fast` also lints and type-checks the browser client: Ruff and Pyright on `browser/*.py`,

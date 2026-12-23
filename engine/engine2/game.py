@@ -376,7 +376,10 @@ def battle_step(state: dict, ev: list[dict]) -> bool:
         battle["step"] = "counter"
         ev.append({"type": "step", "step": "counter"})
     elif step == "counter":
-        if counter_actions(state) or battle.get("countered"):  # after a Counter the defender passes (CR 7-1-3-1)
+        # after a Counter the defender passes (CR 7-1-3-1); in a sealed game a defender holding cards is always asked
+        if (counter_actions(state) or battle.get("countered")
+                or (core.sealed(state, core.other(battle["seat"]))
+                    and core.player(state, core.other(battle["seat"]))["hand"])):
             return False
         begin_damage(state, ev)
     elif step == "counter_done":
@@ -577,12 +580,22 @@ def powers(state: dict) -> dict[int, int]:
             for zone in ("leader", "characters") for c in p[zone]}
 
 
+def sealed_only(state: dict) -> int:
+    """How far the batch counter is set back when the pending question is one only a sealed seat gets: by its answer
+    (1) and by the second run of the step that asked (1). The counter then runs as in a game that never asked, so
+    the simultaneous-effect order and the AI's sampling do not depend on sealing."""
+    c, battle = state["choice"], state["battle"]
+    if c:
+        return (1 if c["key"] == "use" else 2) if c.get("unusable") or c.get("forced") else 0
+    return int(bool(battle and battle["step"] == "counter" and not battle.get("countered") and not counter_actions(state)))
+
+
 def apply(state: dict, seat: int, action: dict) -> list[dict]:
     """Apply one legal action (ValueError otherwise), run everything automatic, return the events."""
     if not is_legal(state, seat, action):
         raise ValueError(f"illegal action for seat {seat}: {action}")
     before, ev, kind = powers(state), [], action["kind"]
-    state["batch"] += 1
+    state["batch"] += 1 - sealed_only(state)
     state["picked"] = []
     if state["choice"]:
         core.answer(state, action)

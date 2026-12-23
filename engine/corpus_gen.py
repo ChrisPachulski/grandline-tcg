@@ -4,7 +4,9 @@ taken, a CRC-32 of the whole legal list, the state digest after the action (engi
 CRC-32 of the events game.apply returned (every event, power changes included, in order).
 
     corpus_gen.py --seeds 1-200 [--decks all|ID,ID,...] [--pair A:B] [--out FILE] [--max-steps N] [--shard I/N]
-                  [--no-digests] [--time]
+                  [--sealed 2|1,2] [--no-digests] [--time]
+
+--sealed names the sealed seats of every game (serve.py's "sealed": their hidden cards never decide who is asked).
 
 --no-digests plays the same games without hashing the state (for timing the engine alone); --time prints games per
 second by wall clock and by CPU time on stderr.
@@ -112,10 +114,13 @@ def ai_limits(level: str) -> dict:
     return {**table[base], **ai.NO_RUSH, **({"style": style} if style else {})}
 
 
-def record_game(seed: int, deck_a: dict, deck_b: dict, max_steps: int, digests: bool = True, level: str = "") -> dict:
+def record_game(seed: int, deck_a: dict, deck_b: dict, max_steps: int, digests: bool = True, level: str = "",
+                sealed: tuple[int, ...] = ()) -> dict:
     """Play one seeded game (random-legal, or the AI of a level for both seats) and return its record."""
     first = (None, 1, 2)[seed % 3]
     state = game.new_game(cards_of(deck_a), cards_of(deck_b), deck_a["leader"], deck_b["leader"], seed, first)
+    if sealed:
+        state["sealed"] = list(sealed)  # as serve.py start does, once the game is set up
     rng = random.Random(f"rl:{seed}")
     steps = []
     start = state_digest(state) if digests else ""
@@ -127,7 +132,7 @@ def record_game(seed: int, deck_a: dict, deck_b: dict, max_steps: int, digests: 
         events = game.apply(state, seat, action)
         steps.append([seat, action, len(legal), idx, crc_of(legal) if digests else 0,
                       state_digest(state) if digests else "", crc_of(events) if digests else 0])
-    return {"seed": seed, "first": first, "ids": [deck_a["id"], deck_b["id"]], "ai": level,
+    return {"seed": seed, "first": first, "sealed": list(sealed), "ids": [deck_a["id"], deck_b["id"]], "ai": level,
             "decks": [{"leader": d["leader"], "cards": cards_of(d)} for d in (deck_a, deck_b)],
             "start": start, "steps": steps, "phase": state["phase"], "winner": state["winner"],
             "reason": state["reason"], "turn": state["turn"], "final": state_digest(state)}
@@ -141,6 +146,7 @@ TABLE = deck_table()
 WANTED = flag("--decks", "all")
 IDS = sorted(TABLE) if WANTED in ("all", "random") else WANTED.split(",")
 SHARD, _, SHARDS = flag("--shard", "0/1").partition("/")
+SEALED = tuple(sorted(int(s) for s in flag("--sealed", "").split(",") if s))
 OUT_PATH = flag("--out", "-")
 OUT = sys.stdout if OUT_PATH == "-" else open(OUT_PATH, "w", encoding="utf-8")  # noqa: SIM115
 STARTED, CPU_STARTED, PLAYED, DECISIONS = time.perf_counter(), time.process_time(), 0, 0
@@ -150,7 +156,7 @@ for SEED in seed_list(flag("--seeds", "1-10")):
     A, B = pairing(SEED, IDS, flag("--pair", ""))
     DECK_A, DECK_B = (random_deck(SEED, "a"), random_deck(SEED, "b")) if WANTED == "random" else (TABLE[A], TABLE[B])
     RECORD = record_game(SEED, DECK_A, DECK_B, int(flag("--max-steps", str(MAX_STEPS))),
-                         "--no-digests" not in sys.argv, flag("--ai", ""))
+                         "--no-digests" not in sys.argv, flag("--ai", ""), SEALED)
     PLAYED, DECISIONS = PLAYED + 1, DECISIONS + len(RECORD["steps"])
     OUT.write(json.dumps(RECORD, separators=(",", ":")) + "\n")
     OUT.flush()

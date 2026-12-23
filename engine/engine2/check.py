@@ -32,6 +32,11 @@ SLICE_NUMS = tuple(f"ST0{deck}-{n:03d}" for deck in (1, 2) for n in range(1, 18)
 SLICE_TEXT = "0bb74d4b5998"
 CARD_NUMBER = re.compile(r"\b(?:ST|OP|EB|PRB)\d{2}-\d{3}\b|\bP-\d{3}\b")
 SELF_CHECK_GAMES = 24
+# `check.py K/N` plays only the games whose seed leaves K when divided by N, so the gate can play the 24 games in N
+# processes side by side (K = 0..N-1 together play every seed once). Each such run still does the whole audit and every
+# behaviour check. With no argument all 24 games are played here.
+SHARD, SHARDS = map(int, sys.argv[1].split("/")) if len(sys.argv) > 1 else (0, 1)
+assert 0 <= SHARD < SHARDS <= SELF_CHECK_GAMES, f"usage: check.py [K/N] with 0 <= K < N <= {SELF_CHECK_GAMES}"
 DECK_PAIRS = (("ST-01", "ST-02"), ("ST-02", "ST-01"))
 SELECTOR_KEYS = ("target", "to", "over", "while_attacking", "except", "by_filter")
 RULE_OPS = {"alias": "names", "don_deck_size": "rules", "deck_out": "rules", "counter_grant": "counter_at",
@@ -754,7 +759,7 @@ RULE_CHECKS = check_no_card_numbers() + (check_rules() + check_effects() + check
 if not SLICE_SAME:
     print("WARNING: the ST-01/ST-02 slice text changed (errata): the slice behaviour checks were skipped; refresh them "
           "and SLICE_TEXT once the slice's records are current")
-RESULTS = [play_game(seed) for seed in range(SELF_CHECK_GAMES)]
+RESULTS = [play_game(seed) for seed in range(SELF_CHECK_GAMES) if seed % SHARDS == SHARD]
 core.overlay(*CHECK_SAVED)
 FIRED = sum((r["fired"] for r in RESULTS), Counter())
 KINDS = sum((r["kinds"] for r in RESULTS), Counter())
@@ -767,7 +772,7 @@ print(f"pending for engine-2: compiled {len(AUDIT['compiled_specs.json']['pendin
 print(f"schema items with no handler: ops {AUDIT['schema_ops_unhandled']}, "
       f"timings {AUDIT['schema_timings_unhandled']}, conditions {AUDIT['schema_conditions_unhandled']}")
 print("rule checks passed:", "; ".join(RULE_CHECKS))
-print(f"games: {len(RESULTS)}, turns avg {sum(r['turns'] for r in RESULTS) / len(RESULTS):.1f} "
+print(f"games: {len(RESULTS)} (seeds {[r['seed'] for r in RESULTS]}), turns avg {sum(r['turns'] for r in RESULTS) / len(RESULTS):.1f} "
       f"(min {min(r['turns'] for r in RESULTS)}, max {max(r['turns'] for r in RESULTS)}), "
       f"seconds per game avg {sum(r['seconds'] for r in RESULTS) / len(RESULTS):.2f}")
 print(f"wins: {dict(WINS)}; first player won {sum(r['first_won'] for r in RESULTS)}/{len(RESULTS)}; "

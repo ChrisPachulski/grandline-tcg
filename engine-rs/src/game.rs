@@ -38,7 +38,7 @@ pub fn leader_don(num: u16) -> i64 {
     leader_rules(num).don_deck_size
 }
 
-pub fn new_state(deck_a: &[Sym], deck_b: &[Sym], leader_a: &str, leader_b: &str, seed: i64) -> Result<State, String> {
+pub fn new_state(deck_a: &[Sym], deck_b: &[Sym], leader_a: &str, leader_b: &str, seed: V) -> Result<State, String> {
     let d = db();
     let mut players: Vec<Player> = Vec::new();
     let mut rules: Vec<Rules> = Vec::new();
@@ -98,10 +98,12 @@ pub fn new_state(deck_a: &[Sym], deck_b: &[Sym], leader_a: &str, leader_b: &str,
         players: [p1, p2],
         next_iid: iid,
         history: None,
+        sealed: 0,
         want_events: true,
         sources: Default::default(),
         loc: Vec::new(),
         memo: Memo::default(),
+        game_auto_mask: u32::MAX,
     };
     st.rebuild_loc();
     shuffle_deck(&mut st, 1);
@@ -110,12 +112,12 @@ pub fn new_state(deck_a: &[Sym], deck_b: &[Sym], leader_a: &str, leader_b: &str,
 }
 
 /// Shuffled decks and DON!! decks; first None asks a rolled seat, else setup runs to the mulligan.
-pub fn new_game(deck_a: &[Sym], deck_b: &[Sym], leader_a: &str, leader_b: &str, seed: i64, first: Option<i64>) -> Result<State, String> {
-    let mut st = new_state(deck_a, deck_b, leader_a, leader_b, seed)?;
+pub fn new_game(deck_a: &[Sym], deck_b: &[Sym], leader_a: &str, leader_b: &str, seed: impl Into<V>, first: Option<i64>) -> Result<State, String> {
+    let mut st = new_state(deck_a, deck_b, leader_a, leader_b, seed.into())?;
     match first {
         None => {
             st.phase = "first_player";
-            st.chooser = [1, 2][PyRandom::from_str(&format!("{seed}:roll")).randbelow(2)];
+            st.chooser = [1, 2][PyRandom::from_str(&format!("{}:roll", st.seed.as_py_str())).randbelow(2)];
         }
         Some(seat) => {
             go_first(&mut st, seat, true);
@@ -474,6 +476,19 @@ pub fn counter_actions(st: &mut State) -> Vec<V> {
     acts
 }
 
+/// Whether counter_actions lists anything (it stops at the first).
+fn can_counter(st: &mut State) -> bool {
+    let seat = other(st.battle.g("seat").i());
+    let hand: Vec<i64> = st.p(seat).z(Z_HAND).iter().map(|c| c.iid).collect();
+    hand.into_iter().any(|iid| {
+        if category(find(st, iid).2) == "event" {
+            event_usable(st, seat, iid, "counter")
+        } else {
+            counter_at(st, seat, find(st, iid).2, 0) > 0
+        }
+    })
+}
+
 fn use_counter(st: &mut State, ev: &mut Vec<V>, seat: i64, action: &V) {
     let iid = action.g("iid").i();
     let is_event = category(find(st, iid).2) == "event";
@@ -589,7 +604,10 @@ ev.push(dict! {"type" => "step", "step" => "block"});
 ev.push(dict! {"type" => "step", "step" => "counter"});
 }
     } else if step == "counter" {
-        if !counter_actions(st).is_empty() || st.battle.g("countered").t() {
+        // after a Counter the defender passes; a sealed defender holding cards is always asked
+        let defender = other(st.battle.g("seat").i());
+        let sealed_hand = st.is_sealed(defender) && !st.p(defender).z(Z_HAND).is_empty();
+        if sealed_hand || st.battle.g("countered").t() || can_counter(st) {
             return false;
         }
         begin_damage(st, ev);
@@ -618,15 +636,22 @@ pub fn op_play_hand(st: &mut State, ev: &mut Vec<V>, fi: usize, step: &V) -> R {
     play_card(st, ev, fi, iid, false, false, "sixth")
 }
 
+/// Whether anything in play can restrict a card: a 'restrict' row, or a permanent effect with such a modifier.
+fn may_restrict(st: &State) -> bool {
+    st.srcs().perm_mask & mod_mask(&["restrict"]) != 0 || rows(st, "restrict").next().is_some()
+}
+
 pub fn attackers(st: &State, seat: i64) -> Vec<(i64, u8, bool)> {
     let mut out = Vec::new();
     if st.turns[(seat - 1) as usize] < FIRST_BATTLE_TURN {
         return out;
     }
     let p = st.p(seat);
+    // with no restriction in play at all, from a row or a permanent effect, none needs asking about per card
+    let any_restrict = may_restrict(st);
     for zone in [Z_LEADER, Z_CHARACTERS] {
         for obj in p.z(zone).iter() {
-            let barred = restricted(st, seat, zone, obj, "attack", NULL, 0) || restricted(st, seat, zone, obj, "rest", NULL, 0);
+            let barred = any_restrict && (restricted(st, seat, zone, obj, "attack", NULL, 0) || restricted(st, seat, zone, obj, "rest", NULL, 0));
             if obj.rested || barred || !attack_costs(st, (seat, zone, obj)).iter().all(|steps| can_pay(st, &Ctx::of(seat, obj), steps, 0)) {
                 continue;
             }
@@ -647,10 +672,14 @@ pub fn attackers(st: &State, seat: i64) -> Vec<(i64, u8, bool)> {
 pub fn attack_actions(st: &State, seat: i64) -> Vec<V> {
     let opp = st.p(other(seat));
     let mut acts = Vec::new();
+    let any_restrict = may_restrict(st);
     for (iid, zone, leader_ok) in attackers(st, seat) {
         let obj = find(st, iid).2;
         let mut targets: Vec<i64> = Vec::new();
-        if leader_ok && !restricted(st, seat, zone, obj, "attack_leader", NULL, 0) && !player_restricted(st, seat, "attack_leader", None, 0) {
+        if leader_ok
+            && !(any_restrict && restricted(st, seat, zone, obj, "attack_leader", NULL, 0))
+            && !player_restricted(st, seat, "attack_leader", None, 0)
+        {
             targets.push(opp.leader().iid);
         }
         let active_ok = permitted(st, seat, zone, obj, "attack_active", 0);
@@ -803,7 +832,7 @@ pub fn legal_actions_fresh(st: &mut State, seat: i64) -> Vec<V> {
     // the pass afresh both times): each permanent ability is judged on or off once
     let outer = st.memo.live.get_mut().is_some();
     if !outer {
-        *st.memo.live.get_mut() = Some(Vec::new());
+        *st.memo.live.get_mut() = Some(Pass::default());
     }
     let out = legal_actions_listed(st, seat);
     if !outer {
@@ -847,7 +876,17 @@ pub fn is_legal(st: &mut State, seat: i64, action: &V) -> bool {
     }
     if action.g("kind").so() == "give_don" && action.has("don") {
         let ok = st.p(seat).z(Z_COST_AREA).iter().any(|d| !d.rested && V::Int(d.iid) == *action.g("don"));
-        return ok && legal_actions(st, seat).contains(&dict! {"kind" => "give_don", "target" => action.g("target")});
+        return ok && listed(st, seat, &dict! {"kind" => "give_don", "target" => action.g("target")});
+    }
+    listed(st, seat, action)
+}
+
+/// Whether the action is in the seat's legal list.
+fn listed(st: &mut State, seat: i64, action: &V) -> bool {
+    if let Some((s, list)) = &st.memo.legal {
+        if *s == seat && memo_on() {
+            return list.contains(action);
+        }
     }
     legal_actions(st, seat).contains(action)
 }
@@ -916,13 +955,28 @@ pub fn powers(st: &State) -> Vec<(i64, i64)> {
     // nothing changes the state during this pass: each permanent ability is judged on or off once, not per card
     let outer = st.memo.live.borrow().is_some();
     if !outer {
-        *st.memo.live.borrow_mut() = Some(Vec::new());
+        *st.memo.live.borrow_mut() = Some(Pass::default());
     }
     let out = powers_all(st);
     if !outer {
         *st.memo.live.borrow_mut() = None;
     }
     out
+}
+
+/// How far the batch counter is set back when the pending question is one only a sealed seat gets: by its answer
+/// (1) and by the second run of the step that asked (1). The counter then runs as in a game that never asked.
+fn sealed_only(st: &mut State) -> i64 {
+    if st.choice.t() {
+        let c = &st.choice;
+        return match (c.g("unusable").t() || c.g("forced").t(), c.g("key").s()) {
+            (false, _) => 0,
+            (true, "use") => 1,
+            (true, _) => 2,
+        };
+    }
+    let asked = st.battle.t() && st.battle.g("step").s() == "counter" && !st.battle.g("countered").t();
+    (asked && !can_counter(st)) as i64
 }
 
 /// Apply one action the caller knows is legal (legal_actions or is_legal), run everything automatic and
@@ -937,7 +991,7 @@ pub fn apply_unchecked(st: &mut State, seat: i64, action: &V) -> Vec<V> {
     };
     let mut ev: Vec<V> = Vec::new();
     let kind = action.g("kind").s();
-    st.batch += 1;
+    st.batch += 1 - sealed_only(st);
     st.picked = Vec::new();
     if st.choice.t() {
         answer(st, action);

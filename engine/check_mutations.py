@@ -24,6 +24,7 @@ DATA_DIRS = ("cards", "data")  # read-only data directories symlinked into mutan
 # engine2/types.py hides the standard library's types module. Importing with checks on runs each module's self-check.
 CORE_CHECK = ("-c", "import engine2.core")
 GAME_CHECK = ("-c", "import engine2.game")
+LEAK_CHECK = ("check_leaks.py", "2", "3", "4", "engine")  # seeds 2 to 4: an unasked Counter Step, Life card and a kept id
 BROKEN = re.compile(r"^(ImportError|ModuleNotFoundError|SyntaxError|IndentationError|TabError)\b", re.MULTILINE)
 WHERE = re.compile(r'^\s*File "([^"]+)", line (\d+)', re.MULTILINE)
 
@@ -51,13 +52,51 @@ MUTANTS: tuple[tuple[str, str, str, str, tuple[str, ...], str], ...] = (
      'return (True or zone in PUBLIC_ZONES or (zone == "hand" and seat == viewer)',
      ("serve.py",), "0"),
     ("serve_moved_leak", "serve.py",
-     'return {"id": pid(g, e["iid"]), "number": e["num"]} if seen else None',
-     'return {"id": pid(g, e["iid"]), "number": e["num"]}',
+     'out = {"id": pid(g, viewer, e["iid"]), "number": e["num"]} if seen else None',
+     'out = {"id": pid(g, viewer, e["iid"]), "number": e["num"]}',
      ("selfplay.py", "1", "fast", "starter"), "1"),
     ("serve_stale_decision_bypass", "serve.py",
      'if "decision" in req and req["decision"] != g["step"]:',
      "if False:",
      ("selfplay.py", "0", "fast", "fuzz"), "1"),
+    # The leaks the paired-game check found, each put back: it must fail on every one.
+    ("serve_seed_in_first_event", "serve.py",
+     'began = {"kind": "game_started", "seats": seats,',
+     'began = {"kind": "game_started", "seed": seed, "seats": seats,',
+     LEAK_CHECK, "1"),
+    ("game_counter_step_skipped", "engine2/game.py",
+     'or (core.sealed(state, core.other(battle["seat"]))',
+     "or (False",
+     LEAK_CHECK, "1"),
+    ("core_life_card_not_asked", "engine2/core.py",
+     "elif usable or sealed(state, seat):",
+     "elif usable:",
+     LEAK_CHECK, "1"),
+    ("serve_card_keeps_id_out_of_sight", "serve.py",
+     'if g["state"].get("sealed") and iid in g["ids"][viewer]:',
+     'if False and iid in g["ids"][viewer]:',
+     LEAK_CHECK, "1"),
+    ("core_sixth_character_not_shown", "engine2/core.py",
+     'if key not in f["answers"] and sealed(state, seat) and src in SECRET_ZONES:',
+     "if False:",
+     ("check_leaks.py", "930134", "1", "4", "engine"), "1"),
+    ("serve_battle_names_a_card_out_of_sight", "serve.py",
+     '"target": table_id(g, viewer, battle["target"]),',
+     '"target": pid(g, viewer, battle["target"]),',
+     ("check_leaks.py", "20450", "1", "4", "engine"), "1"),
+    ("serve_unseen_option_under_card_id", "serve.py",
+     "return blind_handles(g).get(iid) or pid(g, viewer, iid)",
+     "return pid(g, viewer, iid)",
+     ("check_leaks.py", "227", "1", "4", "engine"), "1"),
+    ("serve_seed_in_view_in_hex", "serve.py",
+     '"decision": g["step"], "turn": state["turn"],',
+     '"decision": g["step"], "turn": state["turn"], "table": format(state["seed"], "x"),',
+     ("check_leaks.py", "227", "1", "4", "engine"), "1"),
+    ("ops_blind_pick_in_cost_order", "engine2/ops.py",
+     'ids, n = [c["iid"] for c in p[step.get("zone", "hand")]], step["n"]',
+     ('ids, n = sorted((c["iid"] for c in p[step.get("zone", "hand")]), '
+      'key=lambda i: (core.info(core.find(state, i)[2]["num"]).get("cost") or 0, i)), step["n"]'),
+     ("check_leaks.py", "2656", "1", "4", "engine"), "1"),  # a seed whose decks pick from a hand blind
 )
 
 
@@ -70,6 +109,7 @@ def make_sandbox(root: Path) -> Path:
     """Copy Python engine sources into root and symlink heavy read-only data directories."""
     eng = root / "engine"
     eng.mkdir(parents=True, exist_ok=True)
+    (root / "browser").symlink_to(ENGINE_DIR.parent / "browser")  # read only: check_leaks.py reads the built decks
     for item in ENGINE_DIR.iterdir():
         if item.name == "__pycache__":
             continue

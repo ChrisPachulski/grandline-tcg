@@ -70,9 +70,9 @@ async function run(){
     await page.fill('[name=seed]','7');
     await table(()=>click('form button'));
     await choice('keep_hand');
-    await drag('.hand [data-card="192"]','.opponent .leader',false);
-    const played=await drag('.hand [data-card="192"]','.you .slot');
-    assert.equal(played.view.you.character_area[0].id,192);
+    await drag('.hand [data-card="153"]','.opponent .leader',false);
+    const played=await drag('.hand [data-card="153"]','.you .slot');
+    assert.equal(played.view.you.character_area[0].id,153);
     await choice('end_turn');
     const gift=await drag('#don','.you .leader');
     assert.equal(gift.view.you.leader.don.length,1);
@@ -141,8 +141,8 @@ async function run(){
       }
       return table(()=>touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]}));
     }
-    const mobilePlay=await swipe('.hand [data-card="192"]','.you .slot');
-    assert.equal(mobilePlay.view.you.character_area[0].id,192);
+    const mobilePlay=await swipe('.hand [data-card="153"]','.you .slot');
+    assert.equal(mobilePlay.view.you.character_area[0].id,153);
     await choice('end_turn');
     const mobileGift=await swipe('#don','.you .leader');
     assert.equal(mobileGift.view.you.leader.don.length,1);

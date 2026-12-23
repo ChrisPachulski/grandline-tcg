@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Unified tiered verification gate for Grandline.
-# Usage: ./check [client-python|client|fast|properties|mutations|eval|rust|full]
+# Usage: ./check [client-python|client-browser|client|fast|properties|mutations|eval|rust|full]
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -18,7 +18,7 @@ unset PYTHONOPTIMIZE
 export PYTHONDONTWRITEBYTECODE=1
 
 
-if [[ "$MODE" == client || "$MODE" == client-python ]]; then
+if [[ "$MODE" == client || "$MODE" == client-python || "$MODE" == client-browser ]]; then
   if [[ ! -x "$PY" ]]; then
     PY=python3
   fi
@@ -48,42 +48,144 @@ else
 fi
 
 step() {
+  STEP_NAME="$1"
   printf '\n==> %s\n' "$1"
 }
 
-# run_client python: the Python client tests; browser: the browser scenarios; all: both.
-run_client() (
-  local scope="$1"
-  # Don't read a player's active roster, profile, desktop save or scheduled updates.
-  local sandbox
-  sandbox="$(mktemp -d "${TMPDIR:-/tmp}/grandline-check.XXXXXXXX")"
-  trap 'rm -rf -- "$sandbox"' EXIT
+# ---- Steps side by side ----------------------------------------------------------------------------------------------
+# `par command...` on the line after `step "name"` starts that command in the background instead of in place, at most
+# $JOBS at a time. `par_join` waits for all of them, prints each step's whole output under its heading in the order
+# queued, and fails if any step failed. Every queued step runs even when an earlier one fails, so one run names every
+# failure. A step that must not share the machine (a timing gate) stays a plain command. Plain bash 3.2.
+JOBS="${GRANDLINE_CHECK_JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)}"
+[[ "$JOBS" =~ ^[1-9][0-9]*$ ]] || JOBS=4
+PAR_DIR=""
+PAR_NAMES=()
+PAR_PIDS=()
+PAR_FAILED=()
+PAR_SHOWN=0
+
+par_open() {
+  PAR_DIR="$(mktemp -d "${TMPDIR:-/tmp}/grandline-check.XXXXXXXX")"
+  trap 'kill "${PAR_PIDS[@]:-}" 2>/dev/null || true; rm -rf -- "$PAR_DIR"' EXIT
+  mkfifo "$PAR_DIR/slots"
+  exec 9<>"$PAR_DIR/slots"
+  local i
+  for ((i = 0; i < JOBS; i++)); do printf '\n' >&9; done
+}
+
+par() {
+  [[ -n "$PAR_DIR" ]] || par_open
+  local n="${#PAR_NAMES[@]}" slot
+  PAR_NAMES+=("$STEP_NAME")
+  par_show
+  read -r -u 9 slot
+  (
+    trap - EXIT
+    set +e  # nothing below may end this subshell before it hands its slot back
+    started="$SECONDS"
+    code=0
+    "$@" >"$PAR_DIR/$n.log" 2>&1 </dev/null || code=$?
+    # The step's own processor seconds (bash `times`, children line), so a step's cost shows whatever ran beside it.
+    times >"$PAR_DIR/$n.times"
+    cpu="$(awk 'NR == 2 { split($1 $2, t, /[ms]/); printf "%.0f", t[1] * 60 + t[2] + t[3] * 60 + t[4] }' "$PAR_DIR/$n.times")"
+    printf '%s %s %s\n' "$code" "$((SECONDS - started))" "$cpu" >"$PAR_DIR/$n.tmp"
+    mv "$PAR_DIR/$n.tmp" "$PAR_DIR/$n.done"
+    printf '\n' >&9
+  ) &
+  PAR_PIDS+=("$!")
+}
+
+# Prints the finished steps that come next in the order queued, and stops at the first one still running.
+par_show() {
+  local code seconds cpu
+  while [[ "$PAR_SHOWN" -lt "${#PAR_PIDS[@]}" && -f "$PAR_DIR/$PAR_SHOWN.done" ]]; do
+    read -r code seconds cpu <"$PAR_DIR/$PAR_SHOWN.done"
+    printf '\n==> %s [%s, %ss, cpu %ss]\n' "${PAR_NAMES[$PAR_SHOWN]}" "$([[ "$code" == 0 ]] && echo ok || echo "FAILED $code")" "$seconds" "$cpu"
+    cat "$PAR_DIR/$PAR_SHOWN.log"
+    [[ "$code" == 0 ]] || PAR_FAILED+=("${PAR_NAMES[$PAR_SHOWN]}")
+    PAR_SHOWN=$((PAR_SHOWN + 1))
+  done
+}
+
+par_join() {
+  local pid
+  for pid in ${PAR_PIDS[@]+"${PAR_PIDS[@]}"}; do
+    wait "$pid" || true
+    par_show
+  done
+  # A job that died before it wrote its result (killed, or no disk left) has failed, and must not hide those after it.
+  while [[ "$PAR_SHOWN" -lt "${#PAR_PIDS[@]}" ]]; do
+    printf '\n==> %s [FAILED, no result]\n' "${PAR_NAMES[$PAR_SHOWN]}"
+    cat "$PAR_DIR/$PAR_SHOWN.log" 2>/dev/null || true
+    PAR_FAILED+=("${PAR_NAMES[$PAR_SHOWN]} (no result)")
+    PAR_SHOWN=$((PAR_SHOWN + 1))
+    par_show
+  done
+  if [[ "${#PAR_FAILED[@]}" != 0 ]]; then
+    printf '\nFAILED STEPS (%s):\n' "${#PAR_FAILED[@]}" >&2
+    printf '  %s\n' "${PAR_FAILED[@]}" >&2
+    return 1
+  fi
+}
+
+# One client step with the settings every client step gets, in a home directory of its own: steps that run side by
+# side share no roster, profile, desktop save or scheduled update, and none reads the player's own.
+client_step() {
   if [[ -z "${PLAYWRIGHT_BROWSERS_PATH:-}" ]]; then
     case "$(uname -s)" in
       Darwin) export PLAYWRIGHT_BROWSERS_PATH="$HOME/Library/Caches/ms-playwright" ;;
       Linux) export PLAYWRIGHT_BROWSERS_PATH="${XDG_CACHE_HOME:-$HOME/.cache}/ms-playwright" ;;
     esac
   fi
-  export HOME="$sandbox" PYTHONDONTWRITEBYTECODE=1
+  HOME="$(mktemp -d "$PAR_DIR/home.XXXXXXXX")"
+  export HOME PYTHONDONTWRITEBYTECODE=1
   unset GRANDLINE_UPDATE_REPORT GRANDLINE_CAPTURE GL_SHOTS_DIR GRANDLINE_SKIP_CHECKS GRANDLINE_REPLAY_DIR
   if [[ -x "$DEV/bin/python3" ]]; then
     export PATH="$DEV/bin:$PATH"
   fi
+  export NODE_PATH="$ROOT/app/node_modules${NODE_PATH:+:$NODE_PATH}"
+  "$@"
+}
+
+# The longest client files, queued first so that none of them is left running alone at the end. Only the order
+# changes: a name that is gone is skipped, and every file not named here still runs, after these.
+CLIENT_FIRST="test_pearls.py test_payments.py test_pearls.cjs test_progress.py test_host.py test_store_shelves.cjs
+  test_steps.py test_store.py test_store_buying.cjs test_tucked.cjs test_large.cjs test_formats.py test_store_menu.cjs"
+
+# The files in browser/ that match the pattern, one per line: those in CLIENT_FIRST first, then the rest by name.
+client_files() {
+  local pattern="$1" name file
+  for name in $CLIENT_FIRST; do
+    # shellcheck disable=SC2254
+    case "$name" in $pattern) [[ -f "browser/$name" ]] && printf '%s\n' "browser/$name" ;; esac
+  done
+  for file in browser/$pattern; do
+    case " $(echo $CLIENT_FIRST) " in *" ${file#browser/} "*) ;; *) printf '%s\n' "$file" ;; esac
+  done
+}
+
+# run_client python: the Python client tests; browser: the browser scenarios; all: both.
+# Each test file is a step of its own, queued with `par`; the caller joins them.
+run_client() {
+  local scope="$1" file
   "$PY" -B -c 'import sys; sys.exit("Python 3.11 or newer is required") if sys.version_info < (3,11) else None'
   if [[ "$scope" != browser ]]; then
-    step "Release client, terminal, rules integration and private host"
-    "$PY" -B -m unittest discover -s browser -v
+    # Together these are `unittest discover -s browser`, one file each.
+    for file in $(client_files 'test*.py'); do
+      step "Release client, terminal, rules integration and private host: $file"
+      par client_step "$PY" -B -m unittest discover -s browser -p "$(basename "$file")" -v
+    done
   fi
   if [[ "$scope" != python ]]; then
-    export NODE_PATH="$ROOT/app/node_modules${NODE_PATH:+:$NODE_PATH}"
-    for spec in browser/test_*.cjs; do
-      step "$spec"
-      node "$spec"
+    for file in $(client_files 'test_*.cjs'); do
+      step "$file"
+      par client_step node "$file"
     done
     step "Private friend invitation and rematch"
-    node browser/test_multiplayer.cjs --friends
+    par client_step node browser/test_multiplayer.cjs --friends
   fi
-)
+}
 
 run_rust_checks() {
   if [[ -x "${HOME}/.claude/tools/heavy/heavy" && -z "${CI:-}" ]]; then
@@ -94,18 +196,7 @@ run_rust_checks() {
 }
 
 run_fast() {
-  step "Python lint (ruff: engine, tools)"
-  "$RUFF" check engine/ tools/
-
-  step "Python typecheck (pyright: engine)"
-  "$PYRIGHT" --pythonpath "$PY" engine
-
-  step "Python typecheck (pyright: tools)"
-  "$PYRIGHT" --pythonpath "$PY" tools
-
-  step "Rust unit tests and clippy"
-  run_rust_checks
-
+  # A timing gate: it runs first and alone, before any step is queued beside it.
   step "Silent fast engine2 import (GRANDLINE_SKIP_CHECKS=1)"
   OUT="$(GRANDLINE_SKIP_CHECKS=1 "$PY" -c 'import sys, time; t0=time.perf_counter(); sys.path.insert(0, "engine"); import engine2; dt=time.perf_counter()-t0; assert dt < 2.0, f"slow import {dt:.2f}s"')"
   if [[ -n "$OUT" ]]; then
@@ -114,68 +205,98 @@ run_fast() {
   fi
   echo "import engine2: silent and <2s"
 
+  step "Python lint (ruff: engine, tools)"
+  par "$RUFF" check engine/ tools/
+
+  step "Python typecheck (pyright: engine)"
+  par "$PYRIGHT" --pythonpath "$PY" engine
+
+  step "Python typecheck (pyright: tools)"
+  par "$PYRIGHT" --pythonpath "$PY" tools
+
+  step "Rust unit tests and clippy"
+  par run_rust_checks
+
   step "Wire contract (serve.py, browser/web/types.d.ts, table.js prompts)"
-  "$PY" engine/check_contract.py
+  par "$PY" engine/check_contract.py
 
   step "Deterministic transcript replay roundtrip"
-  GRANDLINE_SKIP_CHECKS=1 "$PY" engine/replay.py
+  par env GRANDLINE_SKIP_CHECKS=1 "$PY" engine/replay.py
 
   step "Wire protocol fuzzer"
-  "$PY" engine/selfplay.py 0 fast fuzz
+  par "$PY" engine/selfplay.py 0 fast fuzz
 
   step "Browser client Python lint (ruff: browser)"
-  "$RUFF" check browser/
+  par "$RUFF" check browser/
 
   step "Browser client Python typecheck (pyright: browser)"
-  "$PYRIGHT" --pythonpath "$PY" browser
+  par "$PYRIGHT" --pythonpath "$PY" browser
 
   # browser/web/*.js are plain scripts sharing one global scope, checked together with browser/web/types.d.ts.
-  step "Browser client JavaScript type check (tsc-rs, cross-checked by tsc)"
-  "$NODE_BIN/tsc-rs" -p app/tsconfig.web.json
-  "$NODE_BIN/tsc" -p app/tsconfig.web.json
+  step "Browser client JavaScript type check (tsc-rs)"
+  par "$NODE_BIN/tsc-rs" -p app/tsconfig.web.json
+  step "Browser client JavaScript type check (tsc)"
+  par "$NODE_BIN/tsc" -p app/tsconfig.web.json
 
   # Correctness and suspicious rules only (app/biome.json). Two are off because Biome reads each .js file as an ES
   # module on its own: noUnusedVariables (each file's top-level names are used by the other files; tsc sees them
   # all) and noRedundantUseStrict ("use strict" turns strict mode on in a plain script; its fix would remove it).
   step "Browser client JavaScript lint (biome)"
-  "$NODE_BIN/biome" lint --config-path app/biome.json browser/web
+  par "$NODE_BIN/biome" lint --config-path app/biome.json browser/web
 }
 
 run_properties() {
   step "Effect schema and Hypothesis property checks"
-  "$PY" engine/cards/effects/verify_properties.py
+  par "$PY" engine/cards/effects/verify_properties.py
 }
 
 run_mutations() {
   step "Mutation testing (core, game, serve seat masking and guards)"
-  "$PY" engine/check_mutations.py
+  par "$PY" engine/check_mutations.py
 }
 
 run_eval() {
-  step "AI strength and latency regression eval"
-  "$PY" engine/eval_ai.py
+  # One file in three steps: each part of eval_ai.py asserts only its own results.
+  step "AI strength eval (fast against random)"
+  par "$PY" engine/eval_ai.py random
+  step "AI latency regression eval (full against fast)"
+  par "$PY" engine/eval_ai.py tiers
+  step "AI rivals eval (styles differ, no hidden card read)"
+  par "$PY" engine/eval_ai.py rivals
 }
 
 # The Rust engine (engine-rs) held to the Python engine: same games, same replies. Not part of fast or full.
 run_rust_engine() {
-  local serve="$ROOT/engine-rs/target/release/grandline-engine serve"
+  local serve="GRANDLINE_SERVE_CMD=$ROOT/engine-rs/target/release/grandline-engine serve"
 
+  # In place: every step after it runs the program this one builds.
   step "Rust engine: build and its own tests"
   (cd "$ROOT/engine-rs" && cargo build --release && cargo test --release)
 
-  step "Rust engine against the Python engine, action by action (format decks, random decks, AI choices)"
-  "$PY" engine/compare_engines.py --seeds 1-30 --decks all
-  "$PY" engine/compare_engines.py --seeds 1-10 --decks random
-  "$PY" engine/compare_engines.py --seeds 1-2 --decks all --ai fast
+  step "Rust engine against the Python engine, action by action (format decks)"
+  par "$PY" engine/compare_engines.py --seeds 1-30 --decks all
+  step "Rust engine against the Python engine, action by action (random decks)"
+  par "$PY" engine/compare_engines.py --seeds 1-10 --decks random
+  step "Rust engine against the Python engine, action by action (both seats sealed)"
+  par "$PY" engine/compare_engines.py --seeds 1-15 --decks all --sealed 1,2
+  step "Rust engine against the Python engine, action by action (the board of every scenario test)"
+  par bash -c '"$1" engine/corpus_boards.py | "$2" compare -' boards "$PY" "$ROOT/engine-rs/target/release/grandline-engine"
+  step "Rust engine against the Python engine, action by action (AI choices)"
+  par "$PY" engine/compare_engines.py --seeds 1-2 --decks all --ai fast
 
   step "Rust server against serve.py, reply for reply"
-  "$PY" engine/serve_diff.py --games 2 --ai-games 1
+  par "$PY" engine/serve_diff.py --games 5 --solo-games 2 --ai-games 1
+  step "Hidden-information leak check on the Rust server"
+  par env "$serve" "$PY" -B engine/check_leaks.py 1 4 4 all
 
-  step "Wire contract, replay roundtrip, protocol fuzzer and self-play on the Rust server"
-  GRANDLINE_SERVE_CMD="$serve" "$PY" engine/check_contract.py
-  GRANDLINE_SERVE_CMD="$serve" GRANDLINE_SKIP_CHECKS=1 "$PY" engine/replay.py
-  GRANDLINE_SERVE_CMD="$serve" "$PY" engine/selfplay.py 0 fast fuzz
-  GRANDLINE_SERVE_CMD="$serve" "$PY" engine/selfplay.py 3 fast random
+  step "Wire contract on the Rust server"
+  par env "$serve" "$PY" engine/check_contract.py
+  step "Replay roundtrip on the Rust server"
+  par env "$serve" GRANDLINE_SKIP_CHECKS=1 "$PY" engine/replay.py
+  step "Protocol fuzzer on the Rust server"
+  par env "$serve" "$PY" engine/selfplay.py 0 fast fuzz
+  step "Random legal-deck self-play on the Rust server (3 games)"
+  par env "$serve" "$PY" engine/selfplay.py 3 fast random
 }
 
 run_full() {
@@ -185,13 +306,22 @@ run_full() {
   run_eval
 
   step "Engine scenarios, rules, and roster smoke suite"
-  "$PY" -P engine/engine2/suite.py
+  par "$PY" -P engine/engine2/suite.py
 
-  step "Engine spec audit, zero-card-number check, and 24 seeded AI games"
-  "$PY" -P engine/engine2/check.py
+  # The 24 games in 8 steps of 3; each step also runs the whole audit and every behaviour check.
+  local share
+  for share in 0 1 2 3 4 5 6 7; do
+    step "Engine spec audit, zero-card-number check, and 24 seeded AI games (seeds $share, $((share + 8)), $((share + 16)))"
+    par "$PY" -P engine/engine2/check.py "$share/8"
+  done
 
   step "Random legal-deck self-play (3 games)"
-  "$PY" engine/selfplay.py 3 fast random
+  par "$PY" engine/selfplay.py 3 fast random
+
+  # Each game twice, the second time under another seed with every card the viewer has not seen somewhere else: no
+  # line it gets may differ.
+  step "Hidden-information leak check (paired games through serve.py, the room host and the solo table)"
+  par "$PY" -B engine/check_leaks.py 1 12 4 all
 
   run_client all
 }
@@ -199,6 +329,7 @@ run_full() {
 case "$MODE" in
   client) run_client all ;;
   client-python) run_client python ;;
+  client-browser) run_client browser ;;
   fast) run_fast ;;
   properties) run_properties ;;
   mutations) run_mutations ;;
@@ -206,9 +337,11 @@ case "$MODE" in
   rust) run_rust_engine ;;
   full) run_full ;;
   *)
-    echo "usage: $0 [client-python|client|fast|properties|mutations|eval|rust|full]" >&2
+    echo "usage: $0 [client-python|client-browser|client|fast|properties|mutations|eval|rust|full]" >&2
     exit 2
     ;;
 esac
+
+par_join
 
 printf '\nALL CHECKS PASSED (%s)\n' "$MODE"

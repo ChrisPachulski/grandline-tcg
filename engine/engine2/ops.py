@@ -100,13 +100,17 @@ def pick_dons(state: dict, f: dict, seat: int, n: int, key: str, purpose: str, c
     return got if isinstance(got, list) else None
 
 
-def ordered(state: dict, f: dict, ids: list[int], purpose: str) -> list[int] | None:
-    """The owner orders two or more distinct cards placed together (CR 3-1-7)."""
+def ordered(state: dict, f: dict, ids: list[int], purpose: str, seat: int = 0) -> list[int] | None:
+    """The owner (or the given seat) orders two or more distinct cards placed together (CR 3-1-7)."""
     found = hits(state, ids)
-    if len({h[2]["num"] for h in found}) < 2:
+    asker = seat or (found[0][0] if found else 0)
+    # sealed: whether the cards differ is hidden from the other seat, so two or more are always ordered
+    alike = len({h[2]["num"] for h in found}) < 2
+    if alike and not (len(found) > 1 and core.sealed(state, asker)):
         return ids
-    got = core.asked(state, f, f"order_{purpose}", {"seat": found[0][0], "kind": "order", "purpose": purpose,
-                                                    "ids": ids, "source": f["src"][0], "ability": f["ab"]})
+    got = core.asked(state, f, f"order_{purpose}", {"seat": asker, "kind": "order", "purpose": purpose,
+                                                    "ids": ids, "source": f["src"][0], "ability": f["ab"],
+                                                    **({"forced": True} if alike else {})})
     return got if isinstance(got, list) else None
 
 
@@ -436,7 +440,8 @@ def op_to_life(state: dict, ev: list[dict], f: dict, step: dict) -> str:
             return "wait"
         top, bottom = split["top"], split["bottom"]
     else:
-        order = ordered(state, f, ids, "life") if step.get("order") else ids
+        # 'look at all of your opponent's Life cards and place them back in any order': the player who looked orders
+        order = ordered(state, f, ids, "life", f["controller"]) if step.get("order") else ids
         if order is None:
             return "wait"
         top, bottom = (order, []) if step["pos"] == "top" else ([], order)
@@ -458,6 +463,7 @@ def life_away(state: dict, ev: list[dict], f: dict, step: dict, dst: str) -> str
     life = core.player(state, seat)["life"]
     n = max(0, len(life) - step["until_count"]) if "until_count" in step else step.get("n", 1)
     if dst == "hand" and seat == f["controller"] and core.player_restricted(state, seat, "life_to_hand_by_own_effect"):
+        f["short"] = f.get("short") or f["phase"] == "cost"  # no Life card moves: a cost is not paid (CR 8-3-1-3-1)
         return "next"
     # 'up to': the effect's controller picks how many ('trash up to 1 card from the top of your opponent's Life')
     if step.get("up_to"):
@@ -976,11 +982,14 @@ def op_if(state: dict, ev: list[dict], f: dict, step: dict) -> str:
 @core.op("may")
 def op_may(state: dict, ev: list[dict], f: dict, step: dict) -> str:
     """'You may': a yes/no (CR 8-1-2); 'did' records the answer for "If you do"; impossible ones are not asked."""
-    if not core.can_pay(state, f, step["steps"]):
+    able = core.can_pay(state, f, step["steps"])
+    if not able and not core.sealed(state, chooser_of(f, step)):
         f["did"] = False
         return "next"
+    # sealed: whether it is possible can depend on hidden cards, so it is asked with "no" its only answer
     yes = core.asked(state, f, "may", {"seat": chooser_of(f, step), "kind": "yes_no", "purpose": "optional_effect",
-                                       "source": f["src"][0], "ability": f["ab"]})
+                                       "source": f["src"][0], "ability": f["ab"],
+                                       **({} if able else {"unusable": True})})
     if yes is None:
         return "wait"
     f["did"] = yes
@@ -1089,7 +1098,6 @@ def count_check(op: str, zone: str, need: Callable) -> None:
         state, side_seat(ctx, step.get("side")), zone) >= need(step)
 
 
-count_check("life_to_hand", "life", lambda step: step.get("n", 1))
 count_check("life_trash", "life", lambda step: step.get("n", 1))
 count_check("mill", "deck", lambda step: step["n"] if isinstance(step["n"], int) else 1)
 count_check("don_minus", "don_field", lambda step: step["n"])
@@ -1127,6 +1135,13 @@ def life_face_payable(state: dict, ctx: dict, step: dict, spare: int) -> bool:
     return n is None or (len(top) >= n and all(h[2]["face_up"] is not step["face_up"] for h in top))
 
 
+def life_to_hand_payable(state: dict, ctx: dict, step: dict, spare: int) -> bool:
+    """Enough Life cards, and nothing stops the player adding their own Life cards to the hand by an effect."""
+    seat = side_seat(ctx, step.get("side"))
+    barred = seat == ctx["controller"] and core.player_restricted(state, seat, "life_to_hand_by_own_effect")
+    return not barred and core.zone_count(state, seat, "life") >= step.get("n", 1)
+
+
 def don_return_payable(state: dict, ctx: dict, step: dict, spare: int) -> bool:
     """Enough field DON!! (active ones when it says so), or enough given ones that go to the cost area rested."""
     zone = "don_given" if step.get("rested_to_cost_area") else "don_active" if step.get("active") else "don_field"
@@ -1145,6 +1160,7 @@ def don_give_payable(state: dict, ctx: dict, step: dict, spare: int) -> bool:
 
 core.PAYABLE.update(discard=discard_payable, rest_don=rest_don_payable, reveal=reveal_payable,
                     life_face=life_face_payable, don_give=don_give_payable, don_return=don_return_payable,
+                    life_to_hand=life_to_hand_payable,
                     shuffle=lambda state, ctx, step, spare: True)  # can_pay also reads effect steps: no check = payable
 
 

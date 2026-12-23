@@ -78,6 +78,21 @@ impl Card {
     pub fn number(&self) -> Sym {
         info(self.num).number
     }
+    /// The card or DON!! to_v wrote.
+    pub fn from_v(v: &V) -> Card {
+        let iid = v.g("iid").i();
+        let mut c = if v.g("num").s() == "DON" { Card::don(iid) } else { Card::new(iid, db().by_num[v.g("num").s()]) };
+        c.oid = v.g("oid").i();
+        c.rested = v.g("rested").t();
+        if c.kind != CK_DON {
+            c.att = v.g("attached_don").l().iter().map(Card::from_v).collect();
+            c.played = v.g("played").i();
+            c.opt = v.g("opt").d().iter().map(|(k, t)| (*k, t.i())).collect();
+            c.face_up = v.g("face_up").t();
+            c.kept = v.get("kept").cloned();
+        }
+        c
+    }
     pub fn to_v(&self) -> V {
         if self.kind == CK_DON {
             return dict! {"iid" => self.iid, "num" => "DON", "oid" => self.oid, "rested" => self.rested};
@@ -146,7 +161,8 @@ pub const NOWHERE: u8 = 0xff;
 
 #[derive(Clone, Debug)]
 pub struct State {
-    pub seed: i64,
+    /// an integer of any size (serve.py draws 128 random bits), or the boolean a request sent
+    pub seed: V,
     pub shuffles: i64,
     pub turn: i64,
     pub first: i64,
@@ -174,6 +190,9 @@ pub struct State {
     pub players: [Player; 2],
     pub next_iid: i64,
     pub history: Option<Vec<V>>,
+    /// the sealed seats (bit 0 is seat 1, bit 1 is seat 2): seats whose hidden cards never decide whether they are
+    /// asked a question. In the JSON a sorted list of seats, absent when no seat is sealed.
+    pub sealed: u8,
     /// events are built and returned by apply only when asked for (the digest does not need them)
     pub want_events: bool,
     /// derived, never serialised: the scan lists above and where each iid is (seat << 4 | zone)
@@ -181,6 +200,9 @@ pub struct State {
     pub loc: Vec<u8>,
     /// derived, never serialised: answers remembered while the state they were worked out on is unchanged
     pub memo: Memo,
+    /// derived, never serialised: the event types any card of this game listens to, wherever the card is now.
+    /// The cards of a game never change, so neither does this; all bits set when it has not been worked out.
+    pub game_auto_mask: u32,
 }
 
 /// What the engine remembers between one apply and the next. Only apply changes a state (legal_actions puts back
@@ -191,16 +213,27 @@ pub struct Memo {
     pub powers: Option<Vec<(i64, i64)>>,
     /// the legal list of the seat last asked: the list apply checks the action against
     pub legal: Option<(i64, Vec<V>)>,
-    /// inside one pass over a state nobody is changing: is this permanent ability of this card on (its conditions
-    /// hold, it is not negated), keyed by ability, card and nesting depth
-    pub live: RefCell<Option<Vec<(usize, i64, i64, bool)>>>,
+    /// inside one pass over a state nobody is changing (None outside one)
+    pub live: RefCell<Option<Pass>>,
 }
+
+/// What one pass over an unchanged state has worked out so far.
+#[derive(Clone, Debug, Default)]
+pub struct Pass {
+    /// is this permanent ability of this card on (its conditions hold, it is not negated): ability, card, depth
+    pub abilities: Vec<(usize, i64, i64, bool)>,
+    /// the modifiers that are on, whatever they cover, for a set of ops (as a mask) at a nesting depth
+    pub on: Vec<(u16, i64, OnList)>,
+}
+
+pub type OnList = std::rc::Rc<Vec<(&'static V, crate::core::Ctx<'static>)>>;
 
 impl Memo {
     /// The state changed inside a pass: what the pass had judged so far no longer holds.
     pub fn forget_pass(&mut self) {
         if let Some(m) = self.live.get_mut() {
-            m.clear();
+            m.abilities.clear();
+            m.on.clear();
         }
     }
 }
@@ -227,6 +260,13 @@ impl State {
     pub fn pm(&mut self, seat: i64) -> &mut Player {
         &mut self.players[(seat - 1) as usize]
     }
+    /// True when seat's hidden cards are sealed: they never decide whether seat is asked a question.
+    pub fn is_sealed(&self, seat: i64) -> bool {
+        self.sealed & (1 << (seat - 1)) != 0
+    }
+    pub fn sealed_seats(&self) -> Vec<i64> {
+        [1i64, 2].into_iter().filter(|s| self.is_sealed(*s)).collect()
+    }
     pub fn zones_changed(&mut self) {
         self.sources.get_mut().valid = false;
     }
@@ -246,6 +286,8 @@ impl State {
             }
         }
         self.loc = loc;
+        // the other thing derived from every card of the game: set wherever a state is built
+        self.game_auto_mask = self.players.iter().flat_map(|p| p.zones.iter()).flatten().fold(0, |m, c| m | info(c.num).auto_tmask);
     }
     pub fn srcs(&self) -> Ref<'_, Sources> {
         if !self.sources.borrow().valid {
@@ -306,7 +348,7 @@ impl State {
             .collect();
         let rules = |r: &Rules| dict! {"don_deck_size" => r.don_deck_size, "deck_out" => r.deck_out, "custom" => r.custom.iter().map(|s| V::Str(s)).collect::<Vec<V>>()};
         let mut v = dict! {
-            "seed" => self.seed, "shuffles" => self.shuffles, "turn" => self.turn, "first" => self.first,
+            "seed" => &self.seed, "shuffles" => self.shuffles, "turn" => self.turn, "first" => self.first,
             "active" => self.active, "phase" => self.phase, "winner" => self.winner, "draw" => self.draw,
             "reason" => self.reason, "turns" => dict!{"1" => self.turns[0], "2" => self.turns[1]},
             "rules" => dict!{"1" => rules(&self.rules[0]), "2" => rules(&self.rules[1])},
@@ -324,7 +366,63 @@ impl State {
         if let Some(h) = &self.history {
             v.set("history", h.clone());
         }
+        if self.sealed != 0 {
+            v.set("sealed", self.sealed_seats());
+        }
         v
+    }
+    /// The state a JSON state describes (what to_v writes): a recorded board to play on from.
+    pub fn from_v(v: &V) -> State {
+        let two = |k: &str| [v.g(k).g("1").i(), v.g(k).g("2").i()];
+        let rules = |s: &str| {
+            let r = v.g("rules").g(s);
+            Rules { don_deck_size: r.g("don_deck_size").i(), deck_out: r.g("deck_out").s(), custom: r.g("custom").l().iter().map(|x| x.s()).collect() }
+        };
+        let player = |k: usize| {
+            let p = &v.g("players").l()[k];
+            let zones = std::array::from_fn(|z| p.g(ZONE_NAMES[z]).l().iter().map(Card::from_v).collect());
+            Player { seat: p.g("seat").i(), cards: p.g("cards").i(), zones }
+        };
+        let seat_of = |k: Sym| if k == "1" { 1 } else { 2 };
+        let list = |x: &V| x.l().to_vec();
+        let mut st = State {
+            seed: v.g("seed").clone(),
+            shuffles: v.g("shuffles").i(),
+            turn: v.g("turn").i(),
+            first: v.g("first").i(),
+            active: v.g("active").i(),
+            phase: v.g("phase").s(),
+            winner: v.g("winner").i(),
+            draw: v.g("draw").t(),
+            reason: v.g("reason").s(),
+            turns: two("turns"),
+            rules: [rules("1"), rules("2")],
+            effects: list(v.g("effects")),
+            next_eid: v.g("next_eid").i(),
+            queue: [list(v.g("queue").g("1")), list(v.g("queue").g("2"))],
+            next_qid: v.g("next_qid").i(),
+            batch: v.g("batch").i(),
+            frames: list(v.g("frames")),
+            choice: v.g("choice").clone(),
+            battle: v.g("battle").clone(),
+            lost: v.g("lost").d().iter().map(|(k, r)| (seat_of(k), r.s())).collect(),
+            deck_out_end: v.g("deck_out_end").d().iter().map(|(k, t)| (seat_of(k), t.i())).collect(),
+            mull_seat: v.g("mull_seat").i(),
+            chooser: v.g("chooser").i(),
+            extra_turns: two("extra_turns"),
+            picked: list(v.g("picked")),
+            players: [player(0), player(1)],
+            next_iid: v.g("next_iid").i(),
+            history: v.get("history").map(list),
+            sealed: v.g("sealed").l().iter().fold(0, |m, s| m | 1 << (s.i() - 1)),
+            want_events: true,
+            sources: Default::default(),
+            loc: Vec::new(),
+            memo: Memo::default(),
+            game_auto_mask: u32::MAX,
+        };
+        st.rebuild_loc();
+        st
     }
     pub fn json(&self) -> String {
         dumps(&self.to_v())

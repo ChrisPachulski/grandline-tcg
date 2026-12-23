@@ -26,8 +26,15 @@ impl PyRandom {
             }
             key.push(w);
         }
-        let mut r = PyRandom { mt: [0; 624], idx: 624 };
-        r.init_genrand(19650218);
+        // init_by_array starts from the same seeded table every time: it is worked out once
+        thread_local! {
+            static BASE: [u32; 624] = {
+                let mut r = PyRandom { mt: [0; 624], idx: 624 };
+                r.init_genrand(19650218);
+                r.mt
+            };
+        }
+        let mut r = PyRandom { mt: BASE.with(|b| *b), idx: 624 };
         r.init_by_array(&key);
         r
     }

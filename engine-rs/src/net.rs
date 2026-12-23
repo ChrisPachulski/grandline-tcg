@@ -134,7 +134,7 @@ impl Enc {
 pub fn encode(st: &State, viewer: i64) -> Enc {
     let outer = st.memo.live.borrow().is_some();
     if !outer {
-        *st.memo.live.borrow_mut() = Some(Vec::new());
+        *st.memo.live.borrow_mut() = Some(Pass::default());
     }
     let out = encode_inner(st, viewer);
     if !outer {

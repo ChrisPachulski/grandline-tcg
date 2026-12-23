@@ -118,6 +118,8 @@ def review(transcript: dict, seat: int, top: int = 3, lim: dict | None = None) -
     d1, d2 = transcript["decks"]
     state = game.new_game(list(d1["cards"]), list(d2["cards"]), d1["leader"], d2["leader"], transcript["seed"],
                           transcript["first"])
+    if transcript.get("sealed"):
+        state["sealed"] = list(transcript["sealed"])  # as serve.py started it
     turns: dict[int, dict] = {}
     curve = []
     for entry in transcript["actions"]:

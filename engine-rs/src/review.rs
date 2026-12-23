@@ -74,6 +74,7 @@ pub fn review(doc: &V, seat: i64, top: usize, cfg: &Config) -> Result<V, String>
     };
     let mut st = game::new_game(&cards(&decks[0]), &cards(&decks[1]), decks[0].g("leader").s(), decks[1].g("leader").s(), doc.g("seed").i(), first)?;
     st.want_events = false;
+    st.sealed = doc.g("sealed").l().iter().fold(0, |m, s| m | 1 << (s.i() - 1));
     let mind = net::net(&cfg.net);
     let mut turns: Vec<Turn> = Vec::new();
     let mut curve: Vec<V> = Vec::new();
@@ -87,7 +88,7 @@ pub fn review(doc: &V, seat: i64, top: usize, cfg: &Config) -> Result<V, String>
             if plain.g("kind").s() == "give_don" {
                 plain.remove("don");
             }
-            let rows = strong::judge(&mut st, seat, cfg, Some(&plain));
+            let rows = strong::judge(&st, seat, cfg, Some(&plain));
             // the better answer is picked on the even deals and its lead measured on the odd ones: measured where it
             // was picked, the best of many answers would always look better than it is
             let half = |r: &strong::Judged, odd: usize| -> Vec<f64> { r.chances.iter().skip(odd).step_by(2).cloned().collect() };

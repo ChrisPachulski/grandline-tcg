@@ -5,6 +5,10 @@
 //!   gl_free(ptr, len)
 //!   gl_load(ptr, len) -> 1 | 0      the document `grandline-engine bundle` prints
 //!   gl_request(ptr, len) -> ptr     one request line; the reply's bytes, gl_reply_len() long, valid until the next call
+//!   gl_digest(ptr, len) -> ptr      a game id; that game's state digest, read like a reply
+//!
+//! A WebAssembly build imports one function, env.gl_now() -> seconds on a clock that only moves forward (the
+//! AI's time limits); a host that always answers 0 leaves the AI bound by its counts alone.
 
 use crate::data;
 use crate::serve::{reply, Server};
@@ -22,19 +26,17 @@ pub fn load_bundle(text: &str) -> bool {
         return true;
     }
     let doc = match try_parse(text) {
-        Some(d) if d.is_dict() => d,
+        Some(d) if d.is_dict() && d.g("cards").is_list() && d.g("specs").is_list() => d,
         _ => return false,
     };
-    let field = |k: &str| doc.g(k).so().to_string();
-    let src = data::Sources {
-        cards: field("cards"),
-        decks: field("decks"),
-        formats: field("formats"),
-        census: field("census"),
-        specs: doc.g("specs").l().iter().map(|s| s.so().to_string()).collect(),
-    };
-    data::load(&src, std::path::PathBuf::new());
+    data::load(&data::from_bundle(&doc), std::path::PathBuf::new());
     true
+}
+
+/// The state digest of a game by its id ("" when there is no such game): what engine/replay.py's state_digest
+/// gives for the same state. Not part of the protocol; for checking one build of the engine against another.
+pub fn digest(game: &str) -> String {
+    SERVER.with(|s| s.borrow().digest(game))
 }
 
 /// One protocol request line in, its reply line out.
@@ -73,6 +75,18 @@ pub unsafe extern "C" fn gl_load(ptr: *const u8, len: usize) -> i32 {
 pub unsafe extern "C" fn gl_request(ptr: *const u8, len: usize) -> *const u8 {
     let line = std::str::from_utf8(std::slice::from_raw_parts(ptr, len)).unwrap_or("");
     let out = request(line);
+    REPLY.with(|r| {
+        *r.borrow_mut() = out.into_bytes();
+        r.borrow().as_ptr()
+    })
+}
+
+/// # Safety
+/// ptr must point at len bytes of UTF-8: a game id. The digest's bytes are read like a reply's.
+#[no_mangle]
+pub unsafe extern "C" fn gl_digest(ptr: *const u8, len: usize) -> *const u8 {
+    let game = std::str::from_utf8(std::slice::from_raw_parts(ptr, len)).unwrap_or("");
+    let out = digest(game);
     REPLY.with(|r| {
         *r.borrow_mut() = out.into_bytes();
         r.borrow().as_ptr()

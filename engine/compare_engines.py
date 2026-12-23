@@ -4,7 +4,7 @@ agree at every step on the deciding seat, the number and order of the legal acti
 action taken and the state digest after it. With --ai the Rust AI must also choose the action the Python AI chose.
 
     compare_engines.py --seeds 1-200|3,9,27 [--decks all|random|ID,ID,...] [--pair A:B] [--ai LEVEL] [--max-steps N]
-                       [--shard I/N] [--keep FILE]
+                       [--shard I/N] [--sealed 2|1,2] [--keep FILE]
 
 Seeds and decks are corpus_gen.py's: deck ids are those of browser/web/formats.json, each seed draws its pairing from
 the given decks unless --pair fixes one, and --decks random builds two decks per seed from the whole card pool.
@@ -23,7 +23,7 @@ from pathlib import Path
 ENGINE_DIR = Path(__file__).resolve().parent
 CRATE = ENGINE_DIR.parent / "engine-rs"
 BINARY = CRATE / "target" / "release" / "grandline-engine"
-PASSED_ON = ("--seeds", "--decks", "--pair", "--ai", "--max-steps", "--shard")
+PASSED_ON = ("--seeds", "--decks", "--pair", "--ai", "--max-steps", "--shard", "--sealed")
 
 ###############
 # Entry

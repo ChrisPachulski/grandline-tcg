@@ -398,6 +398,8 @@ def choose(state: dict, seat: int, level: str | dict = "admiral") -> dict:
         return {"kind": "go_first", "first": True}
     if len(acts) == 1:
         return acts[0]
+    if state.get("sealed"):  # as ai.ai_choose: the search skips the questions with one answer
+        state = {k: v for k, v in state.items() if k != "sealed"}
     plan = ranked(state, seat, lim)[0][1]
     return plan[0] if plan else {"kind": "end_turn"}
 

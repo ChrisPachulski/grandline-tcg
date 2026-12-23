@@ -22,11 +22,7 @@ fn ask(line: &str) -> V {
 #[test]
 fn solo_game_through_the_c_interface() {
     let dir = grandline_engine::data::find_engine_dir();
-    let src = grandline_engine::data::read_sources(&dir);
-    let specs: Vec<V> = src.specs.iter().map(|s| V::Str(intern(s))).collect();
-    let doc = grandline_engine::dict! {"cards" => intern(&src.cards), "decks" => intern(&src.decks),
-    "formats" => intern(&src.formats), "census" => intern(&src.census), "specs" => specs};
-    let bundle = dumps_wire(&doc);
+    let bundle = dumps_wire(&grandline_engine::data::bundle(&grandline_engine::data::read_sources(&dir)));
     assert_eq!(unsafe { gl_load(bundle.as_ptr(), bundle.len()) }, 1);
     assert!(ask(r#"{"id":1,"op":"hello"}"#).g("cards").i() > 3000);
     let game = ask(r#"{"id":2,"op":"start","decks":["ST-01","ST-02"],"seats":["human","ai"],"seed":7,"first":1}"#);

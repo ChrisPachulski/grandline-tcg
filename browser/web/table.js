@@ -204,7 +204,8 @@ const counts={
 const counted=ask=>counts[ask.purpose==='life'&&/trash (up to )?\d+ cards? from the top of [^.]*Life/i.test(ask.text||'')?'life_trash':ask.purpose];
 function said(m,ask=match.ask){
   if(m.do==='pick_number' && m.value!=null)return counted(ask)?.[1](m.value)||'Choose '+m.value;
-  return m.do==='skip_trigger'?'Do not use: add it to your hand':m.label;
+  // Between two people every Life card is shown to its owner, so a card with no Trigger to use has one answer.
+  return m.do==='skip_trigger'?(ask.ability?'Do not use: add it to your hand':'Add it to your hand'):m.label;
 }
 
 function move(m, label, style='') {

@@ -154,11 +154,24 @@ pub fn seen_in(leader: u16, num: u16) -> u32 {
     })
 }
 
+/// The cards in hidden places that seat has been shown: by an effect being resolved, or its own Life card when it is
+/// asked whether to use the [Trigger].
+fn shown(st: &State, seat: i64) -> HashSet<i64> {
+    let mut out = ai::kept_ids(st, seat);
+    if st.choice.t() && st.choice.g("kind").s() == "trigger" && st.choice.g("seat").i() == seat {
+        if let V::Int(iid) = st.choice.g("source") {
+            out.insert(*iid);
+        }
+    }
+    out
+}
+
 /// One deal of everything the seat cannot see. The numbers of the opponent's hidden cards are overwritten unread;
 /// the seat's own deck and Life are dealt again from its own list.
-pub fn deal(st: &State, seat: i64, rng: &mut Rng) -> State {
+/// The [Trigger] card seat is being asked about stays itself only when `trigger` says so.
+pub fn deal(st: &State, seat: i64, trigger: bool, rng: &mut Rng) -> State {
     let mut out = ai::copy_state(st);
-    let keep = ai::kept_ids(st, seat);
+    let keep = if trigger { shown(st, seat) } else { ai::kept_ids(st, seat) };
     for p in out.players.iter_mut() {
         let own = p.seat == seat;
         let zones: &[u8] = if own { &[Z_DECK, Z_LIFE] } else { &[Z_DECK, Z_LIFE, Z_HAND] };
@@ -191,7 +204,9 @@ pub fn deal(st: &State, seat: i64, rng: &mut Rng) -> State {
             p.zones[slot.1 as usize][slot.2].num = *num;
         }
     }
-    out.seed = rng.below(1 << 31) as i64;
+    out.seed = V::Int(rng.below(1 << 31) as i64);
+    out.sealed = 0; // the search skips the questions with one answer, as ai.rs does
+    out.rebuild_loc(); // which events any card of the game listens to: other cards now
     out.zones_changed();
     out.memo = Memo::default();
     out
@@ -200,7 +215,7 @@ pub fn deal(st: &State, seat: i64, rng: &mut Rng) -> State {
 /// The same game for seat with every card it cannot see made another one (the test that a player is blind).
 pub fn disguise(st: &State, seat: i64, all: &[u16], rng: &mut Rng) -> State {
     let mut out = st.clone();
-    let keep = ai::kept_ids(st, seat);
+    let keep = shown(st, seat);
     for p in out.players.iter_mut() {
         let own = p.seat == seat;
         let zones: &[u8] = if own { &[Z_DECK, Z_LIFE] } else { &[Z_DECK, Z_LIFE, Z_HAND] };
@@ -216,7 +231,8 @@ pub fn disguise(st: &State, seat: i64, all: &[u16], rng: &mut Rng) -> State {
             }
         }
     }
-    out.seed = rng.below(1 << 31) as i64;
+    out.seed = V::Int(rng.below(1 << 31) as i64);
+    out.rebuild_loc();
     out.zones_changed();
     out.memo = Memo::default();
     out
@@ -253,6 +269,8 @@ pub struct Config {
     pub sub_most: usize,
     /// a candidate drops out once it trails by this many standard errors; 0 keeps all of them to the end
     pub sure: f64,
+    /// the play-outs know the [Trigger] card the seat is asked about (else it is dealt again like the rest)
+    pub trigger: bool,
     /// 0 full search, 1 the policy's first choice alone
     pub bare: bool,
 }
@@ -277,6 +295,7 @@ impl Config {
             most: 0,
             sub_most: 0,
             sure: 2.0,
+            trigger: false,
             bare: false,
         };
         for part in text.split(',').filter(|p| !p.is_empty()) {
@@ -300,6 +319,7 @@ impl Config {
                 "most" => c.most = n(),
                 "sub_most" => c.sub_most = n(),
                 "sure" => c.sure = v.parse().unwrap(),
+                "trigger" => c.trigger = n() != 0,
                 "bare" => c.bare = n() != 0,
                 _ => panic!("strong: unknown option {k}"),
             }
@@ -500,9 +520,19 @@ fn mind_of(cfg: &Config) -> Mind {
     Mind { value, quick: if cfg.pnet.is_empty() { value } else { net::net(&cfg.pnet) } }
 }
 
+/// The game as seat may know it, the rest dealt at random: whatever is worked out on it cannot depend on a card the
+/// seat has not seen.
+fn seen_by(st: &State, seat: i64) -> State {
+    deal(st, seat, true, &mut Rng::new((st.batch as u64) << 8 ^ 0x5ee))
+}
+
 /// The candidates of an open decision with more than one answer, best first. `also` is an action to judge whatever
 /// the policy thinks of it.
-pub fn judge(st: &mut State, seat: i64, cfg: &Config, also: Option<&V>) -> Vec<Judged> {
+pub fn judge(st: &State, seat: i64, cfg: &Config, also: Option<&V>) -> Vec<Judged> {
+    judge_seen(&mut seen_by(st, seat), seat, cfg, also)
+}
+
+fn judge_seen(st: &mut State, seat: i64, cfg: &Config, also: Option<&V>) -> Vec<Judged> {
     let acts = net::telling(st, seat);
     let kind = game::pending(st).g("kind").s();
     let mind = mind_of(cfg);
@@ -524,7 +554,7 @@ pub fn judge(st: &mut State, seat: i64, cfg: &Config, also: Option<&V>) -> Vec<J
         plans.extend(leads.take(cfg.leads).map(|k| (vec![acts[*k].clone()], false)));
         let mut all: Vec<Plan> = Vec::new();
         for _ in 0..cfg.beams {
-            let mut rows = by_first(beam(&deal(st, seat, &mut rng), seat, cfg, &mind));
+            let mut rows = by_first(beam(&deal(st, seat, cfg.trigger, &mut rng), seat, cfg, &mind));
             rows.truncate(cfg.plans);
             all.extend(rows);
         }
@@ -553,7 +583,7 @@ pub fn judge(st: &mut State, seat: i64, cfg: &Config, also: Option<&V>) -> Vec<J
     // every candidate still in meets the next deals together; one that is surely behind the leader drops out
     while spent < most.max(deals) && deals > 0 && !alive.iter().all(|k| out[*k].act == out[alive[0]].act) {
         for _ in 0..deals {
-            let sample = deal(st, seat, &mut rng);
+            let sample = deal(st, seat, cfg.trigger, &mut rng);
             for k in alive.iter() {
                 out[*k].chances.push(play_out(&sample, seat, &plans[*k].0, main, plans[*k].1, cfg, &mind));
             }
@@ -575,7 +605,8 @@ pub fn judge(st: &mut State, seat: i64, cfg: &Config, also: Option<&V>) -> Vec<J
 }
 
 /// One legal action for seat, from what seat can see.
-pub fn choose(st: &mut State, seat: i64, cfg: &Config) -> Result<V, String> {
+pub fn choose(st: &State, seat: i64, cfg: &Config) -> Result<V, String> {
+    let st = &mut seen_by(st, seat);
     let mut acts = net::telling(st, seat);
     if acts.is_empty() {
         return Err(format!("seat {seat} has no decision"));
@@ -590,5 +621,5 @@ pub fn choose(st: &mut State, seat: i64, cfg: &Config) -> Result<V, String> {
     if cfg.bare || kind == "mulligan" {
         return Ok(net::best_of(mind_of(cfg).quick, st, seat));
     }
-    Ok(judge(st, seat, cfg, None).swap_remove(0).act)
+    Ok(judge_seen(st, seat, cfg, None).swap_remove(0).act)
 }
