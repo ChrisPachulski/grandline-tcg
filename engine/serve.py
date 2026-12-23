@@ -36,7 +36,8 @@ AI_LEVELS = {"rookie": ai.ROOKIE, "full": ai.LIMITS, "fast": {**ai.FAST, **ai.NO
 AI_LEVELS.update({f"{level}:{style}": {**(ai.VETERAN if level == "fast" else AI_LEVELS[level]), "style": style}
                   for level in ("rookie", "fast", "full") for style in ai.STYLES})
 ID_BASE = 101                                                       # the first public card id
-ID_POOL = 4096                                                      # sealed games: the ids one seat's cards draw from
+ID_POOL = 899                                                       # sealed games: the ids one seat's cards draw from (three digits:
+                                                                    # the table prints an id beside a card's name; a seat uses under 100)
 SECRET_SEED_BITS = 128                                              # a seed drawn here: the card ids cannot betray it
 ZONE_OUT = {"deck": "deck", "hand": "hand", "trash": "trash", "leader": "leader_area",
             "characters": "character_area", "stage": "stage_area", "don_deck": "don_deck", "cost_area": "cost_area",

@@ -104,10 +104,12 @@ def ordered(state: dict, f: dict, ids: list[int], purpose: str) -> list[int] | N
     """The owner orders two or more distinct cards placed together (CR 3-1-7)."""
     found = hits(state, ids)
     # sealed: whether the cards differ is hidden from the other seat, so two or more are always ordered
-    if len({h[2]["num"] for h in found}) < 2 and not (len(found) > 1 and core.sealed(state, found[0][0])):
+    alike = len({h[2]["num"] for h in found}) < 2
+    if alike and not (len(found) > 1 and core.sealed(state, found[0][0])):
         return ids
     got = core.asked(state, f, f"order_{purpose}", {"seat": found[0][0], "kind": "order", "purpose": purpose,
-                                                    "ids": ids, "source": f["src"][0], "ability": f["ab"]})
+                                                    "ids": ids, "source": f["src"][0], "ability": f["ab"],
+                                                    **({"forced": True} if alike else {})})
     return got if isinstance(got, list) else None
 
 

@@ -2127,7 +2127,8 @@ def pick(state: dict, f: dict, sel: dict, key: str, default: str = "field", purp
         low = 0                                 # "K.O. ... with a total cost of 4 or less": any fitting set
     got = asked(state, f, key, {"seat": chooser or f["controller"], "kind": "choose", "purpose": purpose,
                                 "source": f["src"][0], "ability": f["ab"], "options": ids, "min": low,
-                                "max": high, "zone": sel.get("zone") or default, **({"rule": rule} if rule else {})})
+                                "max": high, "zone": sel.get("zone") or default, **({"rule": rule} if rule else {}),
+                                **({"forced": True} if open_forced else {})})
     return got if isinstance(got, list) else None
 
 

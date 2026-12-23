@@ -121,7 +121,7 @@ async function run(){
     await capture('record-details');
     await click('#replayMatch');
     await page.waitForSelector('.fan');
-    assert.equal(await page.locator('.fan [data-card="192"]').count(),1);
+    assert.equal(await page.locator('.fan [data-card="153"]').count(),1);
     assert.deepEqual(errors,[]);
     console.log('Menu, starred cards, draft, legal deck, settings, guide, match, resume, history and replay passed.');
   }finally{
