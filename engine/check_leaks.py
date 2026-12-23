@@ -21,7 +21,8 @@ which the other seat cannot give its answer is drawn again (counterpart); the su
 
 What a pair still shares, so a leak of it would not show: the cards the viewer has seen; its own deck list; what the
 card ids are shuffled from (id_seed, which says nothing about a card); the players' names; and in the room and solo
-layers the random room code, seat key and table token, which are removed before comparing. Not compared at all: how
+layers the engine's game number. The room code, seat keys and table token are drawn from a fixed source, the same for
+both games, and compared. Not compared at all: how
 long anything takes, the text of an engine crash, requests other than the ones observe() sends, the HTTP layer, and the
 profile and store requests of a private host.
 
@@ -33,6 +34,7 @@ Exit code 1 on any difference. The summary lists the decision kinds and event ki
 # Imports and constants
 ###############
 
+import base64
 import contextlib
 import importlib
 import io
@@ -40,6 +42,7 @@ import itertools
 import json
 import os
 import random
+import secrets
 import sys
 import time
 import types
@@ -731,16 +734,25 @@ def room_call(rooms: object, **data: object) -> dict:
         return {"error": str(error)}
 
 
+def fixed_names(seed: int) -> None:
+    """The host draws its room code, seat keys and table token from `secrets`. Here both games of a pair draw the same
+    ones, so they are compared like everything else: a hidden card or the seed worked into one of them shows."""
+    rng = random.Random(f"check-leaks-names:{seed}")
+    names = {"token_hex": lambda n=32: rng.randbytes(n).hex(), "choice": rng.choice,
+             "token_urlsafe": lambda n=32: base64.urlsafe_b64encode(rng.randbytes(n)).rstrip(b"=").decode()}
+    for name, draw in names.items():
+        setattr(secrets, name, draw)
+
+
 def room_line(out: dict) -> str:
-    """A room answer as the bytes a browser gets, without the three random names of the room itself."""
-    state = out.get("state") or {}
-    plain = {**{k: v for k, v in out.items() if k not in ("code", "key")},
-             **({"state": {k: v for k, v in state.items() if k != "token"}} if state else {})}
-    return json.dumps(plain)
+    """A room answer as the bytes a browser gets: nothing is left out (fixed_names)."""
+    return json.dumps(out)
 
 
 def host_start(decks: list[dict], seed: int, hook: Callable[[dict], None] | None = None) -> dict:
-    """A private table for two: created, joined and started through Rooms.update; the engine game is the pair's."""
+    """A table for two through Rooms.update; the engine game is the pair's. Even seeds: a private table, created,
+    joined and started. Odd seeds: matchmaking, where each seat asks for an opponent and the second request starts
+    the game (its answer is seat 2's first line)."""
     table = host_table()
     rooms = table.rooms                                                # type: ignore[attr-defined]
     specs = [{"leader": d["leader"], "cards": [[n, 1] for n in d["cards"]]} for d in decks]
@@ -748,12 +760,19 @@ def host_start(decks: list[dict], seed: int, hook: Callable[[dict], None] | None
     for code in list(rooms.rooms):
         rooms.drop(code)             # the pair before this one; its engine game ends with it
     HOST["server"]["next"] = 0       # the engine numbers its games; both games of a pair are its first
-    made = rooms.update({"op": "create", "deck": specs[0], "name": "Ann", "first": first})
-    joined = rooms.update({"op": "join", "code": made["code"], "deck": specs[1], "name": "Ben"})
-    HOST.update(seed=game_seed(seed, hook is not None), id_seed=SEED_BASE + seed, hook=hook)
-    began = rooms.update({"op": "start", "code": made["code"], "key": made["key"]})
+    fixed_names(seed)
+    if seed % 2:
+        made = rooms.update({"op": "find", "mode": "extra", "deck": specs[0], "name": "Ann"})
+        HOST.update(seed=game_seed(seed, hook is not None), id_seed=SEED_BASE + seed, hook=hook)
+        began = joined = rooms.update({"op": "find", "mode": "extra", "deck": specs[1], "name": "Ben"})
+    else:
+        made = rooms.update({"op": "create", "deck": specs[0], "name": "Ann", "first": first})
+        joined = rooms.update({"op": "join", "code": made["code"], "deck": specs[1], "name": "Ben"})
+        HOST.update(seed=game_seed(seed, hook is not None), id_seed=SEED_BASE + seed, hook=hook)
+        began = rooms.update({"op": "start", "code": made["code"], "key": made["key"]})
     return {"server": HOST["server"], "g": HOST["g"], "started": room_line(began), "rooms": rooms, "code": made["code"],
-            "keys": {1: made["key"], 2: joined["key"]}, "observe": host_observe, "act": host_act, "started_for": 1}
+            "keys": {1: made["key"], 2: joined["key"]}, "observe": host_observe, "act": host_act,
+            "started_for": 1 + seed % 2}
 
 
 def host_observe(ctx: dict, seat: int, since: int, step: int) -> tuple[list[tuple[str, str]], int]:
@@ -807,11 +826,12 @@ def table_call(table: object, **data: object) -> dict:
 
 
 def solo_line(out: dict) -> str:
-    """A solo answer as the bytes the browser gets, without the table's random token and the engine's game number.
-    Once the match is over the page is sent the seed and the computer's deck list on purpose (its history shows the
-    seed and replays the match); those two fields are left out of the final answer, and of no other."""
+    """A solo answer as the bytes the browser gets, without the engine's game number (the table starts a match before
+    it ends the last one, so the number counts the pairs played). Once the match is over the page is sent the seed
+    and the computer's deck list on purpose (its history shows the seed and replays the match); those two fields
+    are left out of the final answer, and of no other."""
     over = bool((out.get("view") or {}).get("result"))
-    plain = {k: v for k, v in out.items() if k != "token"}
+    plain = dict(out)
     for part in ("view", "ask"):
         if part in plain:
             plain[part] = {k: v for k, v in plain[part].items() if k != "game"}
@@ -840,6 +860,7 @@ def solo_start(decks: list[dict], seed: int, hook: Callable[[dict], None] | None
     rows = [{"leader": d["leader"], "cards": [[n, k] for n, k in sorted(Counter(d["cards"]).items())]} for d in decks]
     theirs = other_list(table, decks[1], rng) if hook else rows[1]
     held = table_call(table, op="state")
+    fixed_names(seed)
     HOST.update(id_seed=SEED_BASE + seed, hook=hook)
     first = {1: "you", 2: "ai", None: "roll"}[FIRSTS[seed % 3]]
     began = table_call(table, op="new", token=held["token"], decision=held["ask"]["decision"], deck=rows[0],
