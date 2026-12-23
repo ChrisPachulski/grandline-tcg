@@ -108,7 +108,7 @@ const hub = (() => {
     if(!state.players)write('current',null);
     const records=read('matches',[]);
     if(records.some(r=>r.token===token)) return;
-    write('matches',[{...item,result:view.result,finished:Date.now()},...records].slice(0,100));
+    write('matches',[{...item,result:view.result,finished:Date.now(),...(state.earned===0?{earned:0}:{})},...records].slice(0,100));
   }
   async function start(command){
     const button=$('#startDuel') || $('#replayMatch');
