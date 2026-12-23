@@ -297,7 +297,7 @@ const selection=(()=>{
     const switches=(field,title,values)=>'<fieldset><legend>'+title+'</legend>'+Object.entries(values).map(([k,text])=>
       '<label><input type="radio" name="'+field+'" value="'+k+'" '+(settings[field]===k?'checked':'')+'><span>'+text+'</span></label>').join('')+'</fieldset>';
     $('#playFoot').innerHTML='<form class="matchform">'+(mode==='guided'?'<p>Follow the marked moves · No rewards</p>':
-      switches('first','First turn',{you:'You',ai:'Computer',roll:'Roll'})+switches('level','AI',mode==='bot'?rivals.levels:{fast:'Fast',full:'Full',admiral:'Admiral'})+
+      switches('first','First turn',{you:'You',ai:'Computer',roll:'Roll'})+switches('level','AI',mode==='bot'?rivals.levels:{fast:'Fast',full:'Full'})+
       '<label class="seedField">Seed<input type="number" name="seed" placeholder="Random" min="0" max="2147483647" value="'+esc(settings.seed)+'"></label>')+
       (canQueue()?'<button type="button" data-opponent="human">Find a player</button>':'')+
       '<button id="startDuel" class="setSail">'+(mode==='guided'?'Start lesson':canQueue()?'Play AI':'Set sail')+' '+icon('sail')+'</button></form>';

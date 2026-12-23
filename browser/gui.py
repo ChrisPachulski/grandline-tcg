@@ -237,14 +237,13 @@ class Table:
         first = data.get('first', 'you')
         level = data.get('level', 'fast')
         style = data.get('style', '')
-        if (style not in ('', 'pressure', 'control', 'guard') or (style and mode!='bot') or (level=='rookie' and mode!='bot')
-                or (style and level=='admiral')):  # the admiral plays one way: it has no rival styles
+        if style not in ('', 'pressure', 'control', 'guard') or (style and mode!='bot') or (level=='rookie' and mode!='bot'):
             raise ValueError('Choose a valid Bot Match rival and difficulty.')
         seed = data.get('seed')
         if seed is None:
             seed = random.SystemRandom().randrange(1, 2**31)
         if (first not in ('you', 'ai', 'roll')
-                or level not in ('rookie', 'fast', 'full', 'admiral') or type(seed) is not int or not 0 <= seed < 2**31):
+                or level not in ('rookie', 'fast', 'full') or type(seed) is not int or not 0 <= seed < 2**31):
             raise ValueError('Invalid match settings.')
         opponent = self.deck_spec(data.get('opponent', 'ST-01' if deck == 'ST-02' else 'ST-02'))
         if mode=='draft':

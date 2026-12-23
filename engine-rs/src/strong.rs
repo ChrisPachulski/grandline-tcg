@@ -214,6 +214,12 @@ pub struct Config {
     /// answers looked at in a decision outside the Main Phase, and deals for those
     pub options: usize,
     pub sub_deals: usize,
+    /// the policy's own favourites also played out, with the policy finishing the turn
+    pub leads: usize,
+    /// how much a candidate's log chance under the policy counts beside its result
+    pub prior: f64,
+    /// deals are spent in this many rounds, half the candidates dropping out after each
+    pub rounds: usize,
     /// 0 full search, 1 the policy's first choice alone
     pub bare: bool,
 }
@@ -232,6 +238,9 @@ impl Config {
             ahead: 1,
             options: 24,
             sub_deals: 8,
+            leads: 0,
+            prior: 0.0,
+            rounds: 1,
             bare: false,
         };
         for part in text.split(',').filter(|p| !p.is_empty()) {
@@ -249,6 +258,9 @@ impl Config {
                 "ahead" => c.ahead = n() as i64,
                 "options" => c.options = n(),
                 "sub_deals" => c.sub_deals = n(),
+                "leads" => c.leads = n(),
+                "prior" => c.prior = v.parse().unwrap(),
+                "rounds" => c.rounds = n(),
                 "bare" => c.bare = n() != 0,
                 _ => panic!("strong: unknown option {k}"),
             }
@@ -388,7 +400,7 @@ fn by_first(plans: Vec<Plan>) -> Vec<Plan> {
 
 /// seat's chance after it plays the plan on this deal and the quick policy plays on for some turns. A plan that
 /// stops being legal is finished by the quick policy.
-fn play_out(sample: &State, seat: i64, plan: &[V], main: bool, cfg: &Config, mind: &Mind) -> f64 {
+fn play_out(sample: &State, seat: i64, plan: &[V], main: bool, ends: bool, cfg: &Config, mind: &Mind) -> f64 {
     let mut st = ai::copy_state(sample);
     let turn = st.turn;
     let mut whole = true;
@@ -402,7 +414,7 @@ fn play_out(sample: &State, seat: i64, plan: &[V], main: bool, cfg: &Config, min
             settle(&mut st, seat, mind);
         }
     }
-    if main && whole && turn_open(&st, seat) && st.turn == turn {
+    if ends && whole && turn_open(&st, seat) && st.turn == turn {
         game::apply_unchecked(&mut st, seat, &dict! {"kind" => "end_turn"});
     }
     // decisions taken in the opponent's turn look to the start of the seat's own at least
@@ -432,7 +444,18 @@ pub fn choose(st: &mut State, seat: i64, cfg: &Config) -> Result<V, String> {
     }
     let mut rng = Rng::new((st.turn as u64) << 32 ^ (st.batch as u64) << 8 ^ seat as u64);
     let main = kind == "main";
-    let (plans, deals): (Vec<Vec<V>>, usize) = if main {
+    let scores = net::scores(mind.quick, st, seat, &acts);
+    let most = scores.iter().cloned().fold(f32::MIN, f32::max);
+    let mass: f64 = scores.iter().map(|s| ((s - most) as f64).exp()).sum();
+    let prior_of = |a: &V| -> f64 {
+        let k = acts.iter().position(|x| x == a);
+        k.map_or(-8.0, |k| ((scores[k] - most) as f64 - mass.ln()).max(-8.0))
+    };
+    let mut by_prior: Vec<usize> = (0..acts.len()).collect();
+    by_prior.sort_by(|a, b| scores[*b].partial_cmp(&scores[*a]).unwrap());
+    // (actions, whether the turn ends when they are done)
+    let mut plans: Vec<(Vec<V>, bool)> = Vec::new();
+    if main {
         let mut all: Vec<Plan> = Vec::new();
         for _ in 0..cfg.beams {
             let mut rows = by_first(beam(&deal(st, seat, &mut rng), seat, cfg, &mind));
@@ -441,24 +464,45 @@ pub fn choose(st: &mut State, seat: i64, cfg: &Config) -> Result<V, String> {
         }
         let mut rows = if cfg.beams > 1 { by_first(all) } else { all };
         rows.truncate(cfg.plans);
-        (rows.into_iter().map(|p| p.1).collect(), cfg.deals)
-    } else if kind == "counter" {
-        let lim = ai::no_rush(ai::LIMITS);
-        (ai::counter_branches(st, seat, &lim, "").into_iter().map(|b| b.0).collect(), cfg.sub_deals)
-    } else {
-        acts.truncate(cfg.options);
-        (acts.into_iter().map(|a| vec![a]).collect(), cfg.sub_deals)
-    };
-    let mut best = 0;
-    if plans.len() > 1 && deals > 0 {
-        let samples: Vec<State> = (0..deals).map(|_| deal(st, seat, &mut rng)).collect();
-        let mut top = f64::NEG_INFINITY;
-        for (k, plan) in plans.iter().enumerate() {
-            let mean = samples.iter().map(|s| play_out(s, seat, plan, main, cfg, &mind)).sum::<f64>() / deals as f64;
-            if mean > top + 1e-9 {
-                (best, top) = (k, mean);
+        plans.extend(rows.into_iter().map(|p| (p.1, true)));
+        for k in by_prior.iter().take(cfg.leads) {
+            if scores[*k] > most - 7.0 {
+                plans.push((vec![acts[*k].clone()], false));
             }
         }
+    } else {
+        if kind == "counter" {
+            let lim = ai::no_rush(ai::LIMITS);
+            plans.extend(ai::counter_branches(st, seat, &lim, "").into_iter().map(|b| (b.0, false)));
+        }
+        for k in by_prior.iter().take(if kind == "counter" { cfg.leads.min(4) } else { cfg.options }) {
+            plans.push((vec![acts[*k].clone()], false));
+        }
     }
-    Ok(plans[best].first().cloned().unwrap_or(dict! {"kind" => "end_turn"}))
+    let deals = if main { cfg.deals } else { cfg.sub_deals };
+    if plans.is_empty() || deals == 0 && !main {
+        return Ok(acts[by_prior[0]].clone());
+    }
+    let first = |p: &[V]| p.first().cloned().unwrap_or(dict! {"kind" => "end_turn"});
+    let base: Vec<f64> = plans.iter().map(|p| cfg.prior * prior_of(&first(&p.0))).collect();
+    let mut sums = vec![0.0f64; plans.len()];
+    let mut alive: Vec<usize> = (0..plans.len()).collect();
+    let (mut spent, mut batch) = (0, deals);
+    for _ in 0..cfg.rounds {
+        if deals == 0 || alive.iter().all(|k| first(&plans[*k].0) == first(&plans[alive[0]].0)) {
+            break;
+        }
+        for _ in 0..batch {
+            let sample = deal(st, seat, &mut rng);
+            for k in alive.iter() {
+                sums[*k] += play_out(&sample, seat, &plans[*k].0, main, plans[*k].1, cfg, &mind);
+            }
+        }
+        spent += batch;
+        batch = spent;
+        let rank = |k: usize| sums[k] / spent as f64 + base[k];
+        alive.sort_by(|a, b| rank(*b).partial_cmp(&rank(*a)).unwrap().then(a.cmp(b)));
+        alive.truncate(alive.len().div_ceil(2));
+    }
+    Ok(first(&plans[alive[0]].0))
 }
