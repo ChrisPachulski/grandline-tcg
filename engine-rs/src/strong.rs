@@ -245,8 +245,11 @@ pub struct Config {
     pub reach: f32,
     /// how much a candidate's log chance under the policy counts beside its result
     pub prior: f64,
-    /// deals are spent in this many rounds, half the candidates dropping out after each
-    pub rounds: usize,
+    /// deals (and sub_deals) come in batches until this many are spent or one answer is left
+    pub most: usize,
+    pub sub_most: usize,
+    /// a candidate drops out once it trails by this many standard errors; 0 keeps all of them to the end
+    pub sure: f64,
     /// 0 full search, 1 the policy's first choice alone
     pub bare: bool,
 }
@@ -268,7 +271,9 @@ impl Config {
             leads: 8,
             reach: 7.0,
             prior: 0.0,
-            rounds: 1,
+            most: 0,
+            sub_most: 0,
+            sure: 2.0,
             bare: false,
         };
         for part in text.split(',').filter(|p| !p.is_empty()) {
@@ -289,7 +294,9 @@ impl Config {
                 "leads" => c.leads = n(),
                 "reach" => c.reach = v.parse().unwrap(),
                 "prior" => c.prior = v.parse().unwrap(),
-                "rounds" => c.rounds = n(),
+                "most" => c.most = n(),
+                "sub_most" => c.sub_most = n(),
+                "sure" => c.sure = v.parse().unwrap(),
                 "bare" => c.bare = n() != 0,
                 _ => panic!("strong: unknown option {k}"),
             }
@@ -305,10 +312,10 @@ impl Config {
 
 /// The name of this player on the wire, and its settings there.
 pub const LEVEL: &str = "admiral";
-pub const SHIPPED: &str = "leads=8,options=8,deals=16,sub_deals=16,rounds=3";
+pub const SHIPPED: &str = "leads=8,options=8,deals=16,sub_deals=16,most=128,sub_most=128";
 /// The settings the match review judges with: every candidate on every deal.
-pub const REVIEW: &str = "leads=10,options=10,deals=48,sub_deals=48";
-pub const QUICK_REVIEW: &str = "leads=6,options=6,deals=16,sub_deals=16";
+pub const REVIEW: &str = "leads=10,options=10,deals=48,sub_deals=48,sure=0";
+pub const QUICK_REVIEW: &str = "leads=6,options=6,deals=16,sub_deals=16,sure=0";
 
 struct Mind {
     value: &'static Net,
@@ -475,6 +482,16 @@ impl Judged {
     }
 }
 
+/// Whether the other candidate trails by more than `sure` standard errors of the gap over the deals both met.
+fn behind(top: &Judged, other: &Judged, sure: f64) -> bool {
+    let n = top.chances.len() as f64;
+    let gaps = || top.chances.iter().zip(other.chances.iter()).map(|(a, b)| a - b);
+    let mean = gaps().sum::<f64>() / n;
+    let var = gaps().map(|g| (g - mean) * (g - mean)).sum::<f64>() / (n - 1.0).max(1.0);
+    // a floor under the error: a few deals that happen to agree prove little
+    mean + top.bonus - other.bonus > sure * ((var + 0.0004) / n).sqrt()
+}
+
 fn mind_of(cfg: &Config) -> Mind {
     let value = net::net(&cfg.net);
     Mind { value, quick: if cfg.pnet.is_empty() { value } else { net::net(&cfg.pnet) } }
@@ -528,22 +545,21 @@ pub fn judge(st: &mut State, seat: i64, cfg: &Config, also: Option<&V>) -> Vec<J
         plans.iter().map(|p| Judged { act: first(&p.0), chances: Vec::new(), bonus: cfg.prior * prior_of(&first(&p.0)) }).collect();
     let deals = if main { cfg.deals } else { cfg.sub_deals };
     let mut alive: Vec<usize> = (0..plans.len()).collect();
-    let mut batch = deals;
+    let most = if main { cfg.most } else { cfg.sub_most };
     let mut spent = 0;
-    for _ in 0..cfg.rounds {
-        if deals == 0 || alive.iter().all(|k| out[*k].act == out[alive[0]].act) {
-            break;
-        }
-        for _ in 0..batch {
+    // every candidate still in meets the next deals together; one that is surely behind the leader drops out
+    while spent < most.max(deals) && deals > 0 && !alive.iter().all(|k| out[*k].act == out[alive[0]].act) {
+        for _ in 0..deals {
             let sample = deal(st, seat, &mut rng);
             for k in alive.iter() {
                 out[*k].chances.push(play_out(&sample, seat, &plans[*k].0, main, plans[*k].1, cfg, &mind));
             }
         }
-        spent += batch;
-        batch = spent;
-        alive.sort_by(|a, b| out[*b].rank().partial_cmp(&out[*a].rank()).unwrap().then(a.cmp(b)));
-        alive.truncate(alive.len().div_ceil(2));
+        spent += deals;
+        if cfg.sure > 0.0 {
+            let top = *alive.iter().max_by(|a, b| out[**a].rank().partial_cmp(&out[**b].rank()).unwrap().then(b.cmp(a))).unwrap();
+            alive.retain(|k| *k == top || !behind(&out[top], &out[*k], cfg.sure));
+        }
     }
     // those played out longest first, then by result
     let mut order: Vec<usize> = (0..out.len()).collect();

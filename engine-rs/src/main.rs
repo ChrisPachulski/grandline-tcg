@@ -9,6 +9,10 @@
 //!                                           powers out again at every call instead of remembering them
 //!   grandline-engine bench --seeds 1-20 --ai fast|rookie|full[:style]       AI against AI (count-bound; --clocked keeps the level's clocks)
 //!   grandline-engine arena A B DECKS SEEDS [procs=N] [out=FILE]             mirrored games between two players (arena.rs)
+//!   grandline-engine review TRANSCRIPT SEAT                               the match review with the strong player (review.rs)
+//!   grandline-engine blind PLAYER DECKS SEEDS                             does a player's answer change with hidden cards
+//!   grandline-engine planted PLAYER DECKS SEEDS                           does the review find a turn thrown away on purpose
+//!   grandline-engine gen|drill|statics                                    training games for engine-rs/train (arena.rs)
 //!   grandline-engine play --seeds 1-5 [--decks ...]                         final digest per seeded game
 
 use grandline_engine::ai;
@@ -365,7 +369,7 @@ fn cmd_bench(args: &[String], print_each: bool) -> i32 {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let cmd = args.first().map(|s| s.as_str()).unwrap_or("");
-    if !matches!(cmd, "compare" | "bench" | "play" | "serve" | "bundle" | "arena" | "gen" | "drill" | "statics" | "blind" | "review") {
+    if !matches!(cmd, "compare" | "bench" | "play" | "serve" | "bundle" | "arena" | "gen" | "drill" | "statics" | "blind" | "review" | "planted") {
         eprintln!("usage: grandline-engine serve | bundle | compare FILE|- ... | bench --seeds A-B [--decks all|IDS] | play --seeds A-B");
         std::process::exit(2);
     }
@@ -394,6 +398,10 @@ fn main() {
     }
     if cmd == "blind" {
         grandline_engine::arena::cmd_blind(&args[1..]);
+        return;
+    }
+    if cmd == "planted" {
+        grandline_engine::arena::cmd_planted(&args[1..]);
         return;
     }
     if cmd == "review" {

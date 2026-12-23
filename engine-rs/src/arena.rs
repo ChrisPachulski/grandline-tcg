@@ -1,8 +1,9 @@
-//! Mirrored games between two players: `grandline-engine arena A B DECKS SEEDS [procs=2] [out=FILE]`.
+//! Mirrored games between two players: `grandline-engine arena A B DECKS SEEDS [procs=2] [out=FILE] [record=DIR]`.
 //! Each seed draws two decks and a first player (as engine/arena_levels.py does), then plays twice with the players
 //! swapped. DECKS is `train` (formats.json index % 5 in 1, 2), `tune` (3), `final` (4), `heldout` (0, for the
 //! checker only), a comma list of deck ids or a path to a JSON list of ids. SEEDS is a-b, a comma list or a path to
-//! a JSON list. Rows go to FILE as they finish; a rerun plays only the seeds missing there.
+//! a JSON list. Rows go to FILE as they finish; a rerun plays only the seeds missing there. record
+//! writes one transcript a game (engine/replay.py's format), which `grandline-engine review` reads.
 //! Players: an ai.rs level with its clocks off (`full`), with them on (`full@clock`), with
 //! only the search of a defence cut at 20 ms (`full@quick`, training games), `admiral`
 //! (the player of strong.rs as it ships) or `strong[:key=value,...]` (the same with other settings).
@@ -131,7 +132,7 @@ struct Side {
 
 /// One game: winner seat (0 for a draw), turns, and per seat the CPU time and the decisions (all, and those with
 /// more than one legal answer).
-fn game_of(seed: i64, ids: (Sym, Sym), first: i64, seats: [&Player; 2]) -> (i64, i64, [Side; 2]) {
+fn game_of(seed: i64, ids: (Sym, Sym), first: i64, seats: [&Player; 2], mut log: Option<&mut Vec<V>>) -> (i64, i64, [Side; 2]) {
     let (a, la) = data::deck_list(ids.0).unwrap_or_else(|| panic!("unknown deck {}", ids.0));
     let (b, lb) = data::deck_list(ids.1).unwrap_or_else(|| panic!("unknown deck {}", ids.1));
     let mut st = game::new_game(&a, &b, la, lb, seed, Some(first)).expect("deck");
@@ -148,9 +149,22 @@ fn game_of(seed: i64, ids: (Sym, Sym), first: i64, seats: [&Player; 2]) -> (i64,
         side[k].calls += 1;
         side[k].real += real as i64;
         side[k].slow = side[k].slow.max(took);
+        if let Some(rows) = log.as_mut() {
+            rows.push(crate::dict! {"step" => rows.len() as i64 + 1, "seat" => seat, "action" => act.clone()});
+        }
         game::apply(&mut st, seat, &act).expect("a player's action is legal");
     }
     (if st.phase == "game_over" && !st.draw { st.winner } else { 0 }, st.turn, side)
+}
+
+/// A played game as engine/replay.py and review.rs read it.
+pub fn transcript(seed: i64, ids: (Sym, Sym), first: i64, actions: Vec<V>, winner: i64) -> V {
+    let deck = |id: Sym| {
+        let (cards, leader) = data::deck_list(id).unwrap();
+        crate::dict! {"leader" => leader, "cards" => cards.into_iter().map(V::Str).collect::<Vec<V>>()}
+    };
+    crate::dict! {"version" => 1i64, "seed" => seed, "first" => first, "decks" => vec![deck(ids.0), deck(ids.1)], "actions" => actions,
+    "winner" => winner, "deck_ids" => vec![V::Str(ids.0), V::Str(ids.1)]}
 }
 
 pub fn wilson(wins: f64, n: f64) -> (f64, f64) {
@@ -192,6 +206,7 @@ pub fn cmd_arena(args: &[String]) {
     let ids = decks(&args[2]);
     let all = seeds(&args[3]);
     let out = flag(args, "out", "arena.rows").to_string();
+    let record = flag(args, "record", "").to_string();
     let procs: usize = flag(args, "procs", "1").parse().unwrap();
     let worker = args.iter().any(|x| x.starts_with("shard="));
     if procs > 1 {
@@ -211,7 +226,13 @@ pub fn cmd_arena(args: &[String]) {
             let mut games: Vec<V> = Vec::new();
             for a_seat in [1i64, 2] {
                 let seats = if a_seat == 1 { [&pa, &pb] } else { [&pb, &pa] };
-                let (winner, turns, side) = game_of(*seed, pair, first, seats);
+                let mut log: Vec<V> = Vec::new();
+                let (winner, turns, side) = game_of(*seed, pair, first, seats, if record.is_empty() { None } else { Some(&mut log) });
+                if !record.is_empty() {
+                    std::fs::create_dir_all(&record).unwrap();
+                    let doc = transcript(*seed, pair, first, log, winner);
+                    std::fs::write(format!("{record}/{seed}_{a_seat}.json"), dumps_wire(&doc)).unwrap();
+                }
                 let (sa, sb) = (side[(a_seat - 1) as usize], side[(2 - a_seat) as usize]);
                 games.push(crate::dict! {"a_seat" => a_seat, "winner" => if winner == 0 { "" } else if winner == a_seat { "A" } else { "B" },
                 "turns" => turns, "cpu" => vec![us(sa.cpu), us(sb.cpu)], "calls" => vec![sa.calls, sb.calls],
@@ -515,4 +536,60 @@ pub fn cmd_blind(args: &[String]) {
     if differ > 0 {
         std::process::exit(1);
     }
+}
+
+/// `planted PLAYER DECKS SEEDS [player=SETTINGS]`: games in which seat 1 or 2 passes one whole turn in the middle of
+/// the game (its third to sixth), reviewed for that seat: how often the passed turn is marked, and is the worst.
+pub fn cmd_planted(args: &[String]) {
+    let (p, ids) = (player(&args[0]), decks(&args[1]));
+    let cfg = strong::Config::parse(flag(args, "player", strong::REVIEW));
+    let (mut games, mut marked, mut worst, mut planted_loss, mut other_loss, mut other_turns) = (0, 0, 0, 0.0, 0.0, 0.0);
+    let started = cpu_now();
+    for seed in seeds(&args[2]) {
+        let (x, y) = two_of(&format!("arena-levels:{seed}"), ids.len());
+        let pair = (ids[x], ids[y]);
+        let ((a, la), (b, lb)) = (data::deck_list(pair.0).unwrap(), data::deck_list(pair.1).unwrap());
+        let first = 1 + (seed & 1);
+        let mut st = game::new_game(&a, &b, la, lb, seed, Some(first)).expect("deck");
+        st.want_events = false;
+        let (me, nth) = (1 + (seed / 2) % 2, 3 + (seed / 4) % 4);
+        let (mut log, mut passed): (Vec<V>, i64) = (Vec::new(), 0);
+        while st.phase != "game_over" && st.turn <= TURN_CAP {
+            let seat = game::pending_seat(&st);
+            let mut act = decide(&p, &mut st, seat);
+            let free = game::pending(&st).g("kind").s() == "main" && act.g("kind").s() != "end_turn";
+            if seat == me && st.turns[(me - 1) as usize] == nth && free && (passed == 0 || passed == st.turn) {
+                passed = st.turn;
+                act = crate::dict! {"kind" => "end_turn"};
+            }
+            log.push(crate::dict! {"step" => log.len() as i64 + 1, "seat" => seat, "action" => act.clone()});
+            game::apply(&mut st, seat, &act).expect("legal");
+        }
+        if passed == 0 {
+            continue; // the game was over before that turn, or the turn held nothing to do
+        }
+        let doc = transcript(seed, pair, first, log, st.winner);
+        let out = crate::review::review(&doc, me, 3, &cfg).expect("a game that replays");
+        let lost = |t: &V| match t.g("lost") {
+            V::Float(x) => *x,
+            v => v.i() as f64,
+        };
+        games += 1;
+        marked += out.g("marked").has_int(passed) as i32;
+        worst += (out.g("marked").l().first() == Some(&V::Int(passed))) as i32;
+        for t in out.g("turns").l() {
+            if t.g("turn").i() == passed {
+                planted_loss += lost(t);
+            } else {
+                other_loss += lost(t);
+                other_turns += 1.0;
+            }
+        }
+    }
+    println!(
+        "planted: {games} games with one turn passed; that turn marked in {marked}, the worst in {worst}; mean loss {:.2} on it, {:.3} on every other turn; {:.1} CPU s a game",
+        planted_loss / games as f64,
+        other_loss / other_turns,
+        (cpu_now() - started) / games as f64
+    );
 }
