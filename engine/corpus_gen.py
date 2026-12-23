@@ -1,6 +1,7 @@
 """Recorded random-legal games of the Python reference engine, one JSON line per game, for comparing another engine
 action by action: every step keeps the deciding seat, the action taken, how many legal actions were listed, the index
-taken, a CRC-32 of the whole legal list and the state digest after the action (engine/replay.py state_digest).
+taken, a CRC-32 of the whole legal list, the state digest after the action (engine/replay.py state_digest) and a
+CRC-32 of the events game.apply returned (every event, power changes included, in order).
 
     corpus_gen.py --seeds 1-200 [--decks all|ID,ID,...] [--pair A:B] [--out FILE] [--max-steps N] [--shard I/N]
                   [--no-digests] [--time]
@@ -123,9 +124,9 @@ def record_game(seed: int, deck_a: dict, deck_b: dict, max_steps: int, digests: 
         legal = game.legal_actions(state, seat)
         idx = -1 if level else rng.randrange(len(legal))
         action = ai.ai_choose(state, seat, ai_limits(level)) if level else legal[idx]
-        game.apply(state, seat, action)
+        events = game.apply(state, seat, action)
         steps.append([seat, action, len(legal), idx, crc_of(legal) if digests else 0,
-                      state_digest(state) if digests else ""])
+                      state_digest(state) if digests else "", crc_of(events) if digests else 0])
     return {"seed": seed, "first": first, "ids": [deck_a["id"], deck_b["id"]], "ai": level,
             "decks": [{"leader": d["leader"], "cards": cards_of(d)} for d in (deck_a, deck_b)],
             "start": start, "steps": steps, "phase": state["phase"], "winner": state["winner"],

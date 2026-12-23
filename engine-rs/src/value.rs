@@ -730,6 +730,14 @@ pub fn cover(group: Sym, name: Sym) {
     }
 }
 
+/// The same for a name that is not interned yet: it is interned only while counting is on.
+#[inline]
+pub fn cover_str(group: Sym, name: &str) {
+    if unsafe { COVER_ON } {
+        cover(group, intern(name));
+    }
+}
+
 pub fn coverage() -> Vec<((Sym, Sym), u64)> {
     let mut out: Vec<((Sym, Sym), u64)> = COVER.with(|c| c.borrow().iter().map(|(k, v)| (*k, *v)).collect());
     out.sort();

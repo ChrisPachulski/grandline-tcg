@@ -282,8 +282,33 @@ fn live_mods(st: &State, ctx: &Ctx, steps: &'static V, ops: &[&str], depth: i64,
     }
 }
 
-/// (modifier, context) of every valid permanent effect of the given ops that covers obj.
-pub fn mods(st: &State, ops: &[&str], seat: i64, zone: u8, obj: &Card, depth: i64) -> Vec<(&'static V, Ctx<'static>)> {
+/// Whether a permanent ability of a card is on: its conditions hold and it is not negated. It does not depend on
+/// the card asked about, so inside one pass over an unchanged state the answer is worked out once.
+fn ability_on(st: &State, ab: &'static Ability, ctx: &Ctx, s_seat: i64, s_zone: u8, src: &Card, depth: i64) -> bool {
+    let key = (ab as *const Ability as usize, src.iid, depth);
+    let known = st.memo.live.borrow().as_ref().and_then(|m| m.iter().find(|e| (e.0, e.1, e.2) == key).map(|e| e.3));
+    match known {
+        Some(on) => on,
+        None => {
+            let on = conds_ok(st, ctx, ab.v.g("conditions"), depth + 1) && !negated(st, s_seat, s_zone, src, depth + 1, &[]);
+            if let Some(m) = st.memo.live.borrow_mut().as_mut() {
+                m.push((key.0, key.1, key.2, on));
+            }
+            on
+        }
+    }
+}
+
+/// Whether a modifier that is on reaches obj.
+#[inline]
+fn mod_covers(st: &State, m: &V, ctx: &Ctx, seat: i64, zone: u8, obj: &Card, depth: i64) -> bool {
+    let sd = if m.g("op").s() == "base_power" { PERM_DEPTH - 1 } else { 0 };
+    covers(st, ctx, m.g("target"), seat, zone, obj, std::cmp::max(depth + 1, sd))
+}
+
+/// (modifier, context) of every valid permanent effect of the given ops: those that cover obj, or with no obj
+/// every one that is on, whatever it covers.
+fn mods_of(st: &State, ops: &[&str], target: Option<(i64, u8, &Card)>, depth: i64) -> Vec<(&'static V, Ctx<'static>)> {
     let mut out = Vec::new();
     if depth >= PERM_DEPTH {
         return out;
@@ -303,18 +328,14 @@ pub fn mods(st: &State, ops: &[&str], seat: i64, zone: u8, obj: &Card, depth: i6
                     continue;
                 }
                 let ctx = Ctx::of(s_seat, src);
-                if !conds_ok(st, &ctx, ab.v.g("conditions"), depth + 1) {
-                    continue;
-                }
-                if negated(st, s_seat, s_zone, src, depth + 1, &[]) {
+                if !ability_on(st, ab, &ctx, s_seat, s_zone, src, depth) {
                     continue;
                 }
                 found.clear();
                 cover("ability", ab.id);
                 live_mods(st, &ctx, ab.v.g("modifiers"), ops, depth + 1, &mut found);
                 for m in found.iter() {
-                    let sd = if m.g("op").s() == "base_power" { PERM_DEPTH - 1 } else { 0 };
-                    if covers(st, &ctx, m.g("target"), seat, zone, obj, std::cmp::max(depth + 1, sd)) {
+                    if target.is_none_or(|(seat, zone, obj)| mod_covers(st, m, &ctx, seat, zone, obj, depth)) {
                         out.push((*m, ctx.clone()));
                     }
                 }
@@ -322,6 +343,14 @@ pub fn mods(st: &State, ops: &[&str], seat: i64, zone: u8, obj: &Card, depth: i6
         }
     }
     out
+}
+
+pub fn mods(st: &State, ops: &[&str], seat: i64, zone: u8, obj: &Card, depth: i64) -> Vec<(&'static V, Ctx<'static>)> {
+    mods_of(st, ops, Some((seat, zone, obj)), depth)
+}
+
+pub fn mods_on(st: &State, ops: &[&str], depth: i64) -> Vec<(&'static V, Ctx<'static>)> {
+    mods_of(st, ops, None, depth)
 }
 
 pub fn negated(st: &State, seat: i64, zone: u8, obj: &Card, depth: i64, timings: &[&str]) -> bool {
@@ -358,6 +387,50 @@ pub fn power_at(st: &State, seat: i64, zone: u8, obj: &Card, depth: i64) -> i64 
         total += 1000 * obj.att.len() as i64;
     }
     total
+}
+
+/// power_at of every Leader and Character in play, in seat order, Leader first: the rows and the permanent effects
+/// that are on are gathered once, then each card is asked only whether they reach it.
+pub fn powers_all(st: &State) -> Vec<(i64, i64)> {
+    let on = mods_on(st, &["power", "base_power"], 0);
+    let rows_base: Vec<&V> = rows(st, "base_power").collect();
+    let rows_power: Vec<&V> = rows(st, "power").collect();
+    let mut out = Vec::new();
+    for p in st.players.iter() {
+        let seat = p.seat;
+        for zone in [Z_LEADER, Z_CHARACTERS] {
+            for obj in p.z(zone).iter() {
+                let mut best: Option<i64> = None;
+                for r in rows_base.iter() {
+                    if row_covers(st, r, seat, zone, obj, 0) {
+                        best = Some(best.map_or(r.g("n").i(), |b| b.max(r.g("n").i())));
+                    }
+                }
+                for (m, ctx) in on.iter() {
+                    if m.g("op").s() == "base_power" && mod_covers(st, m, ctx, seat, zone, obj, 0) {
+                        let n = num(st, ctx, m.g("n"), 1);
+                        best = Some(best.map_or(n, |b| b.max(n)));
+                    }
+                }
+                let mut total = best.unwrap_or_else(|| info(obj.num).power.unwrap_or(0));
+                for r in rows_power.iter() {
+                    if row_covers(st, r, seat, zone, obj, 0) {
+                        total += r.g("amount").i();
+                    }
+                }
+                for (m, ctx) in on.iter() {
+                    if m.g("op").s() == "power" && mod_covers(st, m, ctx, seat, zone, obj, 0) {
+                        total += num(st, ctx, m.g("amount"), 1);
+                    }
+                }
+                if st.active == seat {
+                    total += 1000 * obj.att.len() as i64;
+                }
+                out.push((obj.iid, total));
+            }
+        }
+    }
+    out
 }
 
 pub fn power(st: &State, iid: i64) -> i64 {
@@ -683,7 +756,7 @@ pub fn battle_ids(st: &State) -> (i64, i64) {
 pub fn ref_ids(st: &State, ctx: &Ctx, r: &str) -> Vec<i64> {
     let me = ctx.controller;
     let src = ctx.src_iid();
-    cover("ref", intern(r));
+    cover_str("ref", r);
     let out: Vec<i64> = match r {
         "self" => vec![src],
         "it" => ctx.last.g("it").ints(),
@@ -897,7 +970,7 @@ fn bound_cards<'a>(st: &'a State, ctx: &Ctx, r: &str) -> Vec<&'a Card> {
 #[allow(clippy::too_many_arguments)]
 fn filter_ok(key: &str, st: &State, ctx: &Ctx, want: &V, seat: i64, zone: u8, obj: &Card, depth: i64) -> bool {
     let ci = info(obj.num);
-    cover("filter", intern(key));
+    cover_str("filter", key);
     match key {
         "cat" => want.has_str(ci.category),
         "names" => ci.names.iter().any(|n| want.has_str(n)),

@@ -101,6 +101,7 @@ pub fn new_state(deck_a: &[Sym], deck_b: &[Sym], leader_a: &str, leader_b: &str,
         want_events: true,
         sources: Default::default(),
         loc: Vec::new(),
+        memo: Memo::default(),
     };
     st.rebuild_loc();
     shuffle_deck(&mut st, 1);
@@ -443,10 +444,12 @@ fn event_usable(st: &mut State, seat: i64, iid: i64, window: &str) -> bool {
     let card = st.pm(seat).zm(Z_HAND).remove(spot);
     st.loc[iid as usize] = NOWHERE;
     st.zones_changed();
+    st.memo.forget_pass();
     let payable = can_pay(st, &Ctx::of(seat, &card), ab.v.g("cost"), price);
     st.pm(seat).zm(Z_HAND).insert(spot, card);
     st.set_loc(iid, seat, Z_HAND);
     st.zones_changed();
+    st.memo.forget_pass();
     let card = &st.p(seat).z(Z_HAND)[spot];
     payable && conds_ok(st, &Ctx::of(seat, card), ab.v.g("conditions"), 0)
 }
@@ -763,7 +766,53 @@ pub fn pending_seat(st: &State) -> i64 {
 
 /// Every action seat may take now (a frame decision lists at most CHOICE_CAP); empty if not deciding.
 /// The state is left exactly as it was (an Event leaves the hand while its costs are checked).
+/// The legal actions of a seat, in the engine's order. Remembered until the next apply: asking again for the same
+/// seat (as is_legal does for the action about to be applied) gets the same list without working it out again.
 pub fn legal_actions(st: &mut State, seat: i64) -> Vec<V> {
+    if !memo_on() {
+        return legal_actions_fresh(st, seat);
+    }
+    if let Some((s, list)) = &st.memo.legal {
+        if *s == seat {
+            return list.clone();
+        }
+    }
+    let out = legal_actions_fresh(st, seat);
+    st.memo.legal = Some((seat, out.clone()));
+    out
+}
+
+/// What is remembered against what is worked out again now: None when they agree (the comparison tool asks at
+/// every step), else which one differs.
+pub fn memo_differs(st: &mut State) -> Option<&'static str> {
+    if let Some(p) = &st.memo.powers {
+        if *p != powers(st) {
+            return Some("powers");
+        }
+    }
+    if let Some((seat, list)) = st.memo.legal.clone() {
+        if list != legal_actions_fresh(st, seat) {
+            return Some("legal list");
+        }
+    }
+    None
+}
+
+pub fn legal_actions_fresh(st: &mut State, seat: i64) -> Vec<V> {
+    // one pass over a state that stays as it is (event_usable, which lifts a card out and puts it back, starts
+    // the pass afresh both times): each permanent ability is judged on or off once
+    let outer = st.memo.live.get_mut().is_some();
+    if !outer {
+        *st.memo.live.get_mut() = Some(Vec::new());
+    }
+    let out = legal_actions_listed(st, seat);
+    if !outer {
+        *st.memo.live.get_mut() = None;
+    }
+    out
+}
+
+fn legal_actions_listed(st: &mut State, seat: i64) -> Vec<V> {
     if pending_seat(st) != seat {
         return Vec::new();
     }
@@ -863,14 +912,15 @@ pub fn advance(st: &mut State, ev: &mut Vec<V>) {
     panic!("advance did not settle in {STEP_CAP} steps");
 }
 
-fn powers(st: &State) -> Vec<(i64, i64)> {
-    let mut out = Vec::new();
-    for p in st.players.iter() {
-        for zone in [Z_LEADER, Z_CHARACTERS] {
-            for c in p.z(zone).iter() {
-                out.push((c.iid, power_at(st, p.seat, zone, c, 0)));
-            }
-        }
+pub fn powers(st: &State) -> Vec<(i64, i64)> {
+    // nothing changes the state during this pass: each permanent ability is judged on or off once, not per card
+    let outer = st.memo.live.borrow().is_some();
+    if !outer {
+        *st.memo.live.borrow_mut() = Some(Vec::new());
+    }
+    let out = powers_all(st);
+    if !outer {
+        *st.memo.live.borrow_mut() = None;
     }
     out
 }
@@ -878,7 +928,13 @@ fn powers(st: &State) -> Vec<(i64, i64)> {
 /// Apply one action the caller knows is legal (legal_actions or is_legal), run everything automatic and
 /// return the events (none unless st.want_events).
 pub fn apply_unchecked(st: &mut State, seat: i64, action: &V) -> Vec<V> {
-    let before = if st.want_events { powers(st) } else { Vec::new() };
+    // what was remembered about the state as it stood goes before anything changes it
+    let (known, _) = (st.memo.powers.take(), st.memo.legal.take());
+    let before = match (st.want_events, known) {
+        (false, _) => Vec::new(),
+        (true, Some(p)) => p,
+        (true, None) => powers(st),
+    };
     let mut ev: Vec<V> = Vec::new();
     let kind = action.g("kind").s();
     st.batch += 1;
@@ -935,12 +991,13 @@ ev.push(dict! {"type" => "step", "step" => "counter"});
     advance(st, &mut ev);
     if st.want_events {
         let after = powers(st);
-        for (iid, v) in after {
-            if before.iter().find(|b| b.0 == iid).map(|b| b.1) != Some(v) {
-                if st.want_events {
-ev.push(dict! {"type" => "power_change", "iid" => iid, "power" => v});
-}
+        for (iid, v) in after.iter() {
+            if before.iter().find(|b| b.0 == *iid).map(|b| b.1) != Some(*v) {
+                ev.push(dict! {"type" => "power_change", "iid" => *iid, "power" => *v});
             }
+        }
+        if memo_on() {
+            st.memo.powers = Some(after);
         }
         ev
     } else {

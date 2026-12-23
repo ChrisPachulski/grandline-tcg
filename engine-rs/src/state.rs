@@ -179,6 +179,37 @@ pub struct State {
     /// derived, never serialised: the scan lists above and where each iid is (seat << 4 | zone)
     pub sources: RefCell<Sources>,
     pub loc: Vec<u8>,
+    /// derived, never serialised: answers remembered while the state they were worked out on is unchanged
+    pub memo: Memo,
+}
+
+/// What the engine remembers between one apply and the next. Only apply changes a state (legal_actions puts back
+/// what it moves), so each entry holds until the next apply, which takes them all away before it changes anything.
+#[derive(Clone, Debug, Default)]
+pub struct Memo {
+    /// every Leader's and Character's power as the last apply left it: the next apply's "before"
+    pub powers: Option<Vec<(i64, i64)>>,
+    /// the legal list of the seat last asked: the list apply checks the action against
+    pub legal: Option<(i64, Vec<V>)>,
+    /// inside one pass over a state nobody is changing: is this permanent ability of this card on (its conditions
+    /// hold, it is not negated), keyed by ability, card and nesting depth
+    pub live: RefCell<Option<Vec<(usize, i64, i64, bool)>>>,
+}
+
+impl Memo {
+    /// The state changed inside a pass: what the pass had judged so far no longer holds.
+    pub fn forget_pass(&mut self) {
+        if let Some(m) = self.live.get_mut() {
+            m.clear();
+        }
+    }
+}
+
+/// Off: nothing is remembered between calls and every answer is worked out again (GRANDLINE_NO_MEMO=1, --no-memo).
+pub static MEMO_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub fn memo_on() -> bool {
+    MEMO_ON.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 fn seat_key(seat: i64) -> Sym {

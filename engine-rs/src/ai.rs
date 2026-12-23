@@ -211,6 +211,7 @@ pub fn determinize(st: &State, seat: i64, k: usize) -> State {
     }
     out.seed = rng.randbelow(1usize << 31) as i64;
     out.zones_changed();
+    out.memo = Memo::default(); // the hidden cards were dealt again: nothing remembered holds
     out
 }
 

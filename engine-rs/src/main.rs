@@ -3,7 +3,10 @@
 //!   grandline-engine serve                  the JSON-lines protocol of engine/serve.py on stdin and stdout
 //!   grandline-engine bundle                 every data file as one JSON document, for the WebAssembly build
 //!   grandline-engine compare FILE|- ...     replay recorded Python games (engine/corpus_gen.py), compare every step
-//!   grandline-engine bench --seeds 1-200 [--decks all|ID,ID] [--pair A:B]   random-legal games per second
+//!   grandline-engine bench --seeds 1-200 [--decks all|ID,ID] [--pair A:B]   random-legal games per second, each action
+//!                                           checked for legality again and its events built, as Python's game.apply
+//!                                           does; --lean leaves both out; --no-memo works the legal list and the
+//!                                           powers out again at every call instead of remembering them
 //!   grandline-engine bench --seeds 1-20 --ai fast|rookie|full[:style]       AI against AI (count-bound; --clocked keeps the level's clocks)
 //!   grandline-engine play --seeds 1-5 [--decks ...]                         final digest per seeded game
 
@@ -103,11 +106,11 @@ fn first_of(seed: i64) -> Option<i64> {
 }
 
 /// One seeded random-legal game played alone: the same choices corpus_gen.py makes.
-fn play_alone(seed: i64, a: Sym, b: Sym, max_steps: usize, events: bool, lim: &Option<ai::Limits>) -> (State, usize) {
+fn play_alone(seed: i64, a: Sym, b: Sym, max_steps: usize, lean: bool, lim: &Option<ai::Limits>) -> (State, usize) {
     let (cards_a, lead_a) = data::deck_list(a).unwrap_or_else(|| panic!("unknown deck {a}"));
     let (cards_b, lead_b) = data::deck_list(b).unwrap_or_else(|| panic!("unknown deck {b}"));
     let mut st = game::new_game(&cards_a, &cards_b, lead_a, lead_b, seed, first_of(seed)).expect("deck");
-    st.want_events = events;
+    st.want_events = !lean;
     let mut rng = PyRandom::from_str(&format!("rl:{seed}"));
     let mut steps = 0;
     while st.phase != "game_over" && steps < max_steps {
@@ -120,7 +123,12 @@ fn play_alone(seed: i64, a: Sym, b: Sym, max_steps: usize, events: bool, lim: &O
             None => {
                 let legal = game::legal_actions(&mut st, seat);
                 let idx = rng.randbelow(legal.len());
-                game::apply_unchecked(&mut st, seat, &legal[idx]);
+                if lean {
+                    game::apply_unchecked(&mut st, seat, &legal[idx]);
+                } else {
+                    // as Python's game.apply: the action is checked against the legal list again
+                    game::apply(&mut st, seat, &legal[idx]).expect("a listed action is legal");
+                }
             }
         }
         steps += 1;
@@ -142,7 +150,7 @@ fn compare_game(rec: &V) -> Result<usize, Mismatch> {
     };
     let mut st = game::new_game(&cards(&decks[0]), &cards(&decks[1]), decks[0].g("leader").s(), decks[1].g("leader").s(), rec.g("seed").i(), first)
         .map_err(|e| Mismatch { step: 0, what: e })?;
-    st.want_events = false;
+    st.want_events = true;
     if rec.g("start").so() != "" && st.digest() != rec.g("start").s() {
         return Err(Mismatch { step: 0, what: format!("start digest {} != {}", st.digest(), rec.g("start").s()) });
     }
@@ -176,9 +184,20 @@ fn compare_game(rec: &V) -> Result<usize, Mismatch> {
                 return Err(fail(format!("the AI chose {}", dumps(&ours))));
             }
         }
-        game::apply(&mut st, seat, action).map_err(&fail)?;
+        // what the engine remembers from one call to the next must equal what it works out again now
+        if let Some(what) = game::memo_differs(&mut st) {
+            return Err(fail(format!("remembered {what} differ from the recomputed ones")));
+        }
+        let events = game::apply(&mut st, seat, action).map_err(&fail)?;
         if !digest.is_empty() && st.digest() != digest {
             return Err(fail(format!("digest {} != {}", st.digest(), digest)));
+        }
+        // records made before events were recorded have six fields to a step
+        if !digest.is_empty() && s.len() > 6 {
+            let ours = dumps(&V::from(events));
+            if crc32(ours.as_bytes()) != s[6].i() as u32 {
+                return Err(fail(format!("events differ (crc); ours {ours}")));
+            }
         }
     }
     if st.digest() != rec.g("final").s() {
@@ -304,7 +323,9 @@ fn cmd_bench(args: &[String], print_each: bool) -> i32 {
     let ids = deck_ids(&flag(args, "--decks", "all"));
     let fixed = flag(args, "--pair", "");
     let max_steps: usize = flag(args, "--max-steps", "3000").parse().unwrap();
-    let events = args.iter().any(|a| a == "--events");
+    // the default does what Python's game.apply does at every action: the legality check, the events, the power
+    // changes. --lean leaves all three out (what a search that only needs the next state pays).
+    let lean = args.iter().any(|a| a == "--lean");
     let level = flag(args, "--ai", "");
     let lim = if level.is_empty() {
         None
@@ -317,7 +338,7 @@ fn cmd_bench(args: &[String], print_each: bool) -> i32 {
     let (mut games, mut steps) = (0usize, 0usize);
     for seed in seeds {
         let (a, b) = pairing(seed, &ids, &fixed);
-        let (st, n) = play_alone(seed, a, b, max_steps, events, &lim);
+        let (st, n) = play_alone(seed, a, b, max_steps, lean, &lim);
         games += 1;
         steps += n;
         if print_each {
@@ -327,7 +348,12 @@ fn cmd_bench(args: &[String], print_each: bool) -> i32 {
     let secs = started.elapsed().as_secs_f64();
     let cpu = cpu_seconds() - cpu_started;
     println!(
-        "rust: {games} games, {steps} decisions, wall {secs:.3}s = {:.1} games/s, cpu {cpu:.2}s = {:.1} games/s per core ({:.4} cpu-s per game)",
+        "rust{}: {games} games, {steps} decisions, wall {secs:.3}s = {:.1} games/s, cpu {cpu:.2}s = {:.1} games/s per core ({:.4} cpu-s per game)",
+        match (lean, grandline_engine::state::memo_on()) {
+            (true, _) => " (lean: no legality re-check, no events)",
+            (false, true) => "",
+            (false, false) => " (nothing remembered between calls)",
+        },
         games as f64 / secs,
         if cpu > 0.0 { games as f64 / cpu } else { 0.0 },
         cpu / games as f64
@@ -341,6 +367,9 @@ fn main() {
     if !matches!(cmd, "compare" | "bench" | "play" | "serve" | "bundle") {
         eprintln!("usage: grandline-engine serve | bundle | compare FILE|- ... | bench --seeds A-B [--decks all|IDS] | play --seeds A-B");
         std::process::exit(2);
+    }
+    if args.iter().any(|a| a == "--no-memo") || std::env::var("GRANDLINE_NO_MEMO").is_ok_and(|v| v == "1") {
+        grandline_engine::state::MEMO_ON.store(false, std::sync::atomic::Ordering::Relaxed);
     }
     if cmd == "bundle" {
         // every data file the engine reads, as one JSON document for web::gl_load

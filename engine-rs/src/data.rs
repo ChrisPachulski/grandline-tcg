@@ -76,22 +76,25 @@ fn timing_mask(name: &str) -> u32 {
 
 pub const MOD_OPS: [&str; 10] = ["power", "cost", "base_power", "base_cost", "set_cost", "keyword", "negate", "restrict", "permit", "counter"];
 
+#[inline]
 pub fn mod_mask(ops: &[&str]) -> u16 {
     let mut m = 0;
     for o in ops {
-        m |= match *o {
-            "power" => 1,
-            "cost" => 2,
-            "base_power" => 4,
-            "base_cost" => 8,
-            "set_cost" => 16,
-            "keyword" => 32,
-            "negate" => 64,
-            "restrict" => 128,
-            "permit" => 256,
-            "counter" => 512,
-            _ => 1 << 15,
+        // told apart by length and first letter; one comparison then confirms the name
+        let (bit, name) = match (o.len(), o.as_bytes().first()) {
+            (5, _) => (1, "power"),
+            (4, _) => (2, "cost"),
+            (10, _) => (4, "base_power"),
+            (9, _) => (8, "base_cost"),
+            (8, Some(b's')) => (16, "set_cost"),
+            (7, Some(b'k')) => (32, "keyword"),
+            (6, Some(b'n')) => (64, "negate"),
+            (8, _) => (128, "restrict"),
+            (6, _) => (256, "permit"),
+            (7, _) => (512, "counter"),
+            _ => (1 << 15, ""),
         };
+        m |= if *o == name { bit } else { 1 << 15 };
     }
     m
 }

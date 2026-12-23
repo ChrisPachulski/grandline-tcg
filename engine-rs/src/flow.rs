@@ -365,7 +365,7 @@ fn prevented(st: &State, process: &str, hit: Hit, cause: &V) -> bool {
 }
 
 pub fn replacements(st: &State, process: &str, hit: Hit, cause: &V) -> Vec<V> {
-    cover("process", intern(process));
+    cover_str("process", process);
     if prevented(st, process, hit, cause) {
         return Vec::new();
     }
