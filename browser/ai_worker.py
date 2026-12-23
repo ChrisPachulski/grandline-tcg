@@ -64,6 +64,7 @@ def ready(worker: Worker) -> subprocess.Popen:
     """The worker's live engine, started or restarted when needed; a restart forgets every mirror."""
     process = worker['process']
     if process is None or process.poll() is not None:
+        stop(worker)
         process = worker['launch']()
         worker.update(process=process, ids=itertools.count(), mirrors={})
     return process
@@ -76,6 +77,9 @@ def stop(worker: Worker) -> None:
     if process is not None and process.poll() is None:
         process.kill()
         process.wait(timeout=5)
+    if process is not None and process.stdin:
+        with contextlib.suppress(OSError):  # a request it never read is still in the pipe
+            process.stdin.close()
 
 
 def close(workers: list[Worker]) -> None:

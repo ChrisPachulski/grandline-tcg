@@ -132,7 +132,8 @@ async function update(data, origin) {
     next=computerTurn();
   } catch (error) {
     notice.hidden=false;
-    if(advance && $('.actions h2'))$('.actions h2').textContent=prompts.waiting;
+    if(advance && admirals())for(const place of ['.actions h2','#status'])
+      if($(place))$(place).textContent=$(place).textContent.replace(heading(match.ask),prompts.waiting);
     notice.innerHTML = esc(error.message)+' <button id="reload">Refresh table</button>';
     $('#reload').onclick = () => update({op:'state'});
   } finally {
