@@ -479,8 +479,10 @@ with the same name, or a friend called "You", read "Opponent". The log is writte
 Beside the settings button sits the sound toggle: the same square, fill and edge, the note struck through while audio is
 off. It turns the whole mix on and off without leaving the table; the four levels are in Settings. In a match against a
 person the header ends with a plain button, never gold or red: **Concede** where a win is at stake, **End table** in a
-friend's challenge. Both ask first. On small screens it shrinks to its white flag, like the other header buttons. Solo
-play keeps New match there instead.
+friend's challenge. Both ask first. On small screens it shrinks to its white flag, like the other header buttons. A solo
+match has **Concede** too, after New match, for as long as it is under way; meanwhile Decks and How to play shrink to their
+icons up to 1500px wide, and New match up to 1250px, so the status between them and the brand keeps clear. It asks "Concede this match? Rin will win."
+(or "The computer will win."), and it is the one header button that still answers while the computer is deciding.
 
 ## Shared addresses
 

@@ -392,7 +392,8 @@ declare namespace Wire {
     ? Omit<D, "choices"> & { choices: Labelled<C>[]; lesson?: number }
     : D;
 
-  // POST /table {op: "state" | "new" | "move" | "advance"}: the solo table (gui.Table.step, Table.update).
+  // POST /table {op: "state" | "new" | "move" | "advance" | "concede"}: the solo table (gui.Table.step, Table.update).
+  // concede needs the token alone and ends the match as a loss with reason "concession", whoever is deciding.
   interface SoloSettings {
     deck: DeckRef;
     opponent?: DeckRef;    // the computer's deck list: sent only once the match is over (Rematch, Next rival, Replay)
@@ -405,13 +406,13 @@ declare namespace Wire {
     draft?: unknown;       // the draft record a draft match started from
   }
   interface TableState {
-    token: string;                          // sent back with the next new, move or advance
+    token: string;                          // sent back with the next new, move, advance or concede
     settings: SoloSettings;
     view: View;                             // seat 1
     ask: TableAsk;
     history: string[];                      // the battle log in words, oldest first, at most 150 lines
     cards: Record<CardNumber, LibraryCard>; // the records of both decks
-    events: WireEvent[];                    // what the last move or advance caused; empty for state and new
+    events: WireEvent[];                    // what the last move or advance caused; empty for state, new and concede
     saveWarning?: "save failed" | "incompatible";
   }
 

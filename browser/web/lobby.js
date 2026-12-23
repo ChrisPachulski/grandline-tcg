@@ -66,8 +66,9 @@ const lobby=(()=>{
   // A private table has no winner when one player leaves, so there the control says what it does instead.
   function controls(){
     const button=$('#concede');
-    button.hidden=!(seat&&room?.started&&!room.finished&&location.hash==='#duel');
-    const label=room?.queue?'Concede':'End table';
+    const solo=location.hash==='#table'&&!!match&&!match.players&&!match.view.result;
+    button.hidden=!(solo||seat&&room?.started&&!room.finished&&location.hash==='#duel');
+    const label=solo||room?.queue?'Concede':'End table';
     button.querySelector('span').textContent=button.title=label;
     button.setAttribute('aria-label',label);
   }
@@ -324,7 +325,7 @@ const lobby=(()=>{
     // Polling may have moved the room on: a finished or different battle is not conceded.
     if(room&&room.code===asked.code&&!room.finished)change('leave');
   }
-  $('#concede').onclick=resign;
+  $('#concede').onclick=()=>location.hash==='#table'?concede():resign();
   function waiting(){
     if(room.queue){
       if(!room.started)return showSearch(room);
@@ -505,5 +506,5 @@ const lobby=(()=>{
       await change('move',{...selection,decision:match.ask.decision,token:match.token,since:match.view.seq},origin);
     }finally{busy=false;$('#game').inert=false;}
   }
-  return {remember:id=>{remembered=id;},open,stop,depart,resume,move,find,available:async()=> (await send('available')).waiting,active:()=>!!seat};
+  return {remember:id=>{remembered=id;},open,stop,controls,depart,resume,move,find,available:async()=> (await send('available')).waiting,active:()=>!!seat};
 })();

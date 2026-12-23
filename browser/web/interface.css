@@ -31,6 +31,9 @@ dialog .tracks{gap:14px 26px;padding:8px 0 4px;border:0}
 #new{background:#f6cf8712;color:var(--gold);border-color:#c7a15a80}
 #new:hover{background:#f6cf8730}
 #status{max-width:19%;text-align:center}
+/* A solo match under way has Concede beside New match: the buttons before it keep their icons and leave the status its room. */
+@media(max-width:1500px){nav:has(#new:not([hidden])~#concede:not([hidden])) :is(#decks,#help){font-size:0;gap:0}}
+@media(max-width:1250px){nav:has(#new:not([hidden])~#concede:not([hidden])) #new{font-size:0;gap:0}}
 .mat .card,#don{user-select:none;-webkit-touch-callout:none}
 .board .card.legal,#don{touch-action:none;cursor:grab}
 .board .card.receives{touch-action:auto;cursor:pointer}

@@ -97,7 +97,7 @@ Keep or redraw the opening hand. Point at a card to read it, or select it to enl
 
 Use the sliders icon to change card animation speed or pause the water. The device's reduced motion setting takes priority. The chart remains visible if WebGL is unavailable.
 
-**New match** controls both decks, turn order, AI strength and the optional seed. A browser-only server holds one shared solo game alongside its private multiplayer rooms. The Mac app keeps one for each captain. Reload to resume. Starting another match replaces the solo game. The browser-only server keeps no save after shutdown.
+**New match** controls both decks, turn order, AI strength and the optional seed. A browser-only server holds one shared solo game alongside its private multiplayer rooms. The Mac app keeps one for each captain. Reload to resume. Starting another match replaces the solo game. **Concede** in the table's header gives up a solo match at any moment, also while the computer is thinking: it ends as a loss, with the rewards of any lost match, and does not count toward bounties. The browser-only server keeps no save after shutdown.
 
 ## The captain's manual
 
