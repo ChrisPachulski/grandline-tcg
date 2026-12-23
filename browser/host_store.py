@@ -13,6 +13,7 @@ import tempfile
 import threading
 import shutil
 import zlib
+from collections.abc import Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -34,6 +35,8 @@ DISPUTED_FIRST='The payment is disputed. Nothing is given until the bank decides
 SCHEMA = 2
 DB = 'grandline.sqlite3'
 FULL_CHECKPOINT_INTERVAL = 60
+# What a saved record that is damaged, or was made by another build, raises while it is brought back.
+DAMAGE = (ValueError, RuntimeError, KeyError, TypeError, IndexError, AttributeError, OSError)
 ROW_TABLES = (('room_rows', 'code'), ('game_rows', 'key'), ('solo_rows', 'owner'))
 
 
@@ -58,6 +61,13 @@ def row_entry(table: str, key: str, body: str) -> str:
 
 def row_checksum(entries: dict[tuple[str, str], str]) -> str:
     return digest('\n'.join(entries[k] for k in sorted(entries)))
+
+
+class OlderGames(ValueError):
+    """Open games of the private host were begun on another roster, season or engine. Nothing has been written."""
+
+    def __init__(self: 'OlderGames') -> None:
+        super().__init__('Roster, season or engine has changed. Restart with the previous build and drain first.')
 
 
 def lock_directory(folder):
@@ -97,6 +107,8 @@ def prepare(folder, releases=None):
                                     raise ValueError('Missing pinned data')
                                 (dest/rel).parent.mkdir(parents=True,exist_ok=True)
                                 (dest/rel).write_bytes(zlib.decompress(row[0]))
+                            if roster_store.identity(dest)!=version:
+                                raise OlderGames  # the pinned cards are here, the engine they were pinned for is not
                             roster_store.check(dest,version)
                         except Exception:
                             scratch.cleanup()
@@ -272,7 +284,7 @@ class Store:
         self.guard=guard or lock_directory(folder)
         try:
             self.strict=strict
-            self.unfinished=None
+            self.unfinished: dict[str, Any] | None = None  # the open games the Mac app set aside at this start
             self.db=connect(folder/DB)
             self.table=table
             self.solos={}
@@ -568,65 +580,88 @@ class Store:
         self.saved_solos={k for t,k in entries if t=='solo_rows'}
         if not state:
             return
-        manager=self.table.rooms
+        lost: dict[str, str] = {}
         try:
-            self.reopen(state)
-        except (ValueError,RuntimeError,KeyError,TypeError,IndexError,AttributeError,OSError) as error:
+            self.reopen(state,lost)
+        except DAMAGE as error:
             if self.strict:
                 raise
-            # A saved game must never lock out the captains. Keep the raw record and drop only open games.
-            raw=_read_snapshot(self.db)[0]
-            body=encode(raw)
+            # Not one game but the record around them: no open game can be told apart, so all are set aside.
+            self.table.rooms.rooms.clear()
+            self.solos.clear()
+            self.table.games.clear()
+            self.table.rooms.friends.links=state['friends']
+            self.table.rooms.friends.loaded=True
+            self.restored=0
+            lost={'':str(error)}
+        if lost:
+            # A saved game must never lock out the captains. Keep the raw record and drop only the games that failed.
+            body=encode(_read_snapshot(self.db)[0])
             target=self.folder/f"unfinished-{time.strftime('%Y%m%d-%H%M%S')}-{time.time_ns()%10**6}.json"
             fd=os.open(target,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)
             with os.fdopen(fd,'w',encoding='utf-8') as out:
                 out.write(body)
                 out.flush()
                 os.fsync(out.fileno())
-            manager.rooms.clear()
-            self.solos.clear()
-            self.table.games.clear()
-            manager.friends.links=state['friends']
-            manager.friends.loaded=True
-            self.unfinished=dict(file=target.name,reason=str(error)[:200])
-            self.restored=0
+            self.unfinished=dict(file=target.name,reason=next(iter(lost.values()))[:200],
+                                 count=None if '' in lost else len(lost),kept=self.restored)
 
-    def reopen(self: 'Store', state: dict) -> None:
-        """Bring back rooms, solo games and friends from a snapshot and replay every open game."""
+    @contextlib.contextmanager
+    def apart(self: 'Store', lost: dict[str, str], game: str) -> Iterator[None]:
+        """One saved game's part of a restore. The strict host stops at the first fault; the Mac app notes it and goes on."""
+        try:
+            yield
+        except DAMAGE as error:
+            if self.strict:
+                raise
+            lost[game]=str(error) or type(error).__name__
+
+    def reopen(self: 'Store', state: dict, lost: dict[str, str]) -> None:
+        """Bring back rooms, solo games and friends from a snapshot and replay every open game. The games that fail go
+        into lost and are not opened; the others are."""
         now=time.monotonic()
         delta=now-state['clock']-max(0,time.time()-state['saved'])
         manager=self.table.rooms
         manager.friends.links=state['friends']
         manager.friends.loaded=True
         for code,room in state['rooms'].items():
-            for p in room['players']:
-                p['seen']+=delta
-                p['offline']=True
-            if 'finished_at' in room:
-                room['finished_at']+=delta
-            if room.get('queue') and not room['game']:
-                continue  # a waiting peer must reconnect before it can be paired again
-            manager.rooms[code]=room
-        for code in list(manager.expired(now)):
-            del manager.rooms[code]
+            with self.apart(lost,'room '+code):
+                for p in room['players']:
+                    p['seen']+=delta
+                    p['offline']=True
+                if 'finished_at' in room:
+                    room['finished_at']+=delta
+                if (room.get('queue') and not room['game']) or manager.is_expired(room,now):
+                    continue  # nobody is in it, or a waiting peer, who must reconnect before it can be paired again
+                manager.rooms[code]=room
         for owner,entry in state.get('solos',{}).items():
-            if entry['finished'] and (state['version']!=self.version or time.time()-state['saved']>300):
-                continue
-            solo=self.personal_table(owner)
-            for field in SOLO_FIELDS:
-                setattr(solo,field,entry[field])
-            solo.cards={n:self.table.library[n] for n in entry['numbers']}
+            with self.apart(lost,'solo '+owner):
+                if entry['finished'] and (state['version']!=self.version or time.time()-state['saved']>300):
+                    continue
+                fields={field:entry[field] for field in SOLO_FIELDS}
+                cards={n:self.table.library[n] for n in entry['numbers']}
+                solo=self.personal_table(owner)
+                for field,value in fields.items():
+                    setattr(solo,field,value)
+                solo.cards=cards
         if self.strict and (manager.rooms or self.solos) and state['version']!=self.version:
-            raise ValueError('Roster, season or engine has changed. Restart with the previous build and drain first.')
-        for key in [r['game'] for r in manager.rooms.values()]+[s.game for s in self.solos.values()]:
+            raise OlderGames
+        for name,key in [('room '+code,r['game']) for code,r in manager.rooms.items()]+[('solo '+o,s.game) for o,s in self.solos.items()]:
             if not key:
                 continue
-            saved=state['games'][key]
-            self.table.games[key]=dict(setup=saved['setup'],
-                moves=[(op,args,bytes.fromhex(proof)) for op,args,proof in saved['moves']],
-                observed={(op,seat):bytes.fromhex(proof) for op,seat,proof in saved['observed']})
+            with self.apart(lost,name):
+                saved=state['games'][key]
+                game=dict(setup=saved['setup'],
+                    moves=[(op,args,bytes.fromhex(proof)) for op,args,proof in saved['moves']],
+                    observed={(op,seat):bytes.fromhex(proof) for op,seat,proof in saved['observed']})
+                if self.table.process.poll() is not None:
+                    self.table.recover_worker()  # the game before this one ended the engine: replay the good ones again
+                game['engine_id']=self.table.replay_game(self.table.process,game)
+                self.table.games[key]=game
+            if name in lost:
+                kind,which=name.split(' ',1)
+                del (manager.rooms if kind=='room' else self.solos)[which]
         self.table.next_game=itertools.count(1+max((int(k[1:]) for k in self.table.games),default=0))
-        self.table.replay_games(self.table.process)
         self.restored=len(self.table.games)
 
     def checkpoint(self: 'Store', changed: dict[str, set[str]] | None = None) -> None:

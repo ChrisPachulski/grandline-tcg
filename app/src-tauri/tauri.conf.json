@@ -4,7 +4,8 @@
   "version": "0.4.1",
   "identifier": "dev.grandline.client",
   "build": {
-    "frontendDist": "../shell"
+    "frontendDist": "../shell",
+    "beforeBuildCommand": "../tools/build_admiral.sh \"$TAURI_ENV_TARGET_TRIPLE\""
   },
   "app": {
     "windows": [
@@ -61,6 +62,9 @@
     ],
     "macOS": {
       "minimumSystemVersion": "13.0",
+      "files": {
+        "MacOS/grandline-engine": "../../engine-rs/dist/grandline-engine"
+      },
       "signingIdentity": "-"
     }
   },

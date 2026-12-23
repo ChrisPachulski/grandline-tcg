@@ -1,12 +1,14 @@
 """Terminal regressions through the actual client and engine."""
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
 if __package__:
-    from . import play
+    from . import gui, play
 else:
+    import gui
     import play
 
 
@@ -16,6 +18,24 @@ def session(commands, *args, seed=7):
 
 
 class TerminalTests(unittest.TestCase):
+    def test_a_closed_engine_is_told_plainly(self) -> None:
+        """A request that meets the closed pipes of an app that is quitting gets a sentence, not Python's own words; and a
+        save being replayed at that moment is not called damaged."""
+        with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryFile() as log:
+            save = Path(folder) / "solo.json"
+            with play.open_server(log) as proc:
+                table = gui.Table(proc, save)
+                state = table.update({"op": "state"})
+                table.update({"op": "new", "token": state["token"], "decision": state["ask"]["decision"], "seed": 5})
+                kept, later = save.read_bytes(), gui.Table(proc, save)
+            log.close()
+            for ask in (lambda: play.call(proc, iter([1]), "hello"), lambda: later.update({"op": "state"}),
+                        lambda: play.open_server(log)):
+                with self.assertRaises(ValueError) as told:
+                    ask()
+                self.assertEqual(str(told.exception), "Grandline is closing. Open it again to go on.")
+            self.assertEqual([p.read_bytes() for p in Path(folder).iterdir()], [kept])
+
     def test_lookup_by_table_id_and_recover_from_bad_input(self):
         run = session("t #194\nt 194\nt #999\n²\n" + "9" * 5000 + "\n0\nv\nq\n")
         self.assertEqual(run.returncode, 0, run.stderr)

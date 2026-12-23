@@ -14,7 +14,7 @@ declare namespace Wire {
   type SeatKind = "human" | "ai";
   type Difficulty = "rookie" | "fast" | "full";
   type RivalStyle = "pressure" | "control" | "guard";
-  type AiLevel = Difficulty | "lesson" | `${Difficulty}:${RivalStyle}`;
+  type AiLevel = Difficulty | "lesson" | "admiral" | `${Difficulty}:${RivalStyle}`;
   type CardId = number;
   type CardNumber = string;
 
@@ -26,7 +26,8 @@ declare namespace Wire {
 
   type ErrorCode =
     | "bad_json" | "bad_request" | "unknown_op" | "no_game" | "game_over" | "not_your_decision" | "stale_decision"
-    | "bad_choice" | "illegal_choice" | "not_ai_seat" | "truth_not_allowed" | "illegal_deck" | "internal";
+    | "bad_choice" | "illegal_choice" | "not_ai_seat" | "truth_not_allowed" | "illegal_deck"
+    | "rust_server_only" | "internal";
 
   // ---- requests (PROTOCOL.md section 3) -----------------------------------------------------------------
 
@@ -47,6 +48,9 @@ declare namespace Wire {
     seats?: [SeatKind, SeatKind];
     seed?: number;
     first?: Seat | null;
+    sealed?: Seat[];       // the seats whose hidden cards never decide who is asked; default both when two people play.
+                           // With any seat sealed, card ids belong to a seat and last only while it can see the card
+    id_seed?: number;      // what the card ids are shuffled from; default the seed
     allow_truth?: boolean;
     check_decks?: boolean;
   }
@@ -57,11 +61,12 @@ declare namespace Wire {
   interface AiReq { op: "ai"; game: string; repeat?: boolean; level?: AiLevel; capture?: boolean }
   interface EventsReq { op: "events"; game: string; seat: Seat; since: number }
   interface EndReq { op: "end"; game: string }
-  interface TruthReq { op: "truth"; game: string }
+  interface TruthReq { op: "truth"; game: string; seat?: Seat }
+  interface ReviewReq { op: "review"; game: string; seat: Seat; top?: number; quick?: boolean }
 
   type Request =
     | HelloReq | DecksReq | CardsReq | CardListReq | CheckDeckReq | StartReq | ViewReq | DecisionReq | ActReq
-    | TryReq | AiReq | EventsReq | EndReq | TruthReq;
+    | TryReq | AiReq | EventsReq | EndReq | TruthReq | ReviewReq;
   type Op = Request["op"];
 
   // ---- replies ------------------------------------------------------------------------------------------
@@ -113,6 +118,9 @@ declare namespace Wire {
     legal: boolean; leader: CardNumber | null; size: number; needs: number; don: number; problems: DeckProblem[];
   }
 
+  // seed: for the host alone, never sent to a seat: whoever holds it can recompute every deck order. A seed the engine
+  // drew has 128 bits, more than a JavaScript number holds.
+  // Between two people a CardId belongs to one seat and lasts while that seat can see or know the card (PROTOCOL.md 2).
   interface Started { game: string; seed: number; seats: [SeatKind, SeatKind]; first_seat: Seat | null; seq: number }
   interface ActResult { decision: number; seq: number; events: WireEvent[] }
   interface TryResult { accepted: boolean; error: string | null }
@@ -122,7 +130,7 @@ declare namespace Wire {
   }
   interface EventsResult { seq: number; events: WireEvent[] }
   interface Ended { ended: string }
-  interface TruthCard { id: CardId; number: CardNumber; face_up: boolean }
+  interface TruthCard { id: CardId | null; number: CardNumber; face_up: boolean }
   interface TruthSeat {
     seat: Seat;
     deck: TruthCard[]; hand: TruthCard[]; life: TruthCard[]; trash: TruthCard[]; leader_area: TruthCard[];
@@ -147,6 +155,28 @@ declare namespace Wire {
     events: EventsResult;
     end: Ended;
     truth: Truth;
+    review: Review;
+  }
+
+  // ---- the match review (engine-rs/src/review.rs; the Rust server only), a finished game only -------------
+  interface ReviewDecision {
+    step: number;            // the decision number in the game
+    kind: DecisionKind | OpenString;
+    played: string;          // the answer played, in words
+    better: string;          // the answer the review would have played
+    chance_best: number;     // winning chance (0 to 1) after the better answer
+    chance_played: number;
+    lost: number;            // chance_best - chance_played, 0 under the noise floor
+  }
+  interface ReviewTurn { turn: number; own_turn: boolean; lost: number; decisions: number; worst: ReviewDecision | null }
+  interface Review {
+    seat: Seat;
+    winner: Seat | 0;
+    won: boolean;
+    turns: ReviewTurn[];
+    marked: number[];        // the turns that lost the most winning chance, worst first
+    total_lost: number;
+    chance: { turn: number; chance: number }[];   // the seat's winning chance at the end of each turn
   }
 
   // ---- the view (section 4) -----------------------------------------------------------------------------
@@ -182,7 +212,8 @@ declare namespace Wire {
     trash: PileCard[];
     resolving: PileCard[];
   }
-  interface Battle { attacker: CardId; target: CardId; step: BattleStep }
+  // Between two people attacker or target is null once that card has left this seat's sight.
+  interface Battle { attacker: CardId | null; target: CardId | null; step: BattleStep }
   interface GameResult { winner: 0 | Seat; draw: boolean; reason: OpenString }
   interface View {
     game: string;
@@ -364,11 +395,12 @@ declare namespace Wire {
   // POST /table {op: "state" | "new" | "move" | "advance"}: the solo table (gui.Table.step, Table.update).
   interface SoloSettings {
     deck: DeckRef;
-    opponent: DeckRef;
+    opponent?: DeckRef;    // the computer's deck list: sent only once the match is over (Rematch, Next rival, Replay)
     first: "you" | "ai" | "roll";
-    level: Difficulty;
+    level: Difficulty | "admiral";   // admiral: no rival style; only where the catalog says admiral
     style?: RivalStyle;
-    seed: number;
+    seed?: number;         // sent only once the match is over (the history's Seed line and Replay)
+    sealed?: boolean;      // the computer's seat is sealed (PROTOCOL.md 5); absent in the lesson and in older saves
     mode: OpenString;      // a key of formats.MODES
     draft?: unknown;       // the draft record a draft match started from
   }
@@ -419,12 +451,13 @@ declare namespace Wire {
     // events: the sets a pod can draft, newest first. draftRules: the rules a new draft begins under.
     formats: { decks: FormatDeck[]; season: string; asOf: string; pairs: unknown; events: string[]; draftRules: number };
     guest?: boolean;
+    admiral?: true;                   // the level Admiral can be played here (gui.py, offer_admiral)
     desktop?: true;
     temporaryProfile?: boolean;
     privateHost?: true;
     autoLink?: true;
     windowKey?: string;
-    unfinished?: { file: string; reason: string } | null;
+    unfinished?: { file: string; reason: string; count: number | null; kept: number } | null;
     storageIssue?: string;
     permanent?: string;
     shop: Shop;                       // what the store sells, worked out from the catalog (formats.shop)

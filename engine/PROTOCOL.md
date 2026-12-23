@@ -33,19 +33,37 @@ Error codes (the message is for people, the code is for programs):
 | `illegal_choice` | an `answer` the rules do not allow now |
 | `not_ai_seat` | `ai` was asked while a human seat is deciding |
 | `truth_not_allowed` | `truth` on a game started without `allow_truth` |
+| `rust_server_only` | the level `admiral` or a `review` was asked of a server without the learned player: `engine/serve.py`, or a Rust server whose weights file is missing |
 | `internal` | the engine failed; the message names the place. The process keeps serving |
 
 ## 2. Seats, card ids, card numbers
 
 - Seats are `1` and `2`. Each seat is `"human"` (a client answers its decisions) or `"ai"` (the engine's AI
   answers, when asked with `ai`).
-- Every card in a game, every DON!! card included, has an `id`: a positive integer, unique in its game and stable for
-  that physical card for the whole game (it keeps its id when it moves between areas). Ids are a seeded shuffle, so
-  an id says nothing about the deck list.
+- Every card in a game, every DON!! card included, has an `id`: a positive integer, unique in its game. Ids are a
+  seeded shuffle, so an id says nothing about the deck list. In a game with no sealed seat (`start`'s `sealed`,
+  section 5) an id is stable for that physical card for the whole game (it keeps its id when it moves between areas).
+- In a game with a sealed seat ids belong to a seat, for both seats. That is every game between two people, and a solo
+  match too: the browser host seals the computer's seat (all but the Guided First Game and matches saved before
+  sealing). There each seat has its own id for a card, gets it
+  when it first sees the card, and keeps it only while it can see or know the card. A card that leaves a seat's sight
+  (into the other hand, a deck, face-down Life) has no id for that seat any more and comes back under a new one, so a
+  seat cannot tell a card that returns from another copy of it. The same holds for hidden cards the other seat moves
+  about where this seat cannot follow: once the other seat has looked at two or more of them together, or has put a card
+  of its hand face-down into a deck or Life, this seat knows none of them any more, a card it had seen before included.
+  Their moves then come with `"card": null`. When cards this seat does see (from the trash, or just revealed) are placed
+  together in an order the other seat chose, their `card_moved` events come in the order of their ids, which says nothing
+  about the order they lie in. Where one of them can be saved by a replacement, that is settled before the first of them
+  moves, so no question comes between two of their moves. A client uses only ids it received for its own seat
+  and treats an id it has not seen before as a new card. A battle's `attacker` or `target` is `null` for a seat once
+  that card has left its sight (returned to the other hand while the battle goes on). `truth` takes `seat` (default 1) and gives that seat's ids,
+  `null` for a card it has none for.
 - A card `number` is the printed card number (`"ST01-001"`); `"DON"` is the number of every DON!! card. The printed
   record behind a number comes from the `cards` request.
 - A card the seat may not see is never sent as data: no id and no number in the view, `"card": null` in events, and
-  in a decision it is listed by id with `"number": null` (so the seat can still pick it blind).
+  in a decision it is listed by id with `"number": null`, so the seat can still pick it blind. In a game with a sealed seat that
+  id is a one-time id (`1`, `2`, ... in listed order, below every card id) that means nothing after the decision: the
+  card's own id would let the seat follow a hidden card it had once been offered.
 
 Areas, as named in views, decisions and events: `deck`, `hand`, `trash`, `life`, `leader_area`,
 `character_area`, `stage_area`, `cost_area` (DON!! not given to a card), `don_deck`, `given_don` (DON!! given to a
@@ -222,10 +240,13 @@ with. Each problem has a `code` for programs, a `message` for people and the car
 ### start
 `decks`: two decks, each a deck id or `{"leader": number, "cards": [number or [number, copies], ...]}` (default
 `["ST-01", "ST-02"]`). `seats`: `["human"|"ai", "human"|"ai"]` (default `["human", "ai"]`). `seed`: an integer
-(default: drawn at random and returned). `first`: `1`, `2` or `null` (default `1`; `null`: a rolled seat gets a
+(default: 128 random bits, returned in the reply so a host can replay the game; it is for the host alone). `first`: `1`, `2` or `null` (default `1`; `null`: a rolled seat gets a
 `first_player` decision). `allow_truth`: `true` only for tests (see `truth`). `check_decks`: `true` refuses a deck
 that `check_deck` would not call legal (error `illegal_deck`); without it only the Leader and the card categories
-are checked, which the tests use to play decks built to reach one effect.
+are checked, which the tests use to play decks built to reach one effect. `sealed`: the seats whose hidden cards
+never decide who is asked (section 5); default `[1, 2]` when both seats are `"human"`, else `[]`. A host that plays
+the AI against a person seals the AI's seat with `[2]`. `id_seed`: an integer the card ids are shuffled from (default:
+the seed); a test that plays one game under two seeds gives both the same `id_seed`.
 ```json
 {"id":4,"op":"start","decks":["ST-01","ST-02"],"seats":["human","ai"],"seed":7}
 {"id":4,"ok":true,"result":{"game":"g1","seed":7,"seats":["human","ai"],"first_seat":1,"seq":1}}
@@ -367,6 +388,11 @@ decision) or `"fast"` (bounded search) or `"rookie"` (one step without multi-act
 An optional suffix selects a preference for Leader damage, board control or preserving Life and Blockers.
 For example, `"fast:pressure"`, `"full:control"` and `"rookie:guard"` use the same legal moves and visibility
 as the plain levels. All three suffixes work with all three levels. `"lesson"` is reserved for the scripted tutorial.
+`"admiral"` is the learned player: two networks trained by self-play and a search over hidden cards it deals itself
+(`engine-rs/src/strong.rs`, weights `engine2/ai_strong.bin`). It never reads the opponent's deck list or a hidden card. Only
+the Rust server (`grandline-engine serve`) plays it; `engine/serve.py` answers `rust_server_only`, and its
+`hello.ai_levels` does not list it. The two servers are otherwise the same, so a client can keep its game on one and
+ask the other for a move: start the same game there, replay the same answers and send `ai` with `capture`.
 Read the complete supported list from `hello.ai_levels`. The reply says how many
 decisions were played and nothing about them: read them as events, filtered for your seat.
 ```json
@@ -408,6 +434,18 @@ Drops a game.
 ```json
 {"id":23,"op":"end","game":"g1"}
 {"id":23,"ok":true,"result":{"ended":"g1"}}
+```
+
+### review
+The Rust server only (`engine/serve.py` answers `rust_server_only`). The match review of a finished game for one seat:
+for every turn the winning chance that seat's answers gave away, the `marked` turns that lost the most (at most `top`,
+default 3, worst first), and for each turn its costliest decision: what was `played`, what the learned player would have
+played (`better`), and the winning chance after each. The answers are judged from what that seat could see at the time;
+`chance` is the reading at the end of each turn. Refused with `bad_request` until the game is over. It replays the whole
+game in about five seconds; `"quick": true` searches less. Ask before `end`.
+```json
+{"id":30,"op":"review","game":"g3","seat":1,"quick":true}
+{"id":30,"ok":true,"result":{"seat":1,"winner":2,"won":false,"turns":[{"turn":5,"own_turn":true,"lost":0.24,"decisions":4,"worst":{"step":21,"kind":"main","played":"End the turn","better":"Attack Kaido with Monkey.D.Luffy","chance_best":0.47,"chance_played":0.23,"lost":0.24}}],"marked":[5],"total_lost":0.24,"chance":[{"turn":5,"chance":0.31}]}}
 ```
 
 ### truth (tests only)
@@ -648,6 +686,23 @@ Character being played, takes its place. `text` is only the effect that plays it
 | `waiting` | another seat decides: `deciding_seat`, `waiting_on` | none |
 
 With purpose `life_top_or_bottom` the two `options` are the ends of a Life pile, the top card first.
+
+A game with a sealed seat (`start`'s `sealed`: both seats when two people play) hides more: card ids belong to a
+seat (section 2), a card the deciding seat may not see is listed under a one-time id, and a sealed seat's hidden cards
+never decide whether it is asked. What follows holds for a sealed seat. The defender
+gets the `counter` decision whenever it holds a card, even when `no_counter` is the only choice. The owner gets a
+`trigger` decision for every Life card it takes for damage; a card with no [Trigger] it can use has `ability` null, an
+empty `text` and `skip_trigger` as its only choice. A pick from a hand, a deck, Life or looked-at cards is asked even
+when nothing or everything must be taken (`options` may be empty), and two or more cards placed together are always
+ordered. An optional effect, cost or replacement that cannot be carried out is still asked, with `no` its only
+choice; so is an effect a [Trigger] starts whose cost only certain cards in hand can pay. None of this is asked when
+facts both seats can see settle it: too few cards in the hand, a face-up Life card, every card of an area or none to
+take, face-up cards of one number to order. The cards of a sealed hand are offered to the other seat, and revealed to
+it, in an order that does not say which of them came last. With five Characters out, the Character being played from a hand, a deck or Life is shown to both seats
+(`cards_revealed`) before its owner is asked which Character to trash. Otherwise an attack that went straight to
+damage would tell the attacker that the defender holds no Counter card, the other seat could count the questions an
+effect asked, and it would see a cost paid for a card it had not been shown. A seat that is not sealed is asked as
+before.
 
 Paying costs: playing a card rests that many active DON!! with no further question (`cost` on the `play_card` choice
 says how many). Effect costs that need a choice arrive as `pick_cards` with `paying_cost: true` (which DON!! to
@@ -1029,8 +1084,12 @@ Captured examples (`card_moved:hidden` and `cards_looked_at:theirs` are the same
 
 - That it can see what the protocol does not send. Hidden cards have no number anywhere and no id in the view or
   events. Do not infer them from ids: ids are shuffled.
-- That a seed is harmless. The `start` reply returns the seed, and anyone holding the seed and this engine can
-  recompute every deck order. A host that seats two people must keep the seed from both clients.
+- That an id means the same card to the other seat, or that a card keeps its id after it left this seat's sight
+  (in a game with a sealed seat neither holds: section 2).
+- That a seed is harmless. Anyone holding the seed and this engine can recompute every deck order, and the card ids
+  are shuffled from it. Only the `start` reply carries it, for the host: no view, decision, event or error does. A
+  host that seats two people lets the engine draw the seed (128 random bits), or draws at least as many itself, and
+  never sends it to a client: a short seed could be found from the card ids by trying every seed.
 - That `truth` exists in a real game. It is a test request, refused unless the game opted in.
 - That `choices` lists every legal answer: `pick_cards`, `order` and `top_or_bottom` are capped (section 5).
 - That a choice number means the same thing in a later decision. Send `decision` with every `act`.

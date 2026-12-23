@@ -5,6 +5,7 @@
 ###############
 
 import contextlib
+import functools
 import http.client
 import json
 import os
@@ -425,6 +426,141 @@ def test_wrong_typed_saved_game_is_set_aside() -> None:
         assert json.loads((folder/'host'/store.unfinished['file']).read_text()) == state
 
 
+def room_state(store: host_store.Store, keys: list[str], code: str) -> list[dict]:
+    """Both players' own look at a room."""
+    return [store.request('/room', dict(op='poll', code=code, key=key))['state'] for key in keys]
+
+
+def two_people(store: host_store.Store, moves: int = 0, seed: int = 9) -> tuple[list[str], str]:
+    """A room between two people after some moves: the players' keys and the room's code."""
+    host = store.request('/room', dict(op='create', deck='ST-01', first='host', name='A'))
+    guest = store.request('/room', dict(op='join', code=host['code'], deck='ST-02', name='B'))
+    keys = [host['key'], guest['key']]
+    call = store.table.call
+    store.table.call = lambda op, **args: call(op, **(dict(args, seed=seed) if op == 'start' else args))
+    store.request('/room', dict(op='start', code=host['code'], key=keys[0]))
+    store.table.call = call
+    for _ in range(moves):
+        move_in_room(store, keys, host['code'])
+    return keys, host['code']
+
+
+def move_in_room(store: host_store.Store, keys: list[str], code: str) -> None:
+    """The deciding player's last listed choice."""
+    seat, state = next((n, s) for n, s in enumerate(room_state(store, keys, code)) if s['ask']['yours'])
+    store.request('/room', dict(op='move', code=code, key=keys[seat], token=state['token'],
+                                decision=state['ask']['decision'], choice=state['ask']['choices'][-1]['n']))
+
+
+def test_only_the_game_that_fails_is_set_aside() -> None:
+    """One open game that no longer replays, whatever is wrong with it, leaves every other open game open."""
+    def wrong_proof(state: dict, owner: str) -> None:
+        state['games'][state['solos'][owner]['game']]['moves'][-1][2] = '00'*32
+
+    def lost_card(state: dict, owner: str) -> None:
+        state['solos'][owner]['numbers'] = ['XX99-999']
+
+    def lost_field(state: dict, owner: str) -> None:
+        del state['solos'][owner]['history']
+
+    def lost_game(state: dict, owner: str) -> None:
+        del state['games'][state['solos'][owner]['game']]
+
+    for damage in (wrong_proof, lost_card, lost_field, lost_game):
+        with stores() as (folder, opened):
+            store = opened()
+            linked = [enable(store) for _ in range(3)]
+            for device, _ in linked:
+                open_game(store, device)
+            before = [gui.Table.fingerprint(solo(store, device)) for device, _ in linked]
+            keys, code = two_people(store, 6)
+            seen = [gui.Table.fingerprint(s) for s in room_state(store, keys, code)]
+            with store.db:
+                store.checkpoint()
+            store.close()
+            state = rewrite(folder/'host'/host_store.DB, functools.partial(damage, owner=linked[1][1]['owner']))
+            store = opened(strict=False)
+            name = damage.__name__
+            assert store.unfinished and (store.unfinished['count'], store.unfinished['kept']) == (1, 3), (name, store.unfinished)
+            assert json.loads((folder/'host'/store.unfinished['file']).read_text()) == state, name
+            assert [linked[1][1]['owner'] in store.solos, len(store.solos), len(store.table.games)] == [False, 2, 3], name
+            assert [gui.Table.fingerprint(s) for s in room_state(store, keys, code)] == seen, name
+            for n in (0, 2):
+                again = solo(store, linked[n][0])
+                assert gui.Table.fingerprint(again) == before[n], name
+                op = 'advance' if again['ask']['kind'] == 'waiting' else 'move'
+                solo(store, linked[n][0], op, token=again['token'], decision=again['ask']['decision'],
+                     **({} if op == 'advance' else dict(choice=0)))
+            move_in_room(store, keys, code)
+            assert solo(store, linked[1][0])['ask']['kind'] == 'mulligan', name
+            store.close()
+            store = opened(strict=False)
+            assert store.unfinished is None and store.restored == 4, (name, 'the games that stayed open are saved again')
+
+
+def test_a_game_that_ends_the_engine_takes_no_other_with_it() -> None:
+    """An engine that dies over one saved game is started again for the games before and after it."""
+    with stores() as (folder, opened), contextlib.ExitStack() as stack:
+        store = opened()
+        linked = [enable(store) for _ in range(3)]
+        for device, _ in linked:
+            open_game(store, device)
+        store.close()
+        start = lambda: stack.enter_context(gui.play.open_server(stack.enter_context(tempfile.TemporaryFile())))
+        table = gui.Table(start(), restart=start)
+        replay, calls = table.replay_game, []
+
+        def deadly(candidate: subprocess.Popen, game: dict) -> str:
+            calls.append(game)
+            if len(calls) == 2:
+                candidate.kill()
+                candidate.wait()
+                raise RuntimeError('the engine ended')
+            return replay(candidate, game)
+        table.replay_game = deadly
+        store = host_store.Store(folder/'host', table, strict=False)
+        stack.callback(store.close)
+        assert store.unfinished and (store.unfinished['count'], store.restored, len(store.solos)) == (1, 2, 2), store.unfinished
+        for device, _ in linked:
+            assert solo(store, device)['view']
+
+
+def test_a_match_begun_before_seats_were_sealed_goes_on() -> None:
+    """Builds before sealing recorded no `sealed` and sealed nobody: that match between two people goes on as it began.
+    A match that says its seats are sealed never comes back unsealed, and a new match always says."""
+    with stores() as (folder, opened):
+        store = opened()
+        call = store.table.call
+        store.table.call = lambda op, **args: call(op, **(dict(args, sealed=[]) if op == 'start' else args))
+        keys, code = two_people(store, 20)
+        store.table.call = call
+        with store.db:
+            store.checkpoint()
+        seen = [gui.Table.fingerprint(s) for s in room_state(store, keys, code)]
+        store.close()
+
+        def older(state: dict) -> None:
+            for game in state['games'].values():
+                game['setup'].pop('sealed', None)
+        rewrite(folder/'host'/host_store.DB, older)
+        for strict in (False, True):
+            store = opened(strict=strict)
+            assert store.unfinished is None and store.restored == 1, store.unfinished
+            assert [gui.Table.fingerprint(s) for s in room_state(store, keys, code)] == seen
+            move_in_room(store, keys, code)
+            seen = [gui.Table.fingerprint(s) for s in room_state(store, keys, code)]
+            store.close()
+
+        def claims(state: dict) -> None:
+            for game in state['games'].values():
+                game['setup']['sealed'] = [1, 2]
+        rewrite(folder/'host'/host_store.DB, claims)
+        store = opened(strict=False)
+        assert store.unfinished and store.table.rooms.rooms == {}
+        two_people(store)
+        assert [g['setup']['sealed'] for g in store.table.games.values()] == [[1, 2]]
+
+
 def test_sweep_drops_expired_rooms_and_survives_errors() -> None:
     """The desktop server drops a room nobody is in without any request, and a failing sweep stops nothing."""
     with stores() as (_, opened):
@@ -601,7 +737,8 @@ CASES = (test_whole_library_is_kept, test_drawn_matches_move_with_the_library, t
          test_one_app_copy_a_day_only_when_changed_keeping_fourteen, test_port_change_keeps_the_mac_captain,
          test_second_window_stays_temporary, test_unreadable_database_is_left_untouched,
          test_friendship_made_before_the_update_still_works, test_unfinished_solo_continues_for_the_mac_window,
-         test_phones_use_two_names_and_never_reach_mac_only_endpoints, test_wrong_typed_saved_game_is_set_aside,
+         test_phones_use_two_names_and_never_reach_mac_only_endpoints, test_wrong_typed_saved_game_is_set_aside, test_only_the_game_that_fails_is_set_aside,
+         test_a_game_that_ends_the_engine_takes_no_other_with_it, test_a_match_begun_before_seats_were_sealed_goes_on,
          test_sweep_drops_expired_rooms_and_survives_errors, test_unusable_saved_state_never_stops_the_app)
 
 

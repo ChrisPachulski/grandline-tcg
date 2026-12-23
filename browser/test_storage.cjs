@@ -66,6 +66,25 @@ async function run(){
       return false;
     });
     assert(retained);
+    // What the Mac window says when open games did not replay after an update.
+    for(const [unfinished,title,text] of [
+      [{count:1,kept:0},'An open game was set aside','an unfinished game could not be replayed. Captains'],
+      [{count:1,kept:2},'An open game was set aside','an unfinished game could not be replayed. The other open games go on.'],
+      [{count:3,kept:1},'Open games were set aside','3 unfinished games could not be replayed. The other open games go on.'],
+      [{count:null,kept:0},'Open games were set aside','the unfinished games could not be replayed. Captains']]){
+      const mac=await browser.newPage({reducedMotion:'reduce'});
+      mac.on('pageerror',e=>errors.push(e.message));
+      await mac.route('**/catalog',async route=>{
+        const reply=await route.fetch();
+        await route.fulfill({response:reply,json:{...await reply.json(),desktop:true,temporaryProfile:false,
+          unfinished:{file:'unfinished-1.json',reason:'x',...unfinished}}});
+      });
+      await mac.goto(url+'#home');
+      assert.equal(await mac.textContent('#title'),title);
+      const said=await mac.textContent('#title + p');
+      assert(said.includes(text)&&said.includes('Captains, friends and results are safe.')&&said.includes('unfinished-1.json'),said);
+      await mac.close();
+    }
     assert.deepEqual(errors,[]);
     console.log('Damaged captain left in place; deck and draft backups survived reload. Full storage preserved original history.');
   }finally{await browser?.close();server.kill('SIGINT');}

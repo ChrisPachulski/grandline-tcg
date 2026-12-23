@@ -44,7 +44,7 @@ def op_for_each(state: dict, ev: list[dict], f: dict, step: dict) -> str:
 def op_reveal_hand(state: dict, ev: list[dict], f: dict, step: dict) -> str:
     """A player reveals their whole hand (CR 11-2-2); the cards become 'revealed' for later steps."""
     p = core.player(state, ops.side_seat(f, step["side"]))
-    ids = [c["iid"] for c in p["hand"]]
+    ids = ops.shown_hand(state, p)
     f["last"] = {**f["last"], "revealed": ids}
     core.emit(state, ev, {"type": "reveal", "seat": p["seat"], "iids": ids})
     return "next"
@@ -196,7 +196,7 @@ def fixture_record(num: str, k: int, by: str, other: int) -> dict:
 
 def offered_ids(state: dict, process: str, hit: tuple[int, str, dict], cause: dict) -> list[str]:
     """Ability ids of the replacements core would offer for a process on hit."""
-    return [c["ab"] for c in core.replacements(state, process, hit, cause)]
+    return [c["ab"] for c in core.replacements(state, process, hit, cause) if not c.get("unusable")]
 
 
 def fixture(num: str, ability: dict) -> dict:
@@ -232,8 +232,27 @@ def reveal_and_activate(state: dict, lead: dict, card: dict) -> list[dict]:
 
 
 if os.environ.get("GRANDLINE_SKIP_CHECKS") != "1":
+    # op_activate_trigger passes over a [Trigger] whose cost cannot be paid without a question: were that ever up to the
+    # face of a hidden card, the other seat would learn it (core.sealed_ask), so no such cost may exist unnoticed
+    UNSEEN_COSTS = [i for i, a in core.ABILITY.items() if a["kind"] == "trigger" for s in a.get("cost", [])
+                    if set(s.get("target", {})) - set(core.UNCONDITIONED) - {"ref"}
+                    and s["target"].get("zone", "field") in core.SECRET_ZONES]
+    assert not UNSEEN_COSTS, f"[Trigger] costs that read a hidden card: {UNSEEN_COSTS}"
     CHECK_SAVED = core.overlay(*core.SELF_CHECK)
     (CHECK_DECK_1, CHECK_LEAD_1), (CHECK_DECK_2, CHECK_LEAD_2) = core.deck_list("ST-01"), core.deck_list("ST-02")
+
+    # a sealed hand is revealed in an order that does not say which card came last, whoever asked for it
+    for SEALED_SEATS in ([1, 2], []):
+        ORDERS = []
+        for TURNED in (1, -1):
+            RS = core.new_state(CHECK_DECK_1, CHECK_DECK_2, CHECK_LEAD_1, CHECK_LEAD_2, 5)
+            RS["sealed"] = SEALED_SEATS
+            RP = core.player(RS, 2)
+            RP["hand"], RP["deck"] = RP["deck"][:6][::TURNED], RP["deck"][6:]
+            RF, RE = core.push_frame(RS, 1, core.player(RS, 1)["leader"][0], steps=[]), []
+            op_reveal_hand(RS, RE, RF, {"op": "reveal_hand", "side": "opponent"})
+            ORDERS.append((RE[0]["iids"], [c["iid"] for c in RP["hand"]]))
+        assert (ORDERS[0][0] == ORDERS[1][0] != ORDERS[0][1]) if SEALED_SEATS else all(a == b for a, b in ORDERS), ORDERS
 
     # 1. for_each, reveal_hand, same_name_as, different_color_from, history, forced_targets
     VS = core.new_state(CHECK_DECK_1, CHECK_DECK_2, CHECK_LEAD_1, CHECK_LEAD_2, 5)

@@ -480,7 +480,10 @@ class FutureSets(unittest.TestCase):
             friends(url,g,action='cancel',friend=tag_a)
             # Draft, lessons and the computer's deck are exempt.
             computer=dict(op='new',profileDevice=a,token=state['token'],decision=state['ask']['decision'],deck='ST-01',opponent=deck,seed=3)
-            self.assertEqual(call(url,'/table',computer)['settings']['opponent'],deck)
+            # The match starts with that deck across the table. Its list and the seed stay on the host while it is played.
+            began=call(url,'/table',computer)
+            self.assertEqual(began['view']['opponent']['leader']['number'],deck['leader'])
+            self.assertEqual(sorted(began['settings']),['deck','first','level','mode','sealed'])
             # The new booster sells packs; the starter deck sells whole, and owning it opens the deck.
             opened=profile(url,a,'buy',item='pack:OP-99',free=True)['opened']
             self.assertTrue(all(n.startswith('OP99-') for n in opened['picks']))

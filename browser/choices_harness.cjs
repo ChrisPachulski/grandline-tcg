@@ -2,6 +2,7 @@
 // from a seed and the choices that lead there, each opened in a page of its own.
 const {chromium}=require('playwright');
 const {winningLine}=require('./gui_harness.cjs');
+const {resized}=require('./settle.cjs');
 const {spawn}=require('node:child_process');
 const {once}=require('node:events');
 const assert=require('node:assert/strict');
@@ -176,7 +177,7 @@ async function run(cases,summary){
       const {choice,answer}=reply.request().postDataJSON();
       return {choice,answer,ok:reply.ok(),body:await reply.json()};
     };
-    const resize=async(page,width,height)=>{await page.setViewportSize({width,height});await page.waitForTimeout(220);};
+    const resize=resized;
     // A new size's styles arrive over the next frames: what counts is the page once they have.
     const tidy=async(page,label,check=crowded)=>{
       let problems=[];

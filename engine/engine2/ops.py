@@ -100,13 +100,17 @@ def pick_dons(state: dict, f: dict, seat: int, n: int, key: str, purpose: str, c
     return got if isinstance(got, list) else None
 
 
-def ordered(state: dict, f: dict, ids: list[int], purpose: str) -> list[int] | None:
-    """The owner orders two or more distinct cards placed together (CR 3-1-7)."""
+def ordered(state: dict, f: dict, ids: list[int], purpose: str, seat: int = 0) -> list[int] | None:
+    """The owner (or the given seat) orders two or more distinct cards placed together (CR 3-1-7)."""
     found = hits(state, ids)
-    if len({h[2]["num"] for h in found}) < 2:
+    asker = seat or (found[0][0] if found else 0)
+    # sealed: whether cards the other seat cannot see differ is hidden from it, so two or more are always ordered
+    alike = len({h[2]["num"] for h in found}) < 2
+    if alike and not (len(found) > 1 and core.sealed(state, asker) and any(core.unseen(f, h[1], h[2]) for h in found)):
         return ids
-    got = core.asked(state, f, f"order_{purpose}", {"seat": found[0][0], "kind": "order", "purpose": purpose,
-                                                    "ids": ids, "source": f["src"][0], "ability": f["ab"]})
+    got = core.asked(state, f, f"order_{purpose}", {"seat": asker, "kind": "order", "purpose": purpose,
+                                                    "ids": ids, "source": f["src"][0], "ability": f["ab"],
+                                                    **({"forced": True} if alike else {})})
     return got if isinstance(got, list) else None
 
 
@@ -150,15 +154,35 @@ FITS: dict[str, Callable] = {  # what a targeted op may act on; its handler and 
 
 
 def each(state: dict, ev: list[dict], f: dict, ids: list[int], mover: Callable, process: str,
-         cause: dict | None) -> list[int] | str:
-    """move_each one card at a time; a replacement of the process may pause it: 'wait' or 'frame' (R3, CR 8-1-3-4)."""
+         cause: dict | None, placed: bool = False) -> list[int] | str:
+    """move_each one card at a time; a replacement of the process may pause it: 'wait' or 'frame' (R3, CR 8-1-3-4).
+    placed: the ids are in an order one seat chose. In a sealed game every replacement is then settled before the first
+    card moves, over the cards as they lie: one settled between two moves would tell the other seat which card went first."""
     done = f["answers"].setdefault("_each", {"i": 0, "acted": [], "covered": []})
     paying = f["phase"] == "cost"
-    for k in range(done["i"], len(ids)):
-        hit = core.locate(state, ids[k]) if ids[k] not in done["covered"] else None
+    settle = placed and len(ids) > 1 and bool(state.get("sealed"))
+    if settle and "lying" not in done:
+        done["lying"] = [[c["iid"], c["oid"]] for p in state["players"] for zone in core.ZONES for c in p[zone]
+                         if c["iid"] in ids]
+    line = [iid for iid, _ in done["lying"]] if settle else ids
+
+    def still(iid: int) -> tuple | None:
+        """The card where it lies, unless a replacement covered it or, settled first, it has become a new object since."""
+        hit = core.locate(state, iid) if iid not in done["covered"] else None
+        return hit if hit and (not settle or [iid, hit[2]["oid"]] in done["lying"]) else None
+
+    def act(hit: tuple, iid: int) -> None:
+        """Process one card that no replacement took."""
+        if mover(hit):
+            done["acted"].append(iid)
+        else:
+            f["short"] = f.get("short") or paying                              # a part it could not pay (8-3-1-3-1)
+
+    for k in range(done["i"], len(line)):
+        hit = still(line[k])
         if hit:
             # a card an earlier replacement already covered is no longer being processed: no later one reaches it
-            rest = [i for i in ids[k + 1:] if i not in done["covered"]]
+            rest = [i for i in line[k + 1:] if i not in done["covered"]]
             got = core.replace_step(state, ev, f, process, hit, cause, f"rep{k}", hits(state, rest))
             if got != "go":
                 done["i"] = k + (got == "replaced")
@@ -166,11 +190,13 @@ def each(state: dict, ev: list[dict], f: dict, ids: list[int], mover: Callable, 
                 if got == "replaced":                                          # one replacement covers them all
                     done["covered"] += state["frames"][-1]["last"]["it"]
                 return "wait" if got == "wait" else "frame"
-            if mover(hit):
-                done["acted"].append(ids[k])
-            else:
-                f["short"] = f.get("short") or paying                          # a part it could not pay (8-3-1-3-1)
+            if not settle:
+                act(hit, line[k])
         done["i"] = k + 1
+    for iid in ids if settle else ():
+        hit = still(iid)
+        if hit:
+            act(hit, iid)
     return done["acted"]
 
 
@@ -292,7 +318,7 @@ def op_to_deck(state: dict, ev: list[dict], f: dict, step: dict) -> str:
         top, bottom = (order, []) if step["pos"] == "top" else ([], order)
     got = each(state, ev, f, list(reversed(top)) + bottom, lambda h: core.remove(
         state, ev, h[2], "deck", "deck_top" if h[2]["iid"] in top else "deck_bottom", cause,
-        top=h[2]["iid"] in top) is not None, "remove", cause)
+        top=h[2]["iid"] in top) is not None, "remove", cause, placed=True)
     if isinstance(got, str):
         return got
     core.bind(f, step, got)
@@ -333,7 +359,7 @@ def op_play(state: dict, ev: list[dict], f: dict, step: dict) -> str:
     """Play Characters or Stages by effect (CR 3-7, 3-8): fifth-Character trash, Stage replacement, [On Play]."""
     cause = core.cause_of(f)
     ids = core.pick(state, f, play_selector(step), "t", default=FROM_ZONE.get(step.get("from") or "", "hand"),
-                    fit=lambda h: FITS["play"](state, cause, h))
+                    fit=lambda h: FITS["play"](state, cause, h), masked=True)
     if ids is None:
         return "wait"
     a = f["answers"]
@@ -351,7 +377,7 @@ def op_play(state: dict, ev: list[dict], f: dict, step: dict) -> str:
 def op_play_event(state: dict, ev: list[dict], f: dict, step: dict) -> str:
     """Activate Events' [Main] effects without paying their cost; each Event goes to the trash and resolves."""
     ids = core.pick(state, f, step["target"], "t", default=FROM_ZONE.get(step.get("from") or "", "hand"),
-                    fit=lambda h: core.category(h[2]) == "event" and core.window_ability(h[2]["num"], "main"))
+                    fit=lambda h: core.category(h[2]) == "event" and core.window_ability(h[2]["num"], "main"), masked=True)
     if ids is None:
         return "wait"
     f["stack"][-1]["i"] += 1
@@ -436,7 +462,8 @@ def op_to_life(state: dict, ev: list[dict], f: dict, step: dict) -> str:
             return "wait"
         top, bottom = split["top"], split["bottom"]
     else:
-        order = ordered(state, f, ids, "life") if step.get("order") else ids
+        # 'look at all of your opponent's Life cards and place them back in any order': the player who looked orders
+        order = ordered(state, f, ids, "life", f["controller"]) if step.get("order") else ids
         if order is None:
             return "wait"
         top, bottom = (order, []) if step["pos"] == "top" else ([], order)
@@ -445,7 +472,7 @@ def op_to_life(state: dict, ev: list[dict], f: dict, step: dict) -> str:
         return step["face_up"] if "face_up" in step else h[1] == "life" and h[2]["face_up"]
     got = each(state, ev, f, list(reversed(top)) + bottom, lambda h: core.remove(
         state, ev, h[2], "life", "to_life", cause, top=h[2]["iid"] in top, face_up=face(h)) is not None, "remove",
-        cause)
+        cause, placed=True)
     if isinstance(got, str):
         return got
     core.bind(f, step, got)
@@ -458,6 +485,7 @@ def life_away(state: dict, ev: list[dict], f: dict, step: dict, dst: str) -> str
     life = core.player(state, seat)["life"]
     n = max(0, len(life) - step["until_count"]) if "until_count" in step else step.get("n", 1)
     if dst == "hand" and seat == f["controller"] and core.player_restricted(state, seat, "life_to_hand_by_own_effect"):
+        f["short"] = f.get("short") or f["phase"] == "cost"  # no Life card moves: a cost is not paid (CR 8-3-1-3-1)
         return "next"
     # 'up to': the effect's controller picks how many ('trash up to 1 card from the top of your opponent's Life')
     if step.get("up_to"):
@@ -543,6 +571,12 @@ def whose(state: dict, f: dict, step: dict) -> int | None:
     return None if got is None else core.find(state, got[0])[0]
 
 
+def shown_hand(state: dict, p: dict, viewer: int = 0) -> list[int]:
+    """A hand as the other seat is shown it: a sealed hand in an order that does not say which card came last."""
+    ids = [c["iid"] for c in p["hand"]]
+    return core.dealt_blind(state, ids) if core.sealed(state, p["seat"]) and viewer != p["seat"] else ids
+
+
 @core.op("look")
 def op_look(state: dict, ev: list[dict], f: dict, step: dict) -> str:
     """Look at secret cards (private to the controller, CR 11-3); they become the 'looked' set and 'it'."""
@@ -557,7 +591,7 @@ def op_look(state: dict, ev: list[dict], f: dict, step: dict) -> str:
             return "wait"
     life = p["life"] if step.get("all") or "n" not in step else p["life"][:n]
     cards = {"deck_top": p["deck"][:n], "life": life, "life_top": p["life"][:n], "hand": p["hand"]}[zone]
-    f["looked"] = [c["iid"] for c in cards]
+    f["looked"] = [c["iid"] for c in cards] if zone != "hand" else shown_hand(state, p, f["controller"])
     core.bind(f, step, f["looked"], moved=False)
     core.emit(state, ev, {"type": "look", "seat": f["controller"], "owner": p["seat"], "iids": list(f["looked"])})
     return "next"
@@ -589,13 +623,14 @@ def op_reveal(state: dict, ev: list[dict], f: dict, step: dict) -> str:
 def op_choose_hidden(state: dict, ev: list[dict], f: dict, step: dict) -> str:
     """Pick face-down cards of a secret area by position, then reveal them (effects.md 5 hidden pick)."""
     p = core.player(state, side_seat(f, step["side"]))
-    ids, n = [c["iid"] for c in p[step.get("zone", "hand")]], step["n"]
+    zone, n = step.get("zone", "hand"), step["n"]
+    ids = shown_hand(state, p, f["controller"]) if zone == "hand" else [c["iid"] for c in p[zone]]
     if ids and len(ids) <= n and "hidden" not in f["answers"]:
         f["answers"]["hidden"] = ids
         state["picked"].append(ids)  # every card is taken: nothing to choose (D7)
     picked = ids if len(ids) <= n else core.asked(state, f, "hidden", {
         "seat": f["controller"], "kind": "choose", "purpose": "hidden_pick", "min": n, "max": n, "options": ids,
-        "source": f["src"][0], "ability": f["ab"], "zone": step.get("zone", "hand"), "hidden": True})
+        "source": f["src"][0], "ability": f["ab"], "zone": zone, "hidden": True})
     if not isinstance(picked, list):
         return "wait"
     if step.get("reveal"):
@@ -976,11 +1011,14 @@ def op_if(state: dict, ev: list[dict], f: dict, step: dict) -> str:
 @core.op("may")
 def op_may(state: dict, ev: list[dict], f: dict, step: dict) -> str:
     """'You may': a yes/no (CR 8-1-2); 'did' records the answer for "If you do"; impossible ones are not asked."""
-    if not core.can_pay(state, f, step["steps"]):
+    able = core.can_pay(state, f, step["steps"])
+    if not able and not core.sealed_ask(state, chooser_of(f, step), f, step["steps"]):
         f["did"] = False
         return "next"
+    # sealed: when only hidden cards say that it is impossible, it is asked with "no" its only answer
     yes = core.asked(state, f, "may", {"seat": chooser_of(f, step), "kind": "yes_no", "purpose": "optional_effect",
-                                       "source": f["src"][0], "ability": f["ab"]})
+                                       "source": f["src"][0], "ability": f["ab"],
+                                       **({} if able else {"unusable": True})})
     if yes is None:
         return "wait"
     f["did"] = yes
@@ -1039,14 +1077,19 @@ def op_activate_self(state: dict, ev: list[dict], f: dict, step: dict) -> str:
                if which in (a["kind"], a.get("timing"), a.get("timing_also"), a.get("also"))), None)
     hit = core.locate(state, f["src"][0])
     timings = tuple(t for t in ((ab or {}).get("timing"), (ab or {}).get("timing_also")) if t == which)
-    if ab is None or hit is None or not core.can_pay(state, core.ctx_of(f["controller"], hit[2]), ab.get("cost", [])):
-        return "next"
     # a negated [On Play] activated by a [Trigger] does nothing (Teach Leader Q&A)
-    if core.negated(state, f["controller"], hit[1], hit[2], timings=timings):
+    if ab is None or hit is None or core.negated(state, f["controller"], hit[1], hit[2], timings=timings):
+        return "next"
+    seat, ctx, cost = f["controller"], core.ctx_of(f["controller"], hit[2]), ab.get("cost", [])
+    payable = core.can_pay(state, ctx, cost)
+    if not payable and not core.sealed_ask(state, seat, ctx, cost):
         return "next"
     f["stack"][-1]["i"] += 1
-    ask = ab["kind"] in ("auto", "trigger") and bool(ab.get("optional") or ab.get("cost"))  # as a queued auto
-    core.push_frame(state, f["controller"], hit[2], ab["id"], event=f["event"], ask=ask)
+    ask = ab["kind"] in ("auto", "trigger") and bool(ab.get("optional") or cost)  # as a queued auto
+    # sealed: a cost that hidden cards may rule out is always asked about, else the other seat learns that they did
+    extra = not ask and core.sealed(state, seat) and core.cost_reads_hidden(state, ctx, cost)
+    g = core.push_frame(state, seat, hit[2], ab["id"], event=f["event"], ask=ask or extra)
+    g.update({**({} if payable else {"unpayable": True}), **({"extra": True} if extra else {})})
     return "child"
 
 
@@ -1065,7 +1108,8 @@ def enough(state: dict, ctx: dict, step: dict, default: str, op: str) -> bool:
     for part in sel.get("all_of") or [sel]:
         whole = {**{k: v for k, v in sel.items() if k == "zone"}, **part}
         found = [h[2]["iid"] for h in core.matches(state, ctx, whole, default)
-                 if FITS[op](state, cause, h) and h[2]["iid"] not in taken]
+                 if (ctx.get("guess") and core.unseen(ctx, h[1], h[2]) or FITS[op](state, cause, h))
+                 and h[2]["iid"] not in taken]
         need = max(len(core.ref_ids(state, ctx, part["ref"])) if "ref" in part else part.get("n", 1), 1)
         if len(found) < need:
             return False
@@ -1089,7 +1133,6 @@ def count_check(op: str, zone: str, need: Callable) -> None:
         state, side_seat(ctx, step.get("side")), zone) >= need(step)
 
 
-count_check("life_to_hand", "life", lambda step: step.get("n", 1))
 count_check("life_trash", "life", lambda step: step.get("n", 1))
 count_check("mill", "deck", lambda step: step["n"] if isinstance(step["n"], int) else 1)
 count_check("don_minus", "don_field", lambda step: step["n"])
@@ -1127,6 +1170,13 @@ def life_face_payable(state: dict, ctx: dict, step: dict, spare: int) -> bool:
     return n is None or (len(top) >= n and all(h[2]["face_up"] is not step["face_up"] for h in top))
 
 
+def life_to_hand_payable(state: dict, ctx: dict, step: dict, spare: int) -> bool:
+    """Enough Life cards, and nothing stops the player adding their own Life cards to the hand by an effect."""
+    seat = side_seat(ctx, step.get("side"))
+    barred = seat == ctx["controller"] and core.player_restricted(state, seat, "life_to_hand_by_own_effect")
+    return not barred and core.zone_count(state, seat, "life") >= step.get("n", 1)
+
+
 def don_return_payable(state: dict, ctx: dict, step: dict, spare: int) -> bool:
     """Enough field DON!! (active ones when it says so), or enough given ones that go to the cost area rested."""
     zone = "don_given" if step.get("rested_to_cost_area") else "don_active" if step.get("active") else "don_field"
@@ -1145,6 +1195,7 @@ def don_give_payable(state: dict, ctx: dict, step: dict, spare: int) -> bool:
 
 core.PAYABLE.update(discard=discard_payable, rest_don=rest_don_payable, reveal=reveal_payable,
                     life_face=life_face_payable, don_give=don_give_payable, don_return=don_return_payable,
+                    life_to_hand=life_to_hand_payable,
                     shuffle=lambda state, ctx, step, spare: True)  # can_pay also reads effect steps: no check = payable
 
 
@@ -1171,6 +1222,23 @@ if os.environ.get("GRANDLINE_SKIP_CHECKS") != "1":
     for _ in range(5):
         core.add_don(SC, [], 2, 1, False)
     core.add_don(SC, [], 1, 2, True)
+    # sealed: a 'you may' that only the hand can rule out is still asked, with "no" its only answer; one that public
+    # facts rule out is not (no card of today has the first kind)
+    for MAY_COST, MAY_ASKED in (({"names": ["Nobody"]}, True), ({"n": 99}, False)):
+        MAY_SC = {**SC, "sealed": [1, 2], "frames": [], "choice": None}
+        MAY_STEP = {"op": "may", "steps": [{"op": "trash", "target": {"n": 1, "zone": "hand", **MAY_COST}}]}
+        MAY_F = core.push_frame(MAY_SC, 1, {**P1["leader"][0]}, steps=[MAY_STEP])
+        P1["hand"].append(P1["deck"].pop(0))
+        MAY_GOT = op_may(MAY_SC, [], MAY_F, MAY_STEP)
+        P1["deck"].insert(0, P1["hand"].pop())
+        assert (MAY_GOT, bool((MAY_SC["choice"] or {}).get("unusable"))) == (("wait", True) if MAY_ASKED else ("next", False))
+    # a sealed hand is picked from blind in an order that does not say which card came last
+    BLIND_HAND = [c["iid"] for c in P1["deck"][:6]]
+    SEALED_SC = {**SC, "sealed": [1, 2]}
+    BLIND = [core.dealt_blind(SEALED_SC, x) for x in (BLIND_HAND, BLIND_HAND[::-1], BLIND_HAND[3:] + BLIND_HAND[:3])]
+    assert BLIND[0] == BLIND[1] == BLIND[2] and sorted(BLIND[0]) == sorted(BLIND_HAND), BLIND
+    assert shown_hand(SC, {**P1, "hand": P1["deck"][:6]}) == BLIND_HAND, "an unsealed hand as it lies"
+    assert shown_hand(SEALED_SC, {**P1, "hand": P1["deck"][:6]}) == BLIND[0] != BLIND_HAND
     PREY = core.grab(SC, 1, "ST01-006")
     PREY["rested"] = True
     KILLER = core.grab(SC, 2, "ST02-005")

@@ -37,13 +37,19 @@ run(async ({reach})=>{
     }
     if(name==='won'){
       // A draw is announced in the same place. No seed reaches one here, so the result is edited in the page.
-      await page.evaluate(()=>{
+      // The banner is read in the page, in the frame that shows it: it is gone 1.6 s later, sooner than two questions
+      // from here can take on a busy machine.
+      const banner=await page.evaluate(async()=>{
         const before={...match,view:{...match.view,result:null}};
         match={...match,view:{...match.view,result:{winner:0,draw:true,reason:'both_lost'}}};
         render();motion.settle(new Map(),before);
+        const late=performance.now()+9000;
+        while(!$('.turnBanner')&&performance.now()<late)await new Promise(requestAnimationFrame);
+        const node=$('.turnBanner');
+        return node&&[node.textContent,getComputedStyle(node).color];
       });
-      assert.equal(await page.textContent('.turnBanner'),'Draw');
-      assert.equal(await page.locator('.turnBanner').evaluate(n=>getComputedStyle(n).color),'rgb(239, 244, 237)');
+      assert.equal(banner?.[0],'Draw');
+      assert.equal(banner?.[1],'rgb(239, 244, 237)');
     }
     await page.close();
   }
