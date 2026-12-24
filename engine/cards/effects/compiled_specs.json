@@ -93594,7 +93594,7 @@
  {
   "number": "OP18-005",
   "name": "Kung Fu Jugon",
-  "text_hash": "a48fe0826c82",
+  "text_hash": "07618e28fffb",
   "status": "template",
   "abilities": [
    {
@@ -93617,6 +93617,7 @@
        "mul": 1000,
        "per": 1,
        "count": {
+        "side": "you",
         "names": [
          "Kung Fu Jugon"
         ]

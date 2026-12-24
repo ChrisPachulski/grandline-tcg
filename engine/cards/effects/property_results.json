@@ -11220,10 +11220,10 @@
   "text_hash": "7c5ea7183f77"
  },
  "OP18-005": {
-  "pass": true,
-  "tests": 6,
   "failed": [],
-  "text_hash": "a48fe0826c82"
+  "pass": true,
+  "tests": 1,
+  "text_hash": "07618e28fffb"
  },
  "OP18-006": {
   "pass": true,

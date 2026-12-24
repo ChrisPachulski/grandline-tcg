@@ -1942,7 +1942,21 @@
     "1": {"leader": "ST01-001", "life": ["OP01-010", "OP01-010", "OP01-010"], "don": {"active": 9}, "hand": [{"num": "OP05-058", "as": "card"}]},
     "2": {"leader": "ST02-001", "life": ["OP01-010", "OP01-010", "OP01-010"], "don": {"active": 5}, "characters": [{"num": "OP01-012", "as": "a"}, {"num": "OP10-037", "as": "saved"}, {"num": "OP01-036", "as": "b"}]}}},
    "act": [{"seat": 1, "do": "play", "card": "card"}, {"seat": 2, "do": "order", "ids": ["b", "saved", "a"]}, {"seat": 2, "do": "answer", "yes": false}],
-   "expect": [{"in": "2.characters", "count": 0}, {"in": "2.deck", "has": ["a", "saved", "b"], "count": 13}, {"pending": {"seat": 1, "kind": "main"}}]}
+   "expect": [{"in": "2.characters", "count": 0}, {"in": "2.deck", "has": ["a", "saved", "b"], "count": 13}, {"pending": {"seat": 1, "kind": "main"}}]},
+  {"name": "kung_fu_jugon_counts_your_copies_only",
+   "changed": "each Kung Fu Jugon in play counted, the opponent's included (errata of 18 December 2026: for each of your)",
+   "setup": {"turn": 5, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "characters": [{"num": "OP18-005", "as": "mine"}]},
+    "2": {"leader": "ST02-001", "characters": [{"num": "OP18-005", "as": "theirs"}, {"num": "OP18-005", "as": "theirs2"}]}}},
+   "act": [],
+   "expect": [{"power": "mine", "eq": 1000}, {"power": "theirs", "eq": 0}]},
+  {"name": "kung_fu_jugon_counts_each_of_your_copies",
+   "changed": "the same fault with two of your own copies in play",
+   "setup": {"turn": 5, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "characters": [{"num": "OP18-005", "as": "mine"}, {"num": "OP18-005", "as": "mine2"}]},
+    "2": {"leader": "ST02-001", "characters": [{"num": "OP18-005", "as": "theirs"}]}}},
+   "act": [],
+   "expect": [{"power": "mine", "eq": 2000}, {"power": "mine2", "eq": 2000}, {"power": "theirs", "eq": 0}]}
  ],
  "rules": [
   {"row": "3.1", "cr": "1-2-1-1-2, 1-2-2-2, 9-1-2, 9-2-1-2", "rule": "0 cards in deck is a defeat, judged at once", "status": "W",

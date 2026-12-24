@@ -26,7 +26,11 @@ PRINT_FIELDS = ("kind", "rarity", "block", "series", "card_sets", "image_officia
 
 NUMBER_RE = re.compile(r"(?:[A-Z]{1,3}\d{2}|P)-\d{3}")
 
-OVERRIDES = {"ST11-005": {"types": ["Music", "FILM"]}}       # home page prints the Japanese word for Music
+OVERRIDES = {
+    "ST11-005": {"types": ["Music", "FILM"]},                # home page prints the Japanese word for Music
+    # the card list still prints the text corrected on 2026-12-18 (/news/notice_op18.html)
+    "OP18-005": {"effect": "[Your Turn] This Character gains +1000 power for each of your [Kung Fu Jugon]."},
+}
 
 ATTRIBUTE_WORDS = ("Slash", "Strike", "Ranged", "Special", "Wisdom")
 # an HTML tag, except an attribute word the site prints raw ("by <Slash> attribute cards", OP03-032)

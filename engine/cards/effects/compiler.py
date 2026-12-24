@@ -566,6 +566,7 @@ def parse_cond(text: str) -> list[dict] | None:
 S, S2 = r"(?P<sel>.+?)", r"(?P<sel2>.+?)"
 N = r"(?P<n>\d+)"
 AMT = r"(?P<amt>[+-]\d+)"
+PER = r" for (?:every|each of) (?P<per>.+)"
 KW = r"\[(?P<kw>Rush: Character|Rush|Blocker|Double Attack|Banish|Unblockable)\]"
 DECK_OWNER = r"(?:the owner's|your|their|your opponent's) deck"
 LIFE = r"(?:your|their|your opponent's|the owner's) Life cards"
@@ -916,12 +917,11 @@ TEMPLATES = [
                                           "by_filter": b, "until": parse_dur(m["dur"])})(
          parse_sel(m["sel"]), strip_qty(parse_sel("1 " + m["sel2"])))),
     ("permit", S + r" can also attack your opponent's active Characters" + DUR, t("permit", what="attack_active")),
-    ("power", S + r" gains? " + AMT + r" power" + DUR + r" for every (?P<per>.+)", lambda m: per_count(m, "power")),
-    ("power", r"give " + S + r" " + AMT + r" power" + DUR + r" for every (?P<per>.+)",
-     lambda m: per_count(m, "power")),
-    ("cost", S + r" gains? " + AMT + r" cost" + DUR + r" for every (?P<per>.+)", lambda m: per_count(m, "cost")),
+    ("power", S + r" gains? " + AMT + r" power" + DUR + PER, lambda m: per_count(m, "power")),
+    ("power", r"give " + S + r" " + AMT + r" power" + DUR + PER, lambda m: per_count(m, "power")),
+    ("cost", S + r" gains? " + AMT + r" cost" + DUR + PER, lambda m: per_count(m, "cost")),
     # "gains +1000 power and +2 cost for every 5 cards": "for every" scales both amounts
-    ("power", S + r" gains? " + AMT + r" power and (?P<amt2>[+-]\d+) cost" + DUR + r" for every (?P<per>.+)",
+    ("power", S + r" gains? " + AMT + r" power and (?P<amt2>[+-]\d+) cost" + DUR + PER,
      lambda m: (lambda p: p and [p, p | {"op": "cost", "amount": p["amount"] | {"mul": int(m["amt2"])}}])(
          per_count(m, "power"))),
     ("cost", r"give this card in your hand " + AMT + r" cost" + DUR,
