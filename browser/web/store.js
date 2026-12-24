@@ -197,7 +197,7 @@ const shop=(()=>{
   function table(){
     const s=rules().styles, mine=captain()?.styles||[];
     return '<div class="styleShop">'+['sleeve','mat'].map(kind=>'<section class="box '+kind+'Shop"><h2>'+(kind==='sleeve'?'Card sleeves':'Playmats')+
-      '</h2><div class="styleGrid">'+s[kind].map((name,i)=>{
+      '</h2>'+(kind==='mat'?crew.matNote:'')+'<div class="styleGrid">'+s[kind].map((name,i)=>{
         const item=kind+':'+i, free=i<s.free, have=free||mine.includes(item);
         return '<article class="styleItem"><button class="styleLook" data-look="'+item+'" aria-haspopup="dialog" aria-label="Show the '+esc(name)+
           (kind==='sleeve'?' sleeve':' playmat')+' larger">'+sample(kind,i)+'</button><span>'+esc(name)+'<small>'+(free?'Included':have?'Yours':'&nbsp;')+'</small></span>'+
@@ -210,7 +210,7 @@ const shop=(()=>{
     const [kind,key]=item.split(':'), i=Number(key), s=rules().styles, name=s[kind][i];
     const have=i<s.free||(captain()?.styles||[]).includes(item);
     sheet('<section class="storeSheet lookSheet"><small>'+(kind==='sleeve'?'Card sleeve':'Playmat')+'</small><h2 id="title">'+esc(name)+'</h2>'+
-      '<div class="lookBig '+kind+'">'+sample(kind,i)+'</div>'+styleBuy(item,have)+(have?'':short(s.price,'this '+(kind==='sleeve'?'sleeve':'playmat'))+
+      '<div class="lookBig '+kind+'">'+sample(kind,i)+'</div>'+(kind==='mat'?crew.matNote:'')+styleBuy(item,have)+(have?'':short(s.price,'this '+(kind==='sleeve'?'sleeve':'playmat'))+
       pearlShort(pearlPrice(kind,key),'this '+(kind==='sleeve'?'sleeve':'playmat')))+'</section>');
   }
   // Sheets use the app's dialog; their buttons act like the page's.

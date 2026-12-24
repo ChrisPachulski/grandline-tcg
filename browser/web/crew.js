@@ -4,6 +4,8 @@ const crew=(()=>{
   const faces=['ST01-001','ST02-001','OP01-001','EB03-001','OP03-040','EB05-010','OP01-002','OP03-001','OP02-026','EB03-061'];
   const ranks=['Deckhand','Navigator','First mate','Captain','Commodore','Admiral'];
   const packs=[['Sunrise','EB02-061','Red','Yellow'],['Deep sea','EB03-062','Blue','Purple'],['Wild tide','OP01-001','Green','Black']];
+  // The night sea has no mat to lay it on. Said wherever a playmat is chosen or bought.
+  const matNote='<p class="matNote"><i>Shows in </i><a href="#settings">Flat view</a> only<span>: Settings, Table view</span>.</p>';
   const styles={sky:['Tropical','Sunset','Moonlit'],mat:['Chart','Felt','Teak'],sleeve:['Compass','Regatta','Starlight']};
   const empty={name:'Captain',face:faces[0],xp:0,packs:1,owned:{},awards:{},sky:0,mat:0,sleeve:0};
   let catalog, state=read(), panel='profile';
@@ -142,7 +144,7 @@ const crew=(()=>{
   function style(){
     const sold=catalog.store.styles, mine=state.styles||[];
     const names=kind=>kind==='sky'||!harbor.profile?styles[kind]:sold[kind];
-    return '<div id="variants">'+Object.keys(styles).map(kind=>'<section><h3>'+({sky:'Environment',mat:'Playmat',sleeve:'Card sleeve'})[kind]+'</h3>'+
+    return '<div id="variants">'+Object.keys(styles).map(kind=>'<section><div class="styleHead"><h3>'+({sky:'Environment',mat:'Playmat',sleeve:'Card sleeve'})[kind]+'</h3>'+(kind==='mat'?matNote:'')+'</div>'+
       names(kind).map((label,i)=>{
         const have=kind==='sky'||i<sold.free||mine.includes(kind+':'+i);
         return '<button data-variant="'+kind+'" data-index="'+i+'" aria-pressed="'+(state[kind]===i)+'" '+(have?'':'disabled')+'><i class="sample '+kind+i+'">'+
@@ -186,7 +188,7 @@ const crew=(()=>{
     if(animate) window.audioDeck?.cue('pack');
   }
   window.addEventListener('storage',e=>{if(e.key===key&&!harbor.profile){state=read();apply();}});
-  return {init,badge,packLink,last:()=>state.last,claim,claimed:key=>!!state.claimed?.[key],finish,page,count,packs:()=>state.packs,
+  return {matNote,init,badge,packLink,last:()=>state.last,claim,claimed:key=>!!state.claimed?.[key],finish,page,count,packs:()=>state.packs,
     identity:()=>({name:state.name,face:state.face}),back:()=>['helm','sail','star','wave','lamp','rose'][state.sleeve]};
 })();
 window.crew=crew;
