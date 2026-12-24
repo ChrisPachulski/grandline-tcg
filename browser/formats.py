@@ -17,7 +17,9 @@ if getattr(roster_store,'PINNED_SEASON',None):
     SEASON = next((s for s in RULES['seasons'] if s['id']==roster_store.PINNED_SEASON),SEASON)
 ROTATED = set(SEASON['rotated'])
 BANNED = set(RULES['banned'])
-MODES = ('bot','guided','standard','extra','standard_ranked','extra_ranked','draft')
+MODES = ('bot','guided','standard','extra','standard_ranked','extra_ranked','draft','pool')
+# The events played as a run of matches: the mode, and where a captain's record keeps its runs (pools.py is Sealed).
+RUNS = {'draft':'drafts','pool':'pools'}
 FIRST_EVENTS = ('OP-01','OP-04')  # the only sets a draft saved without rules can be
 DRAFT_RULES = 2                   # raise it, and keep the old pod, whenever the same picks would replay differently
 SEATS = 4
@@ -148,11 +150,11 @@ def shares(cards: dict[str, dict[str, Any]], number: str, leader: str) -> bool:
     return bool(set(cards[number]['colors']).intersection(cards[leader]['colors']))
 
 
-def playable(table: Any, leader: str, numbers: list[str]) -> list[str]:
-    """The different cards of a pool this Leader may play, by the engine's deck check without the constructed-only rules."""
+def playable(table: Any, leader: str, numbers: list[str], waived: tuple[str, ...] = CONSTRUCTED_ONLY) -> list[str]:
+    """The different cards of a pool this Leader may play, by the engine's deck check without the rules an event waives."""
     different=sorted(set(numbers))
     result=verdict(table,dict(leader=leader,cards=[[n,1] for n in different]),'draft')
-    refused=[p for p in result['problems'] if p['code'] not in CONSTRUCTED_ONLY]
+    refused=[p for p in result['problems'] if p['code'] not in waived]
     if any(leader in p['cards'] for p in refused):
         return []
     out={n for p in refused for n in p['cards']}
