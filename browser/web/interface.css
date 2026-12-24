@@ -1163,7 +1163,7 @@ body.atSea:before{background:linear-gradient(transparent 62%,#03111dcc)}
  [data-view=night] .divide>span:has(.duelScore){background:none;box-shadow:none}
  /* The two totals stay in the middle under the Leaders; the names give way first, and what is left to do hangs at the end. */
  [data-view=night] .duelScore{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto auto auto minmax(0,1fr);gap:.6em;width:max-content;max-width:calc(100cqw - 300px);overflow:visible}
- [data-view=night] .duelScore .fighter{font-size:.78em;padding:.1em .3em;border-radius:5px;background:#061522c4}
+ [data-view=night] .duelScore .fighter{font-size:.76em;padding:.1em .2em;border-radius:5px;background:#061522c4}
  [data-view=night] .duelScore .fighter:first-child{justify-self:end;max-width:100%}
  [data-view=night] .duelScore b{font:800 clamp(24px,3.1cqw,54px)/1 var(--body);letter-spacing:-.03em}
  [data-view=night] .duelScore .edge{text-decoration-thickness:3px;text-underline-offset:.12em}
