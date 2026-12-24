@@ -1710,10 +1710,10 @@
   "text_hash": "00df2b9f9c04"
  },
  "OP01-047": {
-  "pass": true,
-  "tests": 15,
   "failed": [],
-  "text_hash": "3ff2400159f6"
+  "pass": true,
+  "tests": 2,
+  "text_hash": "d4db629f6e9e"
  },
  "OP01-048": {
   "pass": true,

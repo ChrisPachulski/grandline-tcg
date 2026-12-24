@@ -1998,7 +1998,14 @@
     "1": {"leader": "ST02-001", "characters": [{"num": "OP05-032", "as": "pica", "rested": true}, {"num": "ST01-005", "as": "jinbe"}, {"num": "ST01-013", "as": "zoro"}], "life": ["ST02-004"]},
     "2": {"leader": "ST01-001", "characters": [{"num": "ST01-012", "as": "luffy"}]}}},
    "act": [{"seat": 2, "do": "attack", "card": "luffy", "target": "pica"}, {"seat": 1, "do": "no_counter"}, {"seat": 1, "do": "answer", "yes": true}],
-   "expect": [{"pending": {"seat": 1, "kind": "choose", "min": 1, "max": 1}}, {"offered": ["jinbe", "zoro"]}]}
+   "expect": [{"pending": {"seat": 1, "kind": "choose", "min": 1, "max": 1}}, {"offered": ["jinbe", "zoro"]}]},
+  {"name": "law_returns_your_own_characters_only",
+   "changed": "the opponent's Characters could be returned as his cost (errata of 17 February 2023: 1 of your Characters)",
+   "setup": {"turn": 5, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "hand": [{"num": "OP01-047", "as": "law"}], "characters": [{"num": "OP01-010", "as": "mine"}], "don": {"active": 5}},
+    "2": {"leader": "ST02-001", "characters": [{"num": "ST02-002", "as": "vito"}]}}},
+   "act": [{"seat": 1, "do": "play", "card": "law"}, {"seat": 1, "do": "answer", "yes": true}],
+   "expect": [{"offered": ["mine"]}, {"not_offered": ["vito"]}]}
  ],
  "rules": [
   {"row": "3.1", "cr": "1-2-1-1-2, 1-2-2-2, 9-1-2, 9-2-1-2", "rule": "0 cards in deck is a defeat, judged at once", "status": "W",

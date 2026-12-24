@@ -15046,7 +15046,7 @@
  {
   "number": "OP01-047",
   "name": "Trafalgar Law",
-  "text_hash": "3ff2400159f6",
+  "text_hash": "d4db629f6e9e",
   "status": "template",
   "abilities": [
    {
@@ -15067,6 +15067,7 @@
       "op": "bounce",
       "target": {
        "n": 1,
+       "side": "you",
        "cat": [
         "character"
        ]

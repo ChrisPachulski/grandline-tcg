@@ -51,6 +51,12 @@ OVERRIDES = {
         "[End of Your Turn] ①: Set this Character as active.\n"
         "[Once Per Turn] If this Character would be K.O.'d, you may rest 1 of your Characters with a "
         "cost of 3 or more other than [Pica] instead.")},
+    # corrected on 2023-02-17 (/rules/errata_card/)
+    "OP01-047": {"effect": (
+        "[Blocker] (After your opponent declares an attack, you may rest this card to make it the new "
+        "target of the attack.)\n"
+        "[On Play] You may return 1 of your Characters to the owner's hand: Play up to 1 Character "
+        "card with a cost of 3 or less from your hand.")},
 }
 
 ATTRIBUTE_WORDS = ("Slash", "Strike", "Ranged", "Special", "Wisdom")
