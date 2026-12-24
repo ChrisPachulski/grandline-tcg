@@ -284,6 +284,7 @@ async function run(sizes,skies){
         ['decks','decks','#crewQuery'],
         ['collection','collection','#binder article'],
         ['history','history','#pageBody .pageTitle'],
+        ['records','records','#standings .quiet'],
         ['voyage','voyage','.milestones'],
         ['profile','profile','#nickname'],
         ['style','style','[data-variant]'],

@@ -74,7 +74,7 @@ $('#preferences').onclick=()=>{
 // Outside the table the browser only needs the public catalog and local data.
 const hub = (() => {
   const app=$('#app');
-  const screens={home:'Main menu',decks:'My decks',collection:'Card collection',history:'Match history',
+  const screens={home:'Main menu',decks:'My decks',collection:'Card collection',history:'Match history',records:'Records',
     play:'Play',events:'Draft',pool:'Sealed',voyage:'Voyage',health:'Maintenance',audio:'Audio',duel:'Multiplayer table',profile:'Captain profile',style:'Customize',packs:'Packs',store:'Store',orders:'Orders',opening:'Pack opening',lobby:'Multiplayer',friends:'Play a friend',settings:'Settings',guide:'How to play',table:'Table',watch:'Replay'};
   const routes={voyage:'sail',lobby:'people',decks:'stack',collection:'tiles',store:'chest',history:'time',guide:'book',settings:'gear'};
   // The Store link carries the balance of a captain kept on the Mac.
@@ -91,7 +91,7 @@ const hub = (() => {
   }
   const favorites=new Set(read('favorites',[]));
   const defaults=()=>read('defaults',{first:'you',level:'fast'});
-  const link=(id,extra='')=>'<a href="#'+id+'" '+(route===id?'aria-current="page"':'')+
+  const link=(id,extra='')=>'<a href="#'+id+'" '+(route===id||id==='history'&&route==='records'?'aria-current="page"':'')+
     ' aria-label="'+screens[id]+'" title="'+screens[id]+'">'+icon(routes[id])+'<span>'+screens[id]+'</span>'+extra+'</a>';
   const entry=n=>catalog.cards[n]||catalog.held?.[n];
   const archive=()=>[...Object.values(catalog.cards),...Object.values(catalog.held||{})];
@@ -101,7 +101,8 @@ const hub = (() => {
   const option=decks.option;
   function record(state) {
     const {view,settings,token}=state;
-    const item={token,settings,seat:view.seat,turn:view.turn,you:view.you.leader.number,opponent:view.opponent.leader.number};
+    const item={token,settings,seat:view.seat,turn:view.turn,you:view.you.leader.number,opponent:view.opponent.leader.number,
+      ...(view.first_seat?{first:view.first_seat===view.seat}:{})};
     if(harbor.profile&&!view.result)return;
     if(!view.result){
       if(!state.players)write('current',item);
@@ -399,13 +400,28 @@ const hub = (() => {
       (c.held?' · Collection only':crew.count(c.number)?'<span class="copies">×'+crew.count(c.number)+'</span>':'')+'</small></button>'+star(c.number)+'</article>').join('')||
       '<p class="empty">No cards here yet. Reset the filters or star a card to find it here.</p>';
   }
+  // Match history and Records are two views of the same matches.
+  const finished=(all=false)=>harbor.profile?harbor.matches(all):read('matches',[]);
+  const journal=()=>'<div class="crewTabs">'+[['history','Matches'],['records','Records']].map(([id,label])=>
+    '<a href="#'+id+'"'+(route===id?' aria-current="page"':'')+'>'+label+'</a>').join('')+'</div>';
+  // The matches behind one figure of Records, while Match history shows only those: label is safe in the page.
+  let behind=/** @type {{label:string,tokens:Set<string>}|null} */(null);
+  function standings(){
+    const lost=harbor.profile?harbor.profile.results.filter(r=>r.unlisted&&r.mode!=='guided').length:0;
+    tallies.page({matches:finished(true),name,tabs:journal(),
+      note:(harbor.profile?'Every finished match this Mac keeps for your captain':'The newest 100 finished matches, as this browser keeps them')+
+        ', without lessons. Choose a figure or a row to see its matches.'+
+        (lost?' '+lost.toLocaleString()+(lost===1?' older result was':' older results were')+' kept without an opponent and cannot be counted.':''),
+      open:(label,tokens)=>{behind={label,tokens:new Set(tokens)};location.hash='history';}});
+  }
   function logbook(){
-    const entries=harbor.profile?harbor.matches():read('matches',[]);
+    const entries=behind?finished(true).filter(r=>behind.tokens.has(r.token)):finished();
     const wins=entries.filter(r=>r.result.winner===(r.seat||1)).length;
-    $('#pageBody').innerHTML=heading('Match history','<button data-open-report>Open a report</button>')+
+    $('#pageBody').innerHTML=heading('Match history',journal()+'<button data-open-report>Open a report</button>')+
+      (behind?'<div class="behind"><a href="#records">‹ Records</a><strong>'+behind.label+'</strong><button type="button" data-everything>Show all matches</button></div>':'')+
       '<p class="subtle">Completed matches · '+wins+(wins===1?' win':' wins')+' in '+entries.length+(entries.length===1?' match':' matches')+'</p>'+
       (entries.length?entries.map(r=>'<article class="record">'+thumb(r.you)+'<div><small>'+new Date(r.finished).toLocaleDateString()+
-        ' · '+r.turn+' turns · '+(r.settings.level==='human'?'Multiplayer':esc(rivals.description(r.settings)||selection.modes[r.settings.mode]?.[0]|| ({draft:'Draft',pool:'Sealed'}[r.settings.mode]||r.settings.level+' AI')))+'</small><h3>'+name(r.you)+' vs '+name(r.opponent)+'</h3></div>'+
+        ' · '+r.turn+' turns · '+(r.settings.level==='human'?'Multiplayer':esc(rivals.description(r.settings)||selection.modes[r.settings.mode]?.[0]|| ({draft:'Draft',pool:'Sealed'}[r.settings.mode]||'Solo')))+'</small><h3>'+name(r.you)+' vs '+name(r.opponent)+'</h3></div>'+
         '<strong>'+(r.result.draw?'Draw':r.result.winner===(r.seat||1)?'Victory':'Defeat')+'</strong><button data-revisit="'+esc(r.token)+'">Match details</button></article>').join(''):
         '<div class="quiet">'+icon('time')+'<h2>No completed matches yet</h2><p>Finish a match to see the leaders, result and seed here.</p><button class="gold" data-solo>Play solo</button></div>');
     // The recordings are asked for apart: a match that has one gets its button when the answer is there.
@@ -457,6 +473,8 @@ const hub = (() => {
   async function navigate(){
     const hash=location.hash.slice(1);
     const id=Object.hasOwn(screens,hash)?hash:'home';
+    // Watching one of them comes back to the same matches; any other page lets them go.
+    if(!['history','watch'].includes(id))behind=null;
     enter(id);
     if(id==='duel'){
       await harbor.boot(await decks.load());
@@ -502,7 +520,7 @@ const hub = (() => {
       if(id==='health')return maintenance.page(catalog);
       if(id==='audio')return audioDeck.screen();
       if(id==='lobby'||id==='friends')return lobby.open(catalog);
-      ({decks:deckPage,collection,history:logbook,settings,guide})[id]();
+      ({decks:deckPage,collection,history:logbook,records:standings,settings,guide})[id]();
     }catch(e){
       if(route===id) app.innerHTML='<div class="quiet"><p>'+esc(e.message)+'</p><button data-retry>Try again</button></div>';
     }
@@ -512,6 +530,7 @@ const hub = (() => {
     if(!b || !catalog) return;
     const d=b.dataset;
     if(d.solo!==undefined) matchMenu();
+    if(d.everything!==undefined){behind=null;logbook();}
     if(d.retry!==undefined) navigate();
     if(d.lesson!==undefined){lesson=d.lesson==='keys'?d.lesson:+d.lesson;guide();}
     if(d.step){index=(index+ +d.step+spotlight.length)%spotlight.length;carousel();}
@@ -560,7 +579,7 @@ const hub = (() => {
       matchMenu(saved || {deck:d.use});
     }
     if(d.revisit){
-      const r=(harbor.profile?harbor.matches():read('matches',[])).find(item=>item.token===d.revisit);
+      const r=finished(true).find(item=>item.token===d.revisit);
       if(harbor.profile||r?.settings.level==='human' || ['draft','pool'].includes(r?.settings.mode)){
         show('<h2 id="title">Match result</h2><p>'+name(r.you)+' vs '+name(r.opponent)+' · '+r.turn+' turns · '+esc(resultWords(r.result,r.seat||1,'the opponent'))+'</p>'+watching(r));
         return;

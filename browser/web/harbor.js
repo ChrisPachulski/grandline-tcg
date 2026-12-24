@@ -152,7 +152,8 @@ const harbor=(()=>{
     catch{notice('Unable to save the change on this device. Check browser storage.');throw Error('Storage unavailable');}
     return deliver(id,command);
   }
-  const matches=()=>current.results.filter(r=>!r.unlisted).slice(-100).reverse().map(r=>({...r,settings:{mode:r.mode,level:r.human?'human':r.level||'fast',style:r.style}}));
+  // Match history lists the newest 100; Records counts every one. A level that was never written down stays unknown.
+  const matches=(all=false)=>current.results.filter(r=>!r.unlisted).slice(all?0:-100).reverse().map(r=>({...r,settings:{mode:r.mode,level:r.human?'human':r.level,style:r.style}}));
   function voyage(){
     const receipts=Object.fromEntries(current.results.map(r=>[r.token,{
       mode:r.mode,won:r.result.winner===r.seat,draw:r.result.draw,kind:['draft','pool'].includes(r.mode)?'draft':r.mode.endsWith('_ranked')?'deck':null,
