@@ -275,5 +275,6 @@ class Rooms:
             if number in self.table.library:
                 cards[number] = self.table.library[number]
         out['state'] = dict(token=room['token'],settings=dict(level='human',mode=room['queue']) if room.get('queue') else {'level':'human'},view=view,ask=ask,cards=cards,
-                            events=cues,history=history[-150:],players=out['players'])
+                            events=cues,history=history[-150:],players=out['players'],
+                            **({'untouched':True} if play.untouched(ask,events) else {}))
         return out

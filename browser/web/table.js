@@ -1193,6 +1193,17 @@ const closeup=(()=>{
   return {hide};
 })();
 
+// A listed move. Ending a turn in which nothing was done is asked about once; the server says when that is so.
+async function press(choice){
+  const asked=match;
+  if(match.untouched && match.ask.choices.find(m=>m.n===choice)?.do==='end_turn'){
+    if(!await question('End your turn? You have not made a move this turn.','End turn'))return;
+    // The match can have ended, or moved on in another window, behind the question.
+    if(match.token!==asked.token || match.ask.decision!==asked.ask.decision || match.ask.kind!=='main')return;
+  }
+  return update({op:'move',choice});
+}
+
 $('#log').onclick=()=>show('<h2 id="title">Battle log</h2><section class="history">'+$('.history ol').outerHTML+'</section>');
 $('#closeDialog').onclick=()=>dialog.close();
 // Preview the actual cards affected by each choice, including duplicate copies.
@@ -1213,7 +1224,7 @@ document.addEventListener('click', e=>{
   if(!b || (busy && !pondering)) return;
   const d=b.dataset;
   if (b.id==='composeAnswer')composeAnswer(match.ask);
-  if (d.move!==undefined) update({op:'move',choice:Number(d.move)});
+  if (d.move!==undefined) press(Number(d.move));
   if (d.answer!==undefined) update({op:'move',choice:Number(d.answer)});
   if (d.give) gifts.give(d.give==='all');
   if (d.choose) chooser.press(Number(d.choose),d.end);

@@ -1,4 +1,5 @@
-// What the screen says before a card or a turn is lost: which counters help the card under attack.
+// What the screen says before a card or a turn is lost: which counters help the card under attack,
+// and a question before a turn ends with nothing done in it.
 // GL_SHOTS_DIR=folder keeps pictures.
 const {chromium}=require('playwright');
 const {once}=require('node:events');
@@ -96,6 +97,50 @@ async function run(){
     assert(said.includes(' on '+names[spare.target]),said);
     assert.equal(await page.textContent('.history li'),s.history.at(-1));
     console.log('Counter step: the counters that help stand first, the others say so. '+said);
+
+    // Ending a turn: asked once while nothing was done in it, never after a move.
+    const asking=()=>page.locator('#question').count();
+    s=await until(await begin(),'main');
+    const end=s=>s.ask.choices.find(m=>m.do==='end_turn');
+    assert(s.ask.choices.length>1);
+    await page.click('main [data-action=end_turn]');
+    assert.equal(await page.textContent('#questionText'),'End your turn? You have not made a move this turn.');
+    await shot('end-turn');
+    await page.click('#question [value=no]');
+    await page.evaluate(()=>update({op:'state'}));
+    assert.deepEqual(await state(),s,'Cancel changes nothing, on the page and on the server');
+    // The server remembers, so a reload does not lose the question.
+    await page.reload();
+    await page.waitForSelector('main [data-action=end_turn]');
+    await page.click('main [data-action=end_turn]');
+    await page.click('#question [value=yes]');
+    await ready(s);
+    s=await until(await state(),'main');
+    assert.equal(s.view.turn,3,'yes ended the turn');
+    // A question left open over a match that was replaced ends nothing.
+    await page.click('main [data-action=end_turn]');
+    s=await begin({seed:12});
+    await page.click('#question [value=yes]');
+    assert.deepEqual(await state(),s);
+    // One DON!! given is a move, with more moves left: the turn ends at once.
+    s=await until(s,'main');
+    s=await send(s,s.ask.choices.find(m=>m.do==='give_don'));
+    s=await until(s,'main');
+    assert(s.ask.choices.length>1);
+    await page.click('main [data-action=end_turn]');
+    assert.equal(await asking(),0);
+    await ready(s);
+    // The guided game marks its own moves and never asks.
+    s=await begin({mode:'guided'});
+    let ended=0;
+    for(let i=0;i<30&&ended<2;i++){
+      assert.equal(await page.evaluate(()=>match.untouched),undefined);
+      ended+=Number(!!end(s));
+      s=await press(s,s.ask.choices[0]);
+      assert.equal(await asking(),0);
+    }
+    assert.equal(ended,2);
+    console.log('End your turn: asked while nothing was done, not after a move and not in the guided game.');
 
     assert.deepEqual(errors,[]);
   }finally{await browser?.close();server.kill('SIGINT');}

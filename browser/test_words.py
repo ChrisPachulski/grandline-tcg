@@ -173,6 +173,18 @@ class WordsTests(unittest.TestCase):
         self.assertEqual(read({1: "You", 2: "Rin"}), ["You counter with Karoo (+1000) on Jinbe #524."])
         self.assertEqual(read({1: "Rin", 2: "You"}), ["Rin counters with Karoo (+1000) on Jinbe #524."])
 
+    def test_a_turn_is_untouched_until_something_happens_in_its_main_phase(self):
+        end, gift = {"do": "end_turn"}, {"do": "give_don", "card": 1}
+        ask = {"kind": "main", "choices": [gift, end]}
+        phase = lambda name: {"kind": "phase_started", "phase": name, "seat": 1}
+        begun = [{"kind": "don_given", "seat": 1}, phase("end"), phase("draw"), {"kind": "card_moved"}, phase("main")]
+        self.assertTrue(play.untouched(ask, begun))
+        self.assertTrue(play.untouched(ask, [*begun, {"kind": "power_changed", "card": 1, "power": 6000}]))
+        self.assertFalse(play.untouched(ask, [*begun, {"kind": "don_given", "seat": 1}]))
+        self.assertFalse(play.untouched({**ask, "choices": [end]}, begun), "there is nothing else to do")
+        self.assertFalse(play.untouched({"kind": "waiting"}, begun))
+        self.assertFalse(play.untouched(ask, []))
+
     def test_a_whole_battle_reads_right_from_both_sides(self):
         battle = [("attack_declared", 1, {"attacker": 1, "target": 3}), ("block_declared", 2, {"blocker": 2, "attacker": 1}),
                   ("counter_used", 2, {"card": KOBY, "target": 2, "power": 2000}),

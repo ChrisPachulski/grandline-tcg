@@ -342,6 +342,16 @@ def board_of(view: dict) -> dict:
             "don": {d: i for i, (_, c) in held.items() for d in c.get("don") or []}}
 
 
+def untouched(ask: dict, events: list[dict]) -> bool:
+    """Whether this seat's main phase offers more than ending the turn and nothing has happened in it yet. events reach
+    back to the start of the turn or further. A power that settles as the phase begins is nobody's move."""
+    if ask["kind"] != "main" or all(c["do"] == "end_turn" for c in ask["choices"]):
+        return False
+    begun = [at for at, e in enumerate(events) if e["kind"] == "phase_started"]
+    return bool(begun) and events[begun[-1]]["phase"] == "main" and all(
+        e["kind"] == "power_changed" for e in events[begun[-1] + 1:])
+
+
 def opening_board(view: dict, cards: dict[str, dict]) -> dict:
     """The board every match starts from: two Leaders at their printed power."""
     bare = lambda side: {"seat": side["seat"], "leader": {**side["leader"], "don": [], "power": cards.get(

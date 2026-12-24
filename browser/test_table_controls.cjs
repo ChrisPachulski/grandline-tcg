@@ -210,7 +210,9 @@ async function run(){
     for(let i=0;i<10&&!await stacked();i++){
       if(await kind(active)==='main'){
         const reply=active.p.waitForResponse(r=>r.url().endsWith('/room')&&r.request().postDataJSON().op==='move');
+        const asks=await active.p.evaluate(()=>!!match.untouched);
         await active.p.click('main [data-action=end_turn]');
+        if(asks)await active.p.click('#question [value=yes]');
         assert((await reply).ok());
         await active.p.waitForFunction(()=>!busy);
       }else await act(active);

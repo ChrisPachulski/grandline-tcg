@@ -63,7 +63,12 @@ async function run(){
         await page.waitForSelector('main:not([inert])');
         return state;
       };
-      t.pass=state=>t.table(()=>page.click('main [data-move="'+(state.ask.choices.find(c=>pass.includes(c.do))||state.ask.choices[0]).n+'"]'));
+      // Ending a turn with nothing done in it is asked about first.
+      t.press=async(state,choice)=>{
+        await page.click('main [data-move="'+choice.n+'"]');
+        if(state.untouched&&choice.do==='end_turn')await page.click('#question [value=yes]');
+      };
+      t.pass=state=>t.table(()=>t.press(state,state.ask.choices.find(c=>pass.includes(c.do))||state.ask.choices[0]));
       t.steps=from=>{
         const steps=t.replies.slice(from).filter(r=>r.op==='advance');
         for(const r of steps)assert.equal(r.body.view.decision,r.sent+1,'one decision per advance');
@@ -91,7 +96,7 @@ async function run(){
     a.hold=true;
     const [ended]=await Promise.all([
       page.waitForResponse(r=>r.url()===url+'table'&&r.request().postDataJSON().op==='move'),
-      page.click('main [data-move="'+state.ask.choices.find(c=>c.do==='end_turn').n+'"]')]);
+      a.press(state,state.ask.choices.find(c=>c.do==='end_turn'))]);
     const waiting=await ended.json();
     assert.equal(waiting.ask.kind,'waiting');
     await page.waitForSelector('.actions p[role=status]');

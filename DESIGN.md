@@ -466,6 +466,10 @@ A decision says what it is for: the sixth Character asks "Your Character area is
 it counts ("Give 2 DON!!", never "Number 2"), and a declined Life Trigger says that the card goes to the hand. These words are put
 together in `table.js` from the decision's `purpose`; the labels the server sends are part of saved matches and stay as they are.
 
+**End your turn** ends the turn at once, except when nothing was done in it and another move is on offer: then the page's own
+question asks "End your turn? You have not made a move this turn." with Cancel and End turn. DON!! or attackers left over never
+ask, and the guided game never does. The server says when the turn is untouched (`play.untouched`), so a reload changes nothing.
+
 In the battle log a card carries its copy tag while a namesake is on the table, Leaders included, and an effect that changes power has
 a line with the amount. Power from given DON!!, a Counter or an effect that runs out has none.
 
