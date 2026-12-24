@@ -134,6 +134,7 @@ async function tuck(page,where='tucked'){
 const VIEWS=['night','flat'];
 async function run(cases,summary,views=VIEWS){
   const [only]=process.argv.slice(2);
+  assert(!only||VIEWS.includes(only),'no such view of the table: '+only);
   for(const view of views)if(!only||only===view)await runIn(view,cases,summary);
 }
 async function runIn(view,cases,summary){
