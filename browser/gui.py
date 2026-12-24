@@ -19,9 +19,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if __package__:
-    from . import ai_worker, play, rooms, formats, lists, operations, illustrations, replays
+    from . import ai_worker, play, rooms, formats, lists, operations, illustrations, pools, replays
 else:
-    import ai_worker, play, rooms, formats, lists, operations, illustrations, replays
+    import ai_worker, play, rooms, formats, lists, operations, illustrations, pools, replays
 if TYPE_CHECKING:
     import host_store
 
@@ -103,7 +103,8 @@ class Table:
         # A private host sets this: (captain or None, deck) -> an 'unowned' problem or None. Without one every card is open.
         self.ownership: Callable[[str | None, Any], dict[str, Any] | None] | None = None
         self.shop = formats.shop(self.library, formats.RULES)
-        payload=dict(cards=self.library,held=self.held,starters=self.starters,formats=formats.library(self),
+        payload=dict(cards=self.library,held=self.held,starters=self.starters,
+                     formats=dict(formats.library(self),pool=dict(pools.EVENT,sets=pools.editions(self))),
                      shop=self.shop,store=formats.STORE)
         self.catalog=json.dumps(payload).encode()
         self.guest_catalog=json.dumps(dict(payload,guest=True)).encode()
@@ -286,9 +287,9 @@ class Table:
         raise ValueError('Choose a starter or a deck of up to 50 known cards.')
 
     def owned_verdict(self: 'Table', spec: Any, mode: str, owner: str | None) -> dict[str, Any]:
-        """The format verdict, plus the cards a captain must still collect on a private host. Draft and lessons are exempt."""
+        """The format verdict, plus the cards a captain must still collect on a private host. Events and lessons are exempt."""
         result = formats.verdict(self, spec, mode)
-        problem = self.ownership(owner, spec) if self.ownership and mode not in ('draft', 'guided') else None
+        problem = self.ownership(owner, spec) if self.ownership and mode != 'guided' and mode not in formats.RUNS else None
         if problem:
             result = dict(result, legal=False, problems=[*result['problems'], problem])
         return result
@@ -323,6 +324,8 @@ class Table:
         opponent = self.deck_spec(data.get('opponent', 'ST-01' if deck == 'ST-02' else 'ST-02'))
         if mode=='draft':
             deck,opponent=formats.draft(self,data.get('draft'),launch=True)
+        elif mode==pools.MODE:
+            deck,opponent=pools.launch(self,data.get('pool'))
         else:
             # The computer's deck is never held to what the captain owns.
             for seat,candidate in enumerate((deck,opponent) if judged else ()):
@@ -349,8 +352,8 @@ class Table:
             self.settings['style']=style
         if sealed:
             self.settings['sealed']=True
-        if mode=='draft':
-            self.settings['draft']=data['draft']
+        if mode in formats.RUNS:
+            self.settings[mode]=data[mode]
         self.moves=[]
         self.conceded=False
         self.lesson_step=0
@@ -411,7 +414,7 @@ class Table:
     def update(self: 'Table', data: dict[str, Any]) -> dict[str, Any]:
         with self.lock:
             op=data.get('op')
-            if op in ('check','draft'):
+            if op in ('check','draft','pool'):
                 return self.step(data)
             if self.checkpoint and op=='state' and not self.game and self.checkpoint.exists():
                 try:
@@ -449,6 +452,8 @@ class Table:
             return self.owned_verdict(self.deck_spec(data.get('deck')),data.get('mode','extra'),data.get('_captain'))
         if op=='draft':
             return formats.draft(self,data.get('draft'))
+        if op=='pool':
+            return pools.state(self,data.get('pool'),bool(data.get('build')))
         if op not in ('state', 'new', 'move', 'advance', 'concede'):
             raise ValueError('Unknown table command.')
         before = self.call('view', game=self.game, seat=1) if op != 'state' and self.game else None
@@ -719,7 +724,7 @@ class Handler(BaseHTTPRequestHandler):
                  '/table.js': ('table.js', 'text/javascript'), '/chart.svg': ('chart.svg', 'image/svg+xml')}
         for name in ('motion.js', 'library.js', 'menus.js', 'interface.css', 'crew.js', 'transfer.js', 'sound.js', 'lobby.js', 'crew.css'):
             files['/' + name] = (name, 'text/css' if name.endswith('.css') else 'text/javascript')
-        for file in ('harbor.js','play.js','play.css','voyage.js','draft.js','ops.js','store.js','effects.js','watch.js','keys.js','seas.js'):
+        for file in ('harbor.js','play.js','play.css','voyage.js','draft.js','pool.js','ops.js','store.js','effects.js','watch.js','keys.js','seas.js'):
             files['/'+file]=(file,'text/javascript' if file.endswith('.js') else 'text/css')
         if self.path == '/health':
             return self.send(json.dumps(operations.health(self.server.table,ART)).encode())

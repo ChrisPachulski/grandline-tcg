@@ -20,8 +20,9 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     import ai_worker
 if __package__:
-    from . import replays, roster_store
+    from . import formats, replays, roster_store
 else:
+    import formats
     import replays
     import roster_store
 try:
@@ -895,8 +896,12 @@ class Store:
             raise ValueError('The host is draining. Finish existing games first.')
         if op=='draft':
             return self.profiles.draft(owner,data)
+        if op=='pool':
+            return self.profiles.sealed_run(owner,data)
         if op=='new' and data.get('mode')=='draft':
             self.profiles.draft(owner,data,launch=True)
+        if op=='new' and data.get('mode')=='pool':
+            self.profiles.sealed_run(owner,data,launch=True)
         if op=='discard':
             if not solo.game or data.get('token')!=solo.token:
                 raise ValueError('The game has changed.')
@@ -978,7 +983,7 @@ class Store:
             self.profiles.settle(personal or self.table.rooms.rooms[reply['code']],state,stamp)
 
     def record_given_up(self: 'Store', personal: dict[str, Any], state: dict[str, Any], stamp: int) -> None:
-        """A solo match its captain conceded: a loss in the history, the draft run and the rank, and nothing gained by it.
+        """A solo match its captain conceded: a loss in the history, the event's run and the rank, and nothing gained by it.
         Otherwise starting a match and giving it up at once would pay every time."""
         player,other=personal['players']
         entry=self.profiles.read(player['captain'])
@@ -986,11 +991,12 @@ class Store:
             return
         settings=state['settings']
         mode=settings['mode']
-        track='draftRank' if mode=='draft' else 'rank'
+        shelf=formats.RUNS.get(mode)
+        track='draftRank' if shelf else 'rank'
         before=entry.get(track,0)
-        entry[track]=before-1 if (mode.endswith('_ranked') or mode=='draft') and before%6 else before
-        if mode=='draft':
-            run=entry['drafts'][settings['draft']['edition']]
+        entry[track]=before-1 if (mode.endswith('_ranked') or shelf) and before%6 else before
+        if shelf:
+            run=entry[shelf][settings[mode]['edition']]
             run['results'][state['token']]=False
             run['version']+=1
         # brought: the mark of a result that is history only, which no bounty or achievement counts (Profiles.claim).

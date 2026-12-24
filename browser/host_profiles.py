@@ -11,9 +11,9 @@ from datetime import date, timedelta
 from typing import Any, Literal, cast, overload
 
 if __package__:
-    from . import formats, friends
+    from . import formats, friends, pools
 else:
-    import formats, friends
+    import formats, friends, pools
 try:
     payments: Any = importlib.import_module(f'{__package__}.payments' if __package__ else 'payments')
 except ImportError:  # a packaged app that does not list payments.py sells for Berries only
@@ -564,6 +564,9 @@ class Profiles:
                     rank=voyage['deck'],draftRank=voyage['draft'],
                     results=moved('History',lambda m:self.history(m,voyage['receipts']),lib.get('matches') or []),
                     drafts=moved('Drafts',self.drafts,lib.get('drafts') or {}),used=time.time())
+        runs=moved('Sealed runs',self.sealed_runs,lib.get('pools') or {})
+        if runs:
+            record['pools']=runs
         if voyage['swap']:
             record['swap']=voyage['swap']
         return record
@@ -696,6 +699,16 @@ class Profiles:
                                results=results,version=1,**ruled(run))
         return kept
 
+    def sealed_runs(self: 'Profiles', runs: Any) -> dict:
+        """Every Sealed run dealt again from its seed; the deck and Leader must fit the packs."""
+        if not isinstance(runs,dict):
+            raise ValueError('unreadable record')
+        for edition,run in runs.items():
+            if run is not None and (not isinstance(run,dict) or run.get('edition')!=edition):
+                raise ValueError('unreadable Sealed run')
+        return {edition:dict(pools.kept(self.host.table,run),results=pools.recorded(run.get('results',{})),version=1)
+                for edition,run in runs.items() if run is not None}
+
     def untouched(self: 'Profiles', owner: str) -> bool:
         """Only a captain nobody has used yet may be removed when its last device moves to another captain."""
         record=self.read(owner)
@@ -708,7 +721,7 @@ class Profiles:
                 and not self.db.execute('SELECT 1 FROM orders WHERE captain=?',(owner,)).fetchone()
                 and not c.get('bought') and not c.get('styles')
                 and c['owned']==starter_collection(self.host.table) and not record['results'] and not record['decks']
-                and not record.get('drafts') and not record.get('rank') and not record.get('draftRank')
+                and not record.get('drafts') and not record.get('pools') and not record.get('rank') and not record.get('draftRank')
                 and not (solo and solo.game) and not any(owner in k.split(':') for k in [*book.links,*book.pending]))
 
     def remove(self: 'Profiles', owner: str) -> None:
@@ -766,14 +779,16 @@ class Profiles:
             # A completed match pays Berries where it used to pay a pack.
             self.credit(owner,f'match:{token}:{owner}',STORE['match']['completed']+(STORE['match']['win'] if win else 0))
             c['awards'][token]=amount
-            track='draftRank' if mode=='draft' else 'rank'
+            # Draft and Sealed share one rank, and each match belongs to a run.
+            shelf=formats.RUNS.get(mode)
+            track='draftRank' if shelf else 'rank'
             before=entry.get(track,0)
-            if mode=='draft':
-                run=entry['drafts'][state['settings']['draft']['edition']]
+            if shelf:
+                run=entry[shelf][state['settings'][mode]['edition']]
                 run['results'][token]=None if result['draw'] else win
                 run['version']+=1
                 entry['draftRank']=before
-            if (mode.endswith('_ranked') or mode=='draft') and not result['draw']:
+            if (mode.endswith('_ranked') or shelf) and not result['draw']:
                 entry[track]=min(96,before+(1 if win else -1 if before%6 else 0))
             entry['results'].append(dict(token=token,mode=mode,seat=seat,result=result,
                 turn=state['view']['turn'],finished=stamp,you=player['leader'],opponent=other['leader'],
@@ -826,6 +841,37 @@ class Profiles:
             with self.db:
                 self.save(owner,entry)
         return dict(pool,run=updated)
+
+    def sealed_run(self: 'Profiles', owner: str, data: Any, launch: bool = False) -> dict[str, Any]:
+        """A captain's Sealed run for one set, kept like a draft: a pack once opened stays open, and a run under way is never replaced."""
+        run=data.get('pool')
+        updated=pools.kept(self.host.table,run)
+        entry=self.read(owner)
+        runs=entry.setdefault('pools',{})
+        prior=runs.get(updated['edition'])
+        version=prior['version'] if prior else 0
+        if run.get('version',0)!=version:
+            raise ValueError('This run changed on another device. Reload to continue.')
+        old=bool(prior) and (prior['seed'],prior['rules'])==(updated['seed'],updated['rules'])
+        over=bool(prior) and pools.finished(prior)
+        results=prior['results'] if old else {}
+        if prior and (over and launch if old else not over):
+            raise ValueError('Finish the Sealed run you have in this set before you start another.')
+        if old and updated['opened']<prior['opened']:
+            raise ValueError('A pack you opened stays open.')
+        if launch:
+            if not old or run.get('opponent')!=len(results)%pools.EVENT['captains']:
+                raise ValueError('Start from the active Sealed run.')
+            data['pool']=dict(run,results=results)
+            return {}
+        reply=pools.state(self.host.table,dict(updated,results=results),bool(data.get('build')))
+        updated.update(results=results,version=version)
+        if updated!=prior:
+            updated['version']+=1
+            runs[updated['edition']]=updated
+            with self.db:
+                self.save(owner,entry)
+        return dict(reply,run=updated)
 
     def booster(self: 'Profiles', owned: dict[str, int], name: str) -> list[str]:
         """Twelve different cards from one set, slot by slot. A rarity the set lacks falls to the nearest lower one."""
@@ -1126,7 +1172,7 @@ class Profiles:
         from datetime import date, datetime, timedelta
         # Lessons never count toward a bounty, nor results brought in with a library: only games this host recorded.
         games=[g for g in data['results'] if g['mode']!='guided' and not g.get('brought')]
-        goals={'First voyage':bool(games),'Draft crew':any(g['mode']=='draft' for g in games),'Helmsman':sum(g['result']['winner']==g['seat'] for g in games)>=3,
+        goals={'First voyage':bool(games),'Draft crew':any(g['mode'] in formats.RUNS for g in games),'Helmsman':sum(g['result']['winner']==g['seat'] for g in games)>=3,
                'New waters':len({g['mode'] for g in games})>=3,'Captain':len({g['you'] for g in games})>=5}
         today=date.today()
         week=today-timedelta(days=today.weekday())
@@ -1136,7 +1182,7 @@ class Profiles:
         goals['day-'+today.isoformat()]=[len(daily)>=2,any(g['result']['winner']==g['seat'] for g in daily),
             len({g['you'] for g in daily})>=2][((today-date(1970,1,1)).days+int(data.get('swap')==today.isoformat()))%3]
         goals['week-'+week.isoformat()]=sum(d>=week and g['result']['winner']==g['seat']
-                and g['mode'] in ('standard','extra','draft','standard_ranked','extra_ranked') for d,g in eligible)>=3
+                and g['mode'] in ('standard','extra','standard_ranked','extra_ranked',*formats.RUNS) for d,g in eligible)>=3
         goals['month-'+today.isoformat()[:7]]=sum(d.replace(day=1)==today.replace(day=1) for d,_ in eligible)>=10
         c=data['captain']
         if isinstance(key,str) and key.startswith('set:'):
