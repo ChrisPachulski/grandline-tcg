@@ -446,6 +446,11 @@ same arrow to the pointer: it snaps to a legal target while the carried card fad
 While you defend, the centre line ends with what is left to do: "Need +2000" in `--warn` (the difference plus 1000,
 because ties go to the attacker) or "Holding" in mint. The attacking player's line has no such tag.
 
+In the counter step the list and a card's dialog put the counters for the card under attack first, with a mint edge. A counter
+for any other card stays a legal button under them, but as an outline without a fill, in muted type, with "Does not help in
+this battle" under its target. The engine names the card under attack; the page only compares the two. The log line names
+the card that got the power: "You counter with Karoo (+1000) on Jinbe."
+
 An Event, Life Trigger or Counter shows its face for 900ms on the half of the player who used it, right of centre, never
 over the hand and never taking input: a mint edge for yours, gold for the rival's. Only a card the event names is shown.
 Two cards used at once stand side by side; the pair moves in from the edge, and shrinks if it must, so both stay whole

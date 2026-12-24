@@ -304,7 +304,7 @@ def event_text(e: dict, names: dict[Any, str], cards: dict[str, dict], seats: di
     elif k == "block_declared":
         line = f"{does('block')} with {event_card(e['blocker'], names, cards, field)}."
     elif k == "counter_used" and e["power"]:  # a [Counter] Event has its own event_activated line
-        line = f"{does('counter')} with {label} (+{e['power']})."
+        line = f"{does('counter')} with {label} (+{e['power']}) on {event_card(e['target'], names, cards, field)}."
     elif k == "battle_result":
         line = (f"{e['attacker_power']} against {e['target_power']}: the attack "
                 + ("lands." if e["attacker_won"] else "fails."))

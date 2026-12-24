@@ -239,7 +239,17 @@ function said(m,ask=match.ask){
   return m.do==='skip_trigger'?(ask.ability?'Do not use: add it to your hand':'Add it to your hand'):m.label;
 }
 
+// A counter for a card that is not under attack is legal but changes nothing in this battle. The engine names both cards.
+const astray=m=>m.do==='counter' && match.ask.kind==='counter' && match.ask.target!=null && m.target!=null && m.target!==match.ask.target;
+const noHelp='Does not help in this battle';
+// Counters for the card under attack first, then those that name no card yet, then the rest.
+const ranked=moves=>match.ask.kind==='counter'?[...moves].sort((a,b)=>{
+  const place=m=>m.target===match.ask.target?0:astray(m)?2:1;
+  return place(a)-place(b);
+}):[...moves];
+
 function move(m, label, style='') {
+  if(m.do==='counter' && match.ask.kind==='counter' && m.target!=null)style+=astray(m)?' astray':' helps';
   // Short labels on small screens keep the target and copy IDs visible.
   // The inspection dialog always retains the full description.
   const short = {
@@ -256,8 +266,9 @@ function move(m, label, style='') {
     // What the ability does: the printed line without the tags before it, which the dialog keeps.
     const ability=m.do==='activate_effect' && m.text ? '<span class="ability">'+esc(m.text.replace(/^(\[[^\]]+\][ /]*)+/,''))+'</span>' : '';
     const line=target && info(target) ? ' <span class="aimed">→ '+title(target)+' #'+target.id+'</span>' : '';
-    label = '<span class="long">'+esc(said(m))+'</span><span class="short">'+image(c)+
-      '<span><strong>'+short+'</strong><br>'+title(c)+' #'+c.id+line+ability+'</span></span>';
+    const aside=astray(m);
+    label = '<span class="long">'+esc(said(m))+(aside?' · '+noHelp:'')+'</span><span class="short">'+image(c)+
+      '<span><strong>'+short+'</strong><br>'+title(c)+' #'+c.id+line+ability+(aside?'<span class="noHelp">'+noHelp+'</span>':'')+'</span></span>';
   }
   const refs = [m.card,m.target,...(m.cards||[])].filter(Boolean).join(' ');
   return '<button data-refs="'+refs+'" class="move '+style+'" data-move="'+m.n+'" data-action="'+m.do+'">'+
@@ -750,12 +761,7 @@ function actions() {
   // The Confirm beside the cards is the gold button when there is one.
   const custom=cutShort(ask)?
     '<button id="composeAnswer"'+(chooser.confirms(ask)?'':' class="gold"')+'>'+(ask.kind==='pick_cards'?'Choose a different set':'Choose a different order')+'</button>':'';
-  const moves = [...ask.choices];
-  if (ask.kind === 'counter') {
-    // Keep counters for the current defender together, above other legal targets.
-    const priority = m => m.target === ask.target ? 0 : m.target ? 2 : 1;
-    moves.sort((a,b) => priority(a)-priority(b));
-  }
+  const moves = ranked(ask.choices);
   // DON!! comes from the stack, so its rows for every card stand after the moves that have no other place.
   if(ask.kind==='main')moves.sort((a,b)=>(a.do==='give_don'?1:0)-(b.do==='give_don'?1:0));
   return '<h2>'+heading(ask)+'</h2><div class="moves">'+source+
@@ -1097,7 +1103,7 @@ function inspect(id) {
   const c=lookup(id);
   if (!c || !info(c)) return;
   const d=info(c);
-  const moves=(match.ask.choices||[]).filter(m=>m.card===id || m.cards?.includes(id) || m.target===id);
+  const moves=ranked((match.ask.choices||[]).filter(m=>m.card===id || m.cards?.includes(id) || m.target===id));
   const stats=statsOf(c,d).map(k=>k+' '+(c[k]??d[k]));
   show('<section class="inspect">'+image(c)+'<div><small>'+(d.number?d.number+' · ':'')+'#'+id+' · '+esc(d.category)+
     '</small><h2 id="title">'+title(c)+'</h2><strong>'+stats.join(' · ')+'</strong>'+

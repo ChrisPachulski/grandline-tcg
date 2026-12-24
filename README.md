@@ -92,7 +92,7 @@ Keep or redraw the opening hand. Point at a card to read it, or select it to enl
 | Drag a playable hand card onto your field | Play it and pay its cost. |
 | Drag the gold DON!! stack to your Leader or Character | Attach one DON!!. You can also tap the stack and then the recipient. |
 | Drag an attacker onto a highlighted enemy | Attack. Alternatively select the attacker, choose **Choose attack target**, then pick the enemy. |
-| Drag a blocker to the attacker or a counter to a defender | Respond to an attack. The attacker wins ties. |
+| Drag a blocker to the attacker or a counter to a defender | Respond to an attack. The attacker wins ties. Only a counter on the card under attack changes this battle: those stand first in the list, and the others say that they do not help. |
 | Release outside the highlighted area or press Escape | Cancel a drag. |
 
 Use the sliders icon to change card animation speed or pause the water. The device's reduced motion setting takes priority. The chart remains visible if WebGL is unavailable.

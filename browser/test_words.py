@@ -57,8 +57,8 @@ LINES = {
                      "Opponent returns 2 DON!! to the DON!! deck."),
     "attack_declared": ({"attacker": 1, "target": 3}, *['Nami attacks Eustass"Captain"Kid.'] * 2),
     "block_declared": ({"blocker": 2, "attacker": 3}, "You block with Koby.", "Opponent blocks with Koby."),
-    "counter_used": ({"card": KOBY, "target": 1, "power": 1000}, "You counter with Koby (+1000).",
-                     "Opponent counters with Koby (+1000)."),
+    "counter_used": ({"card": KOBY, "target": 1, "power": 1000}, "You counter with Koby (+1000) on Nami.",
+                     "Opponent counters with Koby (+1000) on Nami."),
     "battle_step": ({"step": "block"}, None, None),
     "battle_result": ({"attacker": 1, "target": 3, "attacker_power": 6000, "target_power": 5000, "attacker_won": True},
                       *["6000 against 5000: the attack lands."] * 2),
@@ -159,6 +159,19 @@ class WordsTests(unittest.TestCase):
                          "You draw a card.")
         self.assertIsNone(said("card_moved", **{"from": "character_area", "to": "trash", "reason": "ko", "card": NAMI}))
         self.assertIsNone(said("counter_used", card=KOBY, target=1, power=0), "its Event line already said it")
+        self.assertEqual(said("counter_used", card=KOBY, target=88, power=1000), "You counter with Koby (+1000) on a Character.")
+
+    def test_a_counter_names_the_copy_it_helps(self):
+        cards = {"L": {"name": "Kid", "power": 5000}, "J": {"name": "Jinbe", "power": 5000}, "K": {"name": "Karoo"}}
+        copy = lambda i: {"id": i, "number": "J", "power": 5000, "don": []}
+        side = lambda seat, i, *more: {"seat": seat, "leader": {"id": i, "number": "L", "power": 5000, "don": []},
+                                       "character_area": list(more), "stage_area": []}
+        board = play.board_of({"active_seat": 2, "you": side(1, 113, copy(524), copy(773)), "opponent": side(2, 907)})
+        names = {113: "Kid #113", 907: "Kid #907", 524: "Jinbe #524", 773: "Jinbe #773"}
+        used = {"kind": "counter_used", "seat": 1, "card": {"id": 760, "number": "K"}, "target": 524, "power": 1000}
+        read = lambda seats: play.log_text([used], names, cards, seats, board)[0]
+        self.assertEqual(read({1: "You", 2: "Rin"}), ["You counter with Karoo (+1000) on Jinbe #524."])
+        self.assertEqual(read({1: "Rin", 2: "You"}), ["Rin counters with Karoo (+1000) on Jinbe #524."])
 
     def test_a_whole_battle_reads_right_from_both_sides(self):
         battle = [("attack_declared", 1, {"attacker": 1, "target": 3}), ("block_declared", 2, {"blocker": 2, "attacker": 1}),
@@ -169,9 +182,9 @@ class WordsTests(unittest.TestCase):
         read = lambda seats: [play.event_text({"kind": k, **({"seat": s} if s else {}), **f}, NAMES, CARDS, seats)
                               for k, s, f in battle]
         shared = ['Nami attacks Eustass"Captain"Kid.', "5000 against 5000: the attack lands.", "Koby is K.O.'d."]
-        self.assertEqual(read(ROOM), [shared[0], "You block with Koby.", "You counter with Koby (+2000).", *shared[1:],
+        self.assertEqual(read(ROOM), [shared[0], "You block with Koby.", "You counter with Koby (+2000) on Koby.", *shared[1:],
                                       "You lose a Life card. 0 left.", "You use the Trigger on Nami."])
-        self.assertEqual(read(play.SEATS), [shared[0], "AI blocks with Koby.", "AI counters with Koby (+2000).",
+        self.assertEqual(read(play.SEATS), [shared[0], "AI blocks with Koby.", "AI counters with Koby (+2000) on Koby.",
                                             *shared[1:], "AI loses a Life card. 0 left.", "AI uses the Trigger on Nami."])
 
     def test_a_log_keeps_names_and_leaves_out_routine_moves(self):

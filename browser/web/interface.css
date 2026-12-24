@@ -73,6 +73,12 @@ dialog .tracks{gap:14px 26px;padding:8px 0 4px;border:0}
 .history li{line-height:1.45;padding:8px 2px}
 .moves .move{background:linear-gradient(105deg,#163449,#0e283c);border-color:#29465b}
 .moves .move:hover{border-color:#6fd8c2;background:#1b4053}
+/* Counter step: a counter for the card under attack wears the mint edge; one for another card is a plain outline that says so. */
+:is(.moves,.inspect) .move.helps{border-color:var(--mint)}
+:is(.moves,.inspect) .move.astray{background:none;border-color:var(--line);color:var(--muted)}
+:is(.moves,.inspect) .move.astray:hover{border-color:var(--control-edge);background:var(--control)}
+:is(.moves,.inspect) .move.astray strong{color:var(--muted)}
+.move .noHelp{display:block}
 dialog{background:linear-gradient(153deg,#153a50dd,#081c2b 45%),url(/chart.svg) center/cover,#0c2535;border:1px solid #d5b78590}
 dialog h2{font-size:32px}
 dialog button:not(.card):not(.gold){font-size:14px}
