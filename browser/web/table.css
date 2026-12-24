@@ -280,7 +280,7 @@ body{background:radial-gradient(ellipse at center,#19536a,#081d2e) fixed}
  .actions{height:100%;gap:7px}
  .actions h2{font-size:clamp(17px,4.8dvh,24px)}
  .moves{max-height:none}
- .actions>.gold{padding:9px 5px;font-size:13px}
+ :is(.actions,.spoils)>.gold{padding:9px 5px;font-size:13px}
  dialog{padding:16px;max-height:96dvh}
  .inspect{display:grid;grid-template-columns:31% 1fr;gap:16px}
  .inspect>img{margin:0;width:auto;max-height:81dvh;max-width:100%;justify-self:center}

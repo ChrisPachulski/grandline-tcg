@@ -1358,7 +1358,7 @@ const seaScene=(()=>{
     listed=true;
     const small=innerWidth<=800 || innerHeight<=620;
     let i=0;
-    for(const node of /** @type {NodeListOf<HTMLElement>} */(document.querySelectorAll('.divide>span,.opening :is(.rivalLine,.hint)'+(small?',.side .stats,.side .resources':'')))){
+    for(const node of /** @type {NodeListOf<HTMLElement>} */(document.querySelectorAll('.divide>span,.dock>.asked,.opening :is(.rivalLine,.hint)'+(small?',.side .stats,.side .resources':'')))){
       const r=node.getBoundingClientRect();
       if(!r.width || i>=HUSHED)continue;
       hush.set([r.x+r.width/2,r.y+r.height/2,r.width/2,r.height/2],i++*4);
@@ -1833,7 +1833,10 @@ function ocean(canvas) {
   }
   new ResizeObserver(()=>{fit();document.dispatchEvent(new Event('waterchange'));}).observe(canvas);
   // A new window size reaches the cards and the words over the next frames, so they are watched: a still sea follows them.
-  const laid=new ResizeObserver(()=>{seaScene.changed();if(calm() && atTable())draw();});
+  // Their last step can be a move without a new size, which nothing reports, so it is drawn once more when they rest.
+  let rest=0;
+  const follow=()=>{seaScene.changed();if(calm() && atTable())draw();};
+  const laid=new ResizeObserver(()=>{follow();clearTimeout(rest);rest=setTimeout(follow,200);});
   document.addEventListener('waterchange',()=>{
     laid.disconnect();
     if(atTable())for(const node of document.querySelectorAll('.mat,.mat .leader,.divide>span,.opening,.opening .duel,.fan .card:first-child'))laid.observe(node);
