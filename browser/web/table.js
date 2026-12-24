@@ -1042,7 +1042,11 @@ function handPaging(){
   if(!strip) return;
   const at=strip.scrollLeft;
   hand.classList.remove('expanded');
-  const expanded=strip.scrollWidth>strip.clientWidth+1;
+  // Measured from where the cards are laid out: one still on its way there reaches further, and is no reason for the arrows. The
+  // room for them ends before the padding only where the strip scrolls.
+  const [first,last]=[strip.firstElementChild,strip.lastElementChild].map(n=>/** @type {HTMLElement|null} */(n)), style=getComputedStyle(strip);
+  const room=strip.clientWidth-parseFloat(style.paddingLeft)-(style.overflowX==='visible'?0:parseFloat(style.paddingRight));
+  const expanded=!!first && last.offsetLeft+last.offsetWidth-first.offsetLeft>room+1;
   hand.classList.toggle('expanded',expanded);
   for (const button of hand.querySelectorAll('.scrollHand')){
     button.hidden=!expanded;

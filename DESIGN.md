@@ -442,7 +442,7 @@ chooses, the night sea has it tucked away and the flat view beside the table; a 
 (from 801px wide, and landscape phones); an upright phone keeps the list under the hand. The guided game always shows the
 whole panel, because its instructions live in it.
 
-A finished match stays on the night sea: the result stands where the dock stood, the table keeps its rows, and **Battle log** is in the
+A finished match stays on the night sea: the result stands where the dock stood, the hand slides aside for it whole, the table keeps its rows, and **Battle log** is in the
 header. In the flat view the result has the whole panel.
 
 The mat then has the whole width and the cards grow into it. On the night sea a board card takes what the numbers at both ends leave,
