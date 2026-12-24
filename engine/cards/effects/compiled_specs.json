@@ -109953,7 +109953,7 @@
  {
   "number": "ST14-014",
   "name": "Gum-Gum Giant Rifle",
-  "text_hash": "3cb2e49a74ac",
+  "text_hash": "e7e8a4c802d6",
   "status": "template",
   "abilities": [
    {
@@ -109967,7 +109967,7 @@
       "cond": [
        {
         "op": "exists",
-        "side": "you",
+        "side": "any",
         "zone": "field",
         "filter": {
          "cat": [

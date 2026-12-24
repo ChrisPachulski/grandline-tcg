@@ -34,6 +34,10 @@ OVERRIDES = {
     "OP16-081": {"effect": (
         "[Activate: Main] You may rest this Character: If there is a Character with a cost of 8 or "
         "more, give up to 1 of your opponent's Characters −2000 power during this turn.")},
+    # corrected on 2024-08-16 (/rules/errata_card/)
+    "ST14-014": {"effect": (
+        "[Counter] If there is a Character with a cost of 8 or more, up to 1 of your Leader or "
+        "Character cards gains +3000 power during this battle.")},
 }
 
 ATTRIBUTE_WORDS = ("Slash", "Strike", "Ranged", "Special", "Wisdom")

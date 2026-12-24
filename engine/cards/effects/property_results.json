@@ -13362,10 +13362,10 @@
   "text_hash": "a7a9e8583444"
  },
  "ST14-014": {
-  "pass": true,
-  "tests": 27,
   "failed": [],
-  "text_hash": "3cb2e49a74ac"
+  "pass": true,
+  "tests": 2,
+  "text_hash": "e7e8a4c802d6"
  },
  "ST14-015": {
   "pass": true,
