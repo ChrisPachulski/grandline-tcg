@@ -34,6 +34,10 @@ dialog .tracks{gap:14px 26px;padding:8px 0 4px;border:0}
 /* A solo match under way has Concede beside New match: the buttons before it keep their icons and leave the status its room. */
 @media(max-width:1500px){nav:has(#new:not([hidden])~#concede:not([hidden])) :is(#decks,#help){font-size:0;gap:0}}
 @media(max-width:1250px){nav:has(#new:not([hidden])~#concede:not([hidden])) #new{font-size:0;gap:0}}
+/* Take back stands there too in a match that allows it, so they do it from a wider window on. */
+@media(max-width:1850px){nav:has(#takeback:not([hidden])) :is(#decks,#help){font-size:0;gap:0}}
+@media(max-width:1439px){nav:has(#takeback:not([hidden])) :is(#takeback,#new){font-size:0;gap:0}}
+@media(max-width:600px) and (orientation:portrait){nav:has(#takeback:not([hidden])) #decks{display:none}}
 .mat .card,#don{user-select:none;-webkit-touch-callout:none}
 .board .card.legal,#don{touch-action:none;cursor:grab}
 .board .card.receives{touch-action:auto;cursor:pointer}
@@ -265,7 +269,7 @@ progress{accent-color:var(--mint);height:8px;flex:1;min-width:0}
  #collection{grid-template-columns:repeat(auto-fill,minmax(108px,1fr))}
 }
 @media(max-width:850px),(orientation:landscape) and (max-height:620px){
- nav #decks,nav #help,nav #new,nav #preferences,nav #mute,nav #concede{padding:6px;font-size:0;gap:0;width:34px;height:34px}
+ nav #decks,nav #help,nav #new,nav #preferences,nav #mute,nav #takeback,nav #concede{padding:6px;font-size:0;gap:0;width:34px;height:34px}
  nav svg{display:block}
  #don{font-size:15px;padding:3px 6px;margin-bottom:6px}
  .worktop{gap:6px;padding:7px 50px 7px 10px}
@@ -1150,6 +1154,7 @@ dialog .motionTitle{margin-top:14px}
 .heapFace,.lifeTrack svg{display:none}
 /* The verdict and what it earned are two groups only where the result stands on the sea. */
 .finish :is(.verdict,.spoils){display:contents}
+.finish .practiceNote{margin:0;font-size:14px;color:var(--muted)}
 /* The light of a hit runs on behind the header, whose own edge is gone here. */
 .atSea .seaLight{top:-74px;height:calc(100% + 74px)}
 .atSea .veil{border-radius:0;box-shadow:none;background:radial-gradient(closest-side,#ff9392a8,#ff939240 55%,transparent)}

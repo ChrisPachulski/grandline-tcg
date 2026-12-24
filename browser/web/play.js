@@ -20,7 +20,7 @@ const rivals=(()=>{
   // A win can outlive the 100-row history page. Read the original settlement records.
   function wins(style){
     const rows=harbor.profile?harbor.profile.results:Object.values(localRecords.read('grandline.voyage.v1',{}).receipts||{});
-    return new Set(rows.filter(r=>r.mode==='bot'&&r.style===style&&!r.brought&&
+    return new Set(rows.filter(r=>r.mode==='bot'&&r.style===style&&!r.brought&&r.earned!==0&&
       (r.result?!r.result.draw&&r.result.winner===r.seat:r.won&&!r.draw)).map(r=>r.level));
   }
   function nextLevel(s){

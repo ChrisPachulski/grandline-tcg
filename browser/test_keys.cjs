@@ -169,13 +169,13 @@ run(async({view,reach,ready,leave,sent,url})=>{
     await page.click('[data-guide=keys]');
     assert.equal(await page.getAttribute('[data-guide=keys]','aria-pressed'),'true');
     const keys=await page.$$eval('#lesson dt',n=>n.map(d=>d.textContent));
-    assert.deepEqual(keys,['1 to 9','Enter or Space','E','M','Arrow keys','Esc','Left, Right and Space']);
+    assert.deepEqual(keys,['1 to 9','Enter or Space','E','Z','M','Arrow keys','Esc','Left, Right and Space']);
     await page.click('[data-guide="1"]');
     assert.match(await page.textContent('#lesson'),/Power up/);
     await page.click('#closeDialog');
     await page.goto(url+'#guide');
     await page.click('[data-lesson=keys]');
-    assert.equal(await page.locator('.reader .keys kbd').count(),11);
+    assert.equal(await page.locator('.reader .keys kbd').count(),12);
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     // On another page the table's keys are not heard.
     await page.click('[data-lesson="0"]');

@@ -19,6 +19,7 @@ const voyage=(()=>{
       state.receipts[id]={mode,won,kind,after,before,you:match.view.you.leader.number,turn:match.view.turn,
         completed:Date.now(),draw:result.draw,opponent:rival?.name,face:rival?.face,conceded:result.reason==='concession'};
       if(match.earned===0)state.receipts[id].earned=0;
+      if(match.takebacks)state.receipts[id].takebacks=match.takebacks;
       if(mode==='bot'&&match.settings.style)Object.assign(state.receipts[id],{style:match.settings.style,level:match.settings.level});
       try{localRecords.write(key,state);}catch{}
     }
@@ -100,8 +101,8 @@ const voyage=(()=>{
       ['New waters','Play three formats',new Set(games.map(r=>r.mode)).size,3],
       ['Draft crew','Finish a Draft or Sealed match',games.filter(r=>r.kind==='draft').length,1],['Captain','Play five Leaders',new Set(games.map(r=>r.you)).size,5]]);
     $('#pageBody').innerHTML='<div class="pageTitle"><h1>Voyage</h1>'+crew.packLink()+'<a href="#play" class="setSail">Set sail</a></div>'+
-      board(games,paid)+'<p class="subtle bountyNote">Local resets at midnight, Monday and the first of each month. Lessons and concessions don’t count toward these rewards'+
-        (shown().some(r=>r.brought&&!r.conceded)?', nor games brought from another device':'')+'.</p>'+
+      board(games,paid)+'<p class="subtle bountyNote">Local resets at midnight, Monday and the first of each month. Lessons, concessions and matches with a move taken back don’t count toward these rewards'+
+        (shown().some(r=>r.brought&&!r.conceded&&!r.takebacks)?', nor games brought from another device':'')+'.</p>'+
       '<div class="rankPair">'+progress('deck')+progress('draft')+'</div>'+
       rivals(shown())+'<h2>Captain’s log</h2><p class="subtle">Complete each bounty to claim '+(harbor.profile?prize('once'):'a pack')+'.</p><div class="milestones">'+achievements.map(([title,desc,n,max])=>
         '<article>'+icon(n>=max?'check':'sail')+'<div><strong>'+title+'</strong><p>'+desc+'</p></div><b>'+Math.min(max,n)+' / '+max+'</b>'+(n>=max?(crew.claimed(title)?claimedLabel(title,paid):'<button class="gold" data-claim="'+title+'">Claim '+(harbor.profile?prize(title):'pack')+'</button>'):'')+'</article>').join('')+
