@@ -85,9 +85,9 @@ body[data-motion=quick]:has(.faceoff.leaving) :is(header,#game){animation-durati
 .keyword{position:fixed;z-index:52;transform:translate(-50%,-50%);padding:.16em .6em;white-space:nowrap;pointer-events:none;font-family:var(--head);font-weight:600;line-height:1.2;color:var(--gold);background:#061522ee;border:1px solid currentColor;border-radius:5px;box-shadow:0 4px 14px #0009}
 .turnBanner{z-index:56;white-space:nowrap;font:600 clamp(28px,4.2vw,58px) var(--head);color:var(--gold);text-shadow:0 2px 0 var(--gold-ink),0 0 28px #000c}
 .turnBanner.fallen{color:var(--frost);text-shadow:0 2px 0 var(--ink),0 0 28px #000c}
-/* The result is said once at a time: its own heading waits until the banner has gone. */
+/* The result is said once at a time: its own heading waits until the banner has gone. Its entrance is an animation of opacity, which only an important declaration overrides; held at its start, it plays when the banner leaves. */
 .finish .verdict h2{transition:opacity .3s}
-body:has(.turnBanner) .finish .verdict h2{opacity:0}
+body:has(.turnBanner) .finish .verdict h2{opacity:0!important;animation-play-state:paused}
 .lifted{opacity:.22;pointer-events:none}
 .aim{outline:2px dashed var(--mint)!important;outline-offset:4px;border-radius:6px;background:#70f5dc17}
 .over{outline:3px solid var(--gold)!important;background:#ffd9873d;box-shadow:0 0 25px #f0bd6880!important}
