@@ -1445,12 +1445,16 @@ const seaScene=(()=>{
   function covers(){
     if(hidden)return hidden;
     hidden=[];
+    // A full hand scrolls inside its strip, which cuts the cards at its ends.
+    const strip=find('.hand>div')?.getBoundingClientRect();
     for(const node of /** @type {NodeListOf<HTMLElement>} */(document.querySelectorAll('.mat :is(.board,.hand) .card[data-card]'))){
       const img=node.querySelector('img'), r=node.getBoundingClientRect(), wide=node.offsetWidth, tall=node.offsetHeight;
       if(!img?.complete || !img.naturalWidth || node.classList.contains('lifted') || node.classList.contains('dealing'))continue;
       // Clear of its round corners, of the swell, and of the lean of a rested card.
       const rim=4+wide*.05+(node.classList.contains('rested')||node.querySelector('.rest')?tall*.09:0);
-      hidden.push([r.x+r.width/2-wide/2+rim,r.y+r.height/2-tall/2+rim,r.x+r.width/2+wide/2-rim,r.y+r.height/2+tall/2-rim]);
+      const inHand=strip && !!node.closest('.hand'), left=r.x+r.width/2-wide/2+rim, right=r.x+r.width/2+wide/2-rim;
+      const place=[inHand?Math.max(left,strip.left):left,r.y+r.height/2-tall/2+rim,inHand?Math.min(right,strip.right):right,r.y+r.height/2+tall/2-rim];
+      if(place[0]<place[2] && place[1]<place[3])hidden.push(place);
     }
     const list=upright.matches && find('.table>aside');
     if(list){const r=list.getBoundingClientRect();hidden.push([r.left,r.top+r.height*.14+2,r.right,r.bottom]);}
