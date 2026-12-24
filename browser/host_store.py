@@ -649,7 +649,8 @@ class Store:
                 for field,value in fields.items():
                     setattr(solo,field,value)
                 solo.cards=cards
-                solo.conceded=bool(entry.get('conceded'))  # written only for a match that was given up
+                solo.conceded=bool(entry.get('conceded'))     # written only for a match that was given up
+                solo.takebacks=int(entry.get('takebacks',0))  # and this only for one in which a move was taken back
         if self.strict and (manager.rooms or self.solos) and state['version']!=self.version:
             raise OlderGames
         for name,key in [('room '+code,r['game']) for code,r in manager.rooms.items()]+[('solo '+o,s.game) for o,s in self.solos.items()]:
@@ -729,9 +730,10 @@ class Store:
             solo_batch=[]
             for owner in write_solos:
                 s=live_solos[owner]
-                # A match that was not conceded is saved exactly as before, so a save reads the same on either side of an update.
+                # A match without a concession or a take-back is saved exactly as before, so a save reads the same on either side of an update.
                 solo_body=encode(dict({field:getattr(s,field) for field in SOLO_FIELDS},numbers=list(s.cards),
-                                      **({'conceded':True} if s.conceded else {})))
+                                      **({'conceded':True} if s.conceded else {}),
+                                      **({'takebacks':s.takebacks} if s.takebacks else {})))
                 solo_batch.append((owner,solo_body))
                 next_solos.add(owner)
                 next_entries['solo_rows',owner]=row_entry('solo_rows',owner,solo_body)
@@ -977,14 +979,15 @@ class Store:
         stamp=int(time.time()*1000)
         inserted=self.db.execute('INSERT OR IGNORE INTO results VALUES(?,?,?,?)',
                                  (token,stamp,mode,encode(result))).rowcount
-        if inserted and personal and result['reason']=='concession':
-            self.record_given_up(personal,state,stamp)
+        if inserted and personal and (result['reason']=='concession' or state.get('takebacks')):
+            self.record_unpaid(personal,state,stamp)
         elif inserted:
             self.profiles.settle(personal or self.table.rooms.rooms[reply['code']],state,stamp)
 
-    def record_given_up(self: 'Store', personal: dict[str, Any], state: dict[str, Any], stamp: int) -> None:
-        """A solo match its captain conceded: a loss in the history, the event's run and the rank, and nothing gained by it.
-        Otherwise starting a match and giving it up at once would pay every time."""
+    def record_unpaid(self: 'Store', personal: dict[str, Any], state: dict[str, Any], stamp: int) -> None:
+        """A solo match that pays nothing: its line in the history, and no gain. One its captain conceded is also a loss of the
+        event's run and the rank; otherwise starting a match and giving it up at once would pay every time. One with moves
+        taken back is practice, which only Bot Match allows (replays.offer), so it has no run and no rank."""
         player,other=personal['players']
         entry=self.profiles.read(player['captain'])
         if any(r['token']==state['token'] for r in entry['results']):
@@ -1003,6 +1006,7 @@ class Store:
         entry['results'].append(dict(token=state['token'],mode=mode,seat=1,result=state['view']['result'],
             turn=state['view']['turn'],finished=stamp,you=player['leader'],opponent=other['leader'],name=other['name'],
             face=other['face'],before=before,after=entry[track],human=False,brought=True,
+            **({'takebacks':state['takebacks']} if state.get('takebacks') else {}),
             **self.profiles.conditions(state,1)))
         self.profiles.save(player['captain'],entry)
 

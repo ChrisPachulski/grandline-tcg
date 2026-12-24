@@ -6,7 +6,7 @@ const shortcuts=(()=>{
   // clicked: what has the focus because of the mouse (mouse: it was used last). Enter does not mean that button again.
   let held='', led=false, mouse=false, moving=false, clicked=null;
   const list=[['1 to 9','Make the listed move with that number, while the move list or a card is open'],['Enter or Space','Press the gold button'],
-    ['E','End your turn'],['M','Open or close the move list, where it is tucked away'],['Arrow keys','Go from card to card on your side. Enter opens the card with its moves'],
+    ['E','End your turn'],['Z','Take back your last move, in a Bot Match'],['M','Open or close the move list, where it is tucked away'],['Arrow keys','Go from card to card on your side. Enter opens the card with its moves'],
     ['Esc','Close what is open, or leave the card'],['Left, Right and Space','In a replay: one step back, one step on, play or pause']];
   const help=()=>'<dl class="keys">'+list.map(([key,does])=>'<div><dt>'+key.split(/( to | or |, | and )/).map((part,i)=>i%2?part:'<kbd>'+part+'</kbd>').join('')+'</dt><dd>'+does+'.</dd></div>').join('')+'</dl>';
   const table=()=>!!match?.view && !match.replay && ['#table','#duel'].includes(location.hash);
@@ -57,6 +57,12 @@ const shortcuts=(()=>{
       const end=match.ask.choices?.find(m=>m.do==='end_turn');
       if(end)press(end.n);
       return !!end;
+    }
+    if(key==='z'){
+      const back=$('#takeback');
+      if(!seen(back))return false;
+      back.click();
+      return true;
     }
     if(key==='m' && tucked.on() && $('[data-list=show]')){
       const open=!tucked.open();
@@ -112,7 +118,7 @@ const shortcuts=(()=>{
   dialog.addEventListener('close',back);
   // An answer of the player's own ends the stay on its card, also where the closing dialog hands that card the focus once more.
   function chosen(data){
-    if(data.op!=='move' && data.op!=='new')return;
+    if(!['move','new','takeback'].includes(data.op))return;
     held='';
     moving=true;
   }

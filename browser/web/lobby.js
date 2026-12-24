@@ -71,6 +71,10 @@ const lobby=(()=>{
     const label=solo||room?.queue?'Concede':'End table';
     button.querySelector('span').textContent=button.title=label;
     button.setAttribute('aria-label',label);
+    // The server says where moves can be taken back, and when: never in a match for a prize or against a person.
+    const back=$('#takeback');
+    back.hidden=!solo||match.takeback===undefined;
+    back.disabled=!match?.takeback;
   }
   async function send(op,data={},controller=new AbortController()){
     const timer=setTimeout(()=>controller.abort(),10000);
@@ -326,6 +330,7 @@ const lobby=(()=>{
     if(room&&room.code===asked.code&&!room.finished)change('leave');
   }
   $('#concede').onclick=()=>location.hash==='#table'?concede():resign();
+  $('#takeback').onclick=()=>takeBack();
   function waiting(){
     if(room.queue){
       if(!room.started)return showSearch(room);

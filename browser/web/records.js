@@ -8,11 +8,11 @@ const tallies=(()=>{
   const spans={'':'All time',month:'Last 30 days',recent:'Last 20 matches'};
   const orders={first:'Going first',second:'Going second','':'Not recorded'};
 
-  // The one place a stored match is read. A match it answers null for counts in no figure: a lesson today, and here is where
+  // The one place a stored match is read. A match it answers null for counts in no figure: a lesson, or a practice match with a move taken back; here is where
   // any other mark that should keep a match out belongs.
   function entry(r){
     const {settings,result}=r, human=settings.level==='human', mode=settings.mode||(human?'friendly':'bot');
-    if(mode==='guided')return null;
+    if(mode==='guided' || r.takebacks)return null;
     const drawn=!!result.draw, won=!drawn&&result.winner===(r.seat||1);
     const kind=mode.endsWith('_ranked')?'ranked':['standard','extra'].includes(mode)?'open':mode==='friendly'?'friend':mode;
     // Before the page wrote down who went first, only a solo match that did not roll for it can say so.

@@ -392,8 +392,9 @@ declare namespace Wire {
     ? Omit<D, "choices"> & { choices: Labelled<C>[]; lesson?: number }
     : D;
 
-  // POST /table {op: "state" | "new" | "move" | "advance" | "concede"}: the solo table (gui.Table.step, Table.update).
+  // POST /table {op: "state" | "new" | "move" | "advance" | "concede" | "takeback"}: the solo table (gui.Table.step, Table.update).
   // concede needs the token alone and ends the match as a loss with reason "concession", whoever is deciding.
+  // takeback answers with the state of the question the player answered last, as it was then, under a new token (replays.take_back).
   interface SoloSettings {
     deck: DeckRef;
     opponent?: DeckRef;    // the computer's deck list: sent only once the match is over (Rematch, Next rival, Replay)
@@ -407,17 +408,19 @@ declare namespace Wire {
     pool?: unknown;        // the Sealed run a match of it started from
   }
   interface TableState {
-    token: string;                          // sent back with the next new, move, advance or concede
+    token: string;                          // sent back with the next new, move, advance, concede or takeback
     settings: SoloSettings;
     view: View;                             // seat 1
     ask: TableAsk;
     history: string[];                      // the battle log in words, oldest first, at most 150 lines
     cards: Record<CardNumber, LibraryCard>; // the records of both decks
-    events: WireEvent[];                    // what the last move or advance caused; empty for state, new and concede
+    events: WireEvent[];                    // what the last move or advance caused; empty for every other op
     saveWarning?: "save failed" | "incompatible";
     untouched?: true;                       // your main phase offers more than ending the turn, and nothing was done in it yet
     unable?: Record<string, string>;        // in your main phase: card id -> why that card of yours has no move, where it is certain
-    earned?: 0;                             // sent once the match was conceded: it pays nothing and counts toward no reward
+    takeback?: boolean;                     // whether a move can be taken back now; left out of a match that never allows it and once it is over
+    takebacks?: number;                     // how many moves were taken back in this match: from the first one on it is practice
+    earned?: 0;                             // sent once the match was conceded, or ended as practice: it pays nothing and counts toward no reward
     replay?: true;                          // never sent: the page marks a step of a recorded match with it (watch.js)
   }
 

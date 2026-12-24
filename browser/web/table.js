@@ -108,7 +108,7 @@ async function update(data, origin) {
   const previous=match;
   const positions=window.motion?.snapshot();
   const pending=advance?0:setTimeout(()=>{notice.hidden=false;},420);
-  if(!advance) notice.textContent = data.op === 'move' ? 'Resolving moves…' : data.op === 'concede' ? 'Ending the match…' : 'Dealing cards…';
+  if(!advance) notice.textContent = data.op === 'move' ? 'Resolving moves…' : data.op === 'concede' ? 'Ending the match…' : data.op === 'takeback' ? 'Taking your move back…' : 'Dealing cards…';
   pondering = advance && admirals();
   hold(!pondering);
   const step = advance ? new AbortController() : null;
@@ -144,7 +144,8 @@ async function update(data, origin) {
       window.audioDeck?.events(match);
     }
     if(previous && (advance || data.op==='move'))duelFX.resolve(match.events);
-    await window.motion?.settle(positions,previous,origin);
+    // An earlier question is simply there, like a step back in a replay.
+    if(data.op!=='takeback')await window.motion?.settle(positions,previous,origin);
     notice.hidden = !result.saveWarning;
     if(result.saveWarning)notice.textContent=result.saveWarning==='incompatible'
       ?'The saved game could not be replayed. A backup was kept.':'Could not save this turn. Keep this window open.';
@@ -179,6 +180,16 @@ async function concede(){
   awaited?.abort();
   while(busy)await idle;
   if(open())await update({op:'concede'});
+}
+
+// Back to the question the player answered last. The server plays the match again up to it; the page only asks, the first time in a match.
+async function takeBack(){
+  const {token,takeback,takebacks}=match;
+  const open=()=>location.hash==='#table'&&match?.token===token&&!busy;
+  if(!takeback||!open())return;
+  if(!takebacks&&!await question('Take back your last move? It shows you nothing new, but you can act on what you have seen since. So this becomes a practice match: it pays no '+
+    (harbor.profile?'Berries or XP':'XP or pack')+', earns no rival star and counts toward no bounty or achievement.','Take back'))return;
+  if(open())await update({op:'takeback'});
 }
 
 // The name each seat goes by everywhere on the table. The battle log is written with the same one (gui.py, rooms.py).
@@ -756,12 +767,13 @@ function actions() {
     const r = view.result;
     const rival=rivals.profile(match.settings);
     const next=rival&&r.winner===view.seat?rivals.nextLevel(match.settings):null;
-    const earnedStar=rival&&r.winner===view.seat&&rivals.wins(match.settings.style).has(match.settings.level);
+    const earnedStar=rival&&!match.takebacks&&r.winner===view.seat&&rivals.wins(match.settings.style).has(match.settings.level);
     const medal=earnedStar?'<div class="rivalMedal">'+icon('star')+
       (next?rivals.levels[match.settings.level]+' cleared':'All three stars')+'</div>':'';
+    const practice=match.takebacks?'<p class="practiceNote">Practice · '+takenBack(match.takebacks)+' · no rewards</p>':'';
     const verdict=rival&&!r.draw?'<p class="rivalLine"><b>'+rival.name+'</b> “'+(r.winner===view.seat?rival.won:rival.lost)+'”</p>':'';
     return '<div class="verdict"><div class="laurel">'+icon('helm')+'</div><h2'+(!r.draw&&r.winner===view.seat?' class="victory"':'')+'>'+(r.draw?'Draw':r.winner===view.seat?'Victory':'Defeat')+'</h2><p>Turn '+view.turn+' · '+
-      esc(resultWords(r,view.seat,playerName(false)))+'</p>'+verdict+'</div><div class="spoils">'+medal+(match.earned?'<a class="earned" href="#store">+'+match.earned+' XP · '+(harbor.profile?(harbor.profile.captain.paid?.[match.token]||0).toLocaleString()+' Berries':'1 pack')+' →</a>':'')+voyage.receipt()+(match.players?'<a class="roomReturn" href="#lobby">'+(match.settings.mode?'Play again':'Back to friends')+'</a>':['draft','pool'].includes(match.settings.mode)?'':(medal&&next?'<button class="gold" id="nextRival">Play '+rivals.levels[next]+'</button><button id="rematch">Rematch</button>':'<button class="gold" id="rematch">Play again</button>'))+(match.players?'':'<button data-watch="'+esc(match.token)+'">Watch the match</button>')+'</div>';
+      esc(resultWords(r,view.seat,playerName(false)))+'</p>'+verdict+'</div><div class="spoils">'+medal+practice+(match.earned?'<a class="earned" href="#store">+'+match.earned+' XP · '+(harbor.profile?(harbor.profile.captain.paid?.[match.token]||0).toLocaleString()+' Berries':'1 pack')+' →</a>':'')+voyage.receipt()+(match.players?'<a class="roomReturn" href="#lobby">'+(match.settings.mode?'Play again':'Back to friends')+'</a>':['draft','pool'].includes(match.settings.mode)?'':(medal&&next?'<button class="gold" id="nextRival">Play '+rivals.levels[next]+'</button><button id="rematch">Rematch</button>':'<button class="gold" id="rematch">Play again</button>'))+(match.players?'':'<button data-watch="'+esc(match.token)+'">Watch the match</button>')+'</div>';
   }
   if(ask.kind==='waiting') return '<h2>'+heading(ask)+'</h2><p role="status">'+latest()+'</p>';
   const source = ask.source?.number && info(ask.source) ? chooser.seat(ask.source,card(ask.source,'source'),'source') : '';
@@ -1118,6 +1130,8 @@ function render() {
 // The numbers a card of this type prints: a Stage has no Counter, whatever the record holds.
 const printed={leader:['power','life'],character:['cost','power','counter'],event:['cost'],stage:['cost']};
 const statsOf=(card,record)=>(printed[record.category]||['cost','power','counter','life']).filter(k=>(card?.[k]??record[k])!=null);
+
+const takenBack=n=>n+(n===1?' move':' moves')+' taken back';
 
 // How the match ended, in a sentence.
 function resultWords(r,you,opponent){

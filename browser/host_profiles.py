@@ -669,7 +669,8 @@ class Profiles:
             rows.setdefault(m['token'],dict(token=m['token'],mode=mode,seat=seat,result=outcome(m['result']),
                 turn=m.get('turn',0),finished=m['finished'],you=m['you'],opponent=m['opponent'],
                 name=(extra['name'] or 'Opponent') if human else 'Computer',face=extra['face'] or m['opponent'],
-                before=extra['before'],after=extra['after'],human=human,brought=True,**faced(settings)))
+                before=extra['before'],after=extra['after'],human=human,brought=True,**faced(settings),
+                **({'takebacks':m['takebacks']} if whole(m.get('takebacks'),1,10000) else {})))
             # Before results said who went first, only a solo match that did not roll for it could tell.
             first=m.get('first',{'you':True,'ai':False}.get(str(settings.get('first'))))
             if type(first) is bool:

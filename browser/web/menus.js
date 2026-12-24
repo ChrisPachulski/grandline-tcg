@@ -123,7 +123,7 @@ const hub = (() => {
     if(!state.players)watcher.keep(state);
     const records=read('matches',[]);
     if(records.some(r=>r.token===token)) return;
-    write('matches',[{...item,result:view.result,finished:Date.now(),...(state.earned===0?{earned:0}:{})},...records].slice(0,100));
+    write('matches',[{...item,result:view.result,finished:Date.now(),...(state.earned===0?{earned:0}:{}),...(state.takebacks?{takebacks:state.takebacks}:{})},...records].slice(0,100));
   }
   async function start(command){
     const button=$('#startDuel') || $('#replayMatch');
@@ -410,7 +410,7 @@ const hub = (() => {
     const lost=harbor.profile?harbor.profile.results.filter(r=>r.unlisted&&r.mode!=='guided').length:0;
     tallies.page({matches:finished(true),name,tabs:journal(),
       note:(harbor.profile?'Every finished match this Mac keeps for your captain':'The newest 100 finished matches, as this browser keeps them')+
-        ', without lessons. Choose a figure or a row to see its matches.'+
+        ', without lessons and without practice matches where a move was taken back. Choose a figure or a row to see its matches.'+
         (lost?' '+lost.toLocaleString()+(lost===1?' older result was':' older results were')+' kept without an opponent and cannot be counted.':''),
       open:(label,tokens)=>{behind={label,tokens:new Set(tokens)};location.hash='history';}});
   }
@@ -421,7 +421,7 @@ const hub = (() => {
       (behind?'<div class="behind"><a href="#records">‹ Records</a><strong>'+behind.label+'</strong><button type="button" data-everything>Show all matches</button></div>':'')+
       '<p class="subtle">Completed matches · '+wins+(wins===1?' win':' wins')+' in '+entries.length+(entries.length===1?' match':' matches')+'</p>'+
       (entries.length?entries.map(r=>'<article class="record">'+thumb(r.you)+'<div><small>'+new Date(r.finished).toLocaleDateString()+
-        ' · '+r.turn+' turns · '+(r.settings.level==='human'?'Multiplayer':esc(rivals.description(r.settings)||selection.modes[r.settings.mode]?.[0]|| ({draft:'Draft',pool:'Sealed'}[r.settings.mode]||'Solo')))+'</small><h3>'+name(r.you)+' vs '+name(r.opponent)+'</h3></div>'+
+        ' · '+r.turn+' turns · '+(r.settings.level==='human'?'Multiplayer':esc(rivals.description(r.settings)||selection.modes[r.settings.mode]?.[0]|| ({draft:'Draft',pool:'Sealed'}[r.settings.mode]||'Solo')))+(r.takebacks?' · '+takenBack(r.takebacks):'')+'</small><h3>'+name(r.you)+' vs '+name(r.opponent)+'</h3></div>'+
         '<strong>'+(r.result.draw?'Draw':r.result.winner===(r.seat||1)?'Victory':'Defeat')+'</strong><button data-revisit="'+esc(r.token)+'">Match details</button></article>').join(''):
         '<div class="quiet">'+icon('time')+'<h2>No completed matches yet</h2><p>Finish a match to see the leaders, result and seed here.</p><button class="gold" data-solo>Play solo</button></div>');
     // The recordings are asked for apart: a match that has one gets its button when the answer is there.
@@ -581,10 +581,10 @@ const hub = (() => {
     if(d.revisit){
       const r=finished(true).find(item=>item.token===d.revisit);
       if(harbor.profile||r?.settings.level==='human' || ['draft','pool'].includes(r?.settings.mode)){
-        show('<h2 id="title">Match result</h2><p>'+name(r.you)+' vs '+name(r.opponent)+' · '+r.turn+' turns · '+esc(resultWords(r.result,r.seat||1,'the opponent'))+'</p>'+watching(r));
+        show('<h2 id="title">Match result</h2><p>'+name(r.you)+' vs '+name(r.opponent)+' · '+r.turn+' turns · '+esc(resultWords(r.result,r.seat||1,'the opponent'))+(r.takebacks?' · '+takenBack(r.takebacks):'')+'</p>'+watching(r));
         return;
       }
-      if(r) show('<h2 id="title">'+name(r.you)+' vs '+name(r.opponent)+'</h2><p>Seed '+r.settings.seed+' · '+r.turn+' turns · '+esc(resultWords(r.result,r.seat||1,'the opponent'))+'</p>'+
+      if(r) show('<h2 id="title">'+name(r.you)+' vs '+name(r.opponent)+'</h2><p>Seed '+r.settings.seed+' · '+r.turn+' turns · '+esc(resultWords(r.result,r.seat||1,'the opponent'))+(r.takebacks?' · '+takenBack(r.takebacks):'')+'</p>'+
         watching(r)+'<p>Replay the same decks and shuffle in practice. Starting replaces any current match.</p><button '+(recorded.get(r.token)?'':'class="gold" ')+'id="replayMatch">Replay setup</button>');
       if(r) $('#replayMatch').onclick=()=>start({op:'new',...r.settings,mode:'bot'});
     }

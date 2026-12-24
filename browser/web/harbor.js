@@ -158,7 +158,7 @@ const harbor=(()=>{
     const receipts=Object.fromEntries(current.results.map(r=>[r.token,{
       mode:r.mode,won:r.result.winner===r.seat,draw:r.result.draw,kind:['draft','pool'].includes(r.mode)?'draft':r.mode.endsWith('_ranked')?'deck':null,
       before:r.before,after:r.after,completed:r.finished,opponent:r.human?r.name:null,face:r.face,you:r.you,turn:r.turn,
-      conceded:r.result.reason==='concession',brought:!!r.brought}]));
+      conceded:r.result.reason==='concession',brought:!!r.brought,takebacks:r.takebacks}]));
     return {receipts,deck:current.rank,draft:current.draftRank||0,swap:current.swap};
   }
   function recoverSeat(){

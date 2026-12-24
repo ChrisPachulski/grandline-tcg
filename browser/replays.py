@@ -1,4 +1,4 @@
-"""Records of solo matches: what one stores, its replay step by step through the rules engine, and problem reports.
+"""Records of solo matches: what one stores, its replay step by step through the rules engine, taking a move back, and problem reports.
 A record is the match's settings and every accepted decision in order. The engine works everything else out again.
 One made under other rules is shown only where today's engine brings it to the very end it was saved with."""
 
@@ -37,6 +37,10 @@ OLDER = 'This match was recorded with older rules, so it cannot be shown again a
 DAMAGED = 'This recording is damaged or was changed. It does not lead to the position it was saved with.'
 WATCHED = ('kind', 'purpose', 'text', 'decision', 'seq', 'yours', 'deciding_seat', 'result')  # a decision without its choices
 SETTINGS = ('mode', 'level', 'style')                                                         # what the page needs to name the two sides
+PRACTICE = ('bot',)                                                                           # the solo matches in which moves can be taken back: Bot Match, any rival, any level
+MATCH = ('game', 'token', 'settings', 'cards', 'lesson_step', 'ai_turns', 'history', 'names', 'board', 'seq')  # what a table knows of the match on it
+NO_MOVE = 'No move can be taken back now.'
+AS_IT_WAS = 'That move could not be taken back. Your match is as it was.'
 ONE_AT_A_TIME = threading.Lock()                                                              # a replay has an engine process of its own; two at once would only slow both
 
 
@@ -127,6 +131,14 @@ def seated(table: 'gui.Table', process: Any) -> 'gui.Table':
     return own
 
 
+def again(own: 'gui.Table', state: dict[str, Any], seat: int, move: Any) -> dict[str, Any]:
+    """The next decision of a record, given as it was given then."""
+    at = dict(token=own.token, decision=state['ask']['decision'])
+    if seat == 2:
+        return own.step(dict(at, op='advance'), dict(seat=2, decision=at['decision'], answer=move))
+    return own.step(dict(at, op='move', **({'answer': move} if isinstance(move, dict) else {'choice': move})))
+
+
 def answered(state: dict[str, Any], move: Any, own: 'gui.Table') -> str:
     """The player's own answer in the words its button had."""
     ask = state['ask']
@@ -150,17 +162,9 @@ def steps(own: 'gui.Table', record: dict[str, Any]) -> list[dict[str, Any]]:
     frames, hands = [shown(own, state, 0)], [rival()]
     turns = [*record['moves'], *([[0, None]] if record['conceded'] else [])]
     for seat, move in turns:
-        logged, at = len(own.history), dict(token=own.token, decision=state['ask']['decision'])
-        if seat == 2:
-            state = own.step(dict(at, op='advance'), dict(seat=2, decision=at['decision'], answer=move))
-            frames.append(shown(own, state, logged))
-        elif seat:
-            did = answered(state, move, own)
-            state = own.step(dict(at, op='move', **({'answer': move} if isinstance(move, dict) else {'choice': move})))
-            frames.append(shown(own, state, logged, did))
-        else:
-            state = own.step(dict(at, op='concede'))
-            frames.append(shown(own, state, logged, 'Concede'))
+        logged, did = len(own.history), 'Concede' if not seat else answered(state, move, own) if seat == 1 else ''
+        state = again(own, state, seat, move) if seat else own.step(dict(op='concede', token=own.token))
+        frames.append(shown(own, state, logged, did))
         hands.append(rival())
     # The proof covers the words of the last decision as well, which another build may put differently.
     if (not older and own.fingerprint(state) != record['proof']) or ('outcome' in record and outcome(own, state) != record['outcome']):
@@ -185,6 +189,50 @@ def watch(table: 'gui.Table', line: Any) -> dict[str, Any]:
     seen = {*own.cards, *(n for f in frames for n in f.get('rival', []))}
     return dict(frames=frames, cards={n: table.library[n] for n in seen if n in table.library},
                 settings={k: own.settings[k] for k in SETTINGS if k in own.settings})
+
+
+###############
+# Taking a move back
+###############
+
+
+def line_before(table: 'gui.Table') -> list[list[Any]] | None:
+    """The match's decisions up to the last one the player gave, which is left out. None while they gave none."""
+    game = table.games.get(table.game) if table.game else None
+    moves = (decisions(game['moves']) if game else None) or []
+    given = [at for at, (seat, _) in enumerate(moves) if seat == 1]
+    return moves[:given[-1]] if given else None
+
+
+def offer(table: 'gui.Table', ask: dict[str, Any]) -> bool | None:
+    """Whether the player can take a move back now, or None where they never can: only an open practice match lets them."""
+    if table.settings['mode'] not in PRACTICE or table.conceded or ask['kind'] == 'game_over':
+        return None
+    return ask['kind'] != 'waiting' and line_before(table) is not None
+
+
+def take_back(table: 'gui.Table') -> None:
+    """Put the table back to the question the player answered last, by playing the record again up to it. It is played in a
+    game beside the match, which goes on as it is if anything fails. The new token refuses every command meant for the line left."""
+    line, left = line_before(table), table.game
+    if line is None or not offer(table, table.call('decision', game=left, seat=1)):
+        raise ValueError(NO_MOVE)
+    own = copy.copy(table)
+    own.call, own.game = table.call, None
+    try:
+        own.start(table.settings, replay=True, judged=False)  # its decks were legal when it began
+        state = own.step(dict(op='state'))
+        for seat, move in line:
+            state = again(own, state, seat, move)
+    except play.Closing:
+        raise
+    except (ValueError, RuntimeError, KeyError, TypeError, IndexError, AttributeError) as error:
+        if own.game:
+            table.call('end', game=own.game)
+        raise ValueError(AS_IT_WAS) from error  # the engine's own words can name a card the player may not see
+    vars(table).update({k: getattr(own, k) for k in MATCH}, moves=[move for seat, move in line if seat == 1],
+                       takebacks=table.takebacks + 1)
+    table.call('end', game=left)
 
 
 ###############
