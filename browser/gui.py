@@ -81,6 +81,7 @@ class Table:
         self.recovery = None
         self.finished = False
         self.conceded = False  # the player gave this match up; the engine's own game never hears of it
+        self.takebacks = 0     # how many moves the player took back in this match; one is enough to make it practice
         self.moves: list[Any] = []
         self.process = process
         self.ids = itertools.count()
@@ -356,6 +357,7 @@ class Table:
             self.settings[mode]=data[mode]
         self.moves=[]
         self.conceded=False
+        self.takebacks=0
         self.lesson_step=0
         self.ai_turns: dict[str, list[dict[str, Any]]] = {}
         self.history: list[str] = []
@@ -385,6 +387,7 @@ class Table:
             raise ValueError('Invalid AI history')
         self.start(saved['settings'],replay=True)
         self.token=saved['token']
+        self.takebacks=int(saved.get('takebacks',0))
         state=self.step(dict(op='state'))
         # Replay each recorded computer decision in the step it was taken, then the player's next move.
         for index in range(len(saved['moves'])+1):
@@ -432,10 +435,10 @@ class Table:
             self.finished=bool(result['view']['result'])
             if op=='move':
                 self.moves.append(data.get('answer',data.get('choice')))
-            if self.checkpoint and op in ('move','new','advance','concede'):
+            if self.checkpoint and op in ('move','new','advance','concede','takeback'):
                 try:
                     operations.publish(dict(schema=2,token=self.token,settings=self.settings,
-                                       moves=self.moves,ai_turns=self.ai_turns,conceded=self.conceded,
+                                       moves=self.moves,ai_turns=self.ai_turns,conceded=self.conceded,takebacks=self.takebacks,
                                        fingerprint=self.fingerprint(result)),self.checkpoint)
                     self.recovery='saved'
                 except OSError:
@@ -446,7 +449,7 @@ class Table:
 
     def step(self: 'Table', data: dict[str, Any], recorded: dict[str, Any] | None = None) -> dict[str, Any]:
         """One table command. `advance` makes one computer decision, or replays `recorded` from a save. `concede` ends the
-        match as the player's loss, whoever is deciding."""
+        match as the player's loss, whoever is deciding. `takeback` puts the player before the last question they answered."""
         op = data.get('op')
         if op == 'check':
             return self.owned_verdict(self.deck_spec(data.get('deck')),data.get('mode','extra'),data.get('_captain'))
@@ -454,7 +457,7 @@ class Table:
             return formats.draft(self,data.get('draft'))
         if op=='pool':
             return pools.state(self,data.get('pool'),bool(data.get('build')))
-        if op not in ('state', 'new', 'move', 'advance', 'concede'):
+        if op not in ('state', 'new', 'move', 'advance', 'concede', 'takeback'):
             raise ValueError('Unknown table command.')
         before = self.call('view', game=self.game, seat=1) if op != 'state' and self.game else None
         if before and self.conceded:
@@ -463,7 +466,7 @@ class Table:
         if op != 'state' and (not before or data.get('token') != self.token
                               or (op != 'concede' and data.get('decision') != before['decision'])):
             raise ValueError('The table changed in another tab. Refresh to resume.')
-        if self.conceded and op in ('move', 'advance'):
+        if self.conceded and op in ('move', 'advance', 'takeback'):
             raise ValueError('The match has ended.')
         if before and self.seq and self.board is None:  # a host restored this match without its board
             self.board = play.board_of(before)
@@ -471,6 +474,8 @@ class Table:
             self.start(data if op == 'new' else {})
         if op == 'concede' and before and not before['result']:  # a match already over keeps the result it has
             self.conceded = True
+        if op == 'takeback':
+            replays.take_back(self)
         if op == 'move':
             move=play.move_args(data)
             if self.settings['mode']=='guided' and move.get('choice')!=formats.RULES['lesson'][self.lesson_step]:
@@ -527,11 +532,16 @@ class Table:
                                           self.board or play.opening_board(view, self.cards))
         self.board = play.board_of(view)
         self.history += [re.sub(r"^(Turn \d+ · .+)'s turn$", r'\1’s turn', line) for line in lines]
-        # A match given up pays nothing. A page that keeps its own captain is told so here and has no rule about it.
+        back = replays.offer(self, ask)
+        # A match given up, or finished after a move was taken back, pays nothing. A page that keeps its own captain is told
+        # so here and has no rule about it.
+        unpaid = self.conceded or bool(self.takebacks and view['result'])
         return dict(token=self.token, settings=self.shown_settings(bool(view['result'])), view=view, ask=ask,
                     history=self.history[-150:], cards=self.cards, events=news['events'] if op in ('move','advance') else [],
                     **({'untouched':True} if idle and not self.conceded else {}),
-                    **({'unable':unable} if unable and not self.conceded else {}), **({'earned':0} if self.conceded else {}))
+                    **({'unable':unable} if unable and not self.conceded else {}),
+                    **({} if back is None else {'takeback':back}), **({'takebacks':self.takebacks} if self.takebacks else {}),
+                    **({'earned':0} if unpaid else {}))
 
 
 def offer_admiral(table: Table, workers: ExitStack, log: Any) -> bool:
