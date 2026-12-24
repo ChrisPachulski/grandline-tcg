@@ -58,6 +58,7 @@ const motion = (() => {
   function ring(r) {
     if(!speed()) return;
     const [x,y]=center(r), size=Math.max(r.width,r.height)*1.15, wave=document.createElement('i');
+    document.dispatchEvent(new CustomEvent('ripple',{detail:{x,y:r.y+r.height,strength:1}}));
     wave.className='ring';
     Object.assign(wave.style,{left:x-size/2+'px',top:y-size/2+'px',width:size+'px',height:size+'px'});
     document.body.append(wave);
@@ -91,6 +92,7 @@ const motion = (() => {
   function burst(r, color) {
     if(!speed()) return;
     const [x,y]=center(r);
+    document.dispatchEvent(new CustomEvent('ripple',{detail:{x,y:r.y+r.height,strength:1.6}}));
     for(let i=0;i<14;i++){
       const spark=document.createElement('i');
       spark.className='spark';
@@ -364,7 +366,8 @@ const motion = (() => {
       const start=origin?.play===id?origin.box:positions.get(id);
       if(start){
         const [x,y]=distance(start,dest);
-        if(Math.abs(x)+Math.abs(y)<3 && start.width===dest.width) continue;
+        // The swell moves a moored card a few pixels: that is no flight.
+        if(Math.abs(x)+Math.abs(y)<9 && Math.abs(start.width-dest.width)<4) continue;
         const landed=inHand.has(id) && !node.closest('.hand');
         jobs.push(animate(node,[{transform:translate(x,y)+' scale('+start.width/dest.width+') rotate(-5deg)'},
           {transform:'translateY(-5px) scale(1.05)',offset:.73},{transform:'none'}],390).then(()=>{

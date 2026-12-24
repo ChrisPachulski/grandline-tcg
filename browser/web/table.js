@@ -302,14 +302,14 @@ function side(key) {
   const active=!match.view.result && match.view.active_seat===(key==='you'?match.view.seat:3-match.view.seat);
   const capacity=Math.max(s.life_count,info(leader)?.life||0);
   const track='<i class="lifeTrack" aria-hidden="true">'+Array.from({length:capacity},(_,i)=>
-    '<i'+(i>=s.life_count?' class="spent"':s.life[i]?.face_up?' class="shown"':'')+'></i>').join('')+'</i>';
+    '<i'+(i>=s.life_count?' class="spent"':s.life[i]?.face_up?' class="shown"':'')+'>'+icon('lamp')+'</i>').join('')+'</i>';
   // Top card first, as the engine lists them. A face-down Life card has no number here and never gets a picture.
   const shown=s.life.flatMap((c,i)=>c.face_up?['<i><button data-card="'+c.id+'" class="card lifeFace" aria-label="Inspect '+title(c)+
     ' #'+c.id+', face-up Life card '+(i+1)+' from the top">'+image(c)+'</button></i>']:[]).join('');
   return '<section class="side '+key+(active?' inTurn':'')+'"><div class="stats"><strong>'+
     playerLabel(key==='you')+'</strong><span class="life'+(!s.life_count?' empty':'')+'"><svg aria-hidden="true" style="width:1em;height:1em;fill:currentColor;align-self:center" viewBox="0 0 24 24"><path d="M12 21 3 12C-3 4 7 0 12 6C17 0 27 4 21 12Z"/></svg>'+track+' '+s.life_count+' Life</span>'+(shown?'<div class="lifeFaces">'+shown+'</div>':'')+
-    '<span>Hand <b>'+s.hand_count+'</b></span><span>Deck <b>'+s.deck_count+'</b></span>'+
-    '<button data-trash="'+key+'">Trash <b>'+s.trash.length+'</b></button></div>'+
+    '<span class="held">Hand <b>'+s.hand_count+'</b></span><span class="deckHeap"><i class="heapFace"><i class="cardBack">'+icon(crew.back())+'</i></i>Deck <b>'+s.deck_count+'</b></span>'+
+    '<button data-trash="'+key+'">'+(s.trash.length?'<i class="heapFace">'+image(s.trash.at(-1))+'</i>':'')+'Trash <b>'+s.trash.length+'</b></button></div>'+
     '<div class="board">'+drawn(leader,'leader')+slots+
     (s.stage_area.length?drawn(s.stage_area[0]):'<div class="slot stage">Stage</div>')+'</div>'+
     '<div class="resources">'+(key==='you' && match.ask.choices?.some(m=>m.do==='give_don')
@@ -1058,6 +1058,8 @@ function render() {
   const waiting=ask.kind==='waiting' && !view.turn;
   $('#log').hidden=setup||waiting;
   const away=tucked.on();
+  // The drawing is replaced on every reply; the swell under the cards goes on from where it was.
+  $('#game').style.setProperty('--swell',-(performance.now()/1000).toFixed(2)+'s');
   $('#game').innerHTML = waiting?'<section class="opening waiting"><div class="duel">'+portrait('you')+'<i>VS</i>'+portrait('opponent')+'</div><div class="intro"><h1>Waiting for '+playerLabel(false)+'</h1><p>'+(match.players?'Waiting for the other player.':latest())+'</p></div></section>':setup ? opening() :
     '<div class="table'+(away?' tucked':'')+'"><div class="mat">'+side('opponent')+'<div class="divide" role="status"><span>'+
     (view.result?'Match complete':battleText())+'</span></div>'+side('you')+
@@ -1077,6 +1079,9 @@ function render() {
   footed.disconnect();
   for(const list of document.querySelectorAll('.moves'))footed.observe(list);
   window.motion?.battle();
+  // Still water is drawn once, so it is drawn again for a changed table, and once its pictures are in.
+  document.dispatchEvent(new Event('waterchange'));
+  Promise.all([...document.querySelectorAll('.mat img')].map(img=>/** @type {HTMLImageElement} */(img).decode().catch(()=>{}))).then(()=>document.dispatchEvent(new Event('waterchange')));
 }
 
 // The numbers a card of this type prints: a Stage has no Counter, whatever the record holds.
@@ -1253,6 +1258,226 @@ document.addEventListener('click', e=>{
 });
 document.addEventListener('DOMContentLoaded',()=>window.hub ? hub.init() : update({op:'state'}));
 
+// What the water knows of the table: where each card stands, how it stands, and its face. The faces are drawn into one
+// texture, so the sea can mirror them. Read once per frame, so a card in flight is followed.
+const seaScene=(()=>{
+  const MOST=16, LAMPS=12, cell=128, across=8;
+  const atlas=document.createElement('canvas'), cells=new Map();
+  atlas.width=atlas.height=cell*across;
+  let fresh=true, course=null, begun=0, ended=0, turn=0;
+  const box=new Float32Array(MOST*4), mark=new Float32Array(MOST*4), lamp=new Float32Array(LAMPS*4), rings=[];
+  function face(img){
+    const key=img?.getAttribute('src');
+    if(!key || !img.complete || !img.naturalWidth)return -1;
+    if(!cells.has(key)){
+      if(cells.size>=across*across)cells.clear();
+      const at=cells.size;
+      cells.set(key,at);
+      atlas.getContext('2d').drawImage(img,at%across*cell,Math.floor(at/across)*cell,cell,cell);
+      fresh=true;
+    }
+    return cells.get(key);
+  }
+  const middle=r=>[r.x+r.width/2,r.y+r.height/2];
+  // The attack under decision, or the one that just ended, as a line over the water.
+  function sail(now){
+    const battle=match?.view.battle, on=battle && !match.view.result && ['attack','block','counter'].includes(battle.step);
+    const a=on && $('.mat .board [data-card="'+battle.attacker+'"]'), b=on && $('.mat .board [data-card="'+battle.target+'"]');
+    if(a && b){
+      const pair=battle.attacker+'>'+battle.target;
+      if(course?.pair!==pair || ended)begun=now;
+      ended=0;
+      course={pair,from:a.getBoundingClientRect(),to:b.getBoundingClientRect(),incoming:!!a.closest('.opponent')};
+    } else if(course && !ended)ended=now;
+    if(ended && now-ended>1.2){course=null;ended=0;}
+  }
+  function read(now){
+    let i=0;
+    for(const node of document.querySelectorAll('.mat .board .card[data-card],.floating:has(img)')){
+      if(i>=MOST)break;
+      const r=node.getBoundingClientRect(), flying=node.classList.contains('floating');
+      if(node.classList.contains('lifted'))continue;
+      const has=name=>node.classList.contains(name);
+      const c=match && !flying?lookup(Number(/** @type {HTMLElement} */(node).dataset.card)):null;
+      box.set([r.x+r.width/2,r.y+r.height,r.width/2,r.height],i*4);
+      mark.set([face(node.querySelector('img')),flying?0:node.closest('.opponent')?-1:1,
+        (c?.rested?1:0)+(has('legal')?2:0)+(has('attacking')?4:0)+(has('defending')?8:0)+(has('leader')?16:0),(c?.power||0)/1000],i*4);
+      i++;
+    }
+    for(;i<MOST;i++)mark.set([-1,0,0,0],i*4);
+    let j=0;
+    for(const node of document.querySelectorAll('.mat .lifeTrack>i:not(.spent)')){
+      if(j>=LAMPS)break;
+      const r=node.getBoundingClientRect();
+      if(!r.width)continue;
+      lamp.set([...middle(r),r.width,node.classList.contains('shown')?2:1],j++*4);
+    }
+    for(;j<LAMPS;j++)lamp.set([0,0,0,0],j*4);
+    const ours=match?.view.active_seat===match?.view.seat?1:-1;
+    turn+=(ours-turn)*(turn?.08:1);
+    sail(now);
+  }
+  // A card landing, a hit or a press sends rings over the water.
+  function ring(x,y,now,strength=1){rings.push([x,y,now,strength]);if(rings.length>4)rings.shift();}
+  document.addEventListener('ripple',e=>{const {x,y,strength}=/** @type {CustomEvent} */(e).detail;pending.push([x,y,strength]);});
+  const pending=[];
+  return {MOST,LAMPS,atlas,box,mark,lamp,rings,read,ring,middle,
+    stale(){const was=fresh;fresh=false;return was;},
+    settle(now){for(const [x,y,strength] of pending.splice(0))ring(x,y,now,strength);},
+    get turn(){return turn;},
+    heading(now){return course?[ended?Math.max(0,1-(now-ended)/1.2):1,now-begun,course.incoming?1:0]:[0,0,0];},
+    course:()=>course};
+})();
+
+
+// Where the scene of this direction lies in the window: the skyline runs behind the rival's Leader, the moon stands over it.
+function tableLayout(gl,u){
+  const lead=$('.side.opponent .leader')?.getBoundingClientRect(), small=innerWidth<=800;
+  if(!lead)return;
+  gl.uniform1f(u('horizon'),lead.top+lead.height*(small?.1:.36));
+  gl.uniform3f(u('moon'),lead.left+lead.width/2,small?lead.top-46:lead.top-26,small?17:50);
+}
+const courseLine=course=>course?[course.from.x+course.from.width/2,course.from.bottom,course.to.x+course.to.width/2,course.to.bottom]:[0,0,0,0];
+// The moon road. The eye stands at the rail, one length above the water; every pixel under the skyline is a ray that meets
+// the sea, so the waves, the road of moonlight and the mirrored cards all belong to one place.
+const tableWater=`
+  precision highp float;
+  varying vec2 uv;
+  uniform vec2 view;
+  uniform float time, turn, horizon;
+  uniform vec3 moon, heading;
+  uniform vec4 box[16], mark[16], lamp[12], rings[4], course;
+  uniform sampler2D surface, faces;
+  const float FOCAL=.95;
+  vec2 slope(vec2 p){return texture2D(surface,p).rg-.5;}
+  float grain(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
+  vec3 moonward(){return normalize(vec3(0.,(horizon-moon.y)/view.y,FOCAL));}
+  vec3 heavens(vec3 d){
+    float up=max(d.y,0.);
+    vec3 c=mix(vec3(.052,.150,.200),vec3(.013,.043,.082),smoothstep(0.,.30,up));
+    float near=max(dot(d,moonward()),0.);
+    c+=vec3(.42,.40,.31)*pow(near,140.)*.55+vec3(.16,.24,.27)*pow(near,14.)*.42;
+    return c;
+  }
+  void main(){
+    vec2 p=vec2(uv.x*view.x,(1.-uv.y)*view.y);
+    vec2 s=vec2(p.x-moon.x,p.y-horizon)/view.y;
+    vec3 col;
+    if(p.y<horizon){
+      vec3 dir=normalize(vec3(s.x,-s.y,FOCAL));
+      col=heavens(dir);
+      // Stars, each its own size and pace.
+      vec2 g=floor(p/7.);
+      float star=grain(g);
+      vec2 off=fract(p/7.)-vec2(grain(g+3.),grain(g+7.));
+      col+=vec3(.75,.86,.9)*step(.978,star)*exp(-dot(off,off)*(30.+60.*grain(g+1.)))*(.35+.65*grain(g+5.))
+        *(.8+.2*sin(time*(1.+star*2.)+star*90.))*smoothstep(-.005,-.05,s.y);
+      // Thin cloud, lit from behind near the moon.
+      vec2 q=vec2(s.x*.55+time*.0018,s.y*2.4);
+      float cloud=smoothstep(.05,.42,slope(q*.5).x+slope(q*1.1+.3).y*.6+.12);
+      float gap=length((p-moon.xy)/moon.z);
+      col=mix(col,vec3(.07,.16,.2)+vec3(.55,.5,.36)*exp(-gap*.55),cloud*.42);
+      // The moon: a lit disc with its seas.
+      float disc=smoothstep(1.02,.98,gap);
+      vec2 m=(p-moon.xy)/moon.z;
+      float seas=smoothstep(.02,.3,slope(m*.16+.21).x+.6*slope(m*.33+.6).y+.08);
+      vec3 face=mix(vec3(1.,.955,.83),vec3(.80,.77,.67),seas)*(1.-.18*dot(m,m));
+      col=mix(col,face,disc*(1.-.35*cloud));
+      col+=vec3(.95,.82,.55)*exp(-max(gap-1.,0.)*2.6)*.30*(1.-disc);
+      col=mix(col,vec3(.10,.225,.27),exp(s.y*110.)*.75);
+    } else {
+      float sy=max(s.y,.0012);
+      vec2 w=vec2(s.x,FOCAL)/sy;
+      float far=length(w);
+      vec2 a=slope(w*.055+time*vec2(.004,-.011));
+      vec2 b=slope(w*.13+.05*a+time*vec2(-.010,-.017));
+      vec2 c=slope(w*.34-.04*b+time*vec2(.020,-.030));
+      vec2 d=slope(w*.9+time*vec2(-.036,-.052));
+      vec2 n=a*.55+b*.62+c*.5+d*.34;
+      // Rings lie flat on the sea, so they are wide and low on the screen.
+      float squash=1./clamp(.16+sy*.75,.18,.8);
+      for(int i=0;i<4;i++){
+        float age=time-rings[i].z;
+        if(age>0.&&age<2.2){
+          vec2 delta=(p-rings[i].xy)*vec2(1.,squash);
+          float r=length(delta), front=r-age*190.;
+          n+=delta/max(r,1.)*.42*rings[i].w*exp(-front*front*.0022)*sin(front*.17)*(1.-age/2.2);
+        }
+      }
+      vec3 dir=normalize(vec3(s.x,-sy,FOCAL));
+      vec3 N=normalize(vec3(-n.x*.5,1.,-n.y*.62));
+      vec3 r=reflect(dir,N);
+      r.y=abs(r.y);
+      float fres=.025+.975*pow(1.-clamp(dot(-dir,N),0.,1.),4.2);
+      float nearer=smoothstep(horizon,view.y*.78,p.y);
+      float lit=mix(.72,1.12,turn>0.?mix(.5,nearer,turn):mix(.5,1.-nearer,-turn));
+      vec3 deep=mix(vec3(.010,.062,.090),vec3(.016,.135,.165),smoothstep(-.3,.4,a.y+b.y*.7))*mix(.8,1.18,nearer);
+      col=mix(deep,heavens(normalize(r)),fres*.92)*lit;
+      col+=vec3(.05,.17,.17)*smoothstep(.22,.6,b.y+c.y*.6)*.42*lit;
+      // Each card stands on the water: dark where it meets the sea, a bright lap at its foot, and its own face mirrored.
+      float shade=0., mirrorOver=0.;
+      for(int i=0;i<16;i++){
+        vec4 k=mark[i], q=box[i];
+        if(k.x<-.5)continue;
+        float dy=p.y-q.y;
+        if(dy<-14.||dy>q.w*1.05||abs(p.x-q.x)>q.z*2.4)continue;
+        float reach=max(dy,0.);
+        float x=(p.x-q.x+n.x*(5.+reach*.55))/q.z;
+        float v=reach/(q.w*.86)+n.y*(.02+reach*.0011);
+        float body=smoothstep(1.03,.93,abs(x))*smoothstep(-3.,2.,dy);
+        float rested=mod(k.z,2.);
+        vec2 at=(vec2(mod(k.x,8.),floor(k.x/8.))+vec2(clamp(x,-.98,.98)*.5+.5,clamp(1.-v,.01,.99)))/8.;
+        vec3 mirrored=texture2D(faces,at).rgb*mix(1.,.45,rested);
+        float fade=exp(-reach/(q.w*.42))*step(v,1.);
+        col=mix(col,mirrored*vec3(.62,.80,.84)*.80,body*fade*.80);
+        mirrorOver=max(mirrorOver,body*fade);
+        shade=max(shade,exp(-abs(dy-3.)*.16)*smoothstep(1.25,.8,abs(x)));
+        float lap=exp(-pow((dy-3.+n.y*9.)*.42,2.))*smoothstep(1.16,.9,abs((p.x-q.x)/q.z))*(.45+.9*smoothstep(-.1,.3,c.x+d.y));
+        float legal=mod(floor(k.z/2.),2.);
+        col+=mix(vec3(.62,.80,.82),vec3(.41,.90,.79)*1.5,legal)*lap*.52;
+        // Mint light under a card that can act spreads over the water in front of it.
+        col+=vec3(.16,.62,.52)*legal*.32*exp(-reach*.03)*exp(-pow((p.x-q.x)/(q.z*1.25),2.))*step(0.,dy);
+      }
+      // The road of moonlight: rough far water spreads it, near water breaks it into sparks.
+      float toward=max(dot(normalize(r),moonward()),0.);
+      float sharp=mix(900.,170.,smoothstep(1.2,16.,far));
+      float road=pow(toward,sharp)*mix(2.1,1.15,smoothstep(1.2,9.,far))+pow(toward,46.)*.17;
+      float band=exp(-pow((s.x+n.x*.05)/(.050+sy*.235),2.));
+      float glint=smoothstep(.05,.36,n.y+n.x*.35+.10)*(.55+.9*smoothstep(.0,.35,d.y+c.x));
+      road+=band*(glint*mix(.70,1.25,smoothstep(.7,.05,sy))+.085)*(1.-.45*mirrorOver);
+      // On a phone the numbers lie on the road, so it is dimmer there.
+      col+=vec3(1.,.87,.62)*road*lit*(view.x<800.?.40:1.08);
+      // Lanterns for Life lay long broken lines of light towards the eye.
+      for(int j=0;j<12;j++){
+        vec4 l=lamp[j];
+        if(l.w<.5)continue;
+        float dy=p.y-l.y;
+        if(dy<2.||dy>210.)continue;
+        float x=(p.x-l.x+n.x*(10.+dy*.5))/(3.5+dy*.045);
+        vec3 tone=l.w>1.5?vec3(1.,.80,.45):vec3(1.,.50,.44);
+        col+=tone*exp(-x*x)*exp(-dy*.017)*(.35+1.5*smoothstep(-.12,.34,c.y+d.y))*.62;
+      }
+      // An attack ploughs the water between the two cards.
+      if(heading.x>0.){
+        vec2 run=course.zw-course.xy;
+        float len=max(length(run),1.), t=dot(p-course.xy,run)/(len*len);
+        float head=clamp(heading.y*1.9,0.,1.);
+        vec2 side=vec2(-run.y,run.x)/len;
+        float off=dot(p-course.xy,side)+n.x*15.;
+        float width=9.+46.*max(head-t,0.);
+        float along=smoothstep(-.01,.05,t)*smoothstep(head+.01,head-.03,t);
+        vec3 tone=heading.z>.5?vec3(1.,.50,.42):vec3(.50,.84,1.);
+        float churn=.35+1.1*smoothstep(-.12,.36,slope(vec2(t*len*.004-time*.5,off*.012)).x+d.x*.7);
+        float core=exp(-off*off/(width*width*.16)), arms=exp(-pow((abs(off)-width)/(3.+width*.10),2.));
+        col+=(tone*core*1.05*churn+mix(tone,vec3(.92,.98,1.),.55)*arms*.55*churn)*along*heading.x;
+        col+=tone*exp(-off*off/5200.)*along*.20*heading.x+tone*exp(-dot(p-course.zw,p-course.zw)/11000.)*.55*heading.x*smoothstep(.8,1.,head);
+      }
+      col*=1.-.42*shade;
+      col=mix(vec3(.10,.225,.27)*mix(.9,1.,lit),col,smoothstep(0.,.022,s.y));
+    }
+    gl_FragColor=vec4(col+(grain(p+time)-.5)*.012,1.);
+  }`;
+
 // The chart stays visible if a device cannot render the water layer.
 function ocean(canvas) {
   const gl = canvas.getContext('webgl', {antialias:false, depth:false, powerPreference:'low-power'});
@@ -1371,12 +1596,63 @@ function ocean(canvas) {
   const pos=gl.getAttribLocation(program,'pos'), time=gl.getUniformLocation(program,'time');
   gl.enableVertexAttribArray(pos);
   gl.vertexAttribPointer(pos,2,gl.FLOAT,false,0,0);
+
+  // The table has its own water: the same slopes, drawn as the scene of this match.
+  const table=(()=>{
+    const own=gl.createProgram();
+    for(const [type,source] of [[gl.VERTEX_SHADER,'attribute vec2 pos;varying vec2 uv;void main(){uv=pos*.5+.5;gl_Position=vec4(pos,0.,1.);}'],[gl.FRAGMENT_SHADER,tableWater]]){
+      const shader=gl.createShader(Number(type));
+      gl.shaderSource(shader,String(source));
+      gl.compileShader(shader);
+      if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS))console.error(gl.getShaderInfoLog(shader));
+      gl.attachShader(own,shader);
+    }
+    gl.bindAttribLocation(own,pos,'pos');
+    gl.linkProgram(own);
+    if(!gl.getProgramParameter(own,gl.LINK_STATUS))return null;
+    const at={}, u=name=>at[name]??=gl.getUniformLocation(own,name);
+    const faces=gl.createTexture();
+    function paint(now){
+      seaScene.settle(now);
+      seaScene.read(now);
+      gl.useProgram(own);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D,faces);
+      if(seaScene.stale()){
+        gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,seaScene.atlas);
+        gl.generateMipmap(gl.TEXTURE_2D);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+      }
+      gl.activeTexture(gl.TEXTURE0);
+      gl.uniform1i(u('surface'),0);
+      gl.uniform1i(u('faces'),1);
+      gl.uniform2f(u('view'),canvas.clientWidth,canvas.clientHeight);
+      gl.uniform1f(u('time'),now);
+      gl.uniform1f(u('turn'),seaScene.turn);
+      gl.uniform4fv(u('box'),seaScene.box);
+      gl.uniform4fv(u('mark'),seaScene.mark);
+      gl.uniform4fv(u('lamp'),seaScene.lamp);
+      const rings=new Float32Array(16).fill(-99);
+      seaScene.rings.forEach((r,i)=>{rings.set(r,i*4);});
+      gl.uniform4fv(u('rings'),rings);
+      const course=seaScene.course();
+      gl.uniform3fv(u('heading'),seaScene.heading(now));
+      gl.uniform4f(u('course'),...courseLine(course));
+      tableLayout(gl,u);
+      gl.drawArrays(gl.TRIANGLES,0,3);
+      gl.useProgram(program);
+    }
+    return {paint};
+  })();
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   let frame, last=0, elapsed=0;
   const splash=gl.getUniformLocation(program,'splash');
   gl.uniform3f(splash,0,0,-3);
   document.addEventListener('pointerdown',event=>{
     if (reduced.matches || dialog.open || !/** @type {Element} */(event.target).closest('main')) return;
+    seaScene.ring(event.clientX,event.clientY,elapsed);
     gl.uniform3f(splash,event.clientX/canvas.clientWidth,1-event.clientY/canvas.clientHeight,elapsed);
   });
   function draw(){
@@ -1385,9 +1661,14 @@ function ocean(canvas) {
     const now=performance.now();
     elapsed+=Math.min(80,now-last)/1000;
     last=now;
+    const inPlay=table && $('.mat');
+    document.body.classList.toggle('atSea',!!inPlay);
+    if(inPlay)table.paint(elapsed);
+    else {
     gl.uniform1f(time,elapsed);
     gl.uniform1f(gl.getUniformLocation(program,"environment"),Number(document.body.dataset.sky)||0);
     gl.drawArrays(gl.TRIANGLES,0,3);
+    }
     if (!reduced.matches && !document.body.classList.contains('calm')) frame=requestAnimationFrame(tick);
   }
   function tick(now){

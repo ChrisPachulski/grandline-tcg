@@ -31,7 +31,7 @@ $('#help').onclick=()=>{
 function applyPrefs(prefs){
   document.body.dataset.motion=prefs.motion||'cinematic';
   document.body.classList.toggle('calm',!!prefs.still);
-  const list=prefs.moves==='tucked'?'tucked':'beside', moved=(document.body.dataset.moves||'beside')!==list;
+  const list=prefs.moves==='beside'?'beside':'tucked', moved=(document.body.dataset.moves||'beside')!==list;
   document.body.dataset.moves=list;
   if(moved)tucked.redraw();
   document.dispatchEvent(new Event('waterchange'));
