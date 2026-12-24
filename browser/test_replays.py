@@ -22,9 +22,10 @@ from typing import Any
 from unittest.mock import patch
 
 if __package__:
-    from . import desktop, gui, play, replays
+    from . import desktop, formats, gui, play, replays
 else:
     import desktop
+    import formats
     import gui
     import play
     import replays
@@ -141,6 +142,21 @@ def test_a_lesson_and_a_restored_match_replay() -> None:
         assert own.restarts == 1
         frames = asks(own, op='watch', token=over['token'])['frames']
         assert len(frames) == 12 and seen(frames[-1]['view']) == seen(over['view'])
+
+
+def test_a_draft_match_replays() -> None:
+    """A drafted deck is dealt again from the run's own picks, and the page is not sent the run."""
+    with ExitStack() as stack:
+        own = table(stack)
+        run: dict[str, Any] = dict(edition=formats.FIRST_EVENTS[0], seed=111, picks=[0]*72)
+        ready = formats.draft(own, run)
+        leader = max(ready['leaders'], key=lambda n: len(ready['playable'][n]))
+        chosen = [n for n in ready['pool'] if n in ready['playable'][leader]][:30]
+        last = played(own, begin(own, mode='draft', draft=dict(run, leader=leader, chosen=chosen, opponent=0)), 25)[-1]
+        over = own.update(dict(op='concede', token=last['token']))
+        shown = asks(own, op='watch', token=over['token'])
+        assert seen(shown['frames'][-1]['view']) == seen(over['view'])
+        assert shown['settings'] == dict(mode='draft', level='fast')
 
 
 def test_a_changed_or_older_record_is_refused() -> None:
@@ -286,7 +302,7 @@ def test_a_host_keeps_each_captains_matches() -> None:
 
 
 CASES = [test_every_step_is_the_one_that_was_played, test_a_match_given_up_ends_with_the_concession,
-         test_a_lesson_and_a_restored_match_replay, test_a_changed_or_older_record_is_refused,
+         test_a_lesson_and_a_restored_match_replay, test_a_draft_match_replays, test_a_changed_or_older_record_is_refused,
          test_a_page_never_gets_the_record_of_a_match_still_going_on, test_the_mac_writes_a_report_that_opens_again,
          test_a_host_keeps_each_captains_matches]
 

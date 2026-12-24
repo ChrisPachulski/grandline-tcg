@@ -179,6 +179,15 @@ const bare=view=>({...view,game:null});
     assert.deepEqual([live.data.match,live.data.text,live.data.window.width,live.data.window.view],[null,'It did not ask me.',1512,'night']);
     assert.equal(live.data.view.opponent.hand,null);
     assert(!/seed|profile|device|token/i.test(live.body.replace(live.data.text,'')),'nothing of the match setup or the account');
+    // A match between two people goes in as its own seat saw it, without the other captain's name.
+    await page.evaluate(()=>{
+      const names=['Zed','A.B'];
+      match={...match,players:names.map(name=>({name,face:'ST01-001',leader:'ST01-001',online:true})),history:['Turn 2 · A.B’s turn','A.B plays Karoo.','You draw a card.']};
+    });
+    const between=await report('Two people.');
+    assert.equal(between.data.match,null);
+    assert.deepEqual(between.data.log,['Turn 2 · Opponent’s turn','Opponent plays Karoo.','You draw a card.']);
+    assert(!between.body.includes('Zed'));
     // From a step of a replay it holds the match, and opens again on that step.
     await open('#history');
     await page.click('.record [data-watch="'+token+'"]');
