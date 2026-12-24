@@ -524,13 +524,15 @@ declare namespace Wire {
   interface ServerError { error: string }
 }
 
-// Objects the scripts publish on window: crew (crew.js), hub (menus.js), motion (motion.js) and audioDeck (sound.js).
+// Objects the scripts publish on window: crew (crew.js), hub (menus.js), motion (motion.js), effects (effects.js) and
+// audioDeck (sound.js).
 // Each file also binds its object to a global const, whose type the window property takes.
 interface Window {
   crew: typeof crew;
   shop: typeof shop;
   hub: typeof hub;
   motion: typeof motion;
+  effects: typeof effects;
   audioDeck: typeof audioDeck;
 }
 

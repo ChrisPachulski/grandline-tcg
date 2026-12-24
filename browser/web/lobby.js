@@ -397,15 +397,26 @@ const lobby=(()=>{
     const awaited=location.hash==='#duel'&&match?.players&&!room?.finished&&(held?.state||match).ask.kind==='waiting';
     if(seat && ['#lobby','#duel','#friends'].includes(location.hash)) clock=setTimeout(poll,document.hidden?2400:awaited?250:650);
   }
+  // The two Leaders meet once, when this tab first sees a match before its first turn. A reload finds the match remembered.
+  function opens(state,previous){
+    if(previous||state.view.turn||state.view.result)return false;
+    try{
+      if(sessionStorage.getItem('grandline.faced')===state.token)return false;
+      sessionStorage.setItem('grandline.faced',state.token);
+      return true;
+    }catch{return false;}
+  }
   async function present(state,origin){
     if(!state || location.hash!=='#duel')return;
     const previous=match?.players && match.token===state.token?match:null;
     const positions=motion.snapshot();
-    if(previous) await motion.combat(state.events);
+    if(previous) await motion.combat(state.events,state.cards);
     if(location.hash!=='#duel')return;
     match=state;
     hub.record(state);
-    render();audioDeck.events(state);
+    render();
+    if(opens(state,previous))await effects.faceoff();
+    audioDeck.events(state);
     if(previous)duelFX.resolve(state.events);
     if(previous||state.ask.kind==='mulligan')await motion.settle(positions,previous,origin);
   }

@@ -67,6 +67,7 @@ async function run(){
         {kind:'power_changed',card:leader.id}]);
       duelFX.life(false,$('.opponent .life'),$('.opponent .board'));
       duelFX.arrival($('.you .leader'));
+      if(effects.showing().join()!=='rose,splash')throw Error('one rose for the ability and one splash: '+effects.showing());
     });
     assert.equal(await page.locator('.abilityCue.fromRival').count(),1);
     assert.equal(await page.textContent('.abilityCue small'),'When Attacking');
@@ -74,14 +75,14 @@ async function run(){
     assert.equal(await page.locator('.opponent .powerSurge').count(),1);
     await page.waitForTimeout(230);
     await shot('feedback');
-    await page.waitForSelector('.lifeBreak,.landfall,.abilityCue,.abilityWave',{state:'detached'});
+    await page.waitForSelector('.lifeBreak,.abilityCue,.seaLight',{state:'detached'});
     await page.evaluate(()=>{
       document.body.dataset.motion='off';
       duelFX.resolve([{kind:'effect_started',card:match.view.you.leader}]);
       duelFX.arrival($('.you .leader'));
       duelFX.life(true,$('.you .life'),$('.you .board'));
     });
-    assert.equal(await page.locator('.lifeBreak,.landfall,.abilityCue,.abilityWave').count(),0);
+    assert.equal(await page.locator('.lifeBreak,.abilityCue,.seaLight').count(),0);
     assert.deepEqual(errors,[]);
     console.log('Turn, battle totals at four sizes, hidden source, public activation, Life, landing and motion off passed.');
   }finally{

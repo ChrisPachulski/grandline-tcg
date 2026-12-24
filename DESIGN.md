@@ -418,15 +418,55 @@ another card's effect may be the cause, there is no line. A full Character area 
 
 Buttons ease fill and edge in 150ms and sink 1px on press. Menu doors slide 5px on hover. Setup screens rise in
 (360ms ease-out) and leader cards turn in (500ms); the search line runs a 2s loop. Duel moves are animated in
-`motion.js` (roughly 330 to 610ms per step, 1.1s for the opening deal), halved by the Quick setting. Motion off stops
+`motion.js` (roughly 330 to 610ms per step, 1.1s for the opening deal), halved by the Quick setting. The light a step throws
+on the sea may outlast it, by up to 0.9s, because nobody waits for it: see "Light on the water". Motion off stops
 the duel motion and the setup entrances; `prefers-reduced-motion` stops everything.
 
 Each turn opens with a gold Georgia banner on the centre line ("Your turn", "Rin’s turn", 1.1s, it never holds up play; a
 long captain name takes smaller letters). The end of a match is announced once in the same place for 1.6s: "Victory" in
 gold, "Defeat" and "Draw" in frost, with the result's own sound; then the line reads "Match complete", which is all there is with motion off or reduced. A banner never outlives its table:
-it goes when the player leaves or a new match is drawn. A Life hit flashes the losing side's board in the Life colour and shakes it (your side harder), a played
-card lands with a gold ring, and each hit, block, K.O., counter, Life loss, draw, play, DON!! and turn start has its
+it goes when the player leaves or a new match is drawn. A Life hit flashes the losing side's board in the Life colour and shakes it (your side harder), and each hit, block, K.O., counter, Life loss, draw, play, DON!! and turn start has its
 own sound, cued by `motion.js` as its motion lands; with motion off, `sound.js` cues once per reply instead.
+
+### Light on the water
+
+Every action of a card lights the sea under the table (`effects.js`). The light is the ocean's own: the folds of refracted light
+that `shallows()` works out for the water also fill each effect, so it needs no picture and no WebGL. It lies on one canvas
+over the mat's surface and under everything on the mat. No card face, tag or number is ever covered, and the canvas is taken away
+when the last effect ends.
+
+One idea for each moment, so that several in a row can still be told apart:
+
+| Moment | What the water does |
+|---|---|
+| A Character or Stage is played | the card's own outline runs out as a ring and rounds off |
+| An Event or a Life Trigger is used | a tide runs from its card along its player's half |
+| An attack | two lines of foam open behind the attacker; a wave breaks over the target and runs on the same way |
+| An attack that fails | the wave is thrown back at the attacker, in the defender's colour |
+| A block | a straight wall of water stands across the attack's way, and the blow runs back off it |
+| A counter | rings close in on the card, and bubbles rise past it |
+| A K.O. | a whirlpool opens where the card stood and closes over it |
+| A Life card is lost | the ice around the Leader breaks into plates, and one crack runs to the Life count |
+| An ability | a compass rose opens behind the card and swings to north |
+
+- **Colour** is the acting card's: red, green, blue, purple, black (moonlight around ink) or yellow. A card of two colours has one
+  on each side. A K.O. and a lost Life take the colour of the card that caused them. These six belong to cards alone and are no tokens.
+- **Weight** follows the cost, from one small ring at cost 1 to three wide ones with a high spray at cost 8. A Leader's attack
+  weighs as much as that. From about cost 5, and for a Leader's hit, the ocean behind the table ripples too.
+- **The keyword that matters** is named on the card for 0.9s: Rush or Unblockable when it attacks, Blocker when it blocks,
+  Double Attack and Banish when it hits a Leader. It is a word from the card's `keywords` as the server sent them, never one the
+  page works out.
+- An effect uses only cards the events name or the board shows. A card without a number has none.
+- Sizes are measured in card widths, so a phone gets the same effects, smaller.
+- Motion off and reduced motion draw none of it. Still water keeps the effects but not the ripple in the ocean.
+
+**The face-off.** A new match opens with both Leaders and both captains' names for 1.5s (Quick: 0.75s), before the opening deal. Each
+comes in on water of its colour, you from the left and the rival from the right (below and above on an upright phone). Where the
+waters meet the helm turns once, with its own sound, and the cards leave for their portraits on the opening screen. Any click or
+key ends it at once. It is shown once for each match, never on a reload or when a match is resumed, and not at all with motion off or
+reduced. The guided first game has it too: it shows a new player who the two Leaders are.
+
+### Packs, results and rewards
 
 On **Show all**, the remaining cards turn in order with a 28ms stagger. Super Rares catch a blue glint and Secret
 Rares a gold one only after turning. Quick halves the timing. With motion off or reduced, show the faces immediately
@@ -439,7 +479,7 @@ binder even after the reward is claimed.
 The centre line carries the turn number and active captain. In combat the two power totals stay visible while
 long names shorten. The higher total is underlined on larger screens, with ties going to the attacker.
 The attacker draws back before contact. A block intercepts the attack and a repelled attacker bounces farther.
-A K.O. carries the visible character toward its own Trash. Public abilities light the source and briefly show
+A K.O. carries the visible character toward its own Trash. Public abilities open a compass rose behind the source and briefly show
 its name. Life loss uses a sealed back, never a hidden card image. The effect and Life cues take no input.
 Off and reduced motion keep the static turn and power information.
 
