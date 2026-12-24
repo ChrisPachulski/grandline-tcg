@@ -54,6 +54,10 @@ const decks = (() => {
   const chips=c=>c.colors.map(color=>'<i title="'+color+'" class="dot '+color+'"></i>').join('');
   // The list reads by cost, then number. The saved order is left as it was.
   const ordered=rows=>rows.slice().sort((a,b)=>(card(a[0])?.cost??Infinity)-(card(b[0])?.cost??Infinity)||a[0].localeCompare(b[0]));
+  // A tournament list's placing and the event's last day; its name is the event.
+  const placing=d=>(['1st','2nd','3rd'][d.place-1]||d.place+'th')+' · '+
+    new Date(d.date+'T12:00:00').toLocaleDateString(undefined,{year:'numeric',month:'short',day:'numeric'});
+  const label=d=>d.event?card(d.leader).name+' · '+d.name+' · '+placing(d):d.id+' · '+d.name;
   const plural=word=>word[0].toUpperCase()+word.slice(1)+'s';
   // Card kinds and printed counters come from the catalog, so a new set adds its own without a code change.
   function traits(){
@@ -73,7 +77,7 @@ const decks = (() => {
   }
   function sources(){
     return option('','Choose a base…')+option('blank','Empty deck')+
-      library.formats.decks.map(s=>option(s.id,'Copy '+s.id+' · '+s.name)).join('')+
+      library.formats.decks.map(s=>option(s.id,'Copy '+label(s))).join('')+
       saved().map(s=>option(s.id,s.name+(s.legal?'':' · draft'))).join('');
   }
   function selectBase(id){
@@ -606,5 +610,5 @@ const decks = (() => {
   });
   $('#decks').hidden=false;
   $('#decks').onclick=open;
-  return {open,load,remove,record:n=>library?.cards[n]||library?.held?.[n],specs,option,saved,thumbnail:thumb,colors:chips,breakdown,dirty:()=>working?.dirty};
+  return {open,load,remove,record:n=>library?.cards[n]||library?.held?.[n],specs,option,saved,thumbnail:thumb,colors:chips,breakdown,placing,dirty:()=>working?.dirty};
 })();

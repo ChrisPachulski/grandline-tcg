@@ -77,6 +77,7 @@ const selection=(()=>{
     standard_ranked:['Standard Ranked','Best of one. Win to advance your local Deck Rank. Standard rotation applies.','ST21-001'],
     extra_ranked:['Extra Ranked','Best of one. All blocks and constructed restrictions. Counts toward Deck Rank.','ST02-001']
   };
+  let shelf='';
   let catalog,items,tab='play',mode='bot',focus='you',selected,settings,pending,back;
   const root=()=>$('#app');
   const ranked=()=>mode.endsWith('_ranked');
@@ -190,7 +191,11 @@ const selection=(()=>{
     const b=e.target.closest('button');
     if(!b)return;
     const d=b.dataset;
-    if(d.opponent){
+    if(d.lists!==undefined){
+      shelf=d.lists;picker();
+      $('#pickList').scrollTop=0;
+      /** @type {HTMLElement} */($('.pickShelf [aria-pressed=true]')).focus();
+    }else if(d.opponent){
       computer=d.opponent==='computer';
       focus='you';paint();
     }else if(d.group){
@@ -269,7 +274,7 @@ const selection=(()=>{
       const d=deck(selected[side]), c=catalog.cards[d.leader];
       if(human()&&side==='ai')return '<div class="seatCard guestSeat"><span class="flag">Opponent</span><div class="stackFace unknownCrew">'+icon('helm')+'</div><strong>Next player</strong><small aria-live="polite" data-pool="'+pool()+'"></small></div>';
       return '<button class="seatCard" data-side="'+side+'" '+(active()?'disabled':'')+'><span class="flag">'+(side==='you'?'Your crew':captain?captain.name+' · '+captain.role:'Computer')+'</span>'+
-        '<div class="stackFace">'+art(d.leader)+'</div><strong>'+esc(c.name)+'</strong><small>'+decks.colors(c)+esc(d.name)+'</small>'+
+        '<div class="stackFace">'+art(d.leader)+'</div><strong>'+esc(c.name)+'</strong><small>'+decks.colors(c)+esc(d.name)+(d.event?'<br>'+esc(decks.placing(d)):'')+'</small>'+
         (!active()?'<span class="changeSide">Change deck</span>':'')+'</button>';
     }
     $('#versusStage').innerHTML='<div class="showdown">'+seat('you')+'<div class="crossing"><i>VS</i>'+
@@ -285,14 +290,16 @@ const selection=(()=>{
     box.innerHTML='<div class="pickTeam"><button data-side="you" aria-pressed="'+(focus==='you')+'">Your decks</button><button data-side="ai" aria-pressed="'+(focus==='ai')+'">Opponent</button><button data-dismiss>Done</button></div>'+
       '<input type="search" id="pickFilter" aria-label="Filter decks" placeholder="Search decks or Leaders"><div id="pickList"></div>';
     if(human())box.querySelector('[data-side=ai]').remove();
+    if(items.some(d=>d.event))$('#pickFilter').insertAdjacentHTML('afterend','<div class="pickTeam pickShelf" role="group" aria-label="Shelf">'+
+      [['','All decks'],['event','Tournament']].map(([id,name])=>'<button data-lists="'+id+'" aria-pressed="'+(shelf===id)+'">'+name+'</button>').join('')+'</div>');
     function filter(){
       const query=$('#pickFilter').value.trim().toLowerCase();
-      const sorted=items.filter(d=>[d.id,d.name,catalog.cards[d.leader]?.name].join(' ').toLowerCase().includes(query));
+      const sorted=items.filter(d=>(!shelf||d.event)&&[d.id,d.name,catalog.cards[d.leader]?.name].join(' ').toLowerCase().includes(query));
       const row=d=>{
         const why=problems(d),c=catalog.cards[d.leader];
         return '<button data-pick="'+esc(d.id)+'" aria-pressed="'+(d.id===selected[focus])+'" '+(why?'disabled':'')+'>'+
           (c?'<img loading="lazy" src="/thumb/'+d.leader+'" alt="">':icon('stack'))+'<span><b>'+esc(d.name)+'</b>'+
-          '<small>'+(c?decks.colors(c)+esc(c.name):'No leader')+'</small><em>'+esc(why||(/^(ST-|deck_)/.test(d.id)?d.id.replace('deck_','List '):'Saved deck')+' · Legal')+'</em></span></button>';
+          '<small>'+(c?decks.colors(c)+esc(c.name):'No leader')+'</small><em>'+esc(why||(d.event?decks.placing(d):/^(ST-|deck_)/.test(d.id)?d.id.replace('deck_','List '):'Saved deck')+' · Legal')+'</em></span></button>';
       };
       $('#pickList').innerHTML=sorted.filter(d=>!problems(d)).map(row).join('')+sorted.filter(d=>problems(d)).map(row).join('')||'<p>No matching decks.</p>';
     }

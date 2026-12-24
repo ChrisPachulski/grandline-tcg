@@ -222,7 +222,7 @@ const lobby=(()=>{
   function form(){
     const invited=invitation();
     const eligible=library.formats.decks.filter(d=>!d.problems.length);
-    const options=eligible.map(s=>decks.option(s.id,s.id+' · '+library.cards[s.leader].name))
+    const options=eligible.map(s=>decks.option(s.id,s.event?library.cards[s.leader].name+' · '+s.name:s.id+' · '+library.cards[s.leader].name))
       .concat(decks.specs().map(d=>decks.option(d.id,d.name))).join('');
     $('#pageBody').innerHTML='<div class="pageTitle"><h1>Play a friend</h1><a href="#lobby">Find match</a><a href="#profile" class="roomIdentity">'+
       esc(crew.identity().name)+' · Edit profile</a></div>'+

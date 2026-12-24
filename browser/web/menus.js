@@ -228,12 +228,12 @@ const hub = (() => {
       const spec=d.deck||d, leader=spec.leader;
       const total=spec.cards.reduce((n,row)=>n+row[1],0);
       const playable=d.deck?d.legal:!d.problems.length;
-      const badge=d.deck?(playable?'Saved':'Draft'):d.id.replace('deck_','List ');
+      const badge=d.deck?(playable?'Saved':'Draft'):d.event?decks.placing(d):d.id.replace('deck_','List ');
       return '<article class="box"><button class="boxArt" data-build="'+esc(d.id)+'">'+
         (leader?thumb(leader):icon('helm'))+'<b>'+esc(badge)+'</b></button>'+
         '<section><small>'+(leader&&catalog.cards[leader]?decks.colors(catalog.cards[leader]):'')+total+' / 50 cards'+
         (d.deck?'':playable?d.standard?' · Standard':' · Extra':' · Needs edits')+'</small>'+
-        '<h3>'+esc(d.name)+'</h3><div><button data-build="'+esc(d.id)+'">'+(d.deck?'Edit':'Edit a copy')+'</button>'+
+        '<h3>'+esc(d.event?catalog.cards[leader].name+', '+d.name:d.name)+'</h3><div><button data-build="'+esc(d.id)+'">'+(d.deck?'Edit':'Edit a copy')+'</button>'+
         (playable?'<button data-use="'+esc(d.id)+'">Play</button>':'')+
         (d.deck?'<button data-drop="'+esc(d.id)+'" data-version="'+esc(d.version??'')+'">Delete</button>':'')+'</div></section></article>';
     }
@@ -241,7 +241,7 @@ const hub = (() => {
       (decks.dirty()?'<button data-build="">Continue unsaved edits</button>':'')+
       '<div class="crewSearch"><input id="crewQuery" type="search" placeholder="Search by deck or Leader" aria-label="Search decks">'+
       '<select id="crewColor" aria-label="Leader color">'+option('','All colors')+['Red','Green','Blue','Black','Purple','Yellow'].map(color=>option(color,color)).join('')+'</select>'+
-      '<select id="crewSource" aria-label="Deck library">'+option('ST-','Starter decks')+option('deck_','Constructed lists')+option('','All templates')+'</select></div>'+
+      '<select id="crewSource" aria-label="Deck library">'+option('ST-','Starter decks')+option('event_','Tournament decks')+option('deck_','Constructed lists')+option('','All templates')+'</select></div>'+
       '<p id="deckStatus" role="status" hidden></p><div id="deckShelves"></div>';
     ['crewQuery','crewColor','crewSource'].forEach((id,i)=>{if(kept[i]!=null)/** @type {HTMLInputElement} */($('#'+id)).value=kept[i];});
     let limit=12;
