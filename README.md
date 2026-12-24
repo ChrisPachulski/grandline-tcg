@@ -51,7 +51,7 @@ Open it, press **Set sail** and choose your crew.
 | No pictures at all | `python3 browser/play.py` |
 
 <p align="center">
-  <img src="docs/images/table.jpg" alt="A solo match on the ocean table: both crews on the field, the legal moves listed on the right and the hand below">
+  <img src="docs/images/table.jpg" alt="A solo match on the night sea: the moon behind the rival's Leader, both crews mirrored in the water, the hand below and the phase with the Moves button at the right">
 </p>
 
 ## How it works
@@ -85,7 +85,7 @@ graph TD
 
 ## At the table
 
-Keep or redraw the opening hand. Point at a card to read it, or select it to enlarge it; on your turn it also says why a card of yours cannot act, for example because it was played this turn. The action list shows your legal moves. **End your turn** asks first only when you have done nothing that turn and could. When a choice has too many combinations to list, **Choose a different set** or **Choose a different order** lets you build your own. On phones, rotate sideways for a move panel beside the board or use the controls under the hand in portrait.
+Keep or redraw the opening hand. Point at a card to read it, or select it to enlarge it; on your turn it also says why a card of yours cannot act, for example because it was played this turn. **Moves** opens the list of your legal moves, and the sliders icon can keep that list beside the table. **End your turn** asks first only when you have done nothing that turn and could. When a choice has too many combinations to list, **Choose a different set** or **Choose a different order** lets you build your own. On phones, rotate sideways for a move panel beside the board or use the controls under the hand in portrait.
 
 | Gesture | Result |
 | --- | --- |
@@ -95,7 +95,7 @@ Keep or redraw the opening hand. Point at a card to read it, or select it to enl
 | Drag a blocker to the attacker or a counter to a defender | Respond to an attack. The attacker wins ties. Only a counter on the card under attack changes this battle: those stand first in the list, and the others say that they do not help. |
 | Release outside the highlighted area or press Escape | Cancel a drag. |
 
-Use the sliders icon to change card animation speed or pause the water. **Off** also takes away the light that cards throw on the water when they act, and the meeting of the two Leaders before a new match. The device's reduced motion setting takes priority. The chart remains visible if WebGL is unavailable.
+Use the sliders icon to change card animation speed, pause the water, or choose the **Table view**: **Night sea**, or **Flat** with rows of slots and your playmat. **Off** also takes away the light that cards throw on the water when they act, and the meeting of the two Leaders before a new match. The device's reduced motion setting takes priority. The table lies on the chart if WebGL is unavailable.
 
 **New match** controls both decks, turn order, AI strength and the optional seed. A browser-only server holds one shared solo game alongside its private multiplayer rooms. The Mac app keeps one for each captain. Reload to resume. Starting another match replaces the solo game. **Concede** in the table's header gives up a solo match at any moment, also while the computer is thinking: it ends as a loss, stays in Match history and pays nothing: no XP, Berries or pack, and no progress toward bounties or achievements. The browser-only server keeps no save after shutdown.
 
@@ -192,7 +192,7 @@ Pearls are the second currency: bought with money, never earned, and only once p
 
 Payments are off unless the person at the host turns them on with `python3 -B browser/host.py payments --state <state> --mode test` (`--provider practice`, the default, or `stripe` with a test key) or `--mode live`. The Mac app's state folder is `~/Library/Application Support/dev.grandline.client/host`. With payments on, the Store gains a **Pearls** tab selling Pearl bundles for money (500 for $4.99 up to 5,000 for $49.99, placeholder prices), every product shows a Pearls price beside its Berries one, the Store gains an **Orders** tab with every purchase and its state, and test mode says so on the page. The payment page opens in the Mac's browser from the Mac window and in the same tab on a phone; the host delivers once the provider reports the payment, even if the page was closed. Money buys only Pearls; packs are never sold for money directly. `docs/STORE.md` describes both currencies, posters, the orders, the ledger, the practice desk and Stripe.
 
-**Customize** changes the water, mat and sleeves. Select **Settings → Audio** to enable the original soundtrack and surf, adjust master, music, ambience and effects levels, or preview cues. Audio is off initially. The music note on the home screen toggles the mix.
+**Customize** changes the water, mat and sleeves. A playmat shows in the Flat table view only, and the water's colour everywhere but on the night table. Select **Settings → Audio** to enable the original soundtrack and surf, adjust master, music, ambience and effects levels, or preview cues. Audio is off initially. The music note on the home screen toggles the mix.
 
 </details>
 

@@ -138,8 +138,11 @@ Night water. The animated ocean (`#ocean`, with `chart.svg` laid over it; withou
 teal gradient) fills every screen; on it sit dark translucent panels with a thin cool edge, frost-white text, and
 brass gold for what matters now: the heading, the selected thing and the one primary button. Mint means something is ready or legal. The
 official card faces are the only bright pictures, so everything of ours stays dark and flat enough to sit behind
-them. The main menu and the duel are the reference; match setup, opponent search, Events, the draft and Voyage use
-the same tokens, panels and buttons.
+them. One thing of ours is bright: the moon over the match table and its road on the water. It says where the table lies, the
+Leaders stand in it, and it is dimmed behind every word. The main menu and the duel are the reference; match setup, opponent
+search, Events, the draft and Voyage use the same tokens, panels and buttons.
+
+During a match on the night sea the chart is not laid over the water. It is there without WebGL.
 
 ## Tokens
 
@@ -186,6 +189,26 @@ of the window's width, with the move list beside the table or tucked away; a ful
 before the strip scrolls. From 1700px wide the Life pips stay beside the heart
 however long the row, and with the list tucked away given DON!! keeps off the copy number of the card before it. Below 1280px
 the menu bar's brand shows only its helm, so every menu label keeps one line.
+
+## The table: night sea and flat
+
+Table settings and Settings have **Table view**: **Night sea** (the default) or **Flat**, kept on the device like the other table
+settings. Both have the same parts, buttons and rules; only `interface.css` ("The night sea") and `seaScene` in `table.js` tell them apart.
+
+**Night sea.** The mat has no panel, rows or lines: the water behind the page is the table, seen from the rail. The moon stands behind the
+rival's Leader and its road runs down through both Leaders to you. A row has the Leader in the middle, Characters outwards from there
+and the Stage at the right end, on an arc: your wings lead, theirs stand back. Everything of the row is sized by the mat, so the same
+picture serves with the list beside it and without. An empty place is a ring on the water. Life is a row of lanterns beside its
+count, the deck and the Trash are small piles, and active DON!! are small cards; low windows and phones keep the numbers and drop the pictures.
+The scene mirrors the face-up cards on the table, the cards in your own hand and the lanterns, all of them read off the page: a sleeve,
+the rival's hand and face-down Life have no mirror. An attack turns the road to its colour. Before the first turn the moon stands
+between the two captains with VS cut into it, then it goes to its place. The header's status line is not shown here, because the centre line says the same.
+
+The scene follows the cards while they move and reads nothing of the page while they rest. When frames come late for a while it gets
+cheaper by itself, for that visit: first the cards stop riding the swell, then the water is drawn coarser.
+
+**Flat.** The rows of slots on a tinted mat, the Leader at the left, on the water of the other screens. A captain's playmat shows only here;
+Customize and the Store say so beside the playmats.
 
 ## Buttons
 
@@ -364,12 +387,16 @@ opens once the table has settled and takes the focus once; Tab passes through it
 
 ## The move list tucked away
 
-Table settings has **Move list**: "Beside the table" (the default, for players who still need to be told what they can do) or
-"Tucked away", kept on the device with the motion setting. Tucked away counts only where the panel stands beside the mat
-(from 801px wide, and landscape phones); an upright phone keeps the list under the hand. The guided game and a finished match
-always show the whole panel, because their instructions and their result live in it.
+Table settings has **Move list**: "Beside the table" or "Tucked away", kept on the device with the motion setting. Until the player
+chooses, the night sea has it tucked away and the flat view beside the table; a choice then holds in both. Tucked away counts only where the panel stands beside the mat
+(from 801px wide, and landscape phones); an upright phone keeps the list under the hand. The guided game always shows the
+whole panel, because its instructions live in it.
 
-The mat then has the whole width and the cards grow into it: a board card is as wide as its seventh of the row, up to 14.4%
+A finished match stays on the night sea: the result stands where the dock stood, the table keeps its rows, and **Battle log** is in the
+header. In the flat view the result has the whole panel.
+
+The mat then has the whole width and the cards grow into it. On the night sea a board card takes what the numbers at both ends leave,
+up to 15.4% of the window's height (13.2% for the rival's). In the flat view it is as wide as its seventh of the row, up to 14.4%
 of the window's height, or more on tall windows as long as 52px stay free above and below it. On a landscape phone it fills
 its row but for 6px. Hand cards keep their height and are never cropped on a tall window. More DON!! under your Leader starts at the card's left edge, clear of the Trash count.
 
@@ -421,6 +448,9 @@ Buttons ease fill and edge in 150ms and sink 1px on press. Menu doors slide 5px 
 `motion.js` (roughly 330 to 610ms per step, 1.1s for the opening deal), halved by the Quick setting. The light a step throws
 on the sea may outlast it, by up to 0.9s, because nobody waits for it: see "Light on the water". Motion off stops
 the duel motion and the setup entrances; `prefers-reduced-motion` stops everything.
+
+On the night sea the cards ride the swell, a few pixels each at its own pace. Motion off, Still water and reduced motion all hold the
+scene as one still picture, the same one each time, and the cards lie still.
 
 Each turn opens with a gold Georgia banner on the centre line ("Your turn", "Rin’s turn", 1.1s, it never holds up play; a
 long captain name takes smaller letters). The end of a match is announced once in the same place for 1.6s: "Victory" in
@@ -535,7 +565,7 @@ off. It turns the whole mix on and off without leaving the table; the four level
 person the header ends with a plain button, never gold or red: **Concede** where a win is at stake, **End table** in a
 friend's challenge. Both ask first. On small screens it shrinks to its white flag, like the other header buttons. A solo
 match has **Concede** too, after New match, for as long as it is under way; meanwhile Decks and How to play shrink to their
-icons up to 1500px wide, and New match up to 1250px, so the status between them and the brand keeps clear. It asks "Concede this match? Rin will win."
+icons up to 1500px wide, and New match up to 1250px, so the flat view's status between them and the brand keeps clear. It asks "Concede this match? Rin will win."
 (or "The computer will win."), and it is the one header button that still answers while the computer is deciding. Its
 result reads "Defeat" and "You conceded" with no reward line, because a solo match given up pays nothing.
 
@@ -565,7 +595,8 @@ row on a portrait phone, so the number of cards after each name always shows.
 - **Do** measure contrast on the rendered screen and keep hover, selected, disabled, focus and waiting distinct.
 - **Do** hang paired things from one line: the two seats, the set tiles on the Events shelf and a row of bounties share
   their tops and sizes whatever their text, and a copy count sits under a card face, never on its printed numbers.
-- **Do** run `node browser/test_look.cjs` after a style change; it measures those pairs to half a pixel.
+- **Do** run `node browser/test_look.cjs` after a style change; it measures those pairs to half a pixel, and the night sea at eight
+  sizes: nothing covered or cut, and every text on the water at its contrast.
 - **Don't** add web fonts, painted textures, paper or wood surfaces, or anything under `/design/`.
 - **Don't** use red for an action; red is Life, problems and attacks.
 - **Don't** put light panels on the sea or text straight on bright water without a shadow.
