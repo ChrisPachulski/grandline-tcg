@@ -139,10 +139,11 @@ teal gradient) fills every screen; on it sit dark translucent panels with a thin
 brass gold for what matters now: the heading, the selected thing and the one primary button. Mint means something is ready or legal. The
 official card faces are the only bright pictures, so everything of ours stays dark and flat enough to sit behind
 them. One thing of ours is bright: the moon over the match table and its road on the water. It says where the table lies, the
-Leaders stand in it, and it is dimmed behind every word. The main menu and the duel are the reference; match setup, opponent
+Leaders stand in it, and it is dimmed behind every word. The captain's environment changes the weather of that scene, never its parts (see
+"Environments and playmats"). The main menu and the duel are the reference; match setup, opponent
 search, Events, the draft and Voyage use the same tokens, panels and buttons.
 
-During a match on the night sea the chart is not laid over the water. It is there without WebGL.
+During a match on the night sea the chart is not laid over the water. It is there without WebGL, on one flat tint of the environment.
 
 ## Tokens
 
@@ -205,10 +206,38 @@ the rival's hand and face-down Life have no mirror. An attack turns the road to 
 between the two captains with VS cut into it, then it goes to its place. The header's status line is not shown here, because the centre line and the dock say the same.
 
 The scene follows the cards while they move and reads nothing of the page while they rest. When frames come late for a while it gets
-cheaper by itself, for that visit: first the cards stop riding the swell, then the water is drawn coarser.
+cheaper by itself, for that visit: first the cards stop riding the swell, then the water is drawn coarser. The water behind a card that lies
+still, and behind an upright phone's list, is not drawn at all.
 
-**Flat.** The rows of slots on a tinted mat, the Leader at the left, on the water of the other screens. A captain's playmat shows only here;
-Customize and the Store say so beside the playmats.
+**Flat.** The rows of slots on a tinted mat, the Leader at the left, on the water of the other screens. A captain's playmat covers the mat here.
+
+### Environments and playmats
+
+An **environment** is the weather of the night sea and the colour of the water on every other screen. All are free and all are the same scene:
+the light over the rival's Leader, its road, the mirrors, the lanterns. They are drawn by one shader in `seas.js`, each from its own short list
+of colours and lines, and saved by their place in `styles.sky` of `store.json`, so a new one goes at the end.
+
+| Environment | What is its own |
+|---|---|
+| Tropical (the first, and what a new captain has) | a warm moon and the river of stars, two low islands, one with palms, and moonlight folded on the sand of a lagoon |
+| Sunset | the sun low behind the Leader and cut by bars of cloud, a sky that burns down to the sides, wine and copper water |
+| Moonlit | the night sea as it was first drawn |
+| Storm | the moon behind a bank of cloud, a pale skyline under it, a higher steel sea with foam, and lightning far off about every nine seconds: one flash with one soft return, never a flicker |
+| Northern lights | curtains of green and violet over a black sky, and all of them again in the water |
+| Before dawn | no wind: the longest mirrors, a band of rose, a pale moon and the morning star |
+
+- Night stays night: the faces are the brightest things, and every text keeps its contrast in every environment and over every playmat. A bright
+  skyline gives way at the sides, where the players' numbers stand.
+- With still water, motion off or reduced motion each is one picture, the same one each time. The storm's shows its lightning.
+- One may cost no more for each frame than the night sea did before there was a choice.
+- No sun with rays, and nothing that stands between the players and their cards.
+
+A **playmat** on the night sea is light in the water under its owner's cards: a cloth as wide as the row, lying from a little behind its feet
+towards the eye, seen through the waves. The sea keeps the rest. Each is drawn once, as light on black, in `seas.js`: Chart (rhumb lines from a
+compass rose and the border of a sea chart, the quietest because everyone starts with it), Felt (green baize with a stitched edge), Teak (planks
+with lit seams and brass), Tide pool (rings out of two shallows, bubbles), Brass (the graduated rings of an instrument) and Starboard (joined
+constellations). On an upright phone the numbers and the hand leave only its upper end in view, and it is brighter there. In a match between two people each
+player sees their own only, because the room does not send the other's choice.
 
 ## Buttons
 
@@ -281,8 +310,12 @@ one, so no cost, power, name or text ever shows; otherwise a tighter crop keeps 
 Starter decks are products: the Leader large with three of the deck's rarest cards fanned behind it, the code, name,
 colors and "You have N of 51", and the buy buttons. Pressing a deck opens a sheet with every card face and its count,
 and the same buttons. Decks already owned come after the ones for sale, darker and with muted names. Table draws
-sleeves at card proportions in a gold edge and playmats wide at 16:9; pressing one opens a sheet with it larger and its
-Buy or Wear.
+sleeves at card proportions in a gold edge and playmats at 16:9 as they lie on the night sea, in the environment the captain has now, drawn by the
+table's own shader; pressing one opens a sheet with it larger and its Buy or Wear.
+
+Customize shows the same small table on every environment (with the playmat worn now) and every playmat (on the environment chosen now), two
+in a row, three on low landscape screens, with the name under the picture. The chosen one has the selected fill, a gold edge and gold text. One line
+says what a playmat is: "Light in the water under your cards. In Flat view it covers the table." Without WebGL the plain samples stand there.
 
 The Store link in the menu bar and the main menu carries the balance on a small gold tag with dark digits and no
 shadow; from 1440px down and on narrow phones it sits on the chest icon's corner, so the labels keep one line. Berries
@@ -325,7 +358,7 @@ Berries line, and an Orders tab lists each purchase as a panel with its date, na
 when delivered, gold while waiting, amber when held. The practice payment page and the page a provider returns to are
 plain host pages in the same ink, Georgia and gold.
 
-Sleeves and playmats are CSS gradients only, like the first three: Kraken (teal scales), Lantern (an amber glow) and
+Sleeves, and playmats in the Flat view, are CSS gradients only, like the first three: Kraken (teal scales), Lantern (an amber glow) and
 Mapmaker (a fine chart grid); Tide pool (two soft teal pools), Brass (faint brass rings and compass sectors) and
 Starboard (a star field on night blue).
 
@@ -643,7 +676,8 @@ row on a portrait phone, so the number of cards after each name always shows.
 - **Do** hang paired things from one line: the two seats, the set tiles on the Events shelf and a row of bounties share
   their tops and sizes whatever their text, and a copy count sits under a card face, never on its printed numbers.
 - **Do** run `node browser/test_look.cjs` after a style change; it measures those pairs to half a pixel, and the night sea at eight
-  sizes: nothing covered or cut, and every text on the water at its contrast.
+  sizes: nothing covered or cut, and every text on the water at its contrast. It measures the first three environments and
+  `node browser/test_environments.cjs` the others.
 - **Don't** add web fonts, painted textures, paper or wood surfaces, or anything under `/design/`.
 - **Don't** use red for an action; red is Life, problems and attacks.
 - **Don't** put light panels on the sea or text straight on bright water without a shadow.
