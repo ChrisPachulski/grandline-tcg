@@ -36,6 +36,8 @@ CONSTRUCTED_ONLY = ('size','copies','banned','pair')
 # Prices, pack slots and the sets open to everyone. Not roster data: a new roster never changes it.
 STORE = json.loads((Path(__file__).resolve().parent/'web'/'store.json').read_text())
 OPEN = frozenset(STORE['open'])
+# Lists that placed at official events, written by tournaments.py. Not roster data either.
+PLACED = json.loads((Path(__file__).resolve().parent/'web'/'tournaments.json').read_text())['decks']
 
 
 def verdict(table: Any, spec: Any, mode: str = 'extra') -> dict[str, Any]:
@@ -61,7 +63,9 @@ def verdict(table: Any, spec: Any, mode: str = 'extra') -> dict[str, Any]:
 
 def library(table: Any) -> dict[str, Any]:
     decks=[]
-    for d in RULES['decks']:
+    # A tournament list stays off the shelf while the selected roster lacks one of its cards.
+    placed=[d for d in PLACED if all(n in table.library for n in (d['leader'],*(n for n,_ in d['cards'])))]
+    for d in (*RULES['decks'],*placed):
         spec=table.deck_spec(d['id'] if d['id'] in ('ST-01','ST-02') else d)
         result=verdict(table,spec)
         numbers={d['leader'], *(n for n,_ in d['cards'])}
