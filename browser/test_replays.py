@@ -333,8 +333,19 @@ def test_a_host_keeps_each_captains_matches() -> None:
         finally:
             proc.terminate()
             proc.communicate(timeout=20)
+        # As if an update came between: the match is still offered and shown. One that does not say how it ended is not.
+        db = sqlite3.connect(home/'state'/'grandline.sqlite3')
+        [(captain, body)] = db.execute('SELECT captain,body FROM replays').fetchall()
+        record = dict(replays.unpack(body), rules=OTHER)
+        bare = {k: v for k, v in record.items() if k != 'outcome'}
+        with db:
+            db.execute('UPDATE replays SET rules=?,body=?', (OTHER, replays.pack(record)))
+            db.execute('INSERT INTO replays VALUES(?,?,?,?,?)', (captain, 'bare', OTHER, replays.pack(bare), 0))
+        db.close()
         proc, url = hosted(home)
         try:
+            assert post(url, '/replay', op='list', profileDevice=one)['kept'] == {token: True, 'bare': False}
+            assert refusal(post, url, '/replay', op='watch', profileDevice=one, token='bare') == replays.OLDER
             frames = post(url, '/replay', op='watch', profileDevice=one, token=token)['frames']
             assert seen(frames[-1]['view']) == seen(over['view'])
             assert post(url, '/replay', op='list', profileDevice=two)['kept'] == {}
