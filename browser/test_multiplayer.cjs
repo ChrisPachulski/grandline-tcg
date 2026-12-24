@@ -3,6 +3,7 @@ const {spawn}=require('node:child_process');
 const {once}=require('node:events');
 const path=require('node:path');
 const assert=require('node:assert/strict');
+const {kept}=require('./settle.cjs');
 
 async function run(){
   const server=spawn('python3',['-B',path.join(__dirname,'gui.py'),'--port','0']);
@@ -21,6 +22,8 @@ async function run(){
     }
     for(const [i,n] of ['Mira','Kai'].entries()){
       const p=await browser.newPage({viewport:{width:844,height:390},reducedMotion:'reduce',hasTouch:true});
+      // These answers are pressed in the list, so it stands beside the table.
+      await kept(p,{moves:'beside'});
       players.push(p);
       p.setDefaultTimeout(8000);
       p.on('pageerror',e=>errors.push(e.message));
