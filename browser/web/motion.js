@@ -62,12 +62,13 @@ const motion = (() => {
     const label=document.createElement('strong'), r=rect(divider);
     label.className='turnBanner '+style;
     label.textContent=text;
-    const [x,y]=center(r), width=Math.min(r.width,innerWidth);
+    const [x,y]=center(r), width=Math.min(r.width,innerWidth), night=document.body.dataset.view==='night';
     // Size against the actual play area. The action panel can take half a phone's width.
     Object.assign(label.style,{left:x+'px',top:y+'px',width:width+'px',textAlign:'center',
-      fontSize:Math.min(width*.072,innerHeight*.057,48)+'px',lineHeight:'1.32',letterSpacing:'.04em',
-      background:'linear-gradient(90deg,transparent,var(--ink) 10% 90%,transparent)',
-      borderBlock:'1px solid var(--line)'});
+      fontSize:Math.min(width*.072,innerHeight*.057,48)+'px',lineHeight:night?'1.1':'1.32',letterSpacing:'.04em',
+      // On the night sea the rows stand close to the centre line: only a soft shade behind the words, so no card or number is covered.
+      background:night?'radial-gradient(ellipse 34% 50% at center,#04121ed9 30%,#04121e00)':'linear-gradient(90deg,transparent,var(--ink) 10% 90%,transparent)',
+      borderBlock:night?'0':'1px solid var(--line)'});
     animate(divider,[{opacity:0},{opacity:0,offset:.84},{opacity:1}],ms,0,'linear');
     // Keep the backdrop full width even during the entrance.
     document.body.append(label);

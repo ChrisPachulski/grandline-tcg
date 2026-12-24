@@ -502,7 +502,7 @@ scene as one still picture, the same one each time, and the cards lie still.
 Each turn opens with a gold Georgia banner on the centre line ("Your turn", "Rin’s turn", 1.1s, it never holds up play; a
 long captain name takes smaller letters). The end of a match is announced once in the same place for 1.6s: "Victory" in
 gold, "Defeat" and "Draw" in frost, with the result's own sound; then the line reads "Match complete", which is all there is with motion off or reduced. A banner never outlives its table:
-it goes when the player leaves or a new match is drawn. A Life hit flashes the losing side's board in the Life colour and shakes it (your side harder), and each hit, block, K.O., counter, Life loss, draw, play, DON!! and turn start has its
+it goes when the player leaves or a new match is drawn. On the night sea a banner is its words on a soft shade, without the strip, so that no card or number is covered; and the result's own heading waits until the banner has gone, so the result is said once at a time. A Life hit flashes the losing side's board in the Life colour and shakes it (your side harder), and each hit, block, K.O., counter, Life loss, draw, play, DON!! and turn start has its
 own sound, cued by `motion.js` as its motion lands; with motion off, `sound.js` cues once per reply instead.
 
 ### Light on the water

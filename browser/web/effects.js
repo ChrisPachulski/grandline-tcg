@@ -164,7 +164,9 @@ const effects=(()=>{
   }
   // Light alone lies flat. The dark trough behind a crest is what makes it stand up out of the water.
   const trough=(width,alpha,path)=>{
-    for(const [k,a] of [[1,.2],[.6,.3],[.3,.34]]){
+    // Round ends, and wide and faint outside to narrow and darker inside: the hollow has no edge of its own.
+    pen.lineCap=pen.lineJoin='round';
+    for(const [k,a] of [[1.5,.05],[1.15,.09],[.85,.13],[.55,.17],[.3,.2]]){
       pen.lineWidth=width*k;
       pen.strokeStyle='rgba(2,12,22,'+clamp(a*alpha)+')';
       pen.beginPath();
