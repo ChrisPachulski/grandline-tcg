@@ -454,9 +454,8 @@
    "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
     "1": {"leader": "ST04-001", "don": {"active": 7}},
     "2": {"leader": "ST02-001", "life": [{"num": "OP01-010", "as": "t1"}, {"num": "OP01-036", "as": "b1"}]}}},
-   "act": [{"seat": 1, "do": "activate", "card": "ST04-001"}, {"seat": 1, "do": "number", "value": 1},
-           {"seat": 1, "do": "choose", "pick": ["b1"]}],
-   "expect": [{"in": "2.trash", "has": ["b1"]}, {"in": "2.life", "has": ["t1"], "count": 1}, {"don": "1.deck", "eq": 10}]},
+   "act": [{"seat": 1, "do": "activate", "card": "ST04-001"}, {"seat": 1, "do": "number", "value": 1}],
+   "expect": [{"in": "2.trash", "has": ["t1"]}, {"in": "2.life", "has": ["b1"], "count": 1}, {"don": "1.deck", "eq": 10}]},
   {"name": "p3_don_give_either_state_meowban",
    "changed": "rules phase 3: OP15-028 'give up to 1 DON!! card from your opponent's cost area' (no state named: either, OP15 Q&A on OP15-023); it gave active DON!! only",
    "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
@@ -2005,7 +2004,14 @@
     "1": {"leader": "ST01-001", "hand": [{"num": "OP01-047", "as": "law"}], "characters": [{"num": "OP01-010", "as": "mine"}], "don": {"active": 5}},
     "2": {"leader": "ST02-001", "characters": [{"num": "ST02-002", "as": "vito"}]}}},
    "act": [{"seat": 1, "do": "play", "card": "law"}, {"seat": 1, "do": "answer", "yes": true}],
-   "expect": [{"offered": ["mine"]}, {"not_offered": ["vito"]}]}
+   "expect": [{"offered": ["mine"]}, {"not_offered": ["vito"]}]},
+  {"name": "kaido_trashes_the_top_life_card",
+   "changed": "the bottom Life card could be chosen too (errata of 16 September 2022: from the top)",
+   "setup": {"turn": 7, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "ST04-001", "don": {"active": 7}},
+    "2": {"leader": "ST02-001", "life": [{"num": "ST02-002", "as": "top"}, {"num": "ST02-004", "as": "middle"}, {"num": "OP01-010", "as": "bottom"}]}}},
+   "act": [{"seat": 1, "do": "activate", "card": "ST04-001"}, {"seat": 1, "do": "number", "value": 1}],
+   "expect": [{"pending": {"seat": 1, "kind": "main"}}, {"in": "2.trash", "has": ["top"], "count": 1}, {"in": "2.life", "has": ["middle", "bottom"], "count": 2}]}
  ],
  "rules": [
   {"row": "3.1", "cr": "1-2-1-1-2, 1-2-2-2, 9-1-2, 9-2-1-2", "rule": "0 cards in deck is a defeat, judged at once", "status": "W",

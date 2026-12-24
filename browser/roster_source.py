@@ -57,6 +57,11 @@ OVERRIDES = {
         "target of the attack.)\n"
         "[On Play] You may return 1 of your Characters to the owner's hand: Play up to 1 Character "
         "card with a cost of 3 or less from your hand.")},
+    # corrected on 2022-09-16 (/rules/errata_card/)
+    "ST04-001": {"effect": (
+        "[Activate: Main] [Once Per Turn] DON!! −7 (You may return the specified number of DON!! "
+        "cards from your field to your DON!! deck.): Trash up to 1 of your opponent's cards from the "
+        "top of their Life cards.")},
 }
 
 ATTRIBUTE_WORDS = ("Slash", "Strike", "Ranged", "Special", "Wisdom")

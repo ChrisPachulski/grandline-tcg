@@ -12594,10 +12594,10 @@
   "text_hash": "537a9740db6c"
  },
  "ST04-001": {
-  "pass": true,
-  "tests": 7,
   "failed": [],
-  "text_hash": "d0242ce41671"
+  "pass": true,
+  "tests": 1,
+  "text_hash": "b787f7202fd7"
  },
  "ST04-002": {
   "pass": true,

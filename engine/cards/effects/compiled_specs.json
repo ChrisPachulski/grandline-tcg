@@ -103996,7 +103996,7 @@
  {
   "number": "ST04-001",
   "name": "Kaido",
-  "text_hash": "d0242ce41671",
+  "text_hash": "b787f7202fd7",
   "status": "template",
   "abilities": [
    {
@@ -104015,7 +104015,7 @@
      {
       "op": "life_trash",
       "side": "opponent",
-      "pos": "choose",
+      "pos": "top",
       "up_to": true,
       "n": 1
      }

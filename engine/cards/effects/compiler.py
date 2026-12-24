@@ -715,6 +715,8 @@ TEMPLATES = [
     ("trash", r"trash the rest", t("trash", target={"ref": "rest"})),
     ("life_trash", r"trash up to " + N + r" of your opponent's Life cards", t("life_trash", side="opponent",
                                                                              pos="choose", up_to=True)),
+    ("life_trash", r"trash up to " + N + r" of your opponent's cards from the top of their Life cards",
+     t("life_trash", side="opponent", pos="top", up_to=True)),
     ("life_to_hand", r"your opponent adds " + N + r" cards? from (?:the top of their Life cards|their Life area) to "
                      r"their hand", t("life_to_hand", side="opponent", pos="top", chooser="opponent")),
     ("may", r"your opponent may (?P<act>.+)",
