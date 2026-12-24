@@ -23,6 +23,8 @@ Every tier runs its steps side by side in one pool of jobs: one per processor, o
 
 ## Sealed seats
 
+This is not the event players know as Sealed: in code a run of that is a pool (`browser/pools.py`, `browser/web/pool.js`).
+
 A game between two people is sealed, and so is the computer's seat in a solo match (`PROTOCOL.md` sections 2 and 5): a sealed seat's hidden cards never decide who is asked, card ids belong to a seat, and nothing a seat receives carries the seed. A question only a sealed seat gets is asked when, and only when, a card the other seat cannot see decides it (`core.sealed_ask`, `core.reads_hidden`). A change to what a seat receives must keep `engine/check_leaks.py` at zero differences.
 
 ## The level Admiral

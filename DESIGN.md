@@ -322,7 +322,7 @@ shadow; from 1440px down and on narrow phones it sits on the chest icon's corner
 always show with thousands separators.
 
 Pack opening fills the window under the menu bar and never scrolls: one row with the pack name and set name, the count,
-Show all and Done at one size (gold on Show all while a card is face down, then on Done), then the cards, six by two in landscape and three by four in portrait, sized to the height left.
+Show all and Done at one size (gold on Show all while a card is face down, then on Done), then the cards, six by two in landscape and three by four in portrait, as large as the height and the width left allow, each with its note right under it.
 Several packs bought at once open one at a time: the count reads "Pack 2 of 5", Done becomes Next pack (Summary on the
 last) with All packs beside it, and gold moves from Show all to Next pack. The summary lists every card of the purchase
 with its tag in a grid that scrolls inside the window, under one line of new cards and Berries from extra copies, and
@@ -661,12 +661,23 @@ Friends tab.
 
 ## Events
 
+The left panel lists the events like formats, Draft and Sealed, each with what it asks in one line ("6 packs · 40-card deck"), because
+small windows hide the words around it. The one looked at last opens first; the window, the runs under way and the shelf are its own.
+
 One set at a time stands in a window: up to three of its rarest cards, its code, its name in Georgia, what its packs
-hold and the page's one gold button (Start draft, Resume, Continue or Results). On a portrait phone the window shows one
-card. Under it, **Your drafts** lists the drafts under way with their record, and only while there are any. Then the shelf
+hold and the page's one gold button (Start draft or Start Sealed, Resume, Continue or Results). On a portrait phone the window shows one
+card. Under it, **Your drafts** (or **Your Sealed runs**) lists the runs under way with their record, and only while there are any. Then the shelf
 of **Sets**, newest first: equal tiles with a cropped picture, the code and the name. Pressing a tile puts that set in the
 window and marks the tile with the selected fill and a gold edge. On the deck step of a draft the Leader list has a full
 row on a portrait phone, so the number of cards after each name always shows.
+
+**Sealed** opens its packs on the pack opening screen, without the notes about the collection, and its summary ends with **Build deck** in
+gold. The run's page is the draft's deck step: every opened card with its copies in the deck under it, the deck's first and the others
+darkened, and beside them the Leader, the breakdown, the record, the four captains and the level they play at. A captain not met yet is
+the helm and a number; the next one has a gold edge. The gold button is **Build deck** until the deck is legal, then **Play captain N**.
+The deck builder shows the opened cards and the set's Leaders alone, "2 opened" under a card, without what belongs to saved decks: the
+deck list, the name, Duplicate, Paste list and Delete. It has **Build for me**, **Done** and the gold **Play captain N**, and no Save,
+because every change is kept.
 
 ## Do and don't
 

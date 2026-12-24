@@ -250,7 +250,7 @@ Beside the list, **Breakdown** shows the cost curve (0 to 7 and 8+), the Charact
 </details>
 
 <details>
-<summary><strong>Play and formats</strong> · Standard, Extra, drafts, ranks and bounties</summary>
+<summary><strong>Play and formats</strong> · Standard, Extra, Draft, Sealed, ranks and bounties</summary>
 
 ### Play and formats
 
@@ -259,6 +259,10 @@ Play opens Set sail as a full-window screen. Select a format, pick either Leader
 - Bot Match is open practice using constructed decks. Standard uses the 2026–27 rotation and includes eligible reprints. Extra allows every block. Each uses the dated restrictions in `browser/web/formats.json`. The standalone format policy calls the engine for deck composition and Leader restrictions, replacing the older individual ban flags with the November 27 snapshot and enforcing banned pairs. The engine protocol is unchanged.
 - Standard Ranked and Extra Ranked support human and AI opponents with a local Deck Rank. Friendly Battle matches humans under Extra rules. Guided First Game marks one legal move at a time through a fixed beginner match, without paying rewards.
 - Events offers a draft of 16 booster sets: every set in the Store with at least two two-color Leaders that can each play a 30-card deck of different cards from it. Each bot takes a two-color Leader nobody else has while one is free; in a set with only two, two bots share one. Six twelve-card packs pass around three bots and one player. The picks and draft results are saved locally. Choose a set Leader and 30 matching cards from your pool. The run ends at three wins or two losses. Only the bots can receive on-color filler if their pool falls short. Draft Rank and Deck Rank are separate.
+- Events also offers Sealed, in 19 sets: every set in the Store with at least two Leaders that can each fill a deck from it, which is every set of the draft, OP-07, OP-17 and EB-01. You open six packs of the set and build a 40-card deck from those 72 cards alone, in the deck builder, which keeps every change and has the engine check it. The run is played against four computer captains, one after another, and ends at three wins or two losses. Between matches you may rebuild the deck. A run survives a reload and a restart; its matches count toward Draft Rank and pay what a draft match pays. The cards opened stay in the event: they are not added to your collection.
+  - The rules follow Bandai's [Sealed Format Rules](https://en.onepiece-cardgame.com/pdf/tournament_rules_manual_op03.pdf): six packs each, a deck of 40 with 10 DON!!, cards of any color whatever the Leader's, no limit on copies, no banned or restricted cards, and cards left over may be swapped in between games. The [first edition of the sheet](https://en.onepiece-cardgame.com/pdf/tournament_rules_manual_op02.pdf) adds that every other card text holds, so a Leader's own deck rule does too.
+  - Bandai lends a special six-color Leader at its [Sealed Battle](https://en.onepiece-cardgame.com/events/2024/sealed_battle_vol2/) events (the first sheet let players bring any Leader). That Leader is not in the card data, so here the Leaders of the chosen set are lent and no pack holds one. Bandai suggests Swiss rounds and names no length for a run; three wins or two losses, and four captains, are this client's choice. So is keeping the cards in the event, where Bandai lets players keep them.
+  - Each captain opens six packs of the same set, takes the Leader its best cards serve most (none twice while one is free), and fills 40 places by a card's worth, whether the Leader meets what the card asks of its Leader, and what the curve still needs. They play at the level you choose on the run's page. Every number is in `browser/web/events.json`; the code calls a run a pool, because a sealed seat is something else (`HANDBOOK.md`).
 - Voyage shows recent opponents, one-time achievements, rotating daily bounties, a weekly win chest and a monthly goal. One daily swap is allowed. Local calendar periods reset at midnight, with Monday beginning each week. Claim rewards before reset: in the Mac app a daily bounty or an achievement pays 100 Berries, the weekly chest 300 and the monthly goal 500; with a browser-only server each pays a pack. In the Mac app completed games and rank changes are kept with the captain on the Mac; with a browser-only server they are stored per browser origin. There is no online ladder.
 
 </details>
@@ -436,7 +440,7 @@ Use the reviewed `version` from the verifier for `reviewed_version`. The optiona
 
 Selection under `~/grandline-game/maintenance/rosters` takes effect on the next launch of the browser, packaged desktop or browser/play.py terminal client. Finish games before relaunching. Already running processes keep their original data. Each process uses the bundled engine code with seven data files from its verified selection. An incompatible or damaged selection falls back to the bundled roster. No scheduled system job or global MCP configuration is required.
 
-Run `node browser/test_formats.cjs` with the same module path as above for full-screen Play, Standard, ranked results, a complete lesson, Friendly Battle navigation and a draft including reload and deck construction.
+Run `node browser/test_formats.cjs` with the same module path as above for full-screen Play, Standard, ranked results, a complete lesson, Friendly Battle navigation and a draft including reload and deck construction. Run `node browser/test_pools.cjs` for Sealed from choosing the set to a finished match, in a browser and with a captain kept on the Mac (`GL_SHOTS_DIR=<folder>` saves a picture of each screen at three sizes); `browser/test_pools.py` proves its packs, deck check, captains' decks and records.
 
 </details>
 
