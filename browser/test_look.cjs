@@ -1,7 +1,8 @@
 // One look on every screen: allowed fonts only, nothing from /design/, no button text spills, no sideways scroll,
 // and the pairs that must match (seats, the shelf of draft sets, bounty rows, draft counts) line up to half a pixel.
 // Then the night sea at its own sizes: nothing of the table covers another part of it or leaves the window, and every text
-// that stands on the water is read against the pixels behind it.
+// that stands on the water is read against the pixels behind it, in every environment and over every playmat.
+// The second half of the environments is measured by test_environments.cjs, so that neither file takes two minutes.
 const {chromium}=require('playwright');
 const {spawn}=require('node:child_process');
 const {once}=require('node:events');
@@ -12,8 +13,11 @@ const assert=require('node:assert/strict');
 const {winningLine}=require('./gui_harness.cjs');
 const {resized}=require('./settle.cjs');
 
+// The Mac's own graphics draw a sea several times faster than the browser's software does.
+const GPU=process.platform==='darwin'?['--enable-gpu','--use-angle=metal','--ignore-gpu-blocklist']:[];
 const FONTS=new Set(['Georgia, serif','system-ui, sans-serif','monospace']);
 const SIZES=[[1440,900],[750,292],[390,844]];
+const {sky:SKIES,mat:MATS}=require('./web/store.json').styles;
 const SEA=[[1920,1080],[1512,982],[1280,800],[1024,768],[1024,640],[844,390],[667,375],[390,844]];
 const DRAFT={edition:'OP-04',seed:20261216,picks:Array(72).fill(0),results:{},chosen:[]};
 
@@ -178,7 +182,7 @@ async function dim({png,spots}){
   });
 }
 // The table of a recorded match on the night sea: the opening hand, a main phase, an attack and the result.
-async function night(browser,url,failures,shots){
+async function night(browser,url,failures,shots,skies){
   const context=await browser.newContext({viewport:{width:1512,height:982},reducedMotion:'reduce'});
   const p=await context.newPage();
   // The client's own page may not open a picture made here: an empty one reads it.
@@ -189,6 +193,9 @@ async function night(browser,url,failures,shots){
   await p.waitForSelector('.mat,.opening');
   await p.evaluate(()=>update({op:'new',deck:'ST-01',opponent:'ST-02',level:'fast',first:'you',seed:11}));
   let texts=0, tables=0;
+  const read=[];
+  // The still sea is drawn at once for another environment and playmat. Between them the sizes show every pair of a sea and a mat.
+  const wear=pair=>p.evaluate(([sky,mat])=>{Object.assign(document.body.dataset,{sky,mat});document.dispatchEvent(new Event('waterchange'));},pair);
   const wanted=['mulligan','main','block','result'];
   for(let i=0;wanted.length;i++){
     await p.waitForFunction(()=>!busy&&!$('#game').inert&&(match.ask.kind!=='waiting'||match.view.result));
@@ -196,7 +203,7 @@ async function night(browser,url,failures,shots){
     // Of the main phases a late one, with cards on both sides.
     if(kind===wanted[0]&&(kind!=='main'||i>8)){
       wanted.shift();
-      for(const [width,height] of SEA){
+      for(const [size,[width,height]] of SEA.entries()){
         await resized(p,width,height);
         const label='night sea, '+kind+' at '+width+'x'+height+': ';
         for(const problem of await p.evaluate(crossed))failures.push(label+problem);
@@ -205,11 +212,17 @@ async function night(browser,url,failures,shots){
         const spots=await p.evaluate(onWater);
         // The picture without its letters. Their shadows stay: they belong to what is behind them.
         const bare=await p.addStyleTag({content:'*:not(.battleArrow,.battleArrow *){color:transparent!important;transition:none!important}'});
-        const png=(await p.screenshot()).toString('base64');
+        for(const sky of skies){
+          const mat=(sky+size)%MATS.length;
+          await wear([sky,mat]);
+          const png=(await p.screenshot()).toString('base64');
+          // Read in the other page while this one draws the next sea.
+          read.push(meter.evaluate(dim,{png,spots}).then(found=>{for(const problem of found)failures.push(label+SKIES[sky]+' with '+MATS[mat]+': '+problem);}));
+          texts+=spots.length;
+        }
         await bare.evaluate(n=>/** @type {Element} */(n).remove());
-        for(const problem of await meter.evaluate(dim,{png,spots}))failures.push(label+problem);
+        await wear([0,0]);
         if(shots)await p.screenshot({path:path.join(shots,'night-'+kind+'-'+width+'x'+height+'.png')});
-        texts+=spots.length;
         tables++;
       }
       await resized(p,1512,982);
@@ -230,11 +243,12 @@ async function night(browser,url,failures,shots){
     for(const problem of await p.evaluate(crossed))failures.push('night sea, a match between two people at '+width+'x'+height+': '+problem);
     tables++;
   }
+  await Promise.all(read);
   await context.close();
   return {tables,texts};
 }
 
-async function run(){
+async function run(sizes,skies){
   const home=mkdtempSync(path.join(os.tmpdir(),'grandline-look-'));
   const server=spawn('python3',['-Bu',path.join(__dirname,'gui.py'),'--port','0'],{env:{...process.env,HOME:home}});
   server.stderr.pipe(process.stderr);
@@ -244,8 +258,8 @@ async function run(){
   const failures=[];let checked=0,sea;
   try{
     const url=String((await once(server.stdout,'data'))[0]).match(/http:\/\/\S+/)[0];
-    browser=await chromium.launch();
-    for(const [width,height] of SIZES){
+    browser=await chromium.launch({args:GPU});
+    for(const [width,height] of sizes){
       const context=await browser.newContext({viewport:{width,height},reducedMotion:'reduce',hasTouch:height<500});
       const p=await context.newPage();
       p.setDefaultTimeout(10000);
@@ -325,14 +339,16 @@ async function run(){
       for(const e of errors)failures.push(width+'x'+height+': page error '+e);
       await context.close();
     }
-    sea=await night(browser,url,failures,shots);
+    sea=await night(browser,url,failures,shots,skies);
   }finally{
     await browser?.close();
     server.kill('SIGINT');
     rmSync(home,{recursive:true,force:true});
   }
   assert.deepEqual(failures,[],failures.length+' look problems');
-  console.log('Fonts, /design/ requests, button text, page width and alignment passed on '+checked+' screen checks ('+SIZES.length+' sizes).');
-  console.log('Night sea: '+sea.tables+' tables at '+SEA.length+' sizes with nothing covered or cut, '+sea.texts+' texts on the water at 4.5:1 or more (3:1 when large).');
+  if(checked)console.log('Fonts, /design/ requests, button text, page width and alignment passed on '+checked+' screen checks ('+SIZES.length+' sizes).');
+  console.log('Night sea: '+sea.tables+' tables at '+SEA.length+' sizes with nothing covered or cut, '+sea.texts+' texts on the water at 4.5:1 or more (3:1 when large): '+skies.map(sky=>SKIES[sky]).join(', ')+'.');
 }
-run().catch(e=>{console.error(e);process.exitCode=1;});
+const half=Math.ceil(SKIES.length/2), all=[...SKIES.keys()];
+module.exports={run,rest:all.slice(half),GPU};
+if(require.main===module)run(SIZES,all.slice(0,half)).catch(e=>{console.error(e);process.exitCode=1;});
