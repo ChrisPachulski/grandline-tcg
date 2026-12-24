@@ -1956,7 +1956,14 @@
     "1": {"leader": "ST01-001", "characters": [{"num": "OP18-005", "as": "mine"}, {"num": "OP18-005", "as": "mine2"}]},
     "2": {"leader": "ST02-001", "characters": [{"num": "OP18-005", "as": "theirs"}]}}},
    "act": [],
-   "expect": [{"power": "mine", "eq": 2000}, {"power": "mine2", "eq": 2000}, {"power": "theirs", "eq": 0}]}
+   "expect": [{"power": "mine", "eq": 2000}, {"power": "mine2", "eq": 2000}, {"power": "theirs", "eq": 0}]},
+  {"name": "otama_sees_the_opponents_cost_8_character",
+   "changed": "the cost 8 Character had to be yours (errata of 29 May 2026: if there is a Character)",
+   "setup": {"turn": 5, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "characters": [{"num": "OP16-081", "as": "otama"}]},
+    "2": {"leader": "ST02-001", "characters": [{"num": "EB02-004", "as": "accino"}]}}},
+   "act": [{"seat": 1, "do": "activate", "card": "otama"}, {"seat": 1, "do": "choose", "pick": ["accino"]}],
+   "expect": [{"power": "accino", "eq": 8000}, {"rested": "otama", "eq": true}]}
  ],
  "rules": [
   {"row": "3.1", "cr": "1-2-1-1-2, 1-2-2-2, 9-1-2, 9-2-1-2", "rule": "0 cards in deck is a defeat, judged at once", "status": "W",

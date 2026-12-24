@@ -30,6 +30,10 @@ OVERRIDES = {
     "ST11-005": {"types": ["Music", "FILM"]},                # home page prints the Japanese word for Music
     # the card list still prints the text corrected on 2026-12-18 (/news/notice_op18.html)
     "OP18-005": {"effect": "[Your Turn] This Character gains +1000 power for each of your [Kung Fu Jugon]."},
+    # corrected on 2026-05-29 (/news/notice-op16.html)
+    "OP16-081": {"effect": (
+        "[Activate: Main] You may rest this Character: If there is a Character with a cost of 8 or "
+        "more, give up to 1 of your opponent's Characters −2000 power during this turn.")},
 }
 
 ATTRIBUTE_WORDS = ("Slash", "Strike", "Ranged", "Special", "Wisdom")

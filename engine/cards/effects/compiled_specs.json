@@ -86746,7 +86746,7 @@
  {
   "number": "OP16-081",
   "name": "Otama",
-  "text_hash": "aa4c058fb769",
+  "text_hash": "0ec9bc45a417",
   "status": "template",
   "abilities": [
    {
@@ -86768,7 +86768,7 @@
       "cond": [
        {
         "op": "exists",
-        "side": "you",
+        "side": "any",
         "zone": "field",
         "filter": {
          "cat": [
