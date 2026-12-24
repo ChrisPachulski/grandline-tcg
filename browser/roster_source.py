@@ -38,6 +38,8 @@ OVERRIDES = {
     "ST14-014": {"effect": (
         "[Counter] If there is a Character with a cost of 8 or more, up to 1 of your Leader or "
         "Character cards gains +3000 power during this battle.")},
+    # corrected on 2025-12-19 (/topics/notice-op14-009.php)
+    "OP14-009": {"types": ["Supernovas", "Heart Pirates"]},
 }
 
 ATTRIBUTE_WORDS = ("Slash", "Strike", "Ranged", "Special", "Wisdom")
