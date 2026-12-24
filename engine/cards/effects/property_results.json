@@ -4026,10 +4026,10 @@
   "text_hash": "04696471227d"
  },
  "OP05-032": {
-  "pass": true,
-  "tests": 19,
   "failed": [],
-  "text_hash": "97d9b9ab8c57"
+  "pass": true,
+  "tests": 2,
+  "text_hash": "a16751dbe015"
  },
  "OP05-033": {
   "pass": true,

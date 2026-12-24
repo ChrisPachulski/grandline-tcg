@@ -46,6 +46,11 @@ OVERRIDES = {
     "OP09-058": {"effect": (
         "[Main] Your opponent chooses 1 of their Character with a cost of 6 or less and return to the "
         "owner's hand.")},
+    # corrected on 2023-12-08 (/rules/errata_card/)
+    "OP05-032": {"effect": (
+        "[End of Your Turn] ①: Set this Character as active.\n"
+        "[Once Per Turn] If this Character would be K.O.'d, you may rest 1 of your Characters with a "
+        "cost of 3 or more other than [Pica] instead.")},
 }
 
 ATTRIBUTE_WORDS = ("Slash", "Strike", "Ranged", "Special", "Wisdom")

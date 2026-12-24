@@ -32558,7 +32558,7 @@
  {
   "number": "OP05-032",
   "name": "Pica",
-  "text_hash": "97d9b9ab8c57",
+  "text_hash": "a16751dbe015",
   "status": "template",
   "abilities": [
    {
@@ -32599,7 +32599,7 @@
      {
       "op": "rest",
       "target": {
-       "up_to": 1,
+       "n": 1,
        "side": "you",
        "cat": [
         "character"

@@ -141,14 +141,14 @@
   "end_of_your_next_turn": 3
  },
  "selector_fields": {
-  "up_to": 1853,
+  "up_to": 1852,
   "cat": 1723,
   "side": 1468,
   "ref": 1050,
   "cost": 754,
   "types": 415,
   "zone": 280,
-  "n": 139,
+  "n": 140,
   "power": 136,
   "names": 135,
   "not_names": 106,
@@ -17948,7 +17948,7 @@
   },
   {
    "number": "OP05-032",
-   "text_hash": "97d9b9ab8c57",
+   "text_hash": "a16751dbe015",
    "category": "Character",
    "colors": [
     "Green"

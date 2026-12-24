@@ -31,10 +31,10 @@
   "act": [{"seat": 1, "do": "attack", "card": "luffy", "target": "ST02-001"}],
   "expect": [{"pending": {"seat": 2, "kind": "counter"}}, {"not_offered": ["chopper"]}]}]},
 
-{"number": "OP05-032", "name": "Pica", "text_hash": "97d9b9ab8c57", "status": "template",
+{"number": "OP05-032", "name": "Pica", "text_hash": "a16751dbe015", "status": "template",
  "abilities": [
   {"id": "OP05-032#1", "source": "effect", "line": 0, "kind": "auto", "timing": "end_of_your_turn", "cost": [{"op": "rest_don", "n": 1}], "steps": [{"op": "set_active", "target": {"ref": "self"}}]},
-  {"id": "OP05-032#2", "source": "effect", "line": 1, "kind": "replacement", "once_per_turn": true, "optional": true, "replaces": {"event": "ko", "target": {"ref": "self"}}, "steps": [{"op": "rest", "target": {"up_to": 1, "side": "you", "cat": ["character"], "cost": [">=", 3], "not_names": ["Pica"]}}]}],
+  {"id": "OP05-032#2", "source": "effect", "line": 1, "kind": "replacement", "once_per_turn": true, "optional": true, "replaces": {"event": "ko", "target": {"ref": "self"}}, "steps": [{"op": "rest", "target": {"n": 1, "side": "you", "cat": ["character"], "cost": [">=", 3], "not_names": ["Pica"]}}]}],
  "tests": [{"name": "rest_jinbe_instead_of_ko",
   "setup": {"turn": 4, "active": 2, "phase": "main", "players": {
    "1": {"leader": "ST02-001", "characters": [{"num": "OP05-032", "as": "pica", "rested": true}, {"num": "ST01-005", "as": "jinbe"}], "life": ["ST02-004", "ST02-004", "ST02-004"]},

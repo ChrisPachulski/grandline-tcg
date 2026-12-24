@@ -76191,7 +76191,7 @@
   "types": [
    "Donquixote Pirates"
   ],
-  "effect": "[End of Your Turn] ①: Set this Character as active.\n[Once Per Turn] If this Character would be K.O.'d, you may rest up to 1 of your Characters with a cost of 3 or more other than [Pica] instead.",
+  "effect": "[End of Your Turn] ①: Set this Character as active.\n[Once Per Turn] If this Character would be K.O.'d, you may rest 1 of your Characters with a cost of 3 or more other than [Pica] instead.",
   "trigger": null,
   "keywords": [],
   "rarity": "SR",

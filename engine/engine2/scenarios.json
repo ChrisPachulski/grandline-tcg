@@ -1991,7 +1991,14 @@
     "1": {"leader": "ST01-001", "hand": [{"num": "OP09-058", "as": "ball"}], "don": {"active": 5}},
     "2": {"leader": "ST02-001", "characters": [{"num": "ST02-002", "as": "vito"}, {"num": "OP01-010", "as": "komachiyo"}, {"num": "EB02-004", "as": "accino"}]}}},
    "act": [{"seat": 1, "do": "play", "card": "ball"}, {"seat": 2, "do": "choose", "pick": ["komachiyo"]}],
-   "expect": [{"in": "2.hand", "has": ["komachiyo"], "count": 1}, {"in": "2.characters", "has": ["vito", "accino"], "count": 2}, {"pending": {"seat": 1, "kind": "main"}}]}
+   "expect": [{"in": "2.hand", "has": ["komachiyo"], "count": 1}, {"in": "2.characters", "has": ["vito", "accino"], "count": 2}, {"pending": {"seat": 1, "kind": "main"}}]},
+  {"name": "pica_must_rest_one_to_be_saved",
+   "changed": "he could be saved with nobody rested: the text was up to 1 (errata of 8 December 2023: rest 1)",
+   "setup": {"turn": 4, "active": 2, "phase": "main", "players": {
+    "1": {"leader": "ST02-001", "characters": [{"num": "OP05-032", "as": "pica", "rested": true}, {"num": "ST01-005", "as": "jinbe"}, {"num": "ST01-013", "as": "zoro"}], "life": ["ST02-004"]},
+    "2": {"leader": "ST01-001", "characters": [{"num": "ST01-012", "as": "luffy"}]}}},
+   "act": [{"seat": 2, "do": "attack", "card": "luffy", "target": "pica"}, {"seat": 1, "do": "no_counter"}, {"seat": 1, "do": "answer", "yes": true}],
+   "expect": [{"pending": {"seat": 1, "kind": "choose", "min": 1, "max": 1}}, {"offered": ["jinbe", "zoro"]}]}
  ],
  "rules": [
   {"row": "3.1", "cr": "1-2-1-1-2, 1-2-2-2, 9-1-2, 9-2-1-2", "rule": "0 cards in deck is a defeat, judged at once", "status": "W",
