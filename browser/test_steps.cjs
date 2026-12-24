@@ -5,6 +5,7 @@ const {spawn}=require('node:child_process');
 const {once}=require('node:events');
 const path=require('node:path');
 const assert=require('node:assert/strict');
+const {kept}=require('./settle.cjs');
 
 // Four [Rush] Zoro (OP01-025) and Red characters too dear to play early. Against ST-01, seed 21 plays Zoro on
 // turn 3 and attacks with it before the player has anything to decide, which used to arrive as one reply.
@@ -23,6 +24,8 @@ async function run(){
     // A fresh browser profile on a new match against the computer, which moves first.
     async function open(deck,seed){
       const page=await browser.newPage({viewport:{width:1280,height:800}});
+      // These answers are pressed in the list, so it stands beside the table.
+      await kept(page,{moves:'beside'});
       page.setDefaultTimeout(15000);
       page.on('pageerror',e=>errors.push(e.message));
       // Note, for every attack the table animates, whether the attacking card is on the page at that moment.

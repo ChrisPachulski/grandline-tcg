@@ -6,7 +6,7 @@ const {once}=require('node:events');
 const {spawn}=require('node:child_process');
 const path=require('node:path');
 const assert=require('node:assert/strict');
-const {resized}=require('./settle.cjs');
+const {resized,kept}=require('./settle.cjs');
 
 const shots=process.env.GL_SHOTS_DIR;
 
@@ -18,6 +18,8 @@ async function run(){
     const url=String((await once(server.stdout,'data'))[0]).match(/http:\/\/\S+/)[0];
     browser=await chromium.launch();
     const page=await (await browser.newContext({viewport:{width:1440,height:900},reducedMotion:'reduce'})).newPage();
+    // These answers are pressed in the list, so it stands beside the table.
+    await kept(page,{moves:'beside'});
     page.setDefaultTimeout(20000);
     const errors=[];
     page.on('pageerror',e=>errors.push(e.message));

@@ -4,6 +4,7 @@ const { spawn } = require('node:child_process');
 const { once } = require('node:events');
 const assert = require('node:assert/strict');
 const path = require('node:path');
+const {kept}=require('./settle.cjs');
 
 async function run() {
   const server = spawn('python3', ['-Bu', path.join(__dirname,'gui.py'), '--port','0']);
@@ -13,6 +14,8 @@ async function run() {
     const url=String((await once(server.stdout,'data'))[0]).match(/http:\/\/\S+/)[0];
     browser=await chromium.launch();
     const page=await browser.newPage({viewport:{width:750,height:292},reducedMotion:'reduce'});
+    // These answers are pressed in the list, so it stands beside the table.
+    await kept(page,{moves:'beside'});
     page.setDefaultTimeout(7000);
     const errors=[];
     page.on('pageerror',e=>errors.push(e.message));

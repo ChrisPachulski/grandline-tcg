@@ -15,7 +15,7 @@ function ways(){
   return {ask:match.ask,direct,listed:[...ids('#moveList [data-move]','move')],open:!$('#moveList').hidden,decision:match.ask.decision};
 }
 
-run(async ({reach,ready,leave,sent,tidy})=>{
+run(async ({view,reach,ready,leave,sent,tidy})=>{
   const {page}=await reach('first');
   await tuck(page);
   const used={dock:0,control:0,card:0,list:0}, kinds={}, alone=[];
@@ -52,8 +52,9 @@ run(async ({reach,ready,leave,sent,tidy})=>{
   }
   await ready(page);
   assert.equal(await page.textContent('.actions h2'),'Victory');
-  assert.equal(await page.locator('.dock,.tucked').count(),0,'the result has its panel');
-  assert(await page.isVisible('aside #rematch'));
+  // The result stands where the dock stood on the night sea, and in the panel in the flat view.
+  assert.equal(await page.locator('.dock').count(),view==='night'?1:0);
+  assert(await page.isVisible(view==='night'?'.dock #rematch':'aside #rematch'));
   for(const [way,times] of Object.entries(used))assert(times>0,'no answer by '+way);
   console.log({decisions:winningLine.length-1,kinds,used,openedByItself:alone});
   await leave(page);

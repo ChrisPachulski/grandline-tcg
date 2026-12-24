@@ -5,7 +5,7 @@ const {chromium}=require('playwright');
 const {spawn}=require('node:child_process');
 const {once}=require('node:events');
 const assert=require('node:assert/strict');
-const {resized}=require('./settle.cjs');
+const {resized,kept}=require('./settle.cjs');
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 
 const SIZES=[[1440,900],[844,390],[390,844]];
@@ -69,6 +69,8 @@ async function run(){
     const url=String((await once(server.stdout,'data'))[0]).match(/http:\/\/\S+/)[0];
     browser=await chromium.launch();
     const page=await browser.newPage({viewport:{width:1440,height:900}});
+    // These answers are pressed in the list, so it stands beside the table.
+    await kept(page,{moves:'beside'});
     page.setDefaultTimeout(10000);
     const errors=[];
     page.on('pageerror',e=>errors.push(e.message));

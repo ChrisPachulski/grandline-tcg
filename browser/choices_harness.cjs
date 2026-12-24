@@ -2,7 +2,7 @@
 // from a seed and the choices that lead there, each opened in a page of its own.
 const {chromium}=require('playwright');
 const {winningLine}=require('./gui_harness.cjs');
-const {resized}=require('./settle.cjs');
+const {resized,kept}=require('./settle.cjs');
 const {spawn}=require('node:child_process');
 const {once}=require('node:events');
 const assert=require('node:assert/strict');
@@ -129,8 +129,14 @@ async function tuck(page,where='tucked'){
   await page.click('#closeDialog');
 }
 
-// Runs one file's cases on a fresh table and says what passed.
-async function run(cases,summary){
+// Runs one file's cases on a fresh table and says what passed, once in each view of the table: the night sea and the flat
+// rows. "node test_x.cjs flat" runs one of them. The move list is beside the table unless a case says otherwise.
+const VIEWS=['night','flat'];
+async function run(cases,summary,views=VIEWS){
+  const [only]=process.argv.slice(2);
+  for(const view of views)if(!only||only===view)await runIn(view,cases,summary);
+}
+async function runIn(view,cases,summary){
   const home=fs.mkdtempSync(path.join(os.tmpdir(),'grandline-choices-'));
   const server=spawn('python3',['-Bu',path.join(__dirname,'gui.py'),'--port','0'],{env:{...process.env,HOME:home}});
   server.stderr.pipe(process.stderr);
@@ -147,7 +153,7 @@ async function run(cases,summary){
       return body;
     };
     // Reaches a decision through the server, then opens the table on it in a page of its own.
-    const reach=async(name,options={})=>{
+    const reach=async(name,{prefs={view,moves:'beside'},...options}={})=>{
       const {starter,swap=[],deck,seed,line}=DECISIONS[name];
       const list=starters.find(s=>s.id===starter);
       let s=await post({op:'state'});
@@ -160,7 +166,9 @@ async function run(cases,summary){
       const page=await browser.newPage({viewport:{width:1512,height:982},reducedMotion:'reduce',...options});
       page.setDefaultTimeout(9000);
       page.on('pageerror',e=>errors.push(e.message));
+      if(prefs)await kept(page,prefs);
       await page.goto(url+'#table');
+      if(prefs)assert.equal(await page.evaluate(()=>document.body.dataset.view),view);
       await page.waitForSelector('.mat');
       await ready(page);
       return {page,ask:s.ask,view:s.view};
@@ -191,13 +199,13 @@ async function run(cases,summary){
     const count=page=>page.textContent('main .count');
     const confirm=page=>page.locator('main [data-picks=confirm]');
     const same=(a,b)=>a.length===b.length&&a.every(i=>b.includes(i));
-    await cases({reach,ready,leave,sent,resize,tidy,count,confirm,same,url});
+    await cases({view,reach,ready,leave,sent,resize,tidy,count,confirm,same,url});
     assert.deepEqual(errors,[]);
-    console.log(summary);
+    console.log((view==='flat'?'Flat view: ':'Night sea: ')+summary);
   }finally{
     await browser?.close();
     if(server.exitCode===null&&server.signalCode===null){const done=once(server,'exit');server.kill('SIGINT');await done;}
     fs.rmSync(home,{recursive:true,force:true});
   }
 }
-module.exports={run,SIZES,crowded,trayed,docked,tuck};
+module.exports={run,SIZES,VIEWS,crowded,trayed,docked,tuck};

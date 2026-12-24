@@ -14,9 +14,48 @@ const styled=async(page,w,h)=>{
 };
 const width=page=>page.evaluate(()=>$('.you .board .card').getBoundingClientRect().width);
 const focused=(page,selector)=>page.evaluate(s=>document.activeElement.matches(s),selector);
+// Runs in the page: the result on the night sea. All of it shows, clear of the cards, and the table has kept its rows.
+function ended(){
+  const problems=[],box=n=>n.getBoundingClientRect(),dock=$('.dock'),d=box(dock);
+  const meet=(a,b)=>a.left<b.right-.5&&b.left<a.right-.5&&a.top<b.bottom-.5&&b.top<a.bottom-.5;
+  if(!$('.tucked')||!$('aside').hidden)problems.push('the panel is back');
+  if($('.dock h2').textContent!=='Victory'||!$('.dock #rematch'))problems.push('not the result');
+  if(dock.scrollHeight>dock.clientHeight+1)problems.push('the result is cut '+dock.scrollHeight+' > '+dock.clientHeight);
+  for(const n of dock.querySelectorAll('h2,p,a,button')){
+    const r=box(n);
+    if(r.width&&(r.left<d.left-1||r.right>d.right+1||r.top<d.top-1||r.bottom>d.bottom+1))problems.push(n.textContent+' leaves the dock');
+    for(const card of document.querySelectorAll('.board .card'))if(r.width&&meet(r,box(card)))problems.push(n.textContent+' covers a card');
+  }
+  if(d.left<box($('.hand')).right-1)problems.push('the result covers the hand');
+  if(document.documentElement.scrollWidth>innerWidth||document.documentElement.scrollHeight>innerHeight+1)problems.push('page overflow');
+  return problems;
+}
 const listed=page=>page.locator('aside [data-move]').evaluateAll(n=>n.map(e=>+e.dataset.move).sort((a,b)=>a-b));
 
-run(async ({reach,ready,leave,sent,resize,tidy})=>{
+run(async ({view,reach,ready,leave,sent,resize,tidy})=>{
+  const night=view==='night';
+  // Without a saved choice the night sea has the list behind Moves and the flat view has it beside the table. A choice wins in
+  // both, and only what was chosen is saved: changing something else leaves the default to the view.
+  {
+    const {page}=await reach('main',{prefs:null});
+    const shown=()=>page.evaluate(()=>[document.body.dataset.view,document.querySelectorAll('.dock').length,$('aside').hidden]);
+    const saved=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('grandline.preferences')));
+    assert.deepEqual(await shown(),['night',1,true]);
+    await page.click('#preferences');
+    assert.deepEqual([await page.inputValue('#tableView'),await page.inputValue('#moveListPlace')],['night','tucked']);
+    await page.check('#still');
+    assert.deepEqual(await saved(),{still:true});
+    await page.selectOption('#tableView','flat');
+    assert.deepEqual([await shown(),await page.inputValue('#moveListPlace'),await saved()],[['flat',0,false],'beside',{still:true,view:'flat'}]);
+    await page.selectOption('#moveListPlace','beside');
+    await page.selectOption('#tableView','night');
+    assert.deepEqual([await shown(),await saved()],[['night',0,false],{still:true,view:'night',moves:'beside'}],'the choice is kept');
+    await page.reload();
+    await page.waitForSelector('.mat');
+    await ready(page);
+    assert.deepEqual(await shown(),['night',0,false],'and after a reload');
+    await leave(page);
+  }
   // The same main phase with the setting off and on. The list stays complete, the cards grow, and the setting is kept.
   {
     const {page,ask}=await reach('main');
@@ -30,7 +69,8 @@ run(async ({reach,ready,leave,sent,resize,tidy})=>{
       await styled(page,w,h);
       await tidy(page,'main phase at '+w+'x'+h,docked);
       after[w]=await width(page);
-      assert(after[w]>before[w]*1.2,w+': '+before[w]+' to '+after[w]);
+      // On the night sea a landscape phone's rows are as tall as its cards already: only the width is left to gain.
+      assert(after[w]>before[w]*(night&&h<=620?1.08:1.2),w+': '+before[w]+' to '+after[w]);
     }
     assert(after[1512]>=before[1512]*1.3,'1512: '+before[1512]+' to '+after[1512]);
     console.log('Board card widths, beside and tucked: '+BESIDE.map(([w,h])=>w+'x'+h+' '+before[w].toFixed(1)+' and '+after[w].toFixed(1)).join(', '));
@@ -45,7 +85,7 @@ run(async ({reach,ready,leave,sent,resize,tidy})=>{
     // The settings page keeps what it does not show.
     await page.evaluate(()=>{location.hash='settings';});
     await page.locator('.preferences [name=motion][value=quick]').check({force:true});
-    assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('grandline.preferences'))),{motion:'quick',still:false,moves:'tucked'});
+    assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('grandline.preferences'))),{motion:'quick',still:false,moves:'tucked',view});
     await page.evaluate(()=>{location.hash='table';});
     await page.waitForSelector('.dock');
     await ready(page);
@@ -127,7 +167,7 @@ run(async ({reach,ready,leave,sent,resize,tidy})=>{
     assert(await page.isHidden('#moveList'));
     await page.evaluate(()=>render());
     assert(await page.isHidden('#moveList'),'a list the player closed stays closed for that decision');
-    await pose('a_new_kind',['An answer this client has never seen, with a label far too long to stand in the dock'.repeat(4)]);
+    await pose('a_new_kind',['An answer this client has never seen, with a label far too long to stand in the dock'.repeat(9)]);
     assert.deepEqual([await inDock(),await page.isVisible('#moveList')],[[],true]);
     // A choice about a card that is nowhere on the table has nothing to press but the dock.
     await page.evaluate(()=>{match.ask={kind:'main',decision:match.ask.decision+1,choices:[{n:0,do:'activate_effect',card:9999,label:'Use it'},{n:1,do:'end_turn',label:'End your turn'}]};render();});
@@ -257,7 +297,7 @@ run(async ({reach,ready,leave,sent,resize,tidy})=>{
   {
     const {page}=await reach('main');
     await tuck(page);
-    const count=10;
+    const count=14;
     await page.evaluate(count=>{const {you}=match.view, own=you.hand;you.hand=Array.from({length:count},(_,i)=>own[i]||{...own[i%own.length],id:8000+i});you.hand_count=count;render();},count);
     const miscovered=()=>{
       const list=$('#moveList').getBoundingClientRect();
@@ -345,16 +385,28 @@ run(async ({reach,ready,leave,sent,resize,tidy})=>{
     await page.waitForSelector('.dock',{state:'detached'});
     await leave(page);
   }
-  // A finished match and the guided game show the whole panel.
+  // A finished match, and the guided game, which shows the whole panel.
   {
     const {page}=await reach('won');
     await tuck(page);
     assert.equal(await page.locator('.dock').count(),1);
     await sent(page,async()=>{await page.click('[data-list=show]');await page.click('#moveList [data-move="'+winningLine.at(-1)+'"]');});
     await page.waitForSelector('.actions.finish');
-    assert.equal(await page.locator('.dock,.tucked').count(),0);
-    assert(await page.isVisible('aside #rematch')&&await page.isVisible('aside .history li'));
     await ready(page);
+    if(night){
+      // On the night sea the table stays as it was: the result stands where the dock stood, and the log is in the header.
+      for(const [w,h] of [...BESIDE,[667,375]]){
+        await resize(page,w,h);
+        await tidy(page,'result at '+w+'x'+h,ended);
+      }
+      await resize(page,1512,982);
+      await page.click('#log');
+      assert(await page.isVisible('dialog[open] .history li'));
+      await page.keyboard.press('Escape');
+    }else{
+      assert.equal(await page.locator('.dock,.tucked').count(),0);
+      assert(await page.isVisible('aside #rematch')&&await page.isVisible('aside .history li'));
+    }
     await page.evaluate(()=>update({op:'new',mode:'guided'}));
     let steps=0;
     while(!await page.locator('.table').count()&&steps++<3)await sent(page,()=>page.click('main [data-move]'));

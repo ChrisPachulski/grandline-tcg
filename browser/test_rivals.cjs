@@ -4,6 +4,7 @@ const {spawn}=require('node:child_process');
 const {once}=require('node:events');
 const path=require('node:path'),os=require('node:os'),fs=require('node:fs');
 const assert=require('node:assert/strict');
+const {kept}=require('./settle.cjs');
 
 async function run(){
   const home=fs.mkdtempSync(path.join(os.tmpdir(),'grandline-rivals-'));
@@ -13,6 +14,8 @@ async function run(){
     const url=String((await once(server.stdout,'data'))[0]).match(/http:\/\/127\.0\.0\.1:\d+/)[0];
     browser=await chromium.launch();
     const p=await browser.newPage({viewport:{width:1280,height:800}});
+    // These answers are pressed in the list, so it stands beside the table.
+    await kept(p,{moves:'beside'});
     const errors=[];
     p.on('pageerror',e=>errors.push(e.message));
     p.setDefaultTimeout(13000);

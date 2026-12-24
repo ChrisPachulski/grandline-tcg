@@ -5,6 +5,7 @@ const { spawn } = require('node:child_process');
 const { once } = require('node:events');
 const assert = require('node:assert/strict');
 const path = require('node:path');
+const {kept}=require('./settle.cjs');
 
 // Recorded from engine2 fast self-play, seed 11, seat one.
 const winningLine = [0,0,1,0,6,7,2,0,0,3,2,4,0,0,0,2,2,3,4,2,4,9,7,7,14,1,8,2,10,
@@ -26,6 +27,8 @@ async function run(matches, opening, summary) {
     const url = String(ready).match(/http:\/\/\S+/)[0];
     browser = await chromium.launch();
     const page = await browser.newPage();
+    // These answers are pressed in the list, so it stands beside the table.
+    await kept(page,{moves:'beside'});
     page.setDefaultTimeout(9000);
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
