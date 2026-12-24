@@ -357,7 +357,8 @@ def test_a_win_pays_as_before_and_one_with_a_move_taken_back_pays_nothing() -> N
         assert (row['takebacks'], row['brought'], row['result']['winner'], row['token']) == (2, True, 1, over['token'])
         # Nothing of it counts: no achievement, no bounty. The recording is kept like any other.
         assert refused(lambda command: profile(store, device, **command), claim('First voyage'), 'unavailable')
-        assert store.recordings(store.profiles.owner(device)) == {over['token']: True}
+        owner = store.profiles.owner(device)
+        assert owner and store.recordings(owner) == {over['token']: True}
         assert after['solo'] is None
 
         paid = won(send, send('new', **at(over), seed=11))
