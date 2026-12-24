@@ -263,6 +263,13 @@ dot with "Player ready"; it never changes the item's fill or edge.
 
 The rival picker uses three captain emblems. Each opponent can pilot the selected deck. The three stars follow the difficulty order from Rookie to Veteran to Captain. Keep all levels selectable and separate the rival choice from the deck picker. The captain’s line appears on the opening hand and at the result when space permits. A victory can offer a higher challenge alongside the existing rematch.
 
+## Tournament decks
+
+Above the deck list of Set sail stand two buttons, **All decks** and **Tournament**, drawn like the tabs over them and a size smaller; on low
+landscape screens they share the search's row. A tournament row has the event as its name, the Leader under it, then the placing and the event's
+last day in monospace where other rows have their code: "1st · Dec 13, 2026 · Legal". A chosen one says the same under its Leader. In My decks the
+badge on the picture is the placing and the day. No row names a player.
+
 ## Deck builder
 
 The deck column keeps one height for its middle: the tabs List, Breakdown and Test hand swap what fills it, with the

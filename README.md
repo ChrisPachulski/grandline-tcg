@@ -254,9 +254,11 @@ Beside the list, **Breakdown** shows the cost curve (0 to 7 and 8+), the Charact
 
 ### Play and formats
 
-Play opens Set sail as a full-window screen. Select a format, pick either Leader to browse the corresponding deck shelf, or swap the crews. Back and Escape return to the previous page. The interface lists the owner's 36 starter decks, 108 preconstructed decks and the ST37 and ST38 sample decks alongside saved decks. Each is evaluated against the engine and a dated restriction snapshot. Sixteen of the starters are Extra-only: ST-01 to ST-11, ST-15, ST-16, ST-17, ST-19 and ST-20.
+Play opens Set sail as a full-window screen. Select a format, pick either Leader to browse the corresponding deck shelf, or swap the crews. Back and Escape return to the previous page. The interface lists the owner's 36 starter decks, 108 preconstructed decks, the ST37 and ST38 sample decks and 18 tournament decks alongside saved decks. Each is evaluated against the engine and a dated restriction snapshot. Sixteen of the starters are Extra-only: ST-01 to ST-11, ST-15, ST-16, ST-17, ST-19 and ST-20.
 
 - Bot Match is open practice using constructed decks. Standard uses the 2026–27 rotation and includes eligible reprints. Extra allows every block. Each uses the dated restrictions in `browser/web/formats.json`. The standalone format policy calls the engine for deck composition and Leader restrictions, replacing the older individual ban flags with the November 27 snapshot and enforcing banned pairs. The engine protocol is unchanged.
+- **Tournament** above the deck list shows only the lists that placed at a recent official event, one for each Leader, with the event, the placing and its last day. Give one to the computer, under any rival and at every level, or take it yourself; **My decks → Tournament decks** has them to copy from. They are open to everyone like any other list, because every card in them is from a set that is open to everyone. A list with a card of a set still being collected would follow that set's rule: the computer may play it, a captain needs the copies.
+  - Every list comes from Bandai's own [tournament data](https://d.bandai-tcg-plus.com/open/tournament), and each names its page in `browser/web/tournaments.json`. Fifteen are from regionals of November and December 2026 played with the English cards, three from the Flame-Flame Fruit Coliseum in Japan, for Leaders none of the regionals had. All are legal in Standard.
 - Standard Ranked and Extra Ranked support human and AI opponents with a local Deck Rank. Friendly Battle matches humans under Extra rules. Guided First Game marks one legal move at a time through a fixed beginner match, without paying rewards.
 - Events offers a draft of 16 booster sets: every set in the Store with at least two two-color Leaders that can each play a 30-card deck of different cards from it. Each bot takes a two-color Leader nobody else has while one is free; in a set with only two, two bots share one. Six twelve-card packs pass around three bots and one player. The picks and draft results are saved locally. Choose a set Leader and 30 matching cards from your pool. The run ends at three wins or two losses. Only the bots can receive on-color filler if their pool falls short. Draft Rank and Deck Rank are separate.
 - Events also offers Sealed, in 19 sets: every set in the Store with at least two Leaders that can each fill a deck from it, which is every set of the draft, OP-07, OP-17 and EB-01. You open six packs of the set and build a 40-card deck from those 72 cards alone, in the deck builder, which keeps every change and has the engine check it. The run is played against four computer captains, one after another, and ends at three wins or two losses. Between matches you may rebuild the deck. A run survives a reload and a restart; its matches count toward Draft Rank and pay what a draft match pays. The cards opened stay in the event: they are not added to your collection.
@@ -375,6 +377,8 @@ Run `node browser/test_builder.cjs` with the same module path for the deck break
 
 Run `node browser/test_menus.cjs` with the same module path for menu navigation, saved settings, favorites, deck drafts, resume, history and replay.
 
+Run `node browser/test_tournaments.cjs` with the same module path for the tournament decks in Set sail and My decks; `browser/test_tournaments.py` checks every list and that the file is what its pages give.
+
 Run `browser/test_lists.py` for the shapes a pasted deck list may come in. `node browser/test_builder.cjs` covers the deck builder with the same module path.
 
 Run `node browser/test_keys.cjs` with the same module path for playing the table from the keyboard in both views.
@@ -413,6 +417,18 @@ run="$HOME/grandline-game/maintenance/runs/$(date +%Y%m%d-%H%M%S)"
 ```
 
 Inspect `scan.json`, `conflicts.json`, `held.json` and `result.json`. The comparison retains existing image provenance. Existing edits, removals, missing corrections and changed restrictions stop preview creation for manual review. New numbers are compiled against the current engine. Property checks and the scenario suite run on the full trial, then again after excluding unsupported additions. Review tournament dates, printing conflicts, art rights, block exceptions, deck construction and gameplay before selecting a build. The checker cannot establish release dates or automatically author missing effects. Cached replays never publish freshness.
+
+#### Refreshing the tournament decks
+
+The shelf is refreshed by hand; no check fetches deck lists. Keep each event's page as `browser/test_pages/tournament-<place>.html` in the form of the ones there: the event, its last day, its region, Bandai's address, and for each deck the placing, the Leader and the card numbers with their copies. Leave out everything else, players' names first. A picture on Bandai's page without a printed count is one copy. Then rebuild the file, check it, and see how the computer plays the lists (a sixth of them at a time, one to three minutes each):
+
+```sh
+python3 browser/tournaments.py
+python3 -m unittest browser/test_tournaments.py
+python3 engine/eval_decks.py 1/6
+```
+
+Each Leader gets the best placed list, then the newest, that passes the deck check for Standard. The refused ones are named with the reason under `left` in `browser/web/tournaments.json`.
 
 #### Schedule an approved local release
 
