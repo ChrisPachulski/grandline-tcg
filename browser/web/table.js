@@ -292,7 +292,7 @@ function opening() {
     (ask.lesson?lessonHint(ask):hand?(first?'You go first.':playerLabel(false)+' goes first.')+'<span class="extra"> Keep these cards or redraw all five once.</span>':
     'You won the roll. Choose who takes the first turn.')+'</p></div>'+
     (hand?'<div class="fan">'+view.you.hand.map(c=>card(c)).join('')+'</div>':'')+
-    '<div class="openingActions">'+ask.choices.map((m,i)=> move(m,
+    '<div class="'+(match.replay?'watchPlace':'openingActions')+'">'+ask.choices.map((m,i)=> move(m,
       hand ? (m.do==='redraw_hand'?icon('again')+'Redraw hand':icon('check')+'Keep hand') : esc(m.label),i?'':'gold')).join('')+
     '</div>'+(rival?'<p class="rivalLine"><b>'+rivals.description(match.settings)+'</b> “'+rival.line+'”</p>':hand?'<p class="hint">Select a card to inspect it</p>':'')+'</section>';
 }
@@ -757,7 +757,7 @@ function actions() {
       (next?rivals.levels[match.settings.level]+' cleared':'All three stars')+'</div>':'';
     const verdict=rival&&!r.draw?'<p class="rivalLine"><b>'+rival.name+'</b> “'+(r.winner===view.seat?rival.won:rival.lost)+'”</p>':'';
     return '<div class="verdict"><div class="laurel">'+icon('helm')+'</div><h2'+(!r.draw&&r.winner===view.seat?' class="victory"':'')+'>'+(r.draw?'Draw':r.winner===view.seat?'Victory':'Defeat')+'</h2><p>Turn '+view.turn+' · '+
-      esc(resultWords(r,view.seat,playerName(false)))+'</p>'+verdict+'</div><div class="spoils">'+medal+(match.earned?'<a class="earned" href="#store">+'+match.earned+' XP · '+(harbor.profile?(harbor.profile.captain.paid?.[match.token]||0).toLocaleString()+' Berries':'1 pack')+' →</a>':'')+voyage.receipt()+(match.players?'<a class="roomReturn" href="#lobby">'+(match.settings.mode?'Play again':'Back to friends')+'</a>':match.settings.mode==='draft'?'':(medal&&next?'<button class="gold" id="nextRival">Play '+rivals.levels[next]+'</button><button id="rematch">Rematch</button>':'<button class="gold" id="rematch">Play again</button>'))+'</div>';
+      esc(resultWords(r,view.seat,playerName(false)))+'</p>'+verdict+'</div><div class="spoils">'+medal+(match.earned?'<a class="earned" href="#store">+'+match.earned+' XP · '+(harbor.profile?(harbor.profile.captain.paid?.[match.token]||0).toLocaleString()+' Berries':'1 pack')+' →</a>':'')+voyage.receipt()+(match.players?'<a class="roomReturn" href="#lobby">'+(match.settings.mode?'Play again':'Back to friends')+'</a>':match.settings.mode==='draft'?'':(medal&&next?'<button class="gold" id="nextRival">Play '+rivals.levels[next]+'</button><button id="rematch">Rematch</button>':'<button class="gold" id="rematch">Play again</button>'))+(match.players?'':'<button data-watch="'+esc(match.token)+'">Watch the match</button>')+'</div>';
   }
   if(ask.kind==='waiting') return '<h2>'+heading(ask)+'</h2><p role="status">'+latest()+'</p>';
   const source = ask.source?.number && info(ask.source) ? chooser.seat(ask.source,card(ask.source,'source'),'source') : '';
@@ -790,7 +790,7 @@ const tucked=(()=>{
   const low=matchMedia('(orientation:landscape) and (max-height:620px)');
   let decision='', shown=false, needed=false, dismissed=false, returning=false;
   const chosenHere=()=>document.body.dataset.moves==='tucked';
-  const on=()=>chosenHere() && beside.matches && (night() || !match.view.result) && !match.ask.lesson && match.settings?.mode!=='guided';
+  const on=()=>chosenHere() && beside.matches && (night() || !match.view.result || !!match.replay) && !match.ask.lesson && match.settings?.mode!=='guided';
   const sheet=()=>/** @type {HTMLElement|null} */($('.tucked>aside'));
   // Compared as play.py writes the line: without the tags before the text or how a DON!! cost is paid.
   const plain=text=>text.replace(/\s+/g,' ').replace(/^(?:\[[^\]]+\][ /]*)+/,'').replace(/\s*\(You may re(?:turn|st) the specified[^)]*\)/g,'').trim().toLowerCase();
@@ -848,7 +848,7 @@ const tucked=(()=>{
       decision=now;
       dismissed=false;
     }
-    if(!node || match.view.result){shown=needed=returning=false;resized.disconnect();covered.disconnect();return;}
+    if(!node || match.view.result || match.replay){shown=needed=returning=false;resized.disconnect();covered.disconnect();return;}
     size=measure();
     resized.disconnect();
     resized.observe(node);
@@ -1061,7 +1061,7 @@ const footed=new ResizeObserver(listFoot);
 document.addEventListener('scroll',e=>{if(e.target instanceof Element && e.target.matches('.moves'))listFoot();},{capture:true,passive:true});
 
 // The answers in the side panel, or how the match ended.
-const finish=()=>'<div class="actions '+(match.view.result?'finish':'')+'">'+actions()+'</div>';
+const finish=()=>match.replay?'<div class="actions watchPlace"></div>':'<div class="actions '+(match.view.result?'finish':'')+'">'+actions()+'</div>';
 let onTable='';
 function render() {
   closeup.hide();
@@ -1075,19 +1075,22 @@ function render() {
   $('#status').textContent = setup ? 'Match setup' : 'Turn '+view.turn+'  /  '+(heading(ask) || 'Game over');
   const waiting=ask.kind==='waiting' && !view.turn;
   $('#log').hidden=setup||waiting;
-  const away=tucked.on();
+  const away=tucked.on(), over=view.result||match.replay;
+  if(match.replay)$('#status').textContent='Replay'+(view.turn?'  /  Turn '+view.turn:'');
+  watcher.lift();
   // The drawing is replaced on every reply; the swell under the cards goes on from where it was.
   $('#game').style.setProperty('--swell',-(performance.now()/1000).toFixed(2)+'s');
-  $('#game').innerHTML = waiting?'<section class="opening waiting"><div class="duel">'+portrait('you')+'<i>VS</i>'+portrait('opponent')+'</div><div class="intro"><h1>Waiting for '+playerLabel(false)+'</h1><p>'+(match.players?'Waiting for the other player.':latest())+'</p></div></section>':setup ? opening() :
+  $('#game').innerHTML = waiting?'<section class="opening waiting"><div class="duel">'+portrait('you')+'<i>VS</i>'+portrait('opponent')+'</div><div class="intro"><h1>Waiting for '+playerLabel(false)+'</h1><p>'+(match.players?'Waiting for the other player.':latest())+'</p></div>'+(match.replay?'<div class="watchPlace"></div>':'')+'</section>':setup ? opening() :
     '<div class="table'+(away?' tucked':'')+'"><div class="mat">'+side('opponent')+'<div class="divide" role="status"><span>'+
     (view.result?'Match complete':battleText())+'</span></div>'+side('you')+
     '<section class="hand"><button class="scrollHand back" aria-label="Previous cards" hidden>‹</button>'+
     '<button class="scrollHand forward" aria-label="Next cards" hidden>›</button><small>Your hand · '+view.you.hand_count+'</small><div style="--cards:'+view.you.hand.length+'">'+
-    (view.you.hand.map(c=>chooser.seat(c,card(c))).join('')||'No cards in hand')+'</div></section>'+(!away?'':view.result?tucked.outcome():tucked.dock())+'</div>'+
-    (away?tucked.panel():'<aside>')+(away&&view.result?'':finish())+'<section class="history"><h3>Battle log</h3><ol>'+
+    (view.you.hand.map(c=>chooser.seat(c,card(c))).join('')||'No cards in hand')+'</div></section>'+(!away?'':over?tucked.outcome():tucked.dock())+'</div>'+
+    (away?tucked.panel():'<aside>')+(away&&over?'':finish())+'<section class="history"><h3>Battle log</h3><ol>'+
     match.history.slice().reverse().map(line=>'<li>'+esc(line)+'</li>').join('')+'</ol></section></aside></div>';
   chooser.mount();
   tucked.mount();
+  watcher.mount();
   handPaging();
   paged.disconnect();
   for(const node of document.querySelectorAll('.hand>div,.hand>div>:first-child'))paged.observe(node,{box:'border-box'});
@@ -1141,7 +1144,7 @@ function inspect(id) {
 // Pointing at a small card opens a large copy beside it with its rules text in ordinary type. It takes no clicks,
 // so the card under it can still be selected or dragged. Touch has no hover: a tap opens the inspection dialog.
 const closeup=(()=>{
-  const small='.card[data-card],[data-inspect],[data-preview],[data-take],[data-include]';
+  const small='.card[data-card],[data-inspect],[data-preview],[data-take],[data-include],[data-face]';
   const gap=12, column=300, frame=48, shape=.737;
   const panel=document.createElement('div');
   panel.id='closeup';
@@ -1769,7 +1772,7 @@ function ocean(canvas) {
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   let frame, last=0, elapsed=0;
   // Where the night sea is drawn, and when it stands still: also with motion off, because its cards and lights belong to the match.
-  const atTable=()=>!!table && night() && ['table','duel'].includes(document.body.dataset.screen);
+  const atTable=()=>!!table && night() && ['table','duel','watch'].includes(document.body.dataset.screen);
   const calm=()=>reduced.matches || document.body.classList.contains('calm') || atTable() && document.body.dataset.motion==='off';
   // Frames that come late make the scene cheaper, a step at a time and for this visit: first the cards stop riding the
   // swell, then the picture gets coarser, down to half its width.

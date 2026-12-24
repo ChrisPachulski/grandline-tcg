@@ -7,7 +7,7 @@ const motion = (() => {
   // A repeated gift of DON!! plays at Quick speed whatever the setting.
   let hurry=false;
   const speed=()=>reduced.matches || document.body.dataset.motion==='off' ? 0 :
-    hurry || document.body.dataset.motion==='quick' ? .5 : 1;
+    (hurry || document.body.dataset.motion==='quick' ? .5 : 1)*(window.watcher?.rate()??1);
   const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms*speed()));
   const rect=node=>node?.getBoundingClientRect();
   const element=id=>$('.mat [data-card="'+id+'"]');

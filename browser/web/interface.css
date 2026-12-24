@@ -1038,6 +1038,80 @@ dialog .motionTitle{margin-top:14px}
  .dock:has(.asked) .newest,.mat:has(.moreDon) .newest{display:none}
 }
 
+/* ---- A match watched again, and problem reports (watch.js; DESIGN.md, "Watching a match again"). The controls stand where the
+   answers of a match stand: in the dock, in the side panel, or under the opening hand. ---- */
+.watch{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;min-width:0;text-align:left}
+.watch header{all:unset;display:flex;align-items:center;gap:12px}
+.watch h2{padding:0;font-size:clamp(20px,1.7vw,26px)}
+#watchStep{flex:1;color:var(--muted);font-variant-numeric:tabular-nums}
+.watch header button{flex:none;min-height:0;padding:7px}
+.watch #watchLine{margin:0;min-height:2.8em;color:var(--frost);font-size:14px;line-height:1.4;overflow:hidden;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+.watch input[type=range]{min-width:0;height:22px;margin:0;padding:0;border:0;background:none;accent-color:var(--gold)}
+.tape,.watchFoot{display:flex;gap:6px}
+.tape button{flex:1 1 0;min-width:0;min-height:42px;padding:4px}
+.tape [data-tape=play]{flex-grow:1.7}
+.tape svg{width:20px;height:20px}
+.watch [aria-pressed=true]{background:var(--selected);border-color:var(--gold);color:var(--gold)}
+.watchFoot>*{flex:1 1 0;min-width:0;min-height:38px;padding:4px 10px;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rivalHand small{color:var(--gold)}
+.rivalHand div{display:flex;gap:5px;margin-top:5px;font-size:14px}
+.rivalHand button{flex:0 1 46px;min-width:0;min-height:0;padding:0;border:0;border-radius:4px;background:none}
+.rivalHand img{display:block;width:100%;border-radius:4px}
+.watch [data-tape=hand]>:last-child{display:none}
+.watch:has(.rivalHand:not([hidden])) #watchLine{min-height:0;-webkit-line-clamp:1}
+.opening .watchPlace{width:min(600px,92vw);margin:clamp(6px,2vh,30px) auto 0;padding:10px 16px 12px;border:1px solid var(--panel-edge);border-radius:var(--panel-radius);background:var(--panel)}
+.opening:has(.watchPlace) :is(.rivalLine,.hint,#watchLine){display:none}
+.dock>.watchPlace{margin-top:auto}
+[data-screen=watch]:has(.dock) #log:not([hidden]){display:inline-flex}
+/* Beside a hand or under the opening cards height is short: the turn and the hand stand beside the tape. */
+@media(orientation:landscape){
+ .opening .watch{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px 10px}
+ .opening .watch>:not(.tape,.watchFoot){grid-column:1/-1}
+}
+@media(orientation:landscape) and (max-height:620px){
+ .dock .watch{grid-template-columns:minmax(0,3fr) minmax(0,2fr)}
+ .dock .watch>:not(.tape,.watchFoot){grid-column:1/-1}
+}
+/* The cards of the hand stand beside their label, in place of the line above them. */
+@media(max-height:860px){
+ .watch:has(.rivalHand:not([hidden])) #watchLine{display:none}
+ .rivalHand:not([hidden]){display:flex;align-items:center;gap:8px}
+ .rivalHand small{flex:0 1 92px;font-size:9px;line-height:1.25;letter-spacing:.06em}
+ .rivalHand div{flex:1;min-width:0;gap:3px;margin:0}
+ .rivalHand button{flex-basis:30px}
+ .watchFoot>*{padding-inline:6px;font-size:13px}
+}
+@media(min-width:801px) and (min-height:621px){
+ [data-view=night] .tucked:has(.dock>.watchPlace){--dock:clamp(330px,27vw,430px)}
+}
+@media(orientation:landscape) and (max-height:620px){
+ .tucked:has(.dock>.watchPlace){--dock:clamp(290px,42vw,400px)}
+ .watch{gap:4px 6px}
+ .watch h2{font-size:16px}
+ .watch header button{width:26px;height:26px;padding:3px}
+ .watch header svg{width:16px;height:16px}
+ .watch #watchLine{min-height:1.3em;font-size:12px;line-height:1.3;-webkit-line-clamp:1}
+ .watch input[type=range]{height:16px}
+ .tape,.watchFoot{gap:4px}
+ .tape button,.watchFoot>*{min-height:32px;padding:2px 4px;font-size:12px}
+ .watch [data-tape=hand]>:first-child{display:none}
+ .watch [data-tape=hand]>:last-child{display:inline}
+ .dock .rivalHand:not([hidden])~input{display:none}
+ .dock .watch [data-tape=hand]{flex:0 0 auto}
+ .rivalHand button{flex-basis:25px}
+ .opening .watchPlace{margin-top:0;padding:3px 10px 5px}
+ .opening .watch:has(.rivalHand:not([hidden])) header{grid-column:1}
+ .opening .watch .rivalHand{grid-column:2;grid-row:1}
+ .opening .rivalHand small{flex-basis:124px}
+ .opening .rivalHand button{flex-basis:19px}
+ /* The turn list still reaches every turn. */
+ .opening .watch input[type=range]{display:none}
+}
+@media(max-width:800px) and (orientation:portrait){
+ .watch #watchLine{min-height:2.8em}
+ .tape button,.watchFoot>*{min-height:44px}
+}
+
 /* ---- The night sea (DESIGN.md): the table is the sea itself, seen from the rail. Cards stand on it and nothing has a box. The
    rows are sized by the mat, not the window, so one composition serves with the side panel and without it. .atSea is set
    only while the scene is drawn: without WebGL the same layout stands on the chart. ---- */

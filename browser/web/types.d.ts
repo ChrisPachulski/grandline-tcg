@@ -417,7 +417,32 @@ declare namespace Wire {
     untouched?: true;                       // your main phase offers more than ending the turn, and nothing was done in it yet
     unable?: Record<string, string>;        // in your main phase: card id -> why that card of yours has no move, where it is certain
     earned?: 0;                             // sent once the match was conceded: it pays nothing and counts toward no reward
+    replay?: true;                          // never sent: the page marks a step of a recorded match with it (watch.js)
   }
+
+  // POST /replay (gui.Handler.replay, replays.py): finished solo matches step by step, and problem reports.
+  // {op: "list"} -> Recordings; {op: "record", token} -> Recording, for a browser that keeps its own history;
+  // {op: "watch", token | record} -> Replay; {op: "report", text, window, log, view, step, token | record} -> SavedReport.
+  interface Recordings { rules: string; kept: Record<string, boolean> }  // match token -> recorded with the rules in play now
+  interface Recording { record: string; rules: string }                  // record: packed by the server, never read by the page
+  interface ReplayFrame {
+    view: View;                    // seat 1, as it was sent in the match
+    ask: { kind: OpenString; decision: number; seq: number; yours: boolean; deciding_seat: 0 | Seat; purpose?: string | null; text?: string; result?: GameResult };
+    events: WireEvent[];           // what the step before this position caused
+    log: string[];                 // the lines this step added to the battle log
+    did?: string;                  // your own answer that led here, in the words of its button
+    rival?: CardNumber[];          // the computer's hand; only in a match that is over
+  }
+  interface Replay { frames: ReplayFrame[]; cards: Record<CardNumber, LibraryCard>; settings: { mode: OpenString; level: OpenString; style?: RivalStyle } }
+  interface ProblemReport {
+    format: "grandline-report"; version: 1; made: string; text: string; app: string; rules: string;
+    window: Record<string, number | string>;
+    match: string | null;          // a Recording's record; null for a match between two people, or one still under way in a browser
+    step: number | null;           // the position the report is about
+    log: string[]; view: View | null;
+  }
+  // The Mac window writes the file and says where (saved); any other page gets the report to download.
+  interface SavedReport { name: string; whole: boolean; saved?: string; report?: ProblemReport }
 
   // POST /room: two-player tables (rooms.Rooms.update).
   interface RoomPlayer { name: string; face: CardNumber; leader: CardNumber; online: boolean }
@@ -524,8 +549,8 @@ declare namespace Wire {
   interface ServerError { error: string }
 }
 
-// Objects the scripts publish on window: crew (crew.js), hub (menus.js), motion (motion.js), effects (effects.js) and
-// audioDeck (sound.js).
+// Objects the scripts publish on window: crew (crew.js), hub (menus.js), motion (motion.js), effects (effects.js),
+// audioDeck (sound.js) and watcher (watch.js).
 // Each file also binds its object to a global const, whose type the window property takes.
 interface Window {
   crew: typeof crew;
@@ -534,6 +559,7 @@ interface Window {
   motion: typeof motion;
   effects: typeof effects;
   audioDeck: typeof audioDeck;
+  watcher: typeof watcher;
 }
 
 // Safari before 14.1 named the Web Audio constructor webkitAudioContext (sound.js falls back to it).
