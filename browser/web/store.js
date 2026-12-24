@@ -204,7 +204,7 @@ const shop=(()=>{
           styleBuy(item,have)+'</article>';
       }).join('')+'</div></section>').join('')+'</div>';
   }
-  const sample=(kind,i)=>'<i class="sample '+kind+i+'">'+(kind==='sleeve'?icon(['helm','sail','star','wave','lamp','rose'][i]):'')+'</i>';
+  const sample=(kind,i)=>'<i class="sample '+kind+i+'">'+(kind==='sleeve'?icon(['helm','sail','star','wave','lamp','rose'][i]):seas.view(crew.sky(),i))+'</i>';
   const styleBuy=(item,have)=>have?'<a class="wear" href="#style">Wear</a>':'<span class="buyRow">'+berryButton(item,rules().styles.price)+pearlButton(item)+cash(item)+'</span>';
   function lookSheet(item){
     const [kind,key]=item.split(':'), i=Number(key), s=rules().styles, name=s[kind][i];
@@ -212,6 +212,7 @@ const shop=(()=>{
     sheet('<section class="storeSheet lookSheet"><small>'+(kind==='sleeve'?'Card sleeve':'Playmat')+'</small><h2 id="title">'+esc(name)+'</h2>'+
       '<div class="lookBig '+kind+'">'+sample(kind,i)+'</div>'+(kind==='mat'?crew.matNote:'')+styleBuy(item,have)+(have?'':short(s.price,'this '+(kind==='sleeve'?'sleeve':'playmat'))+
       pearlShort(pearlPrice(kind,key),'this '+(kind==='sleeve'?'sleeve':'playmat')))+'</section>');
+    seas.hang(dialog);
   }
   // Sheets use the app's dialog; their buttons act like the page's.
   function sheet(html){
@@ -285,6 +286,7 @@ const shop=(()=>{
       '<div id="storeBody">'+(section==='packs'?shopWindow(chosen())+'<div class="packShelf" role="group" aria-label="Packs">'+packs().map(tile).join('')+'</div>':
         section==='starters'?starters():section==='orders'?orders():section==='pearls'&&paying()?bundles():table())+'</div><p class="storeStatus" role="status"></p>';
     root.onclick=act;
+    seas.hang(root);
     // The tab bar scrolls inside itself on a narrow screen; the chosen tab stays in view.
     const bar=$('.storeTabs'), on=/** @type {HTMLElement|null} */(document.querySelector('.storeTabs [aria-pressed=true]'));
     if(bar&&on&&(on.offsetLeft+on.offsetWidth>bar.scrollLeft+bar.clientWidth||on.offsetLeft<bar.scrollLeft)) bar.scrollLeft=on.offsetLeft-8;
