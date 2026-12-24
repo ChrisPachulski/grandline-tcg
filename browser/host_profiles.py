@@ -660,7 +660,8 @@ class Profiles:
             rows.setdefault(m['token'],dict(token=m['token'],mode=mode,seat=seat,result=outcome(m['result']),
                 turn=m.get('turn',0),finished=m['finished'],you=m['you'],opponent=m['opponent'],
                 name=(extra['name'] or 'Opponent') if human else 'Computer',face=extra['face'] or m['opponent'],
-                before=extra['before'],after=extra['after'],human=human,brought=True))
+                before=extra['before'],after=extra['after'],human=human,brought=True,
+                **({'takebacks':m['takebacks']} if whole(m.get('takebacks'),1,10000) else {})))
         for token,r in receipts.items():
             if token in rows:
                 continue
