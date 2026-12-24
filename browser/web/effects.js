@@ -51,7 +51,8 @@ const effects=(()=>{
     return true;
   }
   function measure(){
-    const r=$('.mat').getBoundingClientRect();
+    // The sheet itself, not the mat: over the table's own sea it reaches up to the window's edge (interface.css).
+    const r=stage.getBoundingClientRect();
     if(r.width!==wide||r.height!==high||!stage.width||stage.width===300){
       wide=r.width;high=r.height;
       const scale=Math.min(devicePixelRatio||1,Math.sqrt(2400000/(wide*high)));

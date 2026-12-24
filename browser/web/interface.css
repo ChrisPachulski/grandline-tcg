@@ -1039,6 +1039,12 @@ dialog .motionTitle{margin-top:14px}
 }
 
 /* ---- Direction 1, "The moon road": the table is the sea itself, seen from the rail. Cards stand on it; nothing has a box. ---- */
+/* The light of a hit runs on behind the header, whose own edge is gone here. */
+.atSea .seaLight{top:-74px;height:calc(100% + 74px)}
+.atSea .veil{border-radius:0;box-shadow:none;background:radial-gradient(closest-side,#ff9392a8,#ff939240 55%,transparent)}
+.atSea .board:is(.aim,.over){outline:0!important;box-shadow:none!important;background:radial-gradient(closest-side,#69e5c930,transparent)}
+.atSea .board.over{background:radial-gradient(closest-side,#f3cc8652,transparent)}
+@media(max-width:800px){.atSea .seaLight{top:-58px;height:calc(100% + 58px)}}
 .atSea header{background:linear-gradient(#03101cd9,#03101c66 60%,transparent);border-bottom:0;box-shadow:none}
 body.atSea:has(.table):before{background:linear-gradient(transparent 62%,#03111dcc)}
 .table .heapFace,.lifeTrack svg{display:none}
