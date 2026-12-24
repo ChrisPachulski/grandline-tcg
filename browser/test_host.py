@@ -128,6 +128,7 @@ class Host(unittest.TestCase):
             p=self.profile(keys[i])['profile']
             self.assertEqual(len(p['results']),1)
             win=both[0]['view']['result']['winner']==i+1
+            self.assertEqual(p['results'][0]['first'],both[0]['view']['first_seat']==i+1)
             # A completed match pays Berries, not a pack.
             self.assertEqual((p['captain']['packs'],p['captain']['berries']),(1,150 if win else 100))
             self.assertEqual(p['captain']['xp'],150 if win else 100)

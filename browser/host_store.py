@@ -1003,7 +1003,7 @@ class Store:
         entry['results'].append(dict(token=state['token'],mode=mode,seat=1,result=state['view']['result'],
             turn=state['view']['turn'],finished=stamp,you=player['leader'],opponent=other['leader'],name=other['name'],
             face=other['face'],before=before,after=entry[track],human=False,brought=True,
-            **({'style':settings['style'],'level':settings['level']} if mode=='bot' and settings.get('style') else {})))
+            **self.profiles.conditions(state,1)))
         self.profiles.save(player['captain'],entry)
 
     def request(self: 'Store', path: str, body: dict[str, Any]) -> dict[str, Any]:

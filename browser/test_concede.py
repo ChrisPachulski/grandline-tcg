@@ -213,6 +213,7 @@ def test_a_captains_conceded_match_comes_back_finished() -> None:
         assert gains(after) == gains(dict(profile=before))
         assert refused(lambda command: profile(store, device, **command), claim('First voyage'), 'unavailable')
         assert [(r['token'], r['result'], r['mode']) for r in after['profile']['results']] == [(state['token'], LOSS, 'bot')]
+        assert [(r['first'], r['level'], 'style' in r) for r in after['profile']['results']] == [(True, 'fast', False)]
         assert after['solo'] is None and store.status()['solos'] == 0
         store.close()
 
@@ -278,6 +279,7 @@ def test_a_match_played_to_a_loss_still_pays() -> None:
         assert after['captain']['berries'] == before['berries'] + 100
         assert after['captain']['awards'] == {state['token']: 100}
         assert 'brought' not in after['results'][-1]
+        assert (after['results'][-1]['first'], after['results'][-1]['level']) == (True, 'rookie')
         assert profile(store, device, **claim('First voyage'))['paid'] == 100
         store.close()
 

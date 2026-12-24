@@ -23,6 +23,8 @@ PACKS=(('Sunrise','Red','Yellow'),('Deep sea','Blue','Purple'),('Wild tide','Gre
 DAY=re.compile('[0-9]{4}-[0-9]{2}-[0-9]{2}')
 STORE=formats.STORE
 CURRENCIES=('berries','pearls')  # Berries are earned by playing, Pearls bought with money; the ledger never mixes them
+STYLES=('pressure','control','guard')
+LEVELS=('rookie','fast','full','admiral')
 BROUGHT_PACKS=10                 # free packs a new captain may bring; more are dropped, not refused
 
 
@@ -69,6 +71,13 @@ def roll(rng: secrets.SystemRandom, odds: dict[str, float]) -> str:
         if point<0:
             return rarity
     return rarity
+
+
+def faced(settings: dict[str, Any]) -> dict[str, str]:
+    """The rival captain and level of a Bot Match, for its result; nothing for any other match."""
+    if settings.get('mode','bot')!='bot' or settings.get('level') not in LEVELS:
+        return {}
+    return dict(level=settings['level'],**({'style':settings['style']} if settings.get('style') in STYLES else {}))
 
 
 def ruled(draft: dict[str, Any]) -> dict[str, int]:
@@ -660,7 +669,11 @@ class Profiles:
             rows.setdefault(m['token'],dict(token=m['token'],mode=mode,seat=seat,result=outcome(m['result']),
                 turn=m.get('turn',0),finished=m['finished'],you=m['you'],opponent=m['opponent'],
                 name=(extra['name'] or 'Opponent') if human else 'Computer',face=extra['face'] or m['opponent'],
-                before=extra['before'],after=extra['after'],human=human,brought=True))
+                before=extra['before'],after=extra['after'],human=human,brought=True,**faced(settings)))
+            # Before results said who went first, only a solo match that did not roll for it could tell.
+            first=m.get('first',{'you':True,'ai':False}.get(str(settings.get('first'))))
+            if type(first) is bool:
+                rows[m['token']]['first']=first
         for token,r in receipts.items():
             if token in rows:
                 continue
@@ -792,10 +805,14 @@ class Profiles:
                 entry[track]=min(96,before+(1 if win else -1 if before%6 else 0))
             entry['results'].append(dict(token=token,mode=mode,seat=seat,result=result,
                 turn=state['view']['turn'],finished=stamp,you=player['leader'],opponent=other['leader'],
-                name=other['name'],face=other['face'],before=before,after=entry[track],human='players' in state))
-            if mode=='bot' and 'players' not in state and state['settings'].get('style'):
-                entry['results'][-1].update(style=state['settings']['style'],level=state['settings']['level'])
+                name=other['name'],face=other['face'],before=before,after=entry[track],human='players' in state,
+                **self.conditions(state,seat)))
             self.save(owner,entry)
+
+    def conditions(self: 'Profiles', state: dict[str, Any], seat: int) -> dict[str, Any]:
+        """What a result says beside its outcome: whether this seat went first, once that was settled, and whom a Bot Match was against."""
+        first=state['view'].get('first_seat')
+        return {**({'first':first==seat} if first else {}),**faced(state['settings'])}
 
     @overload
     def draft(self: 'Profiles', owner: str, data: Any, launch: Literal[False] = False) -> dict[str, Any]: ...

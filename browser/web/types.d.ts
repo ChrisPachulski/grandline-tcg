@@ -548,6 +548,8 @@ declare namespace Wire {
     name: string; face: CardNumber | null; before: number; after: number; human: boolean;
     unlisted?: true;                  // counted in Voyage, not shown in History
     brought?: true;                   // brought in with a library, marked once by the host: never counts for a bounty
+    first?: boolean;                  // this captain went first; absent where it was not written down
+    style?: RivalStyle; level?: OpenString; // Bot Match only: the rival captain, if any, and the computer's level
   }
   interface ProfileRecord {
     revision: number; appearance: number;
