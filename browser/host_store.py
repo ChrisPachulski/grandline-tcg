@@ -20,8 +20,9 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     import ai_worker
 if __package__:
-    from . import roster_store
+    from . import replays, roster_store
 else:
+    import replays
     import roster_store
 try:
     payments: Any = importlib.import_module(f'{__package__}.payments' if __package__ else 'payments')
@@ -362,6 +363,9 @@ class Store:
           CREATE TABLE IF NOT EXISTS solo_rows (owner TEXT PRIMARY KEY, body TEXT NOT NULL);
           CREATE TABLE IF NOT EXISTS results (
               token TEXT PRIMARY KEY, completed INTEGER NOT NULL, mode TEXT NOT NULL, result TEXT NOT NULL);
+          CREATE TABLE IF NOT EXISTS replays (
+              captain TEXT NOT NULL, token TEXT NOT NULL, rules TEXT NOT NULL, body TEXT NOT NULL, at REAL NOT NULL,
+              PRIMARY KEY(captain, token));
         """)
 
     def close(self: 'Store') -> None:
@@ -914,9 +918,16 @@ class Store:
             solo.summary=dict(token=solo.token,turn=reply['view']['turn'],you=reply['view']['you']['leader']['number'])
             result=reply
         changed=dict(solos={owner},games=set() if op=='discard' or not solo.game else {solo.game})
+        over=op!='discard' and solo.finished and solo.settings['mode']!='guided'
+        record=None
+        if over:
+            with contextlib.suppress(*DAMAGE):  # a match that cannot be recorded still counts
+                record=replays.record_of(solo)
         try:
             with self.db:
-                if op!='discard' and solo.finished and solo.settings['mode']!='guided':
+                if record:
+                    self.keep_recording(owner,solo.token,record)
+                if over:
                     actors=[dict(captain=owner,leader=solo.summary['you']),
                             dict(name='Computer',leader=result['view']['opponent']['leader']['number'],
                                  face=result['view']['opponent']['leader']['number'])]
@@ -928,6 +939,28 @@ class Store:
             self.failed=True
             raise OSError('Could not save solo game.') from error
         return result
+
+    def keep_recording(self: 'Store', owner: str, token: str, record: dict[str, Any]) -> None:
+        """A finished solo match, to be watched again: the newest ones of each captain, as many as Match history lists."""
+        self.db.execute('INSERT OR IGNORE INTO replays VALUES(?,?,?,?,?)',(owner,token,record['rules'],replays.pack(record),time.time()))
+        self.db.execute('DELETE FROM replays WHERE captain=? AND token NOT IN (SELECT token FROM replays WHERE captain=? ORDER BY at DESC LIMIT ?)',
+                        (owner,owner,replays.KEEP))
+
+    def recording(self: 'Store', owner: str, token: Any) -> str | None:
+        """This captain's packed record of a match, or None."""
+        try:
+            row=self.db.execute('SELECT body FROM replays WHERE captain=? AND token=?',(owner,str(token))).fetchone()
+        except sqlite3.Error as error:
+            raise OSError('Storage unavailable') from error
+        return row[0] if row else None
+
+    def recordings(self: 'Store', owner: str) -> dict[str, bool]:
+        """The matches this captain has a record of, and whether each was recorded with the rules in play now."""
+        try:
+            rows=self.db.execute('SELECT token,rules FROM replays WHERE captain=?',(owner,)).fetchall()
+        except sqlite3.Error as error:
+            raise OSError('Storage unavailable') from error
+        return {token:made==replays.rules() for token,made in rows}
 
     def record_result(self,reply,personal=None):
         state=reply.get('state')

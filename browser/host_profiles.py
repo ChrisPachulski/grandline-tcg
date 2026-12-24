@@ -720,6 +720,7 @@ class Profiles:
         book.links={k:v for k,v in book.links.items() if owner not in k.split(':')}
         book.pending={k:v for k,v in book.pending.items() if owner not in k.split(':')}
         self.db.execute('DELETE FROM ledger WHERE captain=?',(owner,))
+        self.db.execute('DELETE FROM replays WHERE captain=?',(owner,))
         # Orders are a record of money and stay; a later delivery finds no captain and waits for a refund.
         self.db.execute('UPDATE orders SET captain=NULL WHERE captain=?',(owner,))
         self.db.execute('DELETE FROM captains WHERE id=?',(owner,))

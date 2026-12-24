@@ -19,9 +19,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if __package__:
-    from . import ai_worker, play, rooms, formats, operations, illustrations
+    from . import ai_worker, play, rooms, formats, operations, illustrations, replays
 else:
-    import ai_worker, play, rooms, formats, operations, illustrations
+    import ai_worker, play, rooms, formats, operations, illustrations, replays
 if TYPE_CHECKING:
     import host_store
 
@@ -72,6 +72,7 @@ class Table:
     def __init__(self: 'Table', process: subprocess.Popen, checkpoint: Path | None = None,
                  restart: Callable[[], subprocess.Popen] | None = None, friend_file: Path | None = None) -> None:
         self.host: host_store.Store | None = None
+        self.app = 'Grandline from a source checkout'  # what a problem report names; the Mac app puts its version here
         self.restart=restart
         self.restarts=0
         self.games: dict[str, dict[str, Any]] = {}
@@ -659,6 +660,44 @@ class Handler(BaseHTTPRequestHandler):
         self.send(page.encode(),'text/html; charset=utf-8')
         return True
 
+    def replay(self: 'Handler', data: dict[str, Any]) -> dict[str, Any]:
+        """Recorded solo matches and problem reports. Records are read under the table's lock; a replay runs without it,
+        on an engine of its own, so nobody's match waits for it."""
+        table, host, op = self.server.table, self.server.table.host, data.get('op')
+        with table.lock:
+            owner = host.profiles.owner(data.get('profileDevice')) if host and data.get('profileDevice') else None
+            if self.guest and not owner and op != 'report':
+                raise ValueError('Solo play is available in the host app.')
+            solo = host.solos.get(owner) if host and owner else None if self.guest else table
+            mine = solo if solo and solo.game and solo.token == data.get('token') else None
+            if op == 'list':
+                return dict(rules=replays.rules(), kept=host.recordings(owner) if host and owner else {})
+            if op not in ('record', 'watch', 'report'):
+                raise ValueError('Unknown replay request.')
+            # The record holds the seed and both decks. A page gets one only when its match is over; a report of a match
+            # still going on holds it only where this Mac writes the file itself.
+            if mine and not mine.finished and not (op == 'report' and self.in_window()):
+                if op != 'report':
+                    raise ValueError('The match is still going on.')
+                mine = None
+            line = data.get('record')
+            if line is None and mine:
+                record = replays.record_of(mine)
+                line = replays.pack(record) if record else None
+            elif line is None and host and owner:
+                line = host.recording(owner, data.get('token'))
+        if op == 'report':
+            if line is not None:
+                replays.unpack(line)
+            return self.keep_report(replays.report_name(), replays.report(data, table.app, line))
+        if line is None:
+            raise ValueError('This match was not recorded.')
+        return dict(record=line, rules=replays.rules()) if op == 'record' else replays.watch(table, line)
+
+    def keep_report(self: 'Handler', name: str, report: dict[str, Any]) -> dict[str, Any]:
+        """A browser downloads its report. The Mac window's handler writes the file instead."""
+        return dict(name=name, whole=report['match'] is not None, report=report)
+
     def do_GET(self):
         if not self.trusted():
             return self.send_error(403)
@@ -679,7 +718,7 @@ class Handler(BaseHTTPRequestHandler):
                  '/table.js': ('table.js', 'text/javascript'), '/chart.svg': ('chart.svg', 'image/svg+xml')}
         for name in ('motion.js', 'library.js', 'menus.js', 'interface.css', 'crew.js', 'transfer.js', 'sound.js', 'lobby.js', 'crew.css'):
             files['/' + name] = (name, 'text/css' if name.endswith('.css') else 'text/javascript')
-        for file in ('harbor.js','play.js','play.css','voyage.js','draft.js','ops.js','store.js','effects.js'):
+        for file in ('harbor.js','play.js','play.css','voyage.js','draft.js','ops.js','store.js','effects.js','watch.js'):
             files['/'+file]=(file,'text/javascript' if file.endswith('.js') else 'text/css')
         if self.path == '/health':
             return self.send(json.dumps(operations.health(self.server.table,ART)).encode())
@@ -712,12 +751,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_error(403)
             if self.payment_page(post=True):
                 return None
-        if (self.path not in (('/table','/room','/profile') if host else ('/table','/room')) or self.headers.get('Content-Type') != 'application/json'
+        if (self.path not in (('/table','/room','/replay','/profile') if host else ('/table','/room','/replay')) or self.headers.get('Content-Type') != 'application/json'
                 or not self.trusted(post=True)):
             return self.send_error(403)
         try:
             size = int(self.headers.get('Content-Length', '0'))
-            if not 0 < size <= (1048576 if self.path=='/profile' else 4096):
+            if not 0 < size <= {'/profile':1048576,'/replay':262144}.get(self.path,4096):
                 raise ValueError('Invalid request length.')
             data = json.loads(self.rfile.read(size))
             if not isinstance(data, dict):
@@ -734,7 +773,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(b'{"error":"Solo play is available in the host app."}',status=403)
             if self.path=='/table' and (move:=self.server.table.think(data, host if personal else None)):
                 data['_ai']=move
-            if personal or self.path in ('/room','/profile'):
+            if self.path=='/replay':
+                result=self.replay(data)
+            elif personal or self.path in ('/room','/profile'):
                 with self.server.table.lock:
                     if host:
                         result=host.request(self.path,data)

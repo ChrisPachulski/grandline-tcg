@@ -72,6 +72,7 @@ PRIMARY_PORT = int(os.environ.get('GRANDLINE_PORT', '48787'))
 STATE = Path.home()/'Library/Application Support/dev.grandline.client'
 HOST = STATE/'host'
 WINDOW = HOST/'window.key'
+REPORTS = STATE/'reports'
 
 
 def bonjour_name() -> str | None:
@@ -257,6 +258,27 @@ class DesktopHandler(gui.Handler):
         """This listener serves the Mac window only; phones use the guest listener's plain handler."""
         return True
 
+    def keep_report(self: 'DesktopHandler', name: str, report: dict) -> dict:
+        """The Mac window cannot download, so this Mac writes the report: one new file, in a folder of its own."""
+        REPORTS.mkdir(parents=True, exist_ok=True)
+        with os.fdopen(os.open(REPORTS/name, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), 'w', encoding='utf-8') as out:
+            json.dump(report, out, ensure_ascii=False, indent=1)
+        return dict(name=name, whole=report['match'] is not None, saved=str(REPORTS/name))
+
+    def reveal(self: 'DesktopHandler') -> None:
+        """Show one saved report in Finder."""
+        try:
+            size=int(self.headers.get('Content-Length','0'))
+            body=json.loads(self.rfile.read(size)) if 0<size<=4096 else {}
+            name=body.get('name') if isinstance(body,dict) else None
+            # Only a report of this folder: the name must be one that the folder itself lists.
+            if not REPORTS.is_dir() or name not in {path.name for path in REPORTS.iterdir()}:
+                raise ValueError('That report is no longer there.')
+            subprocess.run(['/usr/bin/open','-R',str(REPORTS/name)],check=True,timeout=10,capture_output=True)
+        except (ValueError,OSError,subprocess.SubprocessError) as error:
+            return self.send(json.dumps({'error':str(error)}).encode(),status=400)
+        return self.send(b'{}')
+
     def open_payment(self: 'DesktopHandler', server: DesktopServer) -> None:
         """Open a payment page of the window's own captain in the Mac's browser: the window itself stays on Grandline."""
         # Only an order of that captain still waiting for payment, at the address its desk gave, is opened.
@@ -276,7 +298,7 @@ class DesktopHandler(gui.Handler):
 
     def do_POST(self):
         if self.path not in ('/desktop/share','/desktop/ready','/desktop/scan','/desktop/automatic/on','/desktop/automatic/off',
-                             '/desktop/captains','/desktop/reconnect','/desktop/pay'):
+                             '/desktop/captains','/desktop/reconnect','/desktop/pay','/desktop/reveal'):
             return super().do_POST()
         server = self.desk()
         if (self.headers.get('Host')!=server.authority or
@@ -285,6 +307,8 @@ class DesktopHandler(gui.Handler):
             return self.send_error(403)
         if self.path=='/desktop/pay':
             return self.open_payment(server)
+        if self.path=='/desktop/reveal':
+            return self.reveal()
         if self.path in ('/desktop/captains','/desktop/reconnect'):
             # Only the Mac's own window can list captains or hand out a reconnect code.
             store=server.table.host
@@ -366,6 +390,7 @@ def serve_window():
                 return workers.enter_context(play.open_server(log))
             # Unlinked windows keep the browser-only solo table and its save, so a failed import still plays.
             server.table = table = gui.Table(launch(), STATE/'solo.json' if guard else None, restart=launch)
+            table.app = 'Grandline '+VERSION
             table.ai = gui.ai_worker.pool(launch)
             gui.offer_admiral(table, workers, log)
             store, issue = open_store(table, guard) if guard else (None, None)
