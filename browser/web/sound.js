@@ -94,6 +94,7 @@ const audioDeck=(()=>{
       case 'life':tone(880,.12,.2,0,660);tone(587.33,.36,.22,.08,293.66);wash('effects',2600,.22,.3,.02);break;
       case 'counter':[523.25,659.25,783.99].forEach((f,i)=>{tone(f,.28,.13,i*.05);});break;
       case 'draw':wash('effects',3000,.09,.22);break;
+      case 'meet':wash('effects',620,.9,.5);tone(98,.9,.34,0,65.4);tone(293.66,.8,.1,.05);tone(440,1,.08,.1);break;
       case 'turn':tone(392,.36,.15);tone(523.25,.55,.15,.16);break;
       default:tone(580,.085,.085,0,380);
     }

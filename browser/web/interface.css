@@ -52,9 +52,37 @@ dialog .tracks{gap:14px 26px;padding:8px 0 4px;border:0}
 .floating img{width:100%;height:100%;border-radius:inherit}
 .floating b,.floating .underlay{display:none}
 .spark{position:fixed;z-index:51;width:18px;height:3px;pointer-events:none;border-radius:100%;background:currentColor;box-shadow:0 0 8px currentColor}
-.veil,.ring,.turnBanner{position:fixed;pointer-events:none;opacity:0}
+.veil,.turnBanner{position:fixed;pointer-events:none;opacity:0}
 .veil{z-index:44;border-radius:var(--panel-radius);background:#ff939238;box-shadow:inset 0 0 56px 8px #ff9392b0}
-.ring{z-index:44;border:2px solid var(--gold);border-radius:50%;box-shadow:0 0 14px #f3cc8699}
+/* The light card effects throw on the sea (effects.js): over the mat's own surface, under every card, tag and number on it. */
+.mat{isolation:isolate}
+.seaLight{position:absolute;z-index:-1;inset:0;width:100%;height:100%;pointer-events:none}
+/* The two Leaders before the opening deal, over the bare sea. The opening screen returns as they leave for their portraits. */
+.faceoff{position:fixed;inset:0;z-index:60;overflow:hidden;display:grid;grid-template-columns:1fr 1fr;place-items:center;cursor:pointer;user-select:none;background:#04142199}
+.faceoff canvas{position:absolute;inset:0;width:100%;height:100%}
+.champion{position:relative;display:grid;justify-items:center;gap:clamp(10px,2.6vh,26px);margin:0;padding:0 3vw;text-align:center}
+.champion.you{grid-area:1/1;top:4vh}
+.champion.opponent{grid-area:1/2;top:-4vh}
+.champion img{height:min(52vh,46vw);aspect-ratio:737/1000;object-fit:cover;border-radius:6%;box-shadow:0 24px 60px #000b}
+.champion figcaption{text-shadow:0 2px 3px #021627,0 0 22px #021627}
+.champion strong{display:block;font:500 clamp(22px,3.3vw,54px)/1.12 var(--head);text-wrap:balance}
+.champion span{display:block;margin-top:.35em;color:var(--gold);font-size:clamp(14px,1.5vw,24px);font-weight:600}
+.meeting{position:absolute;left:50%;top:50%;translate:-50% -50%;color:var(--gold);filter:drop-shadow(0 4px 12px #021627)}
+.meeting svg{display:block;width:clamp(54px,7vw,104px);height:auto;aspect-ratio:1}
+body:has(.faceoff:not(.leaving)) :is(header,#game),body:has(.faceoff) .fan{visibility:hidden}
+.faceoff.leaving{background:#04142100;transition:background-color .3s}
+body:has(.faceoff.leaving) :is(header,#game){animation:surface .3s ease-in both}
+body[data-motion=quick]:has(.faceoff.leaving) :is(header,#game){animation-duration:.15s}
+@keyframes surface{0%,35%{opacity:0}100%{opacity:1}}
+@media(orientation:portrait){
+ .faceoff{grid-template:1fr 1fr/1fr}
+ .champion.opponent{grid-area:1/1;top:1.5vh}
+ .champion.you{grid-area:2/1;top:-1.5vh}
+ .champion img{height:min(29vh,80vw)}
+ .champion strong{font-size:clamp(20px,5.6vw,40px)}
+}
+@media(orientation:landscape) and (max-height:500px){.champion{gap:6px}.champion img{height:54vh}}
+.keyword{position:fixed;z-index:52;transform:translate(-50%,-50%);padding:.16em .6em;white-space:nowrap;pointer-events:none;font-family:var(--head);font-weight:600;line-height:1.2;color:var(--gold);background:#061522ee;border:1px solid currentColor;border-radius:5px;box-shadow:0 4px 14px #0009}
 .turnBanner{z-index:56;white-space:nowrap;font:600 clamp(28px,4.2vw,58px) var(--head);color:var(--gold);text-shadow:0 2px 0 var(--gold-ink),0 0 28px #000c}
 .turnBanner.fallen{color:var(--frost);text-shadow:0 2px 0 var(--ink),0 0 28px #000c}
 .lifted{opacity:.22;pointer-events:none}
@@ -335,7 +363,6 @@ aside{grid-template-columns:minmax(0,1fr)}
 .cardBack:before,.cardBack:after{content:"";position:absolute;inset:14% 18%;border:1px solid #c59a62aa;border-radius:50%}
 .cardBack:after{inset:20% 12%}
 .cardBack svg{width:55%;height:auto}
-.trail{position:fixed;z-index:45;height:9px;pointer-events:none;transform-origin:0 50%;background:linear-gradient(90deg,transparent,#e6ad51,#fff8de);clip-path:polygon(0 50%,93% 0,100% 50%,93% 100%);box-shadow:0 0 15px #ffd283}
 .impact,.aimHint{position:fixed;z-index:55;white-space:nowrap;font:bold 16px var(--head);border-radius:6px;background:#061927ee;padding:7px 11px;color:var(--gold);border:1px solid #d7ab64;box-shadow:0 4px 18px #0008}
 .impact{pointer-events:none}
 .aimHint{top:49%;left:50%;transform:translate(-50%,-50%);font:600 13px var(--body)}
@@ -582,15 +609,12 @@ body[data-screen=home] #app{background:linear-gradient(180deg,#02182942,transpar
  .divide .duelScore,.divide .course{line-height:1;max-height:100%;overflow:visible}
  .duelScore .edge{text-decoration:none}
 }
-.lifeBreak,.abilityCue,.landfall,.abilityWave{pointer-events:none;position:absolute;font-style:normal;user-select:none}
+.lifeBreak,.abilityCue{pointer-events:none;position:absolute;font-style:normal;user-select:none}
 .lifeBreak{position:fixed;z-index:54;display:grid;place-items:center;width:40px;height:55px;margin:-27px -20px;
  color:#ffb0a3;border:1px solid currentColor;border-radius:4px;background:repeating-radial-gradient(circle at center,#081a2d 0 4px,#462936 5px 6px);
  box-shadow:0 0 20px #ff716280,inset 0 0 0 3px #081b30}
 .lifeBreak svg{width:26px;height:26px}
 .lifeBreak b{position:absolute;top:83%;width:max-content;font:700 15px var(--head);padding:3px 7px;background:#351822;border-radius:4px}
-.landfall,.abilityWave{display:block;inset:-5%;z-index:3;border-radius:7%;border:2px solid var(--gold);box-shadow:0 0 22px #ffc56b85}
-.abilityWave{color:var(--mint);border-color:currentColor;box-shadow:0 0 19px #69e5c977}
-.landfall:before,.abilityWave:before{content:"";position:absolute;inset:0;clip-path:polygon(50% 0,54% 44%,100% 50%,54% 55%,50% 100%,46% 55%,0 50%,46% 44%);background:#fff5cb}
 .abilityCue{z-index:16;left:50%;top:66%;transform:translate(-50%,-50%);display:flex;gap:.65em;align-items:center;
  max-width:85%;padding:6px 20px;color:var(--mint);background:linear-gradient(100deg,#04182bee,#0d3342,#04182bee);
  border-block:1px solid currentColor;box-shadow:0 8px 18px #0004}
@@ -610,15 +634,13 @@ body[data-screen=home] #app{background:linear-gradient(180deg,#02182942,transpar
  .abilityCue small{font-size:9px}
 }
 @keyframes breakLife{0%{opacity:0;translate:0 0;rotate:-18deg;scale:.5}32%{opacity:1;scale:1.1}70%{opacity:1}100%{opacity:0;translate:var(--drift) var(--rise);rotate:9deg;scale:.84}}
-@keyframes moor{0%{opacity:0;scale:.76}32%{opacity:1}100%{scale:1.32;opacity:0}}
 @keyframes signalEffect{0%{opacity:0;clip-path:inset(0 50%)}17%{opacity:1;clip-path:inset(0)}80%{opacity:1}100%{opacity:0}}
 @keyframes newPower{30%{scale:1.18;color:var(--gold);box-shadow:0 0 12px var(--gold)}}
 @media(prefers-reduced-motion:no-preference){
  body:not([data-motion=off]) .lifeBreak{animation:breakLife .72s ease-out both}
- body:not([data-motion=off]) :is(.abilityWave,.landfall){animation:moor .48s ease-out both}
  body:not([data-motion=off]) .abilityCue{animation:signalEffect 1.08s ease-in-out both}
  body:not([data-motion=off]) .powerSurge{animation:newPower .42s ease-out}
- body[data-motion=quick] :is(.lifeBreak,.abilityWave,.landfall,.powerSurge){animation-duration:.26s}
+ body[data-motion=quick] :is(.lifeBreak,.powerSurge){animation-duration:.26s}
  body[data-motion=quick] .abilityCue{animation-duration:.58s}
 }
 
@@ -750,8 +772,8 @@ body[data-screen=home] #app{background:linear-gradient(180deg,#02182942,transpar
 }
 @media(prefers-reduced-motion:reduce){.resolved{display:none}}
 body[data-motion=off] .resolved{display:none}
-@media(prefers-reduced-motion:reduce){.lifeBreak,.abilityWave,.landfall,.abilityCue{display:none}}
-body[data-motion=off] :is(.lifeBreak,.abilityWave,.landfall,.abilityCue){display:none}
+@media(prefers-reduced-motion:reduce){.lifeBreak,.abilityCue{display:none}}
+body[data-motion=off] :is(.lifeBreak,.abilityCue){display:none}
 @media(prefers-reduced-motion:reduce){
  body:not([data-motion=off]) .mat:has(.abilityCue) .divide>span{visibility:visible}
 }

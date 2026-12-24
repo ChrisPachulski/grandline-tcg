@@ -126,13 +126,19 @@ async function update(data, origin) {
     }
     clearTimeout(pending);
     notice.hidden=true;
-    if (previous && (data.op==='move' || advance)) await window.motion?.combat(result.events || []);
+    if (previous && (data.op==='move' || advance)) await window.motion?.combat(result.events || [],result.cards);
     if(harbor.device&&result.view.result)await harbor.refresh();
     match = result;
     window.hub?.record(match);
-    window.audioDeck?.events(match);
+    // A new match opens with its two Leaders, and the deal is heard after them. Reopening the table never asks for a new one.
+    const opens=data.op==='new';
+    if(!opens)window.audioDeck?.events(match);
     if(window.hub && location.hash!=='#table') return;
     render();
+    if(opens){
+      await window.effects?.faceoff();
+      window.audioDeck?.events(match);
+    }
     if(previous && (advance || data.op==='move'))duelFX.resolve(match.events);
     await window.motion?.settle(positions,previous,origin);
     notice.hidden = !result.saveWarning;
@@ -938,7 +944,7 @@ const duelFX=(()=>{
   }
   function arrival(node){
     if(!node?.isConnected || !window.motion?.active() || !node.closest('.board'))return;
-    ornament(node,'landfall');
+    window.effects?.splash(node);
   }
   function resolve(events){
     if(!events?.length || !window.motion?.active() || !$('.mat') || match.view.result)return;
@@ -951,7 +957,8 @@ const duelFX=(()=>{
       if(!face)continue;
       seen.add(e.card.id);
       const source=$('.board [data-card="'+e.card.id+'"]');
-      if(source)ornament(source,'abilityWave');
+      // A card that has just been played lands first, then its ability opens.
+      if(source)window.effects?.rose(source,e.card.number,events.some(p=>p.kind==='card_played'&&p.card.id===e.card.id)?600:0);
       if(seen.size>1)continue;
       const label=ornament($('.mat'),'abilityCue');
       const timing=/^\[(On Play|When Attacking|On K.O.|On Block|Activate: Main|Trigger)\]/i.exec(e.text||'')?.[1];
@@ -992,6 +999,7 @@ const duelFX=(()=>{
         // Two cards are wider than what is left of a phone beside that point: the whole box stays in the window.
         const reach=node.offsetWidth/2+8;
         node.style.left=Math.max(reach,Math.min(innerWidth-reach,line.left+line.width*.74))+'px';
+        for(const e of used)if(e.kind!=='counter_used')window.effects?.tide(e.card.number,half,node.getBoundingClientRect());
         node.addEventListener('animationend',()=>node.remove(),{once:true});
         setTimeout(()=>node.remove(),1500);
       },()=>{ /* no picture, nothing to show */ });
@@ -1253,11 +1261,10 @@ document.addEventListener('click', e=>{
 });
 document.addEventListener('DOMContentLoaded',()=>window.hub ? hub.init() : update({op:'state'}));
 
-// The chart stays visible if a device cannot render the water layer.
-function ocean(canvas) {
-  const gl = canvas.getContext('webgl', {antialias:false, depth:false, powerPreference:'low-power'});
-  if (!gl) return;
-
+// The sea's own surface, worked out once for the ocean and for the light that card effects throw on it (effects.js).
+let bed=null;
+function shallows() {
+  if (bed) return bed;
   // A periodic field of surface slopes. Sum directional waves once, then
   // sample at different scales and velocities to separate swell from ripples.
   const size = 256, slopes = new Float32Array(size*size*2);
@@ -1281,7 +1288,6 @@ function ocean(canvas) {
   // Focus refracted light onto a shallow seabed. Accumulating rays in a
   // periodic tile lets the shader sample the bright folds without a ray march.
   const light = new Float32Array(size*size);
-  const pixels = new Uint8ClampedArray(size*size*4);
   for (let i=0; i<light.length; i++) {
     const x=i%size, y=Math.floor(i/size);
     const right=y*size+(x+1)%size, down=(i+size)%light.length;
@@ -1291,11 +1297,24 @@ function ocean(canvas) {
       const rx=Math.floor(x+u+.11*sx)&255, ry=Math.floor(y+v+.11*sy)&255;
       light[ry*size+rx]++;
     }
+  }
+  bed={size,slopes,light};
+  return bed;
+}
+
+// The chart stays visible if a device cannot render the water layer.
+function ocean(canvas) {
+  const gl = canvas.getContext('webgl', {antialias:false, depth:false, powerPreference:'low-power'});
+  if (!gl) return;
+
+  const {size,slopes,light} = shallows();
+  const pixels = new Uint8ClampedArray(size*size*4);
+  for (let i=0; i<light.length; i++) {
     pixels[i*4]=128+slopes[2*i];
     pixels[i*4+1]=128+slopes[2*i+1];
+    pixels[i*4+2]=light[i]*3;
     pixels[i*4+3]=255;
   }
-  for (let i=0; i<light.length; i++) pixels[4*i+2]=light[i]*3;
   gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,size,size,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(pixels.buffer));
   gl.generateMipmap(gl.TEXTURE_2D);
@@ -1375,9 +1394,18 @@ function ocean(canvas) {
   let frame, last=0, elapsed=0;
   const splash=gl.getUniformLocation(program,'splash');
   gl.uniform3f(splash,0,0,-3);
+  // Still water keeps still: a ring in it would stand there until something else redraws the sea.
+  function ripple(x,y){
+    if (!reduced.matches && !document.body.classList.contains('calm'))
+      gl.uniform3f(splash,x/canvas.clientWidth,1-y/canvas.clientHeight,elapsed);
+  }
   document.addEventListener('pointerdown',event=>{
-    if (reduced.matches || dialog.open || !/** @type {Element} */(event.target).closest('main')) return;
-    gl.uniform3f(splash,event.clientX/canvas.clientWidth,1-event.clientY/canvas.clientHeight,elapsed);
+    if (!dialog.open && /** @type {Element} */(event.target).closest('main')) ripple(event.clientX,event.clientY);
+  });
+  // A heavy card or a Leader's hit moves the sea itself (effects.js).
+  document.addEventListener('swell',event=>{
+    const {x,y}=/** @type {CustomEvent<{x: number, y: number}>} */(event).detail;
+    ripple(x,y);
   });
   function draw(){
     cancelAnimationFrame(frame);
