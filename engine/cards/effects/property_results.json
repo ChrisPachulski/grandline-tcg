@@ -6540,10 +6540,10 @@
   "text_hash": "594bc979931b"
  },
  "OP09-058": {
-  "pass": true,
-  "tests": 20,
   "failed": [],
-  "text_hash": "412acff1c9c5"
+  "pass": true,
+  "tests": 2,
+  "text_hash": "633633ad961d"
  },
  "OP09-060": {
   "pass": true,

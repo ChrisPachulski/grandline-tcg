@@ -52921,7 +52921,7 @@
  {
   "number": "OP09-058",
   "name": "Special Muggy Ball",
-  "text_hash": "412acff1c9c5",
+  "text_hash": "633633ad961d",
   "status": "template",
   "abilities": [
    {
@@ -52932,8 +52932,9 @@
     "steps": [
      {
       "op": "bounce",
+      "chooser": "opponent",
       "target": {
-       "up_to": 1,
+       "n": 1,
        "side": "opponent",
        "cat": [
         "character"

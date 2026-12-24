@@ -42,6 +42,10 @@ OVERRIDES = {
     "OP14-009": {"types": ["Supernovas", "Heart Pirates"]},
     # corrected on 2024-12-06 (/rules/errata_card/)
     "OP06-034": {"types": ["Merfolk"]},
+    # corrected on 2024-12-13 (/rules/errata_card/)
+    "OP09-058": {"effect": (
+        "[Main] Your opponent chooses 1 of their Character with a cost of 6 or less and return to the "
+        "owner's hand.")},
 }
 
 ATTRIBUTE_WORDS = ("Slash", "Strike", "Ranged", "Special", "Wisdom")

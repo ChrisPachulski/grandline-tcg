@@ -127198,7 +127198,7 @@
   "types": [
    "Buggy Pirates"
   ],
-  "effect": "[Main] Return up to 1 of your opponent's Characters with a cost of 6 or less to the owner's hand.",
+  "effect": "[Main] Your opponent chooses 1 of their Character with a cost of 6 or less and return to the owner's hand.",
   "trigger": "[Trigger] Return up to 1 Character with a cost of 3 or less to the owner's hand.",
   "keywords": [],
   "rarity": "C",

@@ -141,14 +141,14 @@
   "end_of_your_next_turn": 3
  },
  "selector_fields": {
-  "up_to": 1854,
+  "up_to": 1853,
   "cat": 1723,
   "side": 1468,
   "ref": 1050,
   "cost": 754,
   "types": 415,
   "zone": 280,
-  "n": 138,
+  "n": 139,
   "power": 136,
   "names": 135,
   "not_names": 106,
@@ -27591,7 +27591,7 @@
   },
   {
    "number": "OP09-058",
-   "text_hash": "412acff1c9c5",
+   "text_hash": "633633ad961d",
    "category": "Event",
    "colors": [
     "Blue"

@@ -941,6 +941,9 @@ TEMPLATES = [
      lambda m: {"op": "bounce", "chooser": "opponent", "target": {"side": "opponent", "cat": ["character"],
                                                                   "n": int(m["n"])}
                 | ({"rested": m["st"] == "rested "} if m["st"] else {})}),
+    ("bounce", r"your opponent chooses " + N + r" of their (?P<sel>Characters?.*?) and returns? to the owner's hand",
+     lambda m: (lambda s: s and {"op": "bounce", "chooser": "opponent", "target": s})(
+         parse_sel(f"{m['n']} of your opponent's {m['sel']}"))),
     ("to_deck", r"return " + S + r" to the bottom of the owner's deck", t("to_deck", pos="bottom")),
     ("negate", S + r"(?:'s)? effects? (?:is|are) negated" + DUR, t("negate")),
     ("negate", r"negate the effects? of " + S + DUR, t("negate")),

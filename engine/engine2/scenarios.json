@@ -1984,7 +1984,14 @@
     "1": {"leader": "OP06-020", "hand": [{"num": "OP06-024", "as": "ikaros"}, {"num": "OP06-034", "as": "hyouzou"}, {"num": "OP07-027", "as": "jinbe"}], "life": ["OP01-010", "OP01-010"], "don": {"active": 5}},
     "2": {"leader": "ST02-001"}}},
    "act": [{"seat": 1, "do": "play", "card": "ikaros"}],
-   "expect": [{"offered": ["jinbe"]}, {"not_offered": ["hyouzou"]}]}
+   "expect": [{"offered": ["jinbe"]}, {"not_offered": ["hyouzou"]}]},
+  {"name": "muggy_ball_lets_the_opponent_choose",
+   "changed": "the player of the card chose, and could choose nobody (errata of 13 December 2024: your opponent chooses 1)",
+   "setup": {"turn": 5, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "ST01-001", "hand": [{"num": "OP09-058", "as": "ball"}], "don": {"active": 5}},
+    "2": {"leader": "ST02-001", "characters": [{"num": "ST02-002", "as": "vito"}, {"num": "OP01-010", "as": "komachiyo"}, {"num": "EB02-004", "as": "accino"}]}}},
+   "act": [{"seat": 1, "do": "play", "card": "ball"}, {"seat": 2, "do": "choose", "pick": ["komachiyo"]}],
+   "expect": [{"in": "2.hand", "has": ["komachiyo"], "count": 1}, {"in": "2.characters", "has": ["vito", "accino"], "count": 2}, {"pending": {"seat": 1, "kind": "main"}}]}
  ],
  "rules": [
   {"row": "3.1", "cr": "1-2-1-1-2, 1-2-2-2, 9-1-2, 9-2-1-2", "rule": "0 cards in deck is a defeat, judged at once", "status": "W",
@@ -2292,9 +2299,9 @@
   {"row": "3.9", "cr": "prevention", "rule": "cannot be removed", "status": "M",
    "test": {"name": "cannot_be_removed_not_offered",
     "setup": {"turn": 3, "active": 1, "phase": "main", "players": {
-     "1": {"leader": "ST01-001", "hand": ["OP09-058"], "don": {"active": 2}},
+     "1": {"leader": "ST01-001", "hand": ["ST03-015"], "don": {"active": 4}},
      "2": {"leader": "ST02-001", "characters": [{"num": "OP10-082", "as": "kuzan"}, {"num": "ST02-002", "as": "vito"}]}}},
-    "act": [{"seat": 1, "do": "play", "card": "OP09-058"}],
+    "act": [{"seat": 1, "do": "play", "card": "ST03-015"}],
     "expect": [{"pending": {"seat": 1, "kind": "choose"}}, {"offered": ["vito"]}, {"not_offered": ["kuzan"]}]}},
   {"row": "3.9", "cr": "8-1-4", "rule": "one-shot vs continuous effects with durations", "status": "M", "test_ref": "cannot_attack_until_next_turn"},
   {"row": "3.9", "cr": "8-2-1..8-2-4", "rule": "negated effects", "status": "M",
