@@ -40,6 +40,8 @@ OVERRIDES = {
         "Character cards gains +3000 power during this battle.")},
     # corrected on 2025-12-19 (/topics/notice-op14-009.php)
     "OP14-009": {"types": ["Supernovas", "Heart Pirates"]},
+    # corrected on 2024-12-06 (/rules/errata_card/)
+    "OP06-034": {"types": ["Merfolk"]},
 }
 
 ATTRIBUTE_WORDS = ("Slash", "Strike", "Ranged", "Special", "Wisdom")

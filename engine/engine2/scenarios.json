@@ -1977,7 +1977,14 @@
     "1": {"leader": "ST01-001", "hand": [{"num": "OP07-057", "as": "femur"}], "characters": [{"num": "OP14-009", "as": "law"}, {"num": "ST03-002", "as": "weevil"}], "don": {"active": 2}},
     "2": {"leader": "ST02-001"}}},
    "act": [{"seat": 1, "do": "play", "card": "femur"}],
-   "expect": [{"offered": ["weevil"]}, {"not_offered": ["law"]}]}
+   "expect": [{"offered": ["weevil"]}, {"not_offered": ["law"]}]},
+  {"name": "hyouzou_is_no_fish_man_for_ikaros_much",
+   "changed": "Hyouzou still had the type Fish-Man (errata of 6 December 2024: Merfolk)",
+   "setup": {"turn": 5, "active": 1, "phase": "main", "players": {
+    "1": {"leader": "OP06-020", "hand": [{"num": "OP06-024", "as": "ikaros"}, {"num": "OP06-034", "as": "hyouzou"}, {"num": "OP07-027", "as": "jinbe"}], "life": ["OP01-010", "OP01-010"], "don": {"active": 5}},
+    "2": {"leader": "ST02-001"}}},
+   "act": [{"seat": 1, "do": "play", "card": "ikaros"}],
+   "expect": [{"offered": ["jinbe"]}, {"not_offered": ["hyouzou"]}]}
  ],
  "rules": [
   {"row": "3.1", "cr": "1-2-1-1-2, 1-2-2-2, 9-1-2, 9-2-1-2", "rule": "0 cards in deck is a defeat, judged at once", "status": "W",
