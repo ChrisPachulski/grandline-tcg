@@ -80,7 +80,10 @@ const shortcuts=(()=>{
     [...document.querySelectorAll('dialog[open]')].some(box=>box!==dialog || box.querySelector('input,select,textarea'));
   document.addEventListener('keydown',e=>{
     const on=/** @type {Element} */(e.target), pressing=e.key==='Enter' || e.key===' ';
-    if(!table() || e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || taken(on))return;
+    if(!table())return;
+    // Escape lets go of what the mouse took, whoever else handles it: Enter then presses what has the focus.
+    if(e.key==='Escape')clicked=null;
+    if(e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || taken(on))return;
     if(e.repeat){
       // A browser presses a focused button again and again while Enter is held.
       if(pressing && on.closest('#game,.inspect'))e.preventDefault();
