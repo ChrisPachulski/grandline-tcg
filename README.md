@@ -95,7 +95,7 @@ Keep or redraw the opening hand. Point at a card to read it, or select it to enl
 | Drag a blocker to the attacker or a counter to a defender | Respond to an attack. The attacker wins ties. Only a counter on the card under attack changes this battle: those stand first in the list, and the others say that they do not help. |
 | Release outside the highlighted area or press Escape | Cancel a drag. |
 
-Use the sliders icon to change card animation speed or pause the water. The device's reduced motion setting takes priority. The chart remains visible if WebGL is unavailable.
+Use the sliders icon to change card animation speed or pause the water. **Off** also takes away the light that cards throw on the water when they act, and the meeting of the two Leaders before a new match. The device's reduced motion setting takes priority. The chart remains visible if WebGL is unavailable.
 
 **New match** controls both decks, turn order, AI strength and the optional seed. A browser-only server holds one shared solo game alongside its private multiplayer rooms. The Mac app keeps one for each captain. Reload to resume. Starting another match replaces the solo game. **Concede** in the table's header gives up a solo match at any moment, also while the computer is thinking: it ends as a loss, stays in Match history and pays nothing: no XP, Berries or pack, and no progress toward bounties or achievements. The browser-only server keeps no save after shutdown.
 
@@ -281,7 +281,7 @@ Use `--first you` or `--first ai` to set the starter directly. The default `full
 
 ### Terminal controls
 
-Choose whether to keep or redraw your opening hand. On your main turn, select from the numbered moves to play cards, give DON!!, use effects, attack, or end your turn. The attacker wins a tie. When defending, check the current power totals and the recipient of each counter. An unblocked winning attack on a Leader with no Life left ends the game.
+A new match opens with its two Leaders; any click or key goes straight to the cards. Choose whether to keep or redraw your opening hand. On your main turn, select from the numbered moves to play cards, give DON!!, use effects, attack, or end your turn. The attacker wins a tie. When defending, check the current power totals and the recipient of each counter. An unblocked winning attack on a Leader with no Life left ends the game.
 
 | Input | Action |
 | --- | --- |
