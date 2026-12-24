@@ -169,7 +169,7 @@ const watcher=(()=>{
     go(Number(field.value));
   });
   document.addEventListener('keydown',e=>{
-    if(!open || !frames.length || dialog.open || e.altKey || e.ctrlKey || e.metaKey)return;
+    if(!open || !frames.length || e.repeat || document.querySelector('dialog[open]') || e.altKey || e.ctrlKey || e.metaKey)return;
     const field=/** @type {Element} */(e.target).closest('input,select,textarea');
     if(field)return;
     if(e.key==='ArrowLeft' || e.key==='ArrowRight'){e.preventDefault();press(e.key==='ArrowLeft'?'back':'forward');}

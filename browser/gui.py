@@ -719,7 +719,7 @@ class Handler(BaseHTTPRequestHandler):
                  '/table.js': ('table.js', 'text/javascript'), '/chart.svg': ('chart.svg', 'image/svg+xml')}
         for name in ('motion.js', 'library.js', 'menus.js', 'interface.css', 'crew.js', 'transfer.js', 'sound.js', 'lobby.js', 'crew.css'):
             files['/' + name] = (name, 'text/css' if name.endswith('.css') else 'text/javascript')
-        for file in ('harbor.js','play.js','play.css','voyage.js','draft.js','ops.js','store.js','effects.js','watch.js'):
+        for file in ('harbor.js','play.js','play.css','voyage.js','draft.js','ops.js','store.js','effects.js','watch.js','keys.js'):
             files['/'+file]=(file,'text/javascript' if file.endswith('.js') else 'text/css')
         if self.path == '/health':
             return self.send(json.dumps(operations.health(self.server.table,ART)).encode())

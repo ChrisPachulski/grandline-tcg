@@ -154,7 +154,7 @@ This is the same client the [Mac app](app/README.md) opens, and it uses the same
 
 ### Main menu
 
-The app opens on the main menu. **Set sail** (**New match** while a game is open) opens match setup. **My decks** lists starter decks, drafts and playable decks. Browse **Card collection** to inspect, favorite or start a deck from any eligible card. **Store** sells packs, starter decks, sleeves and playmats for Berries earned by playing. **Settings** controls motion, water and new match defaults. **How to play** has seven illustrated lessons.
+The app opens on the main menu. **Set sail** (**New match** while a game is open) opens match setup. **My decks** lists starter decks, drafts and playable decks. Browse **Card collection** to inspect, favorite or start a deck from any eligible card. **Store** sells packs, starter decks, sleeves and playmats for Berries earned by playing. **Settings** controls motion, water and new match defaults. **How to play** has seven illustrated lessons and the list of keys.
 
 **Bot Match → Choose rival** pairs a captain with whichever opponent deck you select. Rin races for Leader damage, Mako tries to remove rested Characters and Nori protects Life and keeps Blockers ready. You can also play Classic AI. The guided lesson and human matchmaking have their own opponents.
 
@@ -301,6 +301,24 @@ A new match opens with its two Leaders; any click or key goes straight to the ca
 
 </details>
 
+<details>
+<summary><strong>Keys at the table</strong> · playing without the mouse</summary>
+
+### Keys at the table
+
+| Key | Action |
+| --- | --- |
+| **1** to **9** | Make the move with that number, while the move list or a card is open. |
+| **Enter** or **Space** | Press the gold button of this step. On a card or a button you reached with the keyboard, press that one. |
+| **E** | End your turn. A turn in which you did nothing asks first, as the button does. |
+| **M** | Open or close the move list, where it is tucked away. |
+| Arrow keys | Go from card to card on your side. **Enter** opens the card with its moves. |
+| **Esc** | Close what is open, or leave the card. |
+
+In a replay **Left** and **Right** step back and on, and **Space** plays or pauses. Keys do nothing while you type, while a dialog with fields is open or behind a question, and a key held down counts once.
+
+</details>
+
 ## Below deck
 
 For whoever keeps her afloat.
@@ -354,6 +372,8 @@ Run `node browser/test_builder.cjs` with the same module path for the deck break
 Run `node browser/test_menus.cjs` with the same module path for menu navigation, saved settings, favorites, deck drafts, resume, history and replay.
 
 Run `browser/test_lists.py` for the shapes a pasted deck list may come in. `node browser/test_builder.cjs` covers the deck builder with the same module path.
+
+Run `node browser/test_keys.cjs` with the same module path for playing the table from the keyboard in both views.
 
 Run `node browser/test_watch.cjs` with the same module path for watching a match again and for problem reports; `browser/test_replays.py` proves that every step equals the one that was played, that a record from another version is shown only when it ends as it did, that changed ones are refused, and what a report leaves out.
 

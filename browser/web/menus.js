@@ -18,14 +18,14 @@ const guides=[
 ];
 $('#help').onclick=()=>{
   show('<h2 id="title">How to play</h2><div class="guideTabs">'+guides.slice(0,5).map(([name],i)=>
-    '<button data-guide="'+i+'">'+name+'</button>').join('')+'</div><div id="lesson"></div>'+
+    '<button data-guide="'+i+'">'+name+'</button>').join('')+'<button data-guide="keys" class="forKeys">Keys</button></div><div id="lesson"></div>'+
     '<p>Every legal move also appears in the move list. Release outside the highlighted area or press Escape to cancel a drag.</p>');
   const select=i=>{
-    const [,art,heading,text]=guides[i];
-    $('#lesson').innerHTML='<img src="/thumb/'+art+'" alt=""><section><h3>'+heading+'</h3><p>'+text+'</p></section>';
-    /** @type {NodeListOf<HTMLElement>} */(document.querySelectorAll('[data-guide]')).forEach(b=>{b.setAttribute('aria-pressed',String(Number(b.dataset.guide)===i));});
+    const [,art,heading,text]=guides[Number(i)]||[];
+    $('#lesson').innerHTML=i==='keys'?'<section><h3>Keys</h3>'+shortcuts.help()+'</section>':'<img src="/thumb/'+art+'" alt=""><section><h3>'+heading+'</h3><p>'+text+'</p></section>';
+    /** @type {NodeListOf<HTMLElement>} */(document.querySelectorAll('[data-guide]')).forEach(b=>{b.setAttribute('aria-pressed',String(b.dataset.guide===String(i)));});
   };
-  $('.guideTabs').onclick=e=>{if(e.target.dataset.guide) select(+e.target.dataset.guide);};
+  $('.guideTabs').onclick=e=>{const {guide}=e.target.dataset;if(guide) select(guide==='keys'?guide:+guide);};
   select(0);
 };
 // Only what the player chose is kept: a setting nobody touched follows the default. The move list's default depends on the
@@ -81,7 +81,7 @@ const hub = (() => {
   const purse=()=>harbor.profile?'<b class="purse">'+shop.balance().toLocaleString()+'</b>':'';
   const spotlight=['EB02-061','EB03-062','EB05-061','OP01-120','EB04-061','OP01-001'];
   const filters={owned:'',search:'',type:'',color:'',set:'',rarity:'',favorites:false,page:0};
-  let catalog,route,index=0,lesson=0;
+  let catalog,route,index=0,lesson=/** @type {number|'keys'} */(0);
   const read=(key,fallback)=>{
     return localRecords.read('grandline.'+key,fallback);
   };
@@ -421,11 +421,13 @@ const hub = (() => {
     recorded.has(r.token)?'<p>This match was recorded with older rules, so it cannot be watched.</p>':
     r.settings.level==='human'?'<p>A match between two people is not recorded.</p>':'';
   function guide(){
-    const [,art,headingText,text]=guides[lesson];
+    const [,art,headingText,text]=guides[Number(lesson)]||[];
     $('#pageBody').innerHTML=heading('How to play')+'<div class="reader"><div>'+guides.map(([name],i)=>
-      '<button data-lesson="'+i+'" aria-pressed="'+(i===lesson)+'">'+name+'</button>').join('')+'</div>'+
+      '<button data-lesson="'+i+'" aria-pressed="'+(i===lesson)+'">'+name+'</button>').join('')+
+      '<button data-lesson="keys" class="forKeys" aria-pressed="'+(lesson==='keys')+'">Keys</button></div>'+
+      (lesson==='keys'?'<section><div><small>At the table</small><h2>Keys</h2>'+shortcuts.help()+'</div></section></div>':
       '<section>'+full(art)+'<div><small>Lesson '+(lesson+1)+' of '+guides.length+'</small><h2>'+headingText+'</h2><p>'+text+'</p>'+
-      (lesson<guides.length-1?'<button class="gold" data-lesson="'+(lesson+1)+'">Next lesson</button>':'<a href="#decks">Open my decks →</a>')+'</div></section></div>';
+      (lesson<guides.length-1?'<button class="gold" data-lesson="'+(lesson+1)+'">Next lesson</button>':'<a href="#decks">Open my decks →</a>')+'</div></section></div>');
   }
   function settings(){
     const pref=defaults();
@@ -508,7 +510,7 @@ const hub = (() => {
     const d=b.dataset;
     if(d.solo!==undefined) matchMenu();
     if(d.retry!==undefined) navigate();
-    if(d.lesson!==undefined){lesson=+d.lesson;guide();}
+    if(d.lesson!==undefined){lesson=d.lesson==='keys'?d.lesson:+d.lesson;guide();}
     if(d.step){index=(index+ +d.step+spotlight.length)%spotlight.length;carousel();}
     if(d.page){filters.page+=+d.page;results();scrollTo(0,0);}
     if(d.set!==undefined&&route==='collection'){Object.assign(filters,{set:d.set,page:0});collection();scrollTo(0,0);}

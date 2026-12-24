@@ -87,6 +87,7 @@ async function update(data, origin) {
   if(location.hash==='#duel' && data.op==='move'){
     gifts.chosen(data);
     tucked.chosen(data);
+    shortcuts.chosen(data);
     return lobby.move(data.answer??data.choice,origin);
   }
   // A new match waits for a computer step still in flight instead of being dropped.
@@ -94,6 +95,7 @@ async function update(data, origin) {
   if (busy) return;
   gifts.chosen(data);
   tucked.chosen(data);
+  shortcuts.chosen(data);
   busy = true;
   let release;
   idle = new Promise(resolve=>{release=resolve;});
@@ -899,7 +901,8 @@ const tucked=(()=>{
   function chosen(data){
     if(data.op!=='move' || !shown)return;
     shown=needed=false;
-    returning=true;
+    // By a key of its own the player needs no button under the focus: Enter goes on with the gold one.
+    returning=!shortcuts.led();
     paint();
   }
   // The list takes the focus when it opens by itself, and Moves gets it back after an answer from the list, unless a tray took it.
@@ -1096,6 +1099,7 @@ function render() {
   for(const node of document.querySelectorAll('.hand>div,.hand>div>:first-child'))paged.observe(node,{box:'border-box'});
   if($('.hand>div')) $('.hand>div').scrollLeft=scroll;
   gifts.place();
+  shortcuts.mount();
   lobby.controls();
   footed.disconnect();
   for(const list of document.querySelectorAll('.moves'))footed.observe(list);
@@ -1139,6 +1143,7 @@ function inspect(id) {
     esc(d.effect||'')+'</p><p>'+esc(d.trigger||'')+'</p>'+
     (window.motion && moves.some(m=>m.do==='attack' && m.card===id)
       ? '<button class="gold target" data-aim="'+id+'">Choose attack target</button>':'')+moves.map(m=>move(m)).join('')+'</div></section>');
+  shortcuts.number(dialog);
 }
 
 // Pointing at a small card opens a large copy beside it with its rules text in ordinary type. It takes no clicks,

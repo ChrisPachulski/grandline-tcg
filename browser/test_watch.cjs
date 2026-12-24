@@ -82,6 +82,21 @@ const bare=view=>({...view,game:null});
     await page.keyboard.press('ArrowRight');await same(starts[3]+1);
     await page.keyboard.press('ArrowLeft');await same(starts[3]);
     assert.equal(await page.evaluate(()=>document.activeElement.dataset.tape),'forward','the controls keep the focus while the table is drawn');
+    // A held key steps once, Space plays and pauses from anywhere, and the table's own keys do nothing here.
+    await page.keyboard.down('ArrowRight');
+    await page.keyboard.down('ArrowRight');
+    await page.keyboard.up('ArrowRight');
+    await same(starts[3]+1);
+    await page.keyboard.press('ArrowLeft');
+    await page.evaluate(()=>/** @type {HTMLElement} */(document.activeElement).blur());
+    for(const key of ['1','e','m','Enter','ArrowUp'])await page.keyboard.press(key);
+    await same(starts[3]);
+    assert.equal(await page.locator('dialog[open]').count(),0);
+    await page.keyboard.press(' ');
+    assert.equal(await page.getAttribute('[data-tape=play]','title'),'Pause');
+    await page.keyboard.press(' ');
+    assert.equal(await page.getAttribute('[data-tape=play]','title'),'Play');
+    await jump(starts[3]);
     // Nothing on a recorded table can be played, and no request reaches the match.
     assert.equal(await page.locator('main [data-move],main [data-choose],main .legal').count(),0);
     // The computer's hand is shown on request, under a label, as many cards as the table counts.

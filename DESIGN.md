@@ -353,6 +353,22 @@ tag. None of these covers the copy tag, the DON!! tag, the power or the Rested s
 A Life card turned face up is a small picture with a gold edge under the Life count, top card first, and its pip is gold.
 It opens the close-up and the inspection dialog like any card. Face-down Life is only ever a pip.
 
+## The table from the keyboard
+
+`keys.js` presses what stands on the page and decides nothing itself. **1 to 9** make the first nine moves of the list while it is open, and of
+an open card's dialog; each of those moves wears its number on a small outlined tag at its left, in muted monospace, drawn only where there
+is a mouse. **Enter** or **Space** press the gold button, which therefore wears no number, and **E** ends the turn, both with the question an
+untouched turn asks. **M** opens and closes the list where it is tucked away. The **arrow keys** go along your cards and between their rows,
+with the focus ring and the close-up; the first press goes to a card that has a move, and Enter opens the card. **Escape** closes what is
+open, as everywhere, and then leaves the card.
+
+- A button the keyboard went to keeps Enter and Space for itself. One the mouse pressed does not: Enter then means the gold button.
+- A card that has the focus keeps it while other steps draw the table anew, so that Enter never means the gold button by surprise. A move of the
+  player's own ends that.
+- No key does anything in a field, in a dialog that has one, behind a question, with a modifier, while the table is busy or on another page, and
+  a held key counts once. A replay has its own keys.
+- **How to play** lists them under **Keys**, left out where there is no mouse.
+
 ## Choosing on the cards
 
 A decision about cards can be answered on them; the side panel's list stays complete beside it. Every card on offer carries
@@ -432,7 +448,7 @@ the side panel, under the hand on an upright phone, and on a panel under the ope
 Georgia with the step ("41 / 94") and a close button; what the player chose or the newest line of the log; a slider; start of the
 turn, back, play, forward, start of the next turn and **2×** at one height, play the widest; the list of turns. None of them is gold,
 because nothing here is a step into something new. While the slider is dragged only the count and the turn follow. Left and Right step,
-Space plays. The battle log ends where the step does. On landscape phones the turn list stands beside the tape, and under the opening
+once for each press, and Space plays. The battle log ends where the step does. On landscape phones the turn list stands beside the tape, and under the opening
 cards the slider goes.
 
 **The computer's hand** is offered only once the match is over: **Show Rin's hand** lays small faces in the controls under "Rin's hand ·
