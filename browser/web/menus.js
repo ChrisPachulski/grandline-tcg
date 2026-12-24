@@ -28,12 +28,17 @@ $('#help').onclick=()=>{
   $('.guideTabs').onclick=e=>{if(e.target.dataset.guide) select(+e.target.dataset.guide);};
   select(0);
 };
+// Only what the player chose is kept: a setting nobody touched follows the default. The move list's default depends on the
+// table's view, so it has no value of its own until it is chosen.
+let chosenPrefs={};
 function applyPrefs(prefs){
-  document.body.dataset.motion=prefs.motion||'cinematic';
+  chosenPrefs=prefs;
+  const {dataset}=document.body, before=dataset.view+' '+dataset.moves;
+  dataset.motion=prefs.motion||'cinematic';
   document.body.classList.toggle('calm',!!prefs.still);
-  const list=prefs.moves==='beside'?'beside':'tucked', moved=(document.body.dataset.moves||'beside')!==list;
-  document.body.dataset.moves=list;
-  if(moved)tucked.redraw();
+  dataset.view=prefs.view==='flat'?'flat':'night';
+  dataset.moves=['beside','tucked'].includes(prefs.moves)?prefs.moves:dataset.view==='flat'?'beside':'tucked';
+  if(before!==dataset.view+' '+dataset.moves)tucked.redraw();
   document.dispatchEvent(new Event('waterchange'));
 }
 try {applyPrefs(JSON.parse(localStorage.getItem('grandline.preferences'))||{});} catch {applyPrefs({});}
@@ -43,20 +48,27 @@ $('#preferences').onclick=()=>{
     '<option value="cinematic">Cinematic</option><option value="quick">Quick</option><option value="off">Off</option></select></label>'+
     '<label class="toggle"><input type="checkbox" id="still"> Still water</label>'+
     '<p>Reduced motion on your device pauses both effects.</p>'+
-    '<div class="soundTitle layoutTitle"><h3>'+icon('tiles')+' Layout</h3></div><label>Move list<select id="moveListPlace">'+
+    '<div class="soundTitle layoutTitle"><h3>'+icon('tiles')+' Layout</h3></div><label>Table view<select id="tableView">'+
+    '<option value="night">Night sea</option><option value="flat">Flat</option></select></label>'+
+    '<label>Move list<select id="moveListPlace">'+
     '<option value="beside">Beside the table</option><option value="tucked">Tucked away</option></select></label>'+
     '<p>Tucked away gives its width to the cards. Moves opens the list. On an upright phone it stays under the hand.</p>'+
     '<p id="stored" role="status"></p>'+audioDeck.mixer());
   audioDeck.wire();
   $('#pace').value=document.body.dataset.motion;
   $('#still').checked=document.body.classList.contains('calm');
-  $('#moveListPlace').value=document.body.dataset.moves;
-  $('#pace').onchange=$('#still').onchange=$('#moveListPlace').onchange=()=>{
-    const prefs={still:$('#still').checked,motion:$('#pace').value,moves:$('#moveListPlace').value};
-    applyPrefs(prefs);
-    try{localStorage.setItem('grandline.preferences',JSON.stringify(prefs));$('#stored').textContent='Saved on this browser.';}
+  const shown=()=>{$('#tableView').value=document.body.dataset.view;$('#moveListPlace').value=document.body.dataset.moves;};
+  shown();
+  const keep=(key,value)=>()=>{
+    applyPrefs({...chosenPrefs,[key]:value()});
+    shown();
+    try{localStorage.setItem('grandline.preferences',JSON.stringify(chosenPrefs));$('#stored').textContent='Saved on this browser.';}
     catch{$('#stored').textContent='Applied for this visit.';}
   };
+  $('#pace').onchange=keep('motion',()=>$('#pace').value);
+  $('#still').onchange=keep('still',()=>$('#still').checked);
+  $('#tableView').onchange=keep('view',()=>$('#tableView').value);
+  $('#moveListPlace').onchange=keep('moves',()=>$('#moveListPlace').value);
 };
 
 // Outside the table the browser only needs the public catalog and local data.
@@ -152,6 +164,8 @@ const hub = (() => {
     if(!app.hidden) $('#game').replaceChildren();
     window.motion?.clear();
     scrollTo(0,0);
+    // A still sea is drawn only when something changes: the table's own water comes and goes with the table.
+    document.dispatchEvent(new Event('waterchange'));
   }
   function mast(){
     return '<div class="mast"><a class="brand" href="#home" aria-label="Main menu">'+icon('helm')+
@@ -405,7 +419,8 @@ const hub = (() => {
       Object.entries(values).map(([value,label])=>'<label><input type="radio" name="'+key+'" value="'+value+'" '+
         (value===active?'checked':'')+'><span>'+label+'</span></label>').join('')+'</div></fieldset>';
     $('#pageBody').innerHTML=heading('Settings','<div class="crewTabs"><a href="#health">Maintenance</a><a href="#style">Customize</a><a href="#audio">'+icon('music')+' Audio</a></div>')+'<form class="preferences">'+
-      '<section><h2>'+icon('gear')+'Appearance</h2>'+
+      '<section class="looks"><h2>'+icon('gear')+'Appearance</h2>'+
+      group('view','Table view',{night:'Night sea',flat:'Flat'},document.body.dataset.view)+
       group('motion','Card movement',{cinematic:'Cinematic',quick:'Quick',off:'Off'},document.body.dataset.motion)+
       group('water','Ocean',{moving:'Animated',still:'Still'},document.body.classList.contains('calm')?'still':'moving')+
       '<p>Reduced motion on this device pauses both effects.</p></section>'+
@@ -416,7 +431,7 @@ const hub = (() => {
       '<p role="status" id="prefNote">Changes are stored in this browser.</p></form>';
     $('.preferences').onchange=e=>{
       const values=new FormData(e.currentTarget);
-      const style={motion:values.get('motion'),still:values.get('water')==='still',moves:document.body.dataset.moves};
+      const style={...chosenPrefs,motion:values.get('motion'),still:values.get('water')==='still',view:values.get('view')};
       applyPrefs(style);
       $('#prefNote').textContent=write('preferences',style)&&write('defaults',{first:values.get('first'),level:values.get('level')})?
         'Saved in this browser.':'Storage unavailable. Appearance applies to this visit.';

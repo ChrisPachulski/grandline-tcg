@@ -315,7 +315,7 @@ function side(key) {
   return '<section class="side '+key+(active?' inTurn':'')+'"><div class="stats"><strong>'+
     playerLabel(key==='you')+'</strong><span class="life'+(!s.life_count?' empty':'')+'"><svg aria-hidden="true" style="width:1em;height:1em;fill:currentColor;align-self:center" viewBox="0 0 24 24"><path d="M12 21 3 12C-3 4 7 0 12 6C17 0 27 4 21 12Z"/></svg>'+track+' '+s.life_count+' Life</span>'+(shown?'<div class="lifeFaces">'+shown+'</div>':'')+
     '<span class="held">Hand <b>'+s.hand_count+'</b></span><span class="deckHeap"><i class="heapFace"><i class="cardBack">'+icon(crew.back())+'</i></i>Deck <b>'+s.deck_count+'</b></span>'+
-    '<button data-trash="'+key+'">'+(s.trash.length?'<i class="heapFace">'+image(s.trash.at(-1))+'</i>':'')+'Trash <b>'+s.trash.length+'</b></button></div>'+
+    '<button data-trash="'+key+'">'+(s.trash.length&&info(s.trash.at(-1))?'<i class="heapFace">'+image(s.trash.at(-1))+'</i>':'')+'Trash <b>'+s.trash.length+'</b></button></div>'+
     '<div class="board">'+drawn(leader,'leader')+slots+
     (s.stage_area.length?drawn(s.stage_area[0]):'<div class="slot stage">Stage</div>')+'</div>'+
     '<div class="resources">'+(key==='you' && match.ask.choices?.some(m=>m.do==='give_don')
@@ -756,8 +756,8 @@ function actions() {
     const medal=earnedStar?'<div class="rivalMedal">'+icon('star')+
       (next?rivals.levels[match.settings.level]+' cleared':'All three stars')+'</div>':'';
     const verdict=rival&&!r.draw?'<p class="rivalLine"><b>'+rival.name+'</b> “'+(r.winner===view.seat?rival.won:rival.lost)+'”</p>':'';
-    return '<h2'+(!r.draw&&r.winner===view.seat?' class="victory"':'')+'>'+(r.draw?'Draw':r.winner===view.seat?'Victory':'Defeat')+'</h2><p>Turn '+view.turn+' · '+
-      esc(resultWords(r,view.seat,playerName(false)))+'</p>'+verdict+medal+(match.earned?'<a class="earned" href="#store">+'+match.earned+' XP · '+(harbor.profile?(harbor.profile.captain.paid?.[match.token]||0).toLocaleString()+' Berries':'1 pack')+' →</a>':'')+voyage.receipt()+(match.players?'<a class="roomReturn" href="#lobby">'+(match.settings.mode?'Play again':'Back to friends')+'</a>':match.settings.mode==='draft'?'':(medal&&next?'<button class="gold" id="nextRival">Play '+rivals.levels[next]+'</button><button id="rematch">Rematch</button>':'<button class="gold" id="rematch">Play again</button>'));
+    return '<div class="verdict"><div class="laurel">'+icon('helm')+'</div><h2'+(!r.draw&&r.winner===view.seat?' class="victory"':'')+'>'+(r.draw?'Draw':r.winner===view.seat?'Victory':'Defeat')+'</h2><p>Turn '+view.turn+' · '+
+      esc(resultWords(r,view.seat,playerName(false)))+'</p>'+verdict+'</div><div class="spoils">'+medal+(match.earned?'<a class="earned" href="#store">+'+match.earned+' XP · '+(harbor.profile?(harbor.profile.captain.paid?.[match.token]||0).toLocaleString()+' Berries':'1 pack')+' →</a>':'')+voyage.receipt()+(match.players?'<a class="roomReturn" href="#lobby">'+(match.settings.mode?'Play again':'Back to friends')+'</a>':match.settings.mode==='draft'?'':(medal&&next?'<button class="gold" id="nextRival">Play '+rivals.levels[next]+'</button><button id="rematch">Rematch</button>':'<button class="gold" id="rematch">Play again</button>'))+'</div>';
   }
   if(ask.kind==='waiting') return '<h2>'+heading(ask)+'</h2><p role="status">'+latest()+'</p>';
   const source = ask.source?.number && info(ask.source) ? chooser.seat(ask.source,card(ask.source,'source'),'source') : '';
@@ -783,13 +783,14 @@ function choiceGallery(ask) {
 
 // The move list tucked away, a setting of this device for players who no longer need it. The panel's width goes to the cards,
 // a dock beside the hand keeps the phase, the newest log line and the answers no card can give, and the panel itself waits
-// behind Moves. Only where the panel stands beside the mat; the guided game and a finished match always show it.
+// behind Moves. Only where the panel stands beside the mat; the guided game always shows it. A finished match on the night
+// sea keeps the table as it was and has its result where the dock stood; in the flat view the panel comes back for it.
 const tucked=(()=>{
   const beside=matchMedia('(min-width:801px),(orientation:landscape) and (max-height:620px)');
   const low=matchMedia('(orientation:landscape) and (max-height:620px)');
   let decision='', shown=false, needed=false, dismissed=false, returning=false;
   const chosenHere=()=>document.body.dataset.moves==='tucked';
-  const on=()=>chosenHere() && beside.matches && !match.view.result && !match.ask.lesson && match.settings?.mode!=='guided';
+  const on=()=>chosenHere() && beside.matches && (night() || !match.view.result) && !match.ask.lesson && match.settings?.mode!=='guided';
   const sheet=()=>/** @type {HTMLElement|null} */($('.tucked>aside'));
   // Compared as play.py writes the line: without the tags before the text or how a DON!! cost is paid.
   const plain=text=>text.replace(/\s+/g,' ').replace(/^(?:\[[^\]]+\][ /]*)+/,'').replace(/\s*\(You may re(?:turn|st) the specified[^)]*\)/g,'').trim().toLowerCase();
@@ -804,6 +805,7 @@ const tucked=(()=>{
       count+(cutShort(ask)?'+':'')+'</b></button></header>'+(asked?'<p class="asked">'+asked+'</p>':'')+
       (line?'<p class="newest" title="'+esc(line)+'">'+esc(line)+'</p>':'')+'<div class="answers"></div></section>';
   }
+  const outcome=()=>'<section class="dock" aria-label="Result">'+finish()+'</section>';
   const close='<button type="button" class="closeList" data-list="hide" aria-label="Close the move list">'+icon('close')+'</button>';
   const panel=()=>'<aside id="moveList" role="dialog" aria-label="Moves and battle log" tabindex="-1" hidden>'+close;
   // The controls through which a choice's cards open their dialogs: the cards on the table, and the Trash button of a pile
@@ -846,7 +848,7 @@ const tucked=(()=>{
       decision=now;
       dismissed=false;
     }
-    if(!node){shown=needed=returning=false;return;}
+    if(!node || match.view.result){shown=needed=returning=false;resized.disconnect();covered.disconnect();return;}
     size=measure();
     resized.disconnect();
     resized.observe(node);
@@ -914,8 +916,11 @@ const tucked=(()=>{
   // The setting changed, or the window crossed into or out of a shape that has the panel beside the mat.
   function redraw(){if(match && $('#game .table'))render();}
   beside.addEventListener('change',()=>{if(chosenHere())redraw();});
-  return {on,dock,panel,mount,cover,show,chosen,redraw,open:()=>shown};
+  return {on,dock,outcome,panel,mount,cover,show,chosen,redraw,open:()=>shown};
 })();
+
+// The night sea, the table's own view (DESIGN.md, "The night sea"), or the flat rows on the ocean of the menus. A setting.
+const night=()=>document.body.dataset.view==='night';
 
 // The mat only illustrates public engine events. No lookup in either hand or Life pile.
 const duelFX=(()=>{
@@ -1055,6 +1060,8 @@ function listFoot(){
 const footed=new ResizeObserver(listFoot);
 document.addEventListener('scroll',e=>{if(e.target instanceof Element && e.target.matches('.moves'))listFoot();},{capture:true,passive:true});
 
+// The answers in the side panel, or how the match ended.
+const finish=()=>'<div class="actions '+(match.view.result?'finish':'')+'">'+actions()+'</div>';
 let onTable='';
 function render() {
   closeup.hide();
@@ -1076,8 +1083,8 @@ function render() {
     (view.result?'Match complete':battleText())+'</span></div>'+side('you')+
     '<section class="hand"><button class="scrollHand back" aria-label="Previous cards" hidden>‹</button>'+
     '<button class="scrollHand forward" aria-label="Next cards" hidden>›</button><small>Your hand · '+view.you.hand_count+'</small><div style="--cards:'+view.you.hand.length+'">'+
-    (view.you.hand.map(c=>chooser.seat(c,card(c))).join('')||'No cards in hand')+'</div></section>'+(away?tucked.dock():'')+'</div>'+
-    (away?tucked.panel():'<aside>')+'<div class="actions '+(view.result?'finish':'')+'">'+(view.result?'<div class="laurel">'+icon('helm')+'</div>':'')+actions()+'</div><section class="history"><h3>Battle log</h3><ol>'+
+    (view.you.hand.map(c=>chooser.seat(c,card(c))).join('')||'No cards in hand')+'</div></section>'+(!away?'':view.result?tucked.outcome():tucked.dock())+'</div>'+
+    (away?tucked.panel():'<aside>')+(away&&view.result?'':finish())+'<section class="history"><h3>Battle log</h3><ol>'+
     match.history.slice().reverse().map(line=>'<li>'+esc(line)+'</li>').join('')+'</ol></section></aside></div>';
   chooser.mount();
   tucked.mount();
@@ -1269,29 +1276,72 @@ document.addEventListener('click', e=>{
 });
 document.addEventListener('DOMContentLoaded',()=>window.hub ? hub.init() : update({op:'state'}));
 
-// What the water knows of the table: where each card stands, how it stands, and its face. The faces are drawn into one
-// texture, so the sea can mirror them. Read once per frame, so a card in flight is followed.
+// What the night sea knows of the table: where each card stands, how it stands, and its face. The faces are drawn into one
+// texture, so the water can mirror them. The page is read on every frame while cards move, and not at all while they only
+// ride the swell: those reads cost more than the drawing. Only faces already on the page are read, and never one of a hand
+// on the table or of a Life pile.
 const seaScene=(()=>{
-  const MOST=16, LAMPS=12, cell=128, across=8;
+  const MOST=16, LAMPS=12, HUSHED=8, cell=128, across=8;
   const atlas=document.createElement('canvas'), cells=new Map();
   atlas.width=atlas.height=cell*across;
-  let fresh=true, course=null, begun=0, ended=0, turn=0;
-  const box=new Float32Array(MOST*4), mark=new Float32Array(MOST*4), lamp=new Float32Array(LAMPS*4), rings=[];
+  let fresh=true, course=null, begun=0, ended=0, turn=0, count=0, rival=0, lie=null, at=0, listed=false, moving=0;
+  const box=new Float32Array(MOST*4), mark=new Float32Array(MOST*4), lamp=new Float32Array(LAMPS*4), hush=new Float32Array(HUSHED*4), rings=[], pending=[];
+  // How far down the rival's mirrors reach, where the next ones begin, and the lanterns from left to right.
+  const bound=new Float32Array(4);
+  // When each card came to stand here: its mirror comes up with it instead of appearing at once.
+  let since=new Map();
   function face(img){
     const key=img?.getAttribute('src');
     if(!key || !img.complete || !img.naturalWidth)return -1;
     if(!cells.has(key)){
       if(cells.size>=across*across)cells.clear();
-      const at=cells.size;
-      cells.set(key,at);
-      atlas.getContext('2d').drawImage(img,at%across*cell,Math.floor(at/across)*cell,cell,cell);
+      const place=cells.size;
+      cells.set(key,place);
+      atlas.getContext('2d').drawImage(img,place%across*cell,Math.floor(place/across)*cell,cell,cell);
       fresh=true;
     }
     return cells.get(key);
   }
-  const middle=r=>[r.x+r.width/2,r.y+r.height/2];
+  // A layout box in the window. Unlike the drawn box it ignores the swell and a card's tilt, so the skyline holds still.
+  function spot(node){
+    let x=0,y=0;
+    for(let n=node;n;n=/** @type {HTMLElement|null} */(n.offsetParent)){x+=n.offsetLeft;y+=n.offsetTop;}
+    return {x,y,width:node.offsetWidth,height:node.offsetHeight};
+  }
+  const find=selector=>/** @type {HTMLElement|null} */($(selector));
+  // The skyline and the moon [skyline, x, y, radius]. In a match the skyline runs behind the rival's Leader and the moon
+  // stands over it. Before the first turn the moon stands between the two captains and the hand is dealt on the shore line.
+  function goal(){
+    const small=innerWidth<=800 || innerHeight<=620, lead=find('.side.opponent .leader');
+    if(lead){
+      const r=spot(lead);
+      return [r.y+r.height*(small?.1:.36),r.x+r.width/2,small?r.y-(innerWidth>innerHeight?26:46):r.y-26,small?17:Math.min(50,r.width*.36)];
+    }
+    const duel=find('.opening .duel'), versus=find('.opening .duel i'), fan=find('.fan');
+    if(!duel)return [innerHeight*.4,innerWidth/2,innerHeight*.18,small?24:50];
+    const row=spot(duel), dealt=fan&&spot(fan), skyline=dealt?dealt.y+dealt.height*.5:innerHeight*.62;
+    if(versus?.offsetWidth){const r=spot(versus);return [skyline,r.x+r.width/2,r.y+r.height/2,small?26:46];}
+    // On a landscape phone the heading of the hand stands between the captains: the moon keeps to the gap beside it.
+    const captain=find('.captain.you'), heading=find('.intro');
+    if(!dealt || !captain || !heading)return [skyline,innerWidth/2,row.y+row.height/2,18];
+    const left=spot(captain).x+captain.offsetWidth, right=spot(heading).x;
+    return [skyline,(left+right)/2,row.y+row.height/2,Math.max(0,Math.min(18,(right-left)/2-6))];
+  }
+  // From the opening hand to the table the moon glides to its new place. Everything else is taken at once.
+  function settle(now,still){
+    if(lie?.there && listed && !still)return;
+    const to=goal(), shape=innerWidth+'x'+innerHeight;
+    if(!lie || still || lie.shape!==shape || !find('.side.opponent'))lie={shape,at:to};
+    else {
+      const step=1-Math.exp(-Math.min(.1,Math.max(0,now-at))*4.5);
+      lie.at=lie.at.map((v,i)=>Math.abs(to[i]-v)<.2?to[i]:v+(to[i]-v)*step);
+    }
+    lie.there=lie.at.every((v,i)=>v===to[i]);
+    at=now;
+  }
   // The attack under decision, or the one that just ended, as a line over the water.
-  function sail(now){
+  function sail(now,still,live){
+    if(!live){if(ended && now-ended>1.2){course=null;ended=0;}return;}
     const battle=match?.view.battle, on=battle && !match.view.result && ['attack','block','counter'].includes(battle.step);
     const a=on && $('.mat .board [data-card="'+battle.attacker+'"]'), b=on && $('.mat .board [data-card="'+battle.target+'"]');
     if(a && b){
@@ -1300,55 +1350,89 @@ const seaScene=(()=>{
       ended=0;
       course={pair,from:a.getBoundingClientRect(),to:b.getBoundingClientRect(),incoming:!!a.closest('.opponent')};
     } else if(course && !ended)ended=now;
-    if(ended && now-ended>1.2){course=null;ended=0;}
+    if(ended && (still || now-ended>1.2)){course=null;ended=0;}
   }
-  function read(now){
+  // Moonlight is dimmed behind these words: they stand on the open water. Read again when the table or the window changes.
+  function listen(){
+    if(listed)return;
+    listed=true;
+    const small=innerWidth<=800 || innerHeight<=620;
     let i=0;
-    for(const node of document.querySelectorAll('.mat .board .card[data-card],.floating:has(img)')){
+    for(const node of /** @type {NodeListOf<HTMLElement>} */(document.querySelectorAll('.divide>span,.opening :is(.rivalLine,.hint)'+(small?',.side .stats,.side .resources':'')))){
+      const r=node.getBoundingClientRect();
+      if(!r.width || i>=HUSHED)continue;
+      hush.set([r.x+r.width/2,r.y+r.height/2,r.width/2,r.height/2],i++*4);
+    }
+    hush.fill(0,i*4);
+  }
+  // still: one picture that is right at once, with nothing on its way.
+  function read(now,still){
+    const ours=match?.view.active_seat===match?.view.seat?1:-1;
+    turn=still||!turn?ours:turn+(ours-turn)*.08;
+    // Cards move while the table takes no input, while one is carried, and for a moment after the table was drawn.
+    if(!listed || $('#game').inert || $('.floating'))moving=now+.6;
+    const live=still || now<=moving;
+    if(live)look(now,still);
+    sail(now,still,live);
+    listen();
+    for(const [x,y,strength] of pending.splice(0))if(!still)ring(x,y,now,strength);
+    if(still)rings.length=0;
+  }
+  function look(now,still){
+    let i=0;
+    const here=new Map();
+    // The rival's row first. A pixel of the water then asks only the row whose cards can reach it.
+    bound.set([0,1e5,1e5,0]);
+    for(const node of /** @type {NodeListOf<HTMLElement>} */(document.querySelectorAll('.mat .opponent .board .card[data-card],.mat .you .board .card[data-card],.fan .card[data-card],.floating:has(img)'))){
       if(i>=MOST)break;
-      const r=node.getBoundingClientRect(), flying=node.classList.contains('floating');
-      if(node.classList.contains('lifted'))continue;
-      const has=name=>node.classList.contains(name);
-      const c=match && !flying?lookup(Number(/** @type {HTMLElement} */(node).dataset.card)):null;
-      box.set([r.x+r.width/2,r.y+r.height,r.width/2,r.height],i*4);
-      mark.set([face(node.querySelector('img')),flying?0:node.closest('.opponent')?-1:1,
-        (c?.rested?1:0)+(has('legal')?2:0)+(has('attacking')?4:0)+(has('defending')?8:0)+(has('leader')?16:0),(c?.power||0)/1000],i*4);
+      const has=name=>node.classList.contains(name), flying=has('floating');
+      // A card that is still being dealt shows its back.
+      if(has('lifted') || has('dealing'))continue;
+      const img=node.querySelector('img'), r=node.getBoundingClientRect(), wide=flying?r.width:Math.min(r.width,node.offsetWidth), tall=flying?r.height:node.offsetHeight;
+      const key=flying?'':node.dataset.card, born=since.get(key)??now;
+      if(key)here.set(key,born);
+      const c=match && !flying?lookup(Number(key)):null, foot=r.y+r.height/2+tall/2;
+      box.set([r.x+r.width/2,foot,wide/2,tall],i*4);
+      if(node.closest('.opponent')){
+        rival=i+1;
+        bound[0]=Math.max(bound[0],foot+tall*1.05);
+      } else bound[1]=Math.min(bound[1],foot-14);
+      mark.set([face(img),c?.rested?1:0,has('legal')&&!node.closest('.fan')?1:0,still||flying?1:Math.min(1,(now-born)/.45)],i*4);
       i++;
     }
-    for(;i<MOST;i++)mark.set([-1,0,0,0],i*4);
+    since=here;
+    count=i;
+    if(!bound[0])rival=0;
     let j=0;
     for(const node of document.querySelectorAll('.mat .lifeTrack>i:not(.spent)')){
       if(j>=LAMPS)break;
       const r=node.getBoundingClientRect();
       if(!r.width)continue;
-      lamp.set([...middle(r),r.width,node.classList.contains('shown')?2:1],j++*4);
+      lamp.set([r.x+r.width/2,r.y+r.height/2,r.width,node.classList.contains('shown')?2:1],j++*4);
+      bound[2]=Math.min(bound[2],r.x-60);
+      bound[3]=Math.max(bound[3],r.x+r.width+60);
     }
-    for(;j<LAMPS;j++)lamp.set([0,0,0,0],j*4);
-    const ours=match?.view.active_seat===match?.view.seat?1:-1;
-    turn+=(ours-turn)*(turn?.08:1);
-    sail(now);
+    lamp.fill(0,j*4);
   }
   // A card landing, a hit or a press sends rings over the water.
   function ring(x,y,now,strength=1){rings.push([x,y,now,strength]);if(rings.length>4)rings.shift();}
-  document.addEventListener('ripple',e=>{const {x,y,strength}=/** @type {CustomEvent} */(e).detail;pending.push([x,y,strength]);});
-  const pending=[];
-  return {MOST,LAMPS,atlas,box,mark,lamp,rings,read,ring,middle,
+  document.addEventListener('ripple',e=>{
+    const {x,y,strength}=/** @type {CustomEvent} */(e).detail;
+    pending.push([x,y,strength]);
+    if(pending.length>4)pending.shift();
+  });
+  const changed=()=>{listed=false;};
+  document.addEventListener('waterchange',changed);
+  return {changed,atlas,box,mark,lamp,hush,rings,settle,read,ring,
     stale(){const was=fresh;fresh=false;return was;},
-    settle(now){for(const [x,y,strength] of pending.splice(0))ring(x,y,now,strength);},
     get turn(){return turn;},
-    heading(now){return course?[ended?Math.max(0,1-(now-ended)/1.2):1,now-begun,course.incoming?1:0]:[0,0,0];},
-    course:()=>course};
+    get rows(){return [rival,count];},
+    bound,
+    get lie(){return lie.at;},
+    heading(now,still){return course?[ended?Math.max(0,1-(now-ended)/1.2):1,still?1:now-begun,course.incoming?1:0]:[0,0,0];},
+    course(){return course?[course.from.x+course.from.width/2,course.from.bottom,course.to.x+course.to.width/2,course.to.bottom]:[0,0,0,0];}};
 })();
 
-
-// Where the scene of this direction lies in the window: the skyline runs behind the rival's Leader, the moon stands over it.
-function tableLayout(gl,u){
-  const lead=$('.side.opponent .leader')?.getBoundingClientRect(), small=innerWidth<=800;
-  if(!lead)return;
-  gl.uniform1f(u('horizon'),lead.top+lead.height*(small?.1:.36));
-  gl.uniform3f(u('moon'),lead.left+lead.width/2,small?lead.top-46:lead.top-26,small?17:50);
-}
-const courseLine=course=>course?[course.from.x+course.from.width/2,course.from.bottom,course.to.x+course.to.width/2,course.to.bottom]:[0,0,0,0];
 // The moon road. The eye stands at the rail, one length above the water; every pixel under the skyline is a ray that meets
 // the sea, so the waves, the road of moonlight and the mirrored cards all belong to one place.
 const tableWater=`
@@ -1357,7 +1441,9 @@ const tableWater=`
   uniform vec2 view;
   uniform float time, turn, horizon;
   uniform vec3 moon, heading;
-  uniform vec4 box[16], mark[16], lamp[12], rings[4], course;
+  uniform vec4 box[16], mark[16], lamp[12], rings[4], hush[8], course;
+  uniform vec4 bound;
+  uniform ivec2 rows;
   uniform sampler2D surface, faces;
   const float FOCAL=.95;
   vec2 slope(vec2 p){return texture2D(surface,p).rg-.5;}
@@ -1374,6 +1460,13 @@ const tableWater=`
     vec2 p=vec2(uv.x*view.x,(1.-uv.y)*view.y);
     vec2 s=vec2(p.x-moon.x,p.y-horizon)/view.y;
     vec3 col;
+    // How open the water is here: 0 behind words that stand on it.
+    float open=1.;
+    for(int i=0;i<8;i++){
+      if(hush[i].z<=0.)break;
+      vec2 d=max(abs(p-hush[i].xy)-hush[i].zw,0.);
+      open=min(open,smoothstep(2.,46.,length(d*vec2(.6,1.))));
+    }
     if(p.y<horizon){
       vec3 dir=normalize(vec3(s.x,-s.y,FOCAL));
       col=heavens(dir);
@@ -1395,7 +1488,7 @@ const tableWater=`
       vec3 face=mix(vec3(1.,.955,.83),vec3(.80,.77,.67),seas)*(1.-.18*dot(m,m));
       col=mix(col,face,disc*(1.-.35*cloud));
       col+=vec3(.95,.82,.55)*exp(-max(gap-1.,0.)*2.6)*.30*(1.-disc);
-      col=mix(col,vec3(.10,.225,.27),exp(s.y*110.)*.75);
+      col=mix(col,vec3(.10,.225,.27),exp(s.y*110.)*.75)*mix(.5,1.,open);
     } else {
       float sy=max(s.y,.0012);
       vec2 w=vec2(s.x,FOCAL)/sy;
@@ -1428,6 +1521,8 @@ const tableWater=`
       // Each card stands on the water: dark where it meets the sea, a bright lap at its foot, and its own face mirrored.
       float shade=0., mirrorOver=0.;
       for(int i=0;i<16;i++){
+        if(i>=rows.y||i>=rows.x&&p.y<bound.y)break;
+        if(i<rows.x&&p.y>bound.x)continue;
         vec4 k=mark[i], q=box[i];
         if(k.x<-.5)continue;
         float dy=p.y-q.y;
@@ -1436,16 +1531,15 @@ const tableWater=`
         float x=(p.x-q.x+n.x*(5.+reach*.55))/q.z;
         float v=reach/(q.w*.86)+n.y*(.02+reach*.0011);
         float body=smoothstep(1.03,.93,abs(x))*smoothstep(-3.,2.,dy);
-        float rested=mod(k.z,2.);
         vec2 at=(vec2(mod(k.x,8.),floor(k.x/8.))+vec2(clamp(x,-.98,.98)*.5+.5,clamp(1.-v,.01,.99)))/8.;
-        vec3 mirrored=texture2D(faces,at).rgb*mix(1.,.45,rested);
-        float fade=exp(-reach/(q.w*.42))*step(v,1.);
+        vec3 mirrored=texture2D(faces,at).rgb*mix(1.,.45,k.y);
+        float fade=exp(-reach/(q.w*.42))*step(v,1.)*k.w;
         col=mix(col,mirrored*vec3(.62,.80,.84)*.80,body*fade*.80);
         mirrorOver=max(mirrorOver,body*fade);
-        shade=max(shade,exp(-abs(dy-3.)*.16)*smoothstep(1.25,.8,abs(x)));
+        shade=max(shade,k.w*exp(-abs(dy-3.)*.16)*smoothstep(1.25,.8,abs(x)));
         float lap=exp(-pow((dy-3.+n.y*9.)*.42,2.))*smoothstep(1.16,.9,abs((p.x-q.x)/q.z))*(.45+.9*smoothstep(-.1,.3,c.x+d.y));
-        float legal=mod(floor(k.z/2.),2.);
-        col+=mix(vec3(.62,.80,.82),vec3(.41,.90,.79)*1.5,legal)*lap*.52;
+        float legal=k.z;
+        col+=mix(vec3(.62,.80,.82),vec3(.41,.90,.79)*1.5,legal)*lap*.52*k.w;
         // Mint light under a card that can act spreads over the water in front of it.
         col+=vec3(.16,.62,.52)*legal*.32*exp(-reach*.03)*exp(-pow((p.x-q.x)/(q.z*1.25),2.))*step(0.,dy);
       }
@@ -1457,11 +1551,11 @@ const tableWater=`
       float glint=smoothstep(.05,.36,n.y+n.x*.35+.10)*(.55+.9*smoothstep(.0,.35,d.y+c.x));
       road+=band*(glint*mix(.70,1.25,smoothstep(.7,.05,sy))+.085)*(1.-.45*mirrorOver);
       // On a phone the numbers lie on the road, so it is dimmer there.
-      col+=vec3(1.,.87,.62)*road*lit*(view.x<800.?.40:1.08);
+      col+=vec3(1.,.87,.62)*road*lit*(view.x<800.?.40:1.08)*mix(.16,1.,open);
       // Lanterns for Life lay long broken lines of light towards the eye.
-      for(int j=0;j<12;j++){
+      if(p.x>bound.z&&p.x<bound.w)for(int j=0;j<12;j++){
         vec4 l=lamp[j];
-        if(l.w<.5)continue;
+        if(l.w<.5)break;
         float dy=p.y-l.y;
         if(dy<2.||dy>210.)continue;
         float x=(p.x-l.x+n.x*(10.+dy*.5))/(3.5+dy*.045);
@@ -1483,7 +1577,7 @@ const tableWater=`
         col+=(tone*core*1.05*churn+mix(tone,vec3(.92,.98,1.),.55)*arms*.55*churn)*along*heading.x;
         col+=tone*exp(-off*off/5200.)*along*.20*heading.x+tone*exp(-dot(p-course.zw,p-course.zw)/11000.)*.55*heading.x*smoothstep(.8,1.,head);
       }
-      col*=1.-.42*shade;
+      col*=(1.-.42*shade)*mix(.58,1.,open);
       col=mix(vec3(.10,.225,.27)*mix(.9,1.,lit),col,smoothstep(0.,.022,s.y));
     }
     gl_FragColor=vec4(col+(grain(p+time)-.5)*.012,1.);
@@ -1619,7 +1713,7 @@ function ocean(canvas) {
   gl.enableVertexAttribArray(pos);
   gl.vertexAttribPointer(pos,2,gl.FLOAT,false,0,0);
 
-  // The table has its own water: the same slopes, drawn as the scene of this match.
+  // The night sea has its own water: the same slopes, drawn as the scene of this match.
   const table=(()=>{
     const own=gl.createProgram();
     for(const [type,source] of [[gl.VERTEX_SHADER,'attribute vec2 pos;varying vec2 uv;void main(){uv=pos*.5+.5;gl_Position=vec4(pos,0.,1.);}'],[gl.FRAGMENT_SHADER,tableWater]]){
@@ -1634,9 +1728,9 @@ function ocean(canvas) {
     if(!gl.getProgramParameter(own,gl.LINK_STATUS))return null;
     const at={}, u=name=>at[name]??=gl.getUniformLocation(own,name);
     const faces=gl.createTexture();
-    function paint(now){
-      seaScene.settle(now);
-      seaScene.read(now);
+    function paint(now,still){
+      seaScene.settle(now,still);
+      seaScene.read(now,still);
       gl.useProgram(own);
       gl.activeTexture(gl.TEXTURE1);
       gl.bindTexture(gl.TEXTURE_2D,faces);
@@ -1659,10 +1753,14 @@ function ocean(canvas) {
       const rings=new Float32Array(16).fill(-99);
       seaScene.rings.forEach((r,i)=>{rings.set(r,i*4);});
       gl.uniform4fv(u('rings'),rings);
-      const course=seaScene.course();
-      gl.uniform3fv(u('heading'),seaScene.heading(now));
-      gl.uniform4f(u('course'),...courseLine(course));
-      tableLayout(gl,u);
+      const [horizon,...moon]=seaScene.lie;
+      gl.uniform1f(u('horizon'),horizon);
+      gl.uniform3fv(u('moon'),moon);
+      gl.uniform4fv(u('hush'),seaScene.hush);
+      gl.uniform2i(u('rows'),...seaScene.rows);
+      gl.uniform4fv(u('bound'),seaScene.bound);
+      gl.uniform3fv(u('heading'),seaScene.heading(now,still));
+      gl.uniform4fv(u('course'),seaScene.course());
       gl.drawArrays(gl.TRIANGLES,0,3);
       gl.useProgram(program);
     }
@@ -1670,11 +1768,27 @@ function ocean(canvas) {
   })();
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   let frame, last=0, elapsed=0;
+  // Where the night sea is drawn, and when it stands still: also with motion off, because its cards and lights belong to the match.
+  const atTable=()=>!!table && night() && ['table','duel'].includes(document.body.dataset.screen);
+  const calm=()=>reduced.matches || document.body.classList.contains('calm') || atTable() && document.body.dataset.motion==='off';
+  // Frames that come late make the scene cheaper, a step at a time and for this visit: first the cards stop riding the
+  // swell, then the picture gets coarser, down to half its width.
+  let share=1, lateness=0;
+  function pace(gap){
+    if(gap>400)return;
+    lateness+=((gap>45?1:0)-lateness)*.03;
+    const {classList}=document.body;
+    if(lateness<.5 || share<=.5)return;
+    lateness=0;
+    if(atTable() && !classList.contains('moored')){classList.add('moored');return;}
+    share=Math.max(.5,share*.75);
+    fit();
+  }
   const splash=gl.getUniformLocation(program,'splash');
   gl.uniform3f(splash,0,0,-3);
   // Still water keeps still: a ring in it would stand there until something else redraws the sea.
   function ripple(x,y){
-    if (reduced.matches || document.body.classList.contains('calm')) return;
+    if (calm()) return;
     seaScene.ring(x,y,elapsed);
     gl.uniform3f(splash,x/canvas.clientWidth,1-y/canvas.clientHeight,elapsed);
   }
@@ -1689,33 +1803,43 @@ function ocean(canvas) {
   function draw(){
     cancelAnimationFrame(frame);
     if (document.hidden || gl.isContextLost()) return;
-    const now=performance.now();
+    const now=performance.now(), still=calm(), away=atTable();
+    if(!still && last)pace(now-last);
+    if(away!==document.body.classList.contains('atSea'))fit();
     elapsed+=Math.min(80,now-last)/1000;
     last=now;
-    const inPlay=table && $('.mat');
-    document.body.classList.toggle('atSea',!!inPlay);
-    if(inPlay)table.paint(elapsed);
+    document.body.classList.toggle('atSea',away);
+    // A still night sea is always the same picture, whenever it is drawn.
+    if(away)table.paint(still?40:elapsed,still);
     else {
-    gl.uniform1f(time,elapsed);
-    gl.uniform1f(gl.getUniformLocation(program,"environment"),Number(document.body.dataset.sky)||0);
-    gl.drawArrays(gl.TRIANGLES,0,3);
+      gl.uniform1f(time,elapsed);
+      gl.uniform1f(gl.getUniformLocation(program,"environment"),Number(document.body.dataset.sky)||0);
+      gl.drawArrays(gl.TRIANGLES,0,3);
     }
-    if (!reduced.matches && !document.body.classList.contains('calm')) frame=requestAnimationFrame(tick);
+    if (!still) frame=requestAnimationFrame(tick);
   }
   function tick(now){
     if (now-last<28) frame=requestAnimationFrame(tick);
     else draw();
   }
-  function resize(){
+  function fit(){
     const w=canvas.clientWidth,h=canvas.clientHeight;
-    const scale=Math.min(devicePixelRatio, Math.sqrt(1350000/(w*h)));
+    // The night sea asks more of each pixel, and its water is soft: it is drawn a little coarser.
+    const scale=Math.min(devicePixelRatio, Math.sqrt((atTable()?950000:1350000)/(w*h)))*share;
     canvas.width=Math.round(w*scale);
     canvas.height=Math.round(h*scale);
     gl.viewport(0,0,canvas.width,canvas.height);
     gl.uniform1f(gl.getUniformLocation(program,'aspect'),w/h);
-    draw();
   }
-  new ResizeObserver(resize).observe(canvas);
+  new ResizeObserver(()=>{fit();document.dispatchEvent(new Event('waterchange'));}).observe(canvas);
+  // A new window size reaches the cards and the words over the next frames, so they are watched: a still sea follows them.
+  const laid=new ResizeObserver(()=>{seaScene.changed();if(calm() && atTable())draw();});
+  document.addEventListener('waterchange',()=>{
+    laid.disconnect();
+    if(atTable())for(const node of document.querySelectorAll('.mat,.mat .leader,.divide>span,.opening,.opening .duel,.fan .card:first-child'))laid.observe(node);
+  });
+  // A lost picture leaves the chart, as on a device without WebGL.
+  canvas.addEventListener('webglcontextlost',()=>{document.body.classList.remove('atSea');});
   reduced.addEventListener('change',draw);
   document.addEventListener('waterchange',draw);
   document.addEventListener('visibilitychange',draw);
