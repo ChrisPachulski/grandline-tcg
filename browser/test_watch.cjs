@@ -5,6 +5,7 @@ const {once}=require('node:events');
 const fs=require('node:fs');
 const assert=require('node:assert/strict');
 const path=require('node:path');
+const zlib=require('node:zlib');
 const {resized,settled}=require('./settle.cjs');
 
 // Plays a solo match through the server from the page: moves by a fixed rule, at most `most` steps. Returns what the page was sent.
@@ -135,14 +136,28 @@ const bare=view=>({...view,game:null});
     const kept=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('grandline.replays')));
     const size=JSON.stringify(await kept()).length;
     assert(size<4096,'a recording is '+size+' characters');
-    // Older rules are said plainly, and then only the setup can be played again. A changed recording is refused.
+    // A recording from another version is watched like any other, as long as it comes out as it did.
     const change=made=>page.evaluate(([token,made])=>{
       const all=JSON.parse(localStorage.getItem('grandline.replays'));
       all[token]={...all[token],...made};
       localStorage.setItem('grandline.replays',JSON.stringify(all));
     },[token,made]);
     const {record,rules}=(await kept())[token];
-    await change({rules:'0'.repeat(64)});
+    const older=changes=>zlib.deflateSync(JSON.stringify({...JSON.parse(zlib.inflateSync(Buffer.from(record,'base64'))),rules:'0'.repeat(64),...changes})).toString('base64');
+    await change({rules:'0'.repeat(64),record:older({})});
+    await open('#history');
+    await page.click('.record [data-watch="'+token+'"]');
+    await page.waitForSelector('.watch');
+    await jump(20);await same(20);
+    // One that comes out differently is never shown: the page says why.
+    await change({record:older({outcome:'0'.repeat(64)})});
+    await open('#history');
+    await page.click('.record [data-watch="'+token+'"]');
+    await page.waitForSelector('#game .quiet a');
+    assert.match(await page.textContent('#game'),/recorded with older rules/);
+    assert.equal(await page.locator('.watch,.mat').count(),0);
+    // One that does not say how it ended is not offered, and only the setup can be played again. A changed recording is refused.
+    await change({lasting:undefined,record:older({outcome:undefined})});
     await open('#history');
     await page.waitForSelector('.record');
     await page.click('[data-revisit="'+token+'"]');

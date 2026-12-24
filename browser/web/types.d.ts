@@ -423,8 +423,9 @@ declare namespace Wire {
   // POST /replay (gui.Handler.replay, replays.py): finished solo matches step by step, and problem reports.
   // {op: "list"} -> Recordings; {op: "record", token} -> Recording, for a browser that keeps its own history;
   // {op: "watch", token | record} -> Replay; {op: "report", text, window, log, view, step, token | record} -> SavedReport.
-  interface Recordings { rules: string; kept: Record<string, boolean> }  // match token -> recorded with the rules in play now
-  interface Recording { record: string; rules: string }                  // record: packed by the server, never read by the page
+  interface Recordings { rules: string; kept: Record<string, boolean> }  // match token -> can be asked for; one from other rules may still be refused
+  // record: packed by the server, never read by the page. lasting: it says how the match ended, so another version can try it.
+  interface Recording { record: string; rules: string; lasting?: true }
   interface ReplayFrame {
     view: View;                    // seat 1, as it was sent in the match
     ask: { kind: OpenString; decision: number; seq: number; yours: boolean; deciding_seat: 0 | Seat; purpose?: string | null; text?: string; result?: GameResult };

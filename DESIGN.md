@@ -439,8 +439,9 @@ hidden in the match". It never stands on the table, because the player never saw
 pressable but to read it.
 
 Match history has a plain **Watch** beside **Match details** for each match that can be watched; in the details it is the gold button, and
-**Replay setup** is then a plain one. A match recorded on other cards, another engine or in another season says "recorded with older
-rules" and keeps Replay setup alone. A match between two people is not recorded, and its details say so.
+**Replay setup** is then a plain one. A match recorded before an update is offered the same way: the server plays it again and shows it only
+where it ends exactly as it did. Where it comes out differently the page says "recorded with older rules" and nothing of the replay is shown; a
+recording too old to say how it ended says so in the details and keeps Replay setup alone. A match between two people is not recorded, and its details say so.
 
 ## Reporting a problem
 

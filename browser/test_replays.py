@@ -8,6 +8,8 @@ import json
 import os
 import random
 import secrets
+import shlex
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -31,6 +33,9 @@ else:
     import replays
 
 HOST = Path(__file__).resolve().with_name('host.py')
+ENGINE = HOST.parent.parent/'engine'
+CORPUS = 'data/corpus/cards.json'
+OTHER = '0'*64                                                                                # the rules of a build that is not this one
 SEED = 5
 
 
@@ -43,6 +48,23 @@ def table(stack: ExitStack) -> gui.Table:
     """A table with an engine it can start again, as every server has one."""
     log = stack.enter_context(tempfile.TemporaryFile())
     launch = lambda: stack.enter_context(play.open_server(log))
+    return gui.Table(launch(), restart=launch)
+
+
+def updated(stack: ExitStack, number: str, **changes: Any) -> gui.Table:
+    """A table of a later build: its engine is a copy of this one in which one card's record reads differently."""
+    engine = Path(stack.enter_context(tempfile.TemporaryDirectory()))/'engine'
+    shutil.copytree(ENGINE, engine, ignore=shutil.ignore_patterns('__pycache__'))
+    cards = json.loads((engine/CORPUS).read_text())
+    assert [card.update(changes) for card in cards if card['number'] == number] == [None], number
+    (engine/CORPUS).write_text(json.dumps(cards))
+    log = stack.enter_context(tempfile.TemporaryFile())
+
+    def launch() -> subprocess.Popen:
+        """That engine, for this table alone."""
+        with patch.dict(os.environ, GRANDLINE_SERVE_CMD=shlex.join([sys.executable, '-B', str(engine/'serve.py')])):
+            return stack.enter_context(play.open_server(log))
+
     return gui.Table(launch(), restart=launch)
 
 
@@ -160,7 +182,7 @@ def test_a_draft_match_replays() -> None:
 
 
 def test_a_changed_or_older_record_is_refused() -> None:
-    """Another rules version says so plainly; a changed decision, seed or end does not replay to the saved position."""
+    """A record of other rules that does not say how it ended is refused plainly; a changed decision, seed or end does not replay to the saved position."""
     with ExitStack() as stack:
         own = table(stack)
         over = played(own, begin(own))[-1]
@@ -168,14 +190,42 @@ def test_a_changed_or_older_record_is_refused() -> None:
         def refused(**changes: Any) -> str:
             """What a record with these changes is told."""
             return refusal(asks, own, op='watch', record=replays.pack({**record, **changes}))
-        assert refused(rules='0'*64) == refused(version=2) == replays.OLDER
+        assert refused(rules=OTHER, outcome=None) == refused(version=2) == replays.OLDER
         moves = record['moves']
-        for changes in (dict(moves=moves[:-1]), dict(moves=[[2, 0], *moves[1:]]), dict(moves=moves[:-1], conceded=True), dict(moves=[[1, 'x']]),
+        for changes in (dict(outcome=OTHER), dict(proof=OTHER), dict(moves=moves[:-1]), dict(moves=[[2, 0], *moves[1:]]), dict(moves=moves[:-1], conceded=True), dict(moves=[[1, 'x']]),
                         dict(settings={**record['settings'], 'seed': 6}), dict(settings={**record['settings'], 'mode': 'nonsense'})):
             assert refused(**changes) == replays.DAMAGED, changes
+            # The words of the last decision (proof) may differ between builds. Everything else is held to the end as well.
+            assert 'proof' in changes or refused(**changes, rules=OTHER) in (replays.OLDER, replays.DAMAGED), changes
         for line in ('', 'x', 7, replays.pack({}), replays.pack(dict(format='another')), asks(own, op='record', token=over['token'])['record'][:-8]):
             assert refusal(asks, own, op='watch', record=line) == 'This is not a recorded match.', line
         assert asks(own, op='watch', token=over['token'])['frames'], 'a refused record costs the table nothing'
+
+
+def test_a_match_outlives_an_update_that_leaves_it_alone() -> None:
+    """After an update a recording is shown when it comes out as it did, and refused when a card in it plays differently."""
+    with ExitStack() as stack:
+        own = table(stack)
+        replies = played(own, begin(own))
+        line = asks(own, op='record', token=replies[-1]['token'])['record']
+        reported = asks(own, op='report', token=replies[-1]['token'], text='x', view=replies[-1]['view'])['report']['match']
+        shown = asks(own, op='watch', record=line)
+        used = play.numbers_in([r['view'] for r in replies])
+        fielded = next(c['number'] for r in replies for c in r['view']['you']['character_area'])
+        aside = next(n for n, card in own.library.items() if n not in used and card['category'] == 'character')
+        with patch.object(replays, 'rules', lambda: OTHER):
+            # A new season bans a card of the deck. The match was played while it was allowed.
+            with patch.object(formats, 'BANNED', {*formats.BANNED, fielded}):
+                assert not own.owned_verdict('ST-01', 'bot', None)['legal']
+                assert asks(own, op='watch', record=line) == shown
+            later = updated(stack, aside, power=own.library[aside]['power']+1000)
+            assert later.library[aside]['power'] != own.library[aside]['power']
+            for made in (line, reported):
+                assert [seen(f['view']) for f in asks(later, op='watch', record=made)['frames']] == [seen(r['view']) for r in replies]
+            changed = updated(stack, fielded, power=own.library[fielded]['power']+1000)
+            assert refusal(asks, changed, op='watch', record=line) == replays.OLDER
+            assert refusal(asks, changed, op='watch', record=replays.pack({k: v for k, v in replays.unpack(line).items() if k != 'outcome'})) == replays.OLDER
+        assert asks(own, op='watch', record=line) == shown
 
 
 ###############
@@ -303,6 +353,7 @@ def test_a_host_keeps_each_captains_matches() -> None:
 
 CASES = [test_every_step_is_the_one_that_was_played, test_a_match_given_up_ends_with_the_concession,
          test_a_lesson_and_a_restored_match_replay, test_a_draft_match_replays, test_a_changed_or_older_record_is_refused,
+         test_a_match_outlives_an_update_that_leaves_it_alone,
          test_a_page_never_gets_the_record_of_a_match_still_going_on, test_the_mac_writes_a_report_that_opens_again,
          test_a_host_keeps_each_captains_matches]
 

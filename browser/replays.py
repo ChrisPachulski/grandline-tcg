@@ -1,5 +1,6 @@
 """Records of solo matches: what one stores, its replay step by step through the rules engine, and problem reports.
-A record is the match's settings and every accepted decision in order. The engine works everything else out again."""
+A record is the match's settings and every accepted decision in order. The engine works everything else out again.
+One made under other rules is shown only where today's engine brings it to the very end it was saved with."""
 
 ###############
 # Imports and constants
@@ -50,6 +51,15 @@ def rules() -> str:
     return hashlib.sha256((roster_store.identity(roster_store.ACTIVE)+formats.SEASON['id']).encode()).hexdigest()
 
 
+def outcome(table: 'gui.Table', state: dict[str, Any]) -> str:
+    """A digest of how a match stands, for other builds to be held to: the position with its result, the computer's hand and every event of
+    the battle log. The engine's own events count, not their words, so a build may word a line of the log differently."""
+    log = table.call('events', game=table.game, seat=1, since=0)['events']
+    hand = [c['number'] for c in table.call('view', game=table.game, seat=2)['you']['hand']]
+    view = {k: v for k, v in state['view'].items() if k != 'game'}
+    return hashlib.sha256(json.dumps([view, hand, log], sort_keys=True).encode()).hexdigest()
+
+
 def decisions(moves: list[tuple[str, dict[str, Any], bytes]]) -> list[list[Any]] | None:
     """A game's accepted decisions as [seat, choice number or answer], or None where the log does not name them all."""
     if any(op == 'ai' and 'trace' not in args for op, args, _ in moves):
@@ -64,8 +74,9 @@ def record_of(table: 'gui.Table') -> dict[str, Any] | None:
     moves = decisions(game['moves']) if game else None
     if moves is None:
         return None
+    state = table.step(dict(op='state'))
     return dict(format=FORMAT, version=VERSION, rules=rules(), settings=table.settings, moves=moves,
-                conceded=table.conceded, proof=table.fingerprint(table.step(dict(op='state'))))
+                conceded=table.conceded, proof=table.fingerprint(state), outcome=outcome(table, state))
 
 
 def pack(record: dict[str, Any]) -> str:
@@ -74,7 +85,7 @@ def pack(record: dict[str, Any]) -> str:
 
 
 def unpack(line: Any) -> dict[str, Any]:
-    """The record in a packed line. ValueError for anything else, and for one made under other rules."""
+    """The record in a packed line. ValueError for anything else, and for one made under other rules that does not say how it ended."""
     try:
         unfold = zlib.decompressobj()
         body = unfold.decompress(base64.b64decode(line, validate=True), MOST_BYTES)
@@ -83,7 +94,7 @@ def unpack(line: Any) -> dict[str, Any]:
         record = None
     if not isinstance(record, dict) or record.get('format') != FORMAT:
         raise ValueError('This is not a recorded match.')
-    if record.get('version') != VERSION or record.get('rules') != rules():
+    if record.get('version') != VERSION or (record.get('rules') != rules() and not isinstance(record.get('outcome'), str)):
         raise ValueError(OLDER)
     moves = record.get('moves')
     if (not isinstance(record.get('settings'), dict) or not isinstance(moves, list) or len(moves) > MOST_MOVES
@@ -91,6 +102,15 @@ def unpack(line: Any) -> dict[str, Any]:
                        for m in moves)):
         raise ValueError(DAMAGED)
     return record
+
+
+def watchable(line: str) -> bool:
+    """Whether a kept record can be tried here. One made under other rules may still come out differently, and is refused then."""
+    try:
+        unpack(line)
+    except ValueError:
+        return False
+    return True
 
 
 ###############
@@ -123,7 +143,8 @@ def shown(own: 'gui.Table', state: dict[str, Any], logged: int, did: str = '') -
 
 def steps(own: 'gui.Table', record: dict[str, Any]) -> list[dict[str, Any]]:
     """Every position of a recorded match from the player's seat, with the computer's hand beside it once a match is over."""
-    own.start(record['settings'], replay=True)
+    older = record['rules'] != rules()
+    own.start(record['settings'], replay=True, judged=not older)  # its decks were legal in their own season
     state = own.step(dict(op='state'))
     rival = lambda: [c['number'] for c in own.call('view', game=own.game, seat=2)['you']['hand']]
     frames, hands = [shown(own, state, 0)], [rival()]
@@ -141,7 +162,8 @@ def steps(own: 'gui.Table', record: dict[str, Any]) -> list[dict[str, Any]]:
             state = own.step(dict(at, op='concede'))
             frames.append(shown(own, state, logged, 'Concede'))
         hands.append(rival())
-    if own.fingerprint(state) != record['proof']:
+    # The proof covers the words of the last decision as well, which another build may put differently.
+    if (not older and own.fingerprint(state) != record['proof']) or ('outcome' in record and outcome(own, state) != record['outcome']):
         raise ValueError(DAMAGED)
     # While a match goes on the computer's hand is still at stake, also in a report made in the middle of it.
     return [dict(f, rival=hand) for f, hand in zip(frames, hands)] if state['view']['result'] else frames
@@ -159,7 +181,7 @@ def watch(table: 'gui.Table', line: Any) -> dict[str, Any]:
         except play.Closing:
             raise
         except (ValueError, RuntimeError, KeyError, TypeError, IndexError, AttributeError) as error:
-            raise ValueError(DAMAGED) from error
+            raise ValueError(DAMAGED if record['rules'] == rules() else OLDER) from error
     seen = {*own.cards, *(n for f in frames for n in f.get('rival', []))}
     return dict(frames=frames, cards={n: table.library[n] for n in seen if n in table.library},
                 settings={k: own.settings[k] for k in SETTINGS if k in own.settings})

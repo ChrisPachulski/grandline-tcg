@@ -293,8 +293,9 @@ class Table:
             result = dict(result, legal=False, problems=[*result['problems'], problem])
         return result
 
-    def start(self: 'Table', data: dict[str, Any], replay: bool = False) -> None:
-        """A new solo match. A replayed save was checked when it began, so only a new match is checked for ownership."""
+    def start(self: 'Table', data: dict[str, Any], replay: bool = False, judged: bool = True) -> None:
+        """A new solo match. A replayed save was checked when it began, so only a new match is checked for ownership.
+        judged is off for a recording from another season, whose decks today's restrictions say nothing about."""
         mode = data.get('mode','bot')
         if mode not in formats.MODES:
             raise ValueError('Unknown format.')
@@ -324,7 +325,7 @@ class Table:
             deck,opponent=formats.draft(self,data.get('draft'),launch=True)
         else:
             # The computer's deck is never held to what the captain owns.
-            for seat,candidate in enumerate((deck,opponent)):
+            for seat,candidate in enumerate((deck,opponent) if judged else ()):
                 check=(self.owned_verdict(candidate,mode,data.get('_captain')) if seat==0 and not replay
                        else formats.verdict(self,candidate,mode))
                 if not check['legal']:
@@ -692,7 +693,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.keep_report(replays.report_name(), replays.report(data, table.app, line))
         if line is None:
             raise ValueError('This match was not recorded.')
-        return dict(record=line, rules=replays.rules()) if op == 'record' else replays.watch(table, line)
+        return dict(record=line, rules=replays.rules(), lasting=True) if op == 'record' else replays.watch(table, line)
 
     def keep_report(self: 'Handler', name: str, report: dict[str, Any]) -> dict[str, Any]:
         """A browser downloads its report. The Mac window's handler writes the file instead."""

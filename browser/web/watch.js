@@ -20,10 +20,10 @@ const watcher=(()=>{
       localRecords.write(store,Object.fromEntries(Object.entries({...own(),[token]:made}).filter(([id])=>listed.has(id))));
     }catch{ /* no recording: the match keeps its place in the history, and Replay setup */ }
   }
-  // token -> whether it was recorded with the rules in play now.
+  // token -> whether it can be asked for: recorded with the rules in play now, or with its outcome to be held to (lasting).
   async function kept(){
     const {rules,kept:held}=await reply({op:'list'});
-    return new Map([...Object.entries(own()).map(([token,made])=>/** @type {[string,boolean]} */([token,made.rules===rules])),...Object.entries(held)]);
+    return new Map([...Object.entries(own()).map(([token,made])=>/** @type {[string,boolean]} */([token,made.rules===rules||!!made.lasting])),...Object.entries(held)]);
   }
 
   // ---- The replay ----

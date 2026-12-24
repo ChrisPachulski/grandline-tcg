@@ -955,12 +955,12 @@ class Store:
         return row[0] if row else None
 
     def recordings(self: 'Store', owner: str) -> dict[str, bool]:
-        """The matches this captain has a record of, and whether each was recorded with the rules in play now."""
+        """The matches this captain has a record of, and whether each can be tried here (replays.watchable)."""
         try:
-            rows=self.db.execute('SELECT token,rules FROM replays WHERE captain=?',(owner,)).fetchall()
+            rows=self.db.execute('SELECT token,rules,body FROM replays WHERE captain=?',(owner,)).fetchall()
         except sqlite3.Error as error:
             raise OSError('Storage unavailable') from error
-        return {token:made==replays.rules() for token,made in rows}
+        return {token:made==replays.rules() or replays.watchable(body) for token,made,body in rows}
 
     def record_result(self,reply,personal=None):
         state=reply.get('state')
