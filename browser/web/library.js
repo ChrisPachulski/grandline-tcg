@@ -35,6 +35,10 @@ function question(text,action){
 const decks = (() => {
   const key='grandline.decks.v1';
   let library, working, timer, revision=0, page=0, view='list', hand=null, dealt='';
+  // An event builds here too, from the copies opened in it, at its own size; the player's own deck waits meanwhile.
+  let event=/** @type {Wire.EventDeck|null} */(null);
+  const most=()=>event?event.size:50;
+  const barred=c=>c.banned&&!event;
   const perPage=36;
   const saved=()=>{
     if(harbor.profile)return Object.values(harbor.profile.decks).map(d=>structuredClone(d));
@@ -83,12 +87,14 @@ const decks = (() => {
     return !leader || c.category==='leader' || c.colors.some(v=>leader.colors.includes(v));
   }
   function canAdd(c){
+    if(event)return c.category==='leader' || count(c.number)<(event.copies.get(c.number)||0) && size()<most();
     return !c.banned && (c.category==='leader' ||
       (compatible(c) && count(c.number)<(c.copy_limit??50) && size()<50));
   }
   // A card of a set still being collected on this Mac counts only the copies the captain owns.
   const collecting=c=>!!(harbor.profile&&library.collect?.[c.set]);
   function owns(c){
+    if(event) return c.category==='leader'?'':'<div class="owns">'+event.copies.get(c.number)+' opened</div>';
     if(!collecting(c)) return '';
     const have=crew.count(c.number), want=c.category==='leader'?(working.deck.leader===c.number?1:0):count(c.number);
     return '<div class="owns'+(want>have?' lacking':'')+'">'+have+' owned'+(want>have?' · '+(want-have)+' to collect':'')+'</div>';
@@ -101,8 +107,8 @@ const decks = (() => {
   }
   function quantity(c){
     const n=c.number;
-    if(c.category==='leader') return '<button data-plus="'+n+'" '+(c.banned?'disabled':'')+'>'+
-      (c.banned?'Banned':working.deck.leader===n?'Selected':'Set leader')+'</button>';
+    if(c.category==='leader') return '<button data-plus="'+n+'" '+(barred(c)?'disabled':'')+'>'+
+      (barred(c)?'Banned':working.deck.leader===n?'Selected':'Set leader')+'</button>';
     return '<div class="qty"><button aria-label="Remove '+esc(c.name)+'" data-minus="'+n+'" '+
       (!count(n)?'disabled':'')+'>−</button><b>'+count(n)+'</b><button aria-label="Add '+esc(c.name)+
       '" data-plus="'+n+'" '+(canAdd(c)?'':'disabled')+'>+</button></div>';
@@ -110,12 +116,12 @@ const decks = (() => {
   function browse(top=false){
     const query=$('#search').value.toLowerCase().trim().split(/\s+/);
     const type=$('#type').value, color=$('#color').value, set=$('#set').value, cost=$('#cost').value;
-    const filtered=Object.values(library.cards).filter(c=>{
+    const filtered=(event?[...event.leaders,...event.copies.keys()].map(card):Object.values(library.cards)).filter(c=>{
       if(type && type!==c.category || color && !c.colors.includes(color) || set && set!==c.set) return false;
       if(cost && !(cost==='8+'?c.cost>=8:String(c.cost)===cost)) return false;
       if($('#standardOnly').checked && !c.standard) return false;
       if($('#ownedOnly').checked && !crew.count(c.number)) return false;
-      if($('#fit').checked && (!compatible(c)||c.banned)) return false;
+      if($('#fit').checked && (!compatible(c)||barred(c))) return false;
       const text=[c.number,c.name,...c.types,c.effect,c.trigger].join(' ').toLowerCase();
       return query.every(q=>text.includes(q));
     });
@@ -137,11 +143,11 @@ const decks = (() => {
     const {leader,cards}=working.deck;
     $('#captain').innerHTML=leader?'<button data-preview="'+leader+'">'+thumb(leader)+'</button><div><small>'+
       chips(card(leader))+'Leader'+(collecting(card(leader))?' · '+(crew.count(leader)?'owned':'<em class="owns lacking">to collect</em>'):'')+'</small><strong>'+esc(card(leader).name)+'</strong></div>':'<span>Choose a leader</span>';
-    $('#total').textContent=size()+' / 50';
+    $('#total').textContent=size()+' / '+most();
     $('#meter').value=size();
     $('#lineup').innerHTML=ordered(cards).map(([n])=>'<div class="row" data-row="'+n+'"><button data-preview="'+n+'">'+
       thumb(n)+'<span>'+esc(card(n).name)+'<small>'+n+ownsShort(card(n))+'</small></span></button>'+quantity(card(n))+'</div>').join('')||
-      '<p>Add cards from the collection. Your Leader sets the deck colors.</p>';
+      (event?'<p>Add cards from your packs. Any color goes with any Leader.</p>':'<p>Add cards from the collection. Your Leader sets the deck colors.</p>');
     actions();
     showView();
   }
@@ -204,10 +210,20 @@ const decks = (() => {
     const version=++revision;
     clearTimeout(timer);
     $('#playDeck').disabled=true;
-    $('#saveDeck').disabled=true;
+    $('#saveDeck').disabled=!event;
     $('#validation').textContent='Checking deck…';
+    const bounds=event;
     timer=setTimeout(async()=>{
       try{
+        if(bounds){
+          const found=await bounds.check(working.deck);
+          if(version!==revision || !$('#validation')) return;
+          $('#validation').textContent=found.legal?'Ready to play · '+found.don+' DON!!':
+            found.problems.map(p=>p.message+(p.cards.length?' '+p.cards.map(n=>card(n).name).join(', '):'')).join(' ');
+          $('#validation').classList.toggle('valid',found.legal);
+          $('#playDeck').disabled=!found.legal;
+          return;
+        }
         const res=await fetch('/table',{method:'POST',headers:{'Content-Type':'application/json'},
           body:JSON.stringify({op:'check',deck:working.deck,mode:$('#standardOnly').checked?'standard':'extra',profileDevice:harbor.device})});
         const verdict=await res.json();
@@ -236,15 +252,15 @@ const decks = (() => {
     if(amount>0 && !canAdd(c)) return;
     if(c.category==='leader'){
       deck.leader=n;
-      $('#type').value='character';
-      $('#fit').checked=true;
+      $('#type').value=event?'':'character';
+      $('#fit').checked=!event;
       $('#search').value='';
       page=0;
     } else if(row){
       row[1]+=amount;
       if(!row[1]) deck.cards.splice(deck.cards.indexOf(row),1);
     } else if(amount>0) deck.cards.push([n,1]);
-    working.dirty=true;
+    working.dirty=!event;
     list();browse();validate();
   }
   async function save(){
@@ -420,6 +436,15 @@ const decks = (() => {
     window.hub?.refreshDecks();
     return {ok:true};
   }
+  let aside=/** @type {any} */(null);
+  function leave(bounds){
+    if(event!==bounds)return;
+    clearTimeout(timer);
+    revision++;
+    const {deck}=working;
+    event=null;working=aside;aside=null;
+    bounds.left(deck);
+  }
   function preview(n){
     const c=card(n);
     const detail=$('#print');
@@ -427,16 +452,24 @@ const decks = (() => {
     detail.innerHTML='<button aria-label="Back to collection" data-back>'+icon('close')+'</button>'+
       '<img src="/art/'+n+'" alt="'+esc(c.name)+'"><section><small>'+chips(c)+n+' · '+c.category+'</small>'+
       '<h2>'+esc(c.name)+'</h2><p>'+esc(c.types.join(' / '))+'</p><p>'+esc(c.effect||'')+'</p>'+
-      '<p>'+esc(c.trigger||'')+'</p>'+(c.banned?'<p>Banned</p>':'')+quantity(c)+'</section>';
+      '<p>'+esc(c.trigger||'')+'</p>'+(barred(c)?'<p>Banned</p>':'')+quantity(c)+'</section>';
     detail.hidden=false;
     detail.querySelector('button').focus();
   }
-  async function open(base=null,initial=null){
+  // bounds: an event's deck, built from its own cards. Every change goes to the event, which keeps it, so there is nothing to save.
+  async function open(base=null,initial=null,bounds=/** @type {Wire.EventDeck|null} */(null)){
     if(typeof base!=='string') base=null;
+    if(event)leave(event);
     if(base && working?.dirty && !await question('Replace your unsaved deck edits?','Replace')) return;
     show('<h2 id="title">Loading collection…</h2>');
     try{crew.init(await load());}catch(e){$('#title').textContent=e.message;return;}
     if(!dialog.open) return;
+    if(bounds){
+      aside=working;
+      event=bounds;
+      working={name:bounds.title,deck:{leader:bounds.leader,cards:bounds.cards}};
+      dialog.addEventListener('close',()=>leave(bounds),{once:true});
+    }
     if(base || !working) selectBase(base||'ST-01');
     if(initial && card(initial) && !card(initial).banned){
       if(card(initial).category==='leader') working.deck.leader=initial;
@@ -445,9 +478,10 @@ const decks = (() => {
       working.dirty=true;
     }
     const sets=[...new Set(Object.values(library.cards).map(c=>c.set))].sort();
-    show('<div class="workshop"><div class="worktop"><h2 id="title">Deck builder</h2>'+
+    show('<div class="workshop"><div class="worktop"><h2 id="title">'+(event?esc(event.title):'Deck builder')+'</h2>'+
       '<select id="base" aria-label="Load a deck">'+sources()+'</select><div class="deckTools"><button id="duplicate">Duplicate</button>'+
-      '<button id="copyList">Copy list</button><button id="pasteList">Paste list</button><button id="deleteDeck">Delete</button></div></div>'+
+      '<button id="copyList">Copy list</button><button id="pasteList">Paste list</button><button id="deleteDeck">Delete</button>'+
+      '<button id="fillDeck">Build for me</button></div></div>'+
       '<div class="shelves"><section class="browse"><div class="filters">'+
       '<input id="search" aria-label="Search cards" type="search" placeholder="Name, number, type or effect">'+
       '<select id="type" aria-label="Category">'+options('All types',['leader','character','stage','event'])+'</select>'+
@@ -460,7 +494,7 @@ const decks = (() => {
       '<div id="collection"></div></section><section class="build"><input id="deckName" aria-label="Deck name" maxlength="48">'+
       '<div id="captain"></div><div class="meter"><div class="views" role="group" aria-label="Show">'+
       '<button data-view="list">List</button><button data-view="breakdown">Breakdown</button><button data-view="hand">Test hand</button></div>'+
-      '<progress id="meter" max="50"></progress><b id="total"></b></div>'+
+      '<progress id="meter" max="'+most()+'"></progress><b id="total"></b></div>'+
       '<div id="lineup"></div><div id="breakdown" hidden></div><div id="hand" hidden></div><div id="validation" role="status"></div><div class="save">'+
       '<button id="saveDeck">Save</button><button id="playDeck" class="gold">Play deck</button></div></section></div>'+
       '<div id="print" hidden></div></div>');
@@ -478,7 +512,16 @@ const decks = (() => {
     labels();
     narrow.addEventListener('change',labels);
     dialog.addEventListener('close',()=>narrow.removeEventListener('change',labels),{once:true});
+    $('#fillDeck').hidden=!event;
+    if(event){
+      for(const id of ['base','duplicate','pasteList','deleteDeck','set','deckName'])$('#'+id).hidden=true;
+      for(const id of ['ownedOnly','standardOnly'])$('#'+id).parentElement.hidden=true;
+      $('#saveDeck').textContent='Done';
+      $('#playDeck').textContent=event.play;
+      $('.workshop').classList.add('eventDeck');
+    }
     function refresh(){
+      $('#fit').checked=!event;
       $('#deckName').value=working.name;
       $('#base').value=working.id||'';
       $('#type').value=working.deck.leader?'':'leader';
@@ -507,7 +550,17 @@ const decks = (() => {
     $('.browse').oninput=e=>{page=0;browse(true);if(e.target.id==='standardOnly')validate();};
     $('#next').onclick=()=>{page++;browse(true);};
     $('#prev').onclick=()=>{page--;browse(true);};
-    $('#saveDeck').onclick=save;
+    $('#saveDeck').onclick=()=>event?dialog.close():save();
+    $('#fillDeck').onclick=async()=>{
+      const bounds=event, button=$('#fillDeck');
+      if(size()&&!await question('Replace the deck you have built?','Replace'))return;
+      try{
+        const deck=await bounds.suggest();
+        if(!button.isConnected||event!==bounds)return;
+        working.deck=deck;
+        refresh();
+      }catch(error){if(button.isConnected)$('#validation').textContent=error.message;}
+    };
     $('#copyList').onclick=copy;
     $('#pasteList').onclick=paste;
     let deleting=false;
@@ -527,7 +580,7 @@ const decks = (() => {
         if(outcome.message) $('#validation').textContent=outcome.message;
       }
     };
-    $('#playDeck').onclick=()=>matchMenu(working);
+    $('#playDeck').onclick=()=>event?event.start():matchMenu(working);
     $('.workshop').onclick=e=>{
       const button=e.target.closest('button');
       if(!button) return;

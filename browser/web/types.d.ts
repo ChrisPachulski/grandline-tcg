@@ -404,6 +404,7 @@ declare namespace Wire {
     sealed?: boolean;      // the computer's seat is sealed (PROTOCOL.md 5); absent in the lesson and in older saves
     mode: OpenString;      // a key of formats.MODES
     draft?: unknown;       // the draft record a draft match started from
+    pool?: unknown;        // the Sealed run a match of it started from
   }
   interface TableState {
     token: string;                          // sent back with the next new, move, advance or concede
@@ -419,6 +420,18 @@ declare namespace Wire {
     earned?: 0;                             // sent once the match was conceded: it pays nothing and counts toward no reward
     replay?: true;                          // never sent: the page marks a step of a recorded match with it (watch.js)
   }
+
+  // One Sealed run (pools.py): opened counts the packs seen, results are by match token, null for a draw. version is the host's.
+  interface PoolRun { edition: string; rules: number; seed: number; opened: number; leader: CardNumber | null; chosen: CardNumber[]; level: OpenString;
+    results: Record<string, boolean | null>; version?: number }
+  // POST /table {op: "pool", pool: PoolRun, build} (pools.state): the packs the seed deals, the Leaders lent, the check of the deck so far,
+  // the Leaders of the captains already met and, when build was asked for, a deck. A host keeps the run and sends it back.
+  interface PoolState { packs: CardNumber[][]; leaders: CardNumber[]; check: { legal: boolean; don: number; problems: DeckProblem[] }; met: CardNumber[];
+    suggest?: { leader: CardNumber; chosen: CardNumber[] }; run?: PoolRun }
+  // An event's deck in the deck builder (library.js): the cards and copies it may use, its size, and who checks and keeps it.
+  interface EventDeck { title: string; play: string; size: number; leader: CardNumber | null; cards: [CardNumber, number][]; leaders: CardNumber[];
+    copies: Map<CardNumber, number>; check(deck: BuiltDeck): Promise<PoolState["check"]>; suggest(): Promise<BuiltDeck>; start(): void; left(deck: BuiltDeck): void }
+  interface BuiltDeck { leader: CardNumber | null; cards: [CardNumber, number][] }
 
   // POST /list {list, picks: a line's text -> the card number picked for it} (lists.read): a pasted deck list as a deck.
   // missed: the lines left out and why. choices: the names that fit several cards; number is the pick, null until there is one.
@@ -486,8 +499,9 @@ declare namespace Wire {
     cards: Record<CardNumber, LibraryCard>;
     held: Record<CardNumber, { number: CardNumber; held: true; [field: string]: unknown }>;
     starters: DeckList[];
-    // events: the sets a pod can draft, newest first. draftRules: the rules a new draft begins under.
-    formats: { decks: FormatDeck[]; season: string; asOf: string; pairs: unknown; events: string[]; draftRules: number };
+    // events: the sets a pod can draft, newest first. draftRules: the rules a new draft begins under. pool: Sealed (events.json) and its sets.
+    formats: { decks: FormatDeck[]; season: string; asOf: string; pairs: unknown; events: string[]; draftRules: number;
+      pool: { name: string; rules: number; packs: number; deck: number; wins: number; losses: number; captains: number; sets: string[]; [field: string]: unknown } };
     guest?: boolean;
     admiral?: true;                   // the level Admiral can be played here (gui.py, offer_admiral)
     desktop?: true;
@@ -547,6 +561,7 @@ declare namespace Wire {
     rank: number; draftRank?: number; swap?: string; results: ProfileResult[];
     drafts?: Record<string, { edition: string; seed: number; picks: number[]; chosen: CardNumber[]; leader: CardNumber | null;
       results: Record<string, boolean | null>; version: number; rules?: number }>;
+    pools?: Record<string, PoolRun>;
     used?: number;                    // seconds since 1970, the last change
   }
   // POST /desktop/captains and /desktop/reconnect: the Mac window only.
