@@ -1587,7 +1587,7 @@ function ocean(canvas) {
       if(environment==1.) water=mix(water.bgr*vec3(1.45,.72,.5),vec3(.15,.04,.22),.35)+vec3(.42,.16,.03)*pow(sun,19.);
       if(environment==2.) water=vec3(.022,.036,.105)+water.b*vec3(.19,.36,.74)+vec3(.6,.63,.85)*pow(sun,165.);
       if(environment==3.) water=mix(vec3(dot(water,vec3(.25,.45,.3))),water,.22)*vec3(.62,.74,.78)+vec3(.012,.026,.034);
-      if(environment==4.) water=vec3(.008,.026,.058)+water.g*vec3(.07,.50,.42)+water.b*vec3(.10,.03,.22)+vec3(.5,.75,.68)*pow(sun,165.);
+      if(environment==4.) water=vec3(.010,.022,.060)+water.g*water.g*vec3(.06,1.15,.62)+water.b*vec3(.11,.02,.24)+vec3(.5,.75,.68)*pow(sun,165.);
       if(environment==5.) water=vec3(.050,.052,.105)+water.b*vec3(.34,.31,.46)+vec3(.34,.17,.12)*pow(sun,12.);
       gl_FragColor=vec4(water,1.);
     }`);
