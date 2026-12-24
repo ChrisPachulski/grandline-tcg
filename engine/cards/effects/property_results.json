@@ -1710,10 +1710,10 @@
   "text_hash": "00df2b9f9c04"
  },
  "OP01-047": {
-  "pass": true,
-  "tests": 15,
   "failed": [],
-  "text_hash": "3ff2400159f6"
+  "pass": true,
+  "tests": 2,
+  "text_hash": "d4db629f6e9e"
  },
  "OP01-048": {
   "pass": true,
@@ -4026,10 +4026,10 @@
   "text_hash": "04696471227d"
  },
  "OP05-032": {
-  "pass": true,
-  "tests": 19,
   "failed": [],
-  "text_hash": "97d9b9ab8c57"
+  "pass": true,
+  "tests": 2,
+  "text_hash": "a16751dbe015"
  },
  "OP05-033": {
   "pass": true,
@@ -6540,10 +6540,10 @@
   "text_hash": "594bc979931b"
  },
  "OP09-058": {
-  "pass": true,
-  "tests": 20,
   "failed": [],
-  "text_hash": "412acff1c9c5"
+  "pass": true,
+  "tests": 2,
+  "text_hash": "633633ad961d"
  },
  "OP09-060": {
   "pass": true,
@@ -10446,10 +10446,10 @@
   "text_hash": "fecd2f0a6fd9"
  },
  "OP16-081": {
-  "pass": true,
-  "tests": 17,
   "failed": [],
-  "text_hash": "aa4c058fb769"
+  "pass": true,
+  "tests": 1,
+  "text_hash": "0ec9bc45a417"
  },
  "OP16-082": {
   "pass": true,
@@ -11220,10 +11220,10 @@
   "text_hash": "7c5ea7183f77"
  },
  "OP18-005": {
-  "pass": true,
-  "tests": 6,
   "failed": [],
-  "text_hash": "a48fe0826c82"
+  "pass": true,
+  "tests": 1,
+  "text_hash": "07618e28fffb"
  },
  "OP18-006": {
   "pass": true,
@@ -12594,10 +12594,10 @@
   "text_hash": "537a9740db6c"
  },
  "ST04-001": {
-  "pass": true,
-  "tests": 7,
   "failed": [],
-  "text_hash": "d0242ce41671"
+  "pass": true,
+  "tests": 1,
+  "text_hash": "b787f7202fd7"
  },
  "ST04-002": {
   "pass": true,
@@ -13362,10 +13362,10 @@
   "text_hash": "a7a9e8583444"
  },
  "ST14-014": {
-  "pass": true,
-  "tests": 27,
   "failed": [],
-  "text_hash": "3cb2e49a74ac"
+  "pass": true,
+  "tests": 2,
+  "text_hash": "e7e8a4c802d6"
  },
  "ST14-015": {
   "pass": true,

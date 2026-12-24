@@ -15046,7 +15046,7 @@
  {
   "number": "OP01-047",
   "name": "Trafalgar Law",
-  "text_hash": "3ff2400159f6",
+  "text_hash": "d4db629f6e9e",
   "status": "template",
   "abilities": [
    {
@@ -15067,6 +15067,7 @@
       "op": "bounce",
       "target": {
        "n": 1,
+       "side": "you",
        "cat": [
         "character"
        ]
@@ -32558,7 +32559,7 @@
  {
   "number": "OP05-032",
   "name": "Pica",
-  "text_hash": "97d9b9ab8c57",
+  "text_hash": "a16751dbe015",
   "status": "template",
   "abilities": [
    {
@@ -32599,7 +32600,7 @@
      {
       "op": "rest",
       "target": {
-       "up_to": 1,
+       "n": 1,
        "side": "you",
        "cat": [
         "character"
@@ -52921,7 +52922,7 @@
  {
   "number": "OP09-058",
   "name": "Special Muggy Ball",
-  "text_hash": "412acff1c9c5",
+  "text_hash": "633633ad961d",
   "status": "template",
   "abilities": [
    {
@@ -52932,8 +52933,9 @@
     "steps": [
      {
       "op": "bounce",
+      "chooser": "opponent",
       "target": {
-       "up_to": 1,
+       "n": 1,
        "side": "opponent",
        "cat": [
         "character"
@@ -86746,7 +86748,7 @@
  {
   "number": "OP16-081",
   "name": "Otama",
-  "text_hash": "aa4c058fb769",
+  "text_hash": "0ec9bc45a417",
   "status": "template",
   "abilities": [
    {
@@ -86768,7 +86770,7 @@
       "cond": [
        {
         "op": "exists",
-        "side": "you",
+        "side": "any",
         "zone": "field",
         "filter": {
          "cat": [
@@ -93594,7 +93596,7 @@
  {
   "number": "OP18-005",
   "name": "Kung Fu Jugon",
-  "text_hash": "a48fe0826c82",
+  "text_hash": "07618e28fffb",
   "status": "template",
   "abilities": [
    {
@@ -93617,6 +93619,7 @@
        "mul": 1000,
        "per": 1,
        "count": {
+        "side": "you",
         "names": [
          "Kung Fu Jugon"
         ]
@@ -103993,7 +103996,7 @@
  {
   "number": "ST04-001",
   "name": "Kaido",
-  "text_hash": "d0242ce41671",
+  "text_hash": "b787f7202fd7",
   "status": "template",
   "abilities": [
    {
@@ -104012,7 +104015,7 @@
      {
       "op": "life_trash",
       "side": "opponent",
-      "pos": "choose",
+      "pos": "top",
       "up_to": true,
       "n": 1
      }
@@ -109952,7 +109955,7 @@
  {
   "number": "ST14-014",
   "name": "Gum-Gum Giant Rifle",
-  "text_hash": "3cb2e49a74ac",
+  "text_hash": "e7e8a4c802d6",
   "status": "template",
   "abilities": [
    {
@@ -109966,7 +109969,7 @@
       "cond": [
        {
         "op": "exists",
-        "side": "you",
+        "side": "any",
         "zone": "field",
         "filter": {
          "cat": [
