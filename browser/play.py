@@ -38,6 +38,9 @@ PEOPLE: dict[str, Any] = {"seats": ["human", "human"], "sealed": [1, 2]}
 FIELD = ("leader_area", "character_area", "stage_area")
 # Events that open an action: what the last one took off the table is no longer in question.
 OPENERS = ("attack_declared", "card_played", "event_activated", "don_given", "turn_started")
+# A card that lets Characters attack the turn they are played without a keyword. [Rush] explains itself in brackets.
+EARLY_ATTACK = "can attack Characters on the turn in which"
+ASIDES = re.compile(r"\([^)]*\)")
 # "[On Play] ", "[DON!! x1] [When Attacking] "
 ABILITY_TAGS = re.compile(r"^(?:\[[^\]]+\][ /]*)+")
 # how a printed DON!! cost is paid
@@ -350,6 +353,25 @@ def untouched(ask: dict, events: list[dict]) -> bool:
     begun = [at for at, e in enumerate(events) if e["kind"] == "phase_started"]
     return bool(begun) and events[begun[-1]]["phase"] == "main" and all(
         e["kind"] == "power_changed" for e in events[begun[-1] + 1:])
+
+
+def unable(view: dict, ask: dict, cards: dict[str, dict]) -> dict[str, str]:
+    """Why a card of this seat has no move of its own in its main phase, by card id. ask holds every legal choice, and
+    only a reason this seat's own view settles is given: another card's effect may be the cause, and then nothing is said."""
+    if ask["kind"] != "main":
+        return {}
+    you = view["you"]
+    able = {c["card"] for c in ask["choices"] if c["do"] not in ("give_don", "end_turn")}
+    printed = lambda c: ASIDES.sub("", cards.get(c["number"], {}).get("effect") or "")
+    fighters = [you["leader"], *you["character_area"]]
+    early = any(EARLY_ATTACK in printed(c) for c in [*fighters, *you["stage_area"], *you["hand"], *you["trash"]])
+    fresh = lambda c: c.get("played_turn") == view["turn"] and not early and not any(
+        word.startswith("Rush") for word in c["keywords"])
+    dear = lambda c: c["cost"] > you["don_active"] and (c["category"] != "event" or "[Main]" in printed(c))
+    reasons = {c["id"]: "Rested, so it cannot attack." if c["rested"] else "Played this turn, so it cannot attack yet."
+               for c in fighters if c["rested"] or fresh(c)}
+    reasons |= {c["id"]: f"Costs {c['cost']} DON!!. You have {you['don_active']} active." for c in you["hand"] if dear(c)}
+    return {str(i): why for i, why in reasons.items() if i not in able}
 
 
 def opening_board(view: dict, cards: dict[str, dict]) -> dict:

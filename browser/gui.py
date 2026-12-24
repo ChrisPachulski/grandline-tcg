@@ -495,6 +495,7 @@ class Table:
         # The page asks once before a turn ends with nothing done in it. The Guided First Game marks its own moves.
         idle = (self.settings['mode']!='guided' and ask['kind']=='main'
                 and play.untouched(ask, self.call('events', game=self.game, seat=1, since=0)['events']))
+        offered = dict(ask)  # every legal choice, also where the lesson marks one
         if self.settings['mode']=='guided' and ask.get('choices'):
             step = formats.RULES['lesson'][self.lesson_step]
             ask['choices']=[c for c in ask['choices'] if c['n']==step]
@@ -504,6 +505,7 @@ class Table:
             view = conceded_view(view)
             ask = dict(game=ask['game'], kind='game_over', decision=view['decision'], seq=ask['seq'], yours=False,
                        deciding_seat=0, result=view['result'])
+        unable = play.unable(view, offered, self.library)
         news = self.call('events', game=self.game, seat=1, since=self.seq)
         self.seq = news['seq']
         for n in play.numbers_in([view, ask, news['events']]):
@@ -521,7 +523,8 @@ class Table:
         # A match given up pays nothing. A page that keeps its own captain is told so here and has no rule about it.
         return dict(token=self.token, settings=self.shown_settings(bool(view['result'])), view=view, ask=ask,
                     history=self.history[-150:], cards=self.cards, events=news['events'] if op in ('move','advance') else [],
-                    **({'untouched':True} if idle and not self.conceded else {}), **({'earned':0} if self.conceded else {}))
+                    **({'untouched':True} if idle and not self.conceded else {}),
+                    **({'unable':unable} if unable and not self.conceded else {}), **({'earned':0} if self.conceded else {}))
 
 
 def offer_admiral(table: Table, workers: ExitStack, log: Any) -> bool:

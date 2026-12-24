@@ -266,6 +266,7 @@ class Rooms:
         for choice in ask.get('choices',[]):
             choice['label']=play.choice_text(choice,names,cards,ask)
         events = self.table.call('events', **args, since=0)['events']
+        unable = play.unable(view,ask,self.table.library)
         history,_ = play.log_text(events,names,self.table.library,{seat:'You',3-seat:rival_name(players,seat)},
                                   play.opening_board(view,self.table.library))
         since = data.get('since')
@@ -276,5 +277,5 @@ class Rooms:
                 cards[number] = self.table.library[number]
         out['state'] = dict(token=room['token'],settings=dict(level='human',mode=room['queue']) if room.get('queue') else {'level':'human'},view=view,ask=ask,cards=cards,
                             events=cues,history=history[-150:],players=out['players'],
-                            **({'untouched':True} if play.untouched(ask,events) else {}))
+                            **({'untouched':True} if play.untouched(ask,events) else {}),**({'unable':unable} if unable else {}))
         return out

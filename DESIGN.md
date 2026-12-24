@@ -409,6 +409,11 @@ on the side with the most room, stays inside the window and takes no clicks. A c
 away. On touch a tap opens the inspection dialog instead. Cards in hand lift 4px on hover and never grow, because the
 strip they scroll in cuts off anything taller. Their copy tag (#157) sits on the art, off the printed name.
 
+In your main phase the close-up and the inspection dialog of a card of yours that has no move of its own say why, in one gold
+line under its numbers: "Rested, so it cannot attack.", "Played this turn, so it cannot attack yet." or "Costs 5 DON!!. You
+have 3 active." Where the words would then be taller than the room beside the card, their column is wider. The server writes the line (`play.unable`) from what this seat sees. Where it is not sure, for example when
+another card's effect may be the cause, there is no line. A full Character area never stops a card, so it is no reason.
+
 ## Motion
 
 Buttons ease fill and edge in 150ms and sink 1px on press. Menu doors slide 5px on hover. Setup screens rise in

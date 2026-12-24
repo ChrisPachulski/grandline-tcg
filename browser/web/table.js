@@ -1099,6 +1099,8 @@ function show(content) {
   if(!dialog.open) dialog.showModal();
   dialog.scrollTop=0;
 }
+// Why a card of the player's own has no move, in the server's words. It says nothing where it is not sure.
+const unable=id=>match?.unable?.[id]?'<p class="unable">'+esc(match.unable[id])+'</p>':'';
 function inspect(id) {
   const c=lookup(id);
   if (!c || !info(c)) return;
@@ -1106,7 +1108,7 @@ function inspect(id) {
   const moves=ranked((match.ask.choices||[]).filter(m=>m.card===id || m.cards?.includes(id) || m.target===id));
   const stats=statsOf(c,d).map(k=>k+' '+(c[k]??d[k]));
   show('<section class="inspect">'+image(c)+'<div><small>'+(d.number?d.number+' · ':'')+'#'+id+' · '+esc(d.category)+
-    '</small><h2 id="title">'+title(c)+'</h2><strong>'+stats.join(' · ')+'</strong>'+
+    '</small><h2 id="title">'+title(c)+'</h2><strong>'+stats.join(' · ')+'</strong>'+unable(id)+
     (c.keywords?.length?'<p>'+esc(c.keywords.join(' · '))+'</p>':'')+'<p>'+
     esc(d.effect||'')+'</p><p>'+esc(d.trigger||'')+'</p>'+
     (window.motion && moves.some(m=>m.do==='attack' && m.card===id)
@@ -1143,7 +1145,7 @@ const closeup=(()=>{
       .map(k=>'<span>'+k+' <b>'+(inPlay?.[k]??record[k])+'</b></span>').join('');
     const text=[record.effect,record.trigger].filter(Boolean).map(t=>'<p>'+rules(t)+'</p>').join('');
     panel.innerHTML='<img src="/art/'+number+'" alt=""><div><small>'+esc([...record.colors,record.category].join(' · '))+
-      (inPlay?' · #'+inPlay.id:'')+'</small><h3>'+esc(record.name)+'</h3><div class="facts">'+stats+'</div>'+
+      (inPlay?' · #'+inPlay.id:'')+'</small><h3>'+esc(record.name)+'</h3><div class="facts">'+stats+'</div>'+(inPlay?unable(inPlay.id):'')+
       (text||'<p class="none">No effect text.</p>')+'<footer>'+esc(record.types.join(' / '))+'</footer></div>';
     return true;
   }
@@ -1155,6 +1157,13 @@ const closeup=(()=>{
     const sides={above:tall(r.top),below:tall(innerHeight-r.bottom),right:wide(innerWidth-r.right),left:wide(r.left)};
     const side=Object.keys(sides).reduce((a,b)=>sides[b]>sides[a]?b:a);
     panel.style.setProperty('--tall',Math.max(220,sides[side])+'px');
+    // Words taller than the room above or below the card get a wider column, where the window has the width for it.
+    const room=side==='above'?r.top:side==='below'?innerHeight-r.bottom:Infinity;
+    panel.classList.remove('wide');
+    if(panel.offsetHeight>room-2*gap){
+      panel.classList.add('wide');
+      if(panel.offsetWidth>innerWidth-2*gap)panel.classList.remove('wide');
+    }
     const w=panel.offsetWidth, h=panel.offsetHeight;
     const left=side==='right'?r.right+gap:side==='left'?r.left-gap-w:r.left+r.width/2-w/2;
     const top=side==='above'?r.top-gap-h:side==='below'?r.bottom+gap:r.top+r.height/2-h/2;

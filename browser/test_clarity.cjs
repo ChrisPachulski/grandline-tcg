@@ -1,5 +1,5 @@
 // What the screen says before a card or a turn is lost: which counters help the card under attack,
-// and a question before a turn ends with nothing done in it.
+// a question before a turn ends with nothing done in it, and why a card has no move.
 // GL_SHOTS_DIR=folder keeps pictures.
 const {chromium}=require('playwright');
 const {once}=require('node:events');
@@ -141,6 +141,56 @@ async function run(){
     }
     assert.equal(ended,2);
     console.log('End your turn: asked while nothing was done, not after a move and not in the guided game.');
+
+    // Why a card has no move: in the close-up and in the dialog, for the cards the server is sure of and no others.
+    const line=async(id,where)=>{
+      // The pointer comes from outside, so the close-up opens anew.
+      await page.mouse.move(2,2);
+      await page.waitForSelector('#closeup',{state:'hidden'});
+      const face=page.locator(where+' .card[data-card="'+id+'"]');
+      await face.hover();
+      await page.waitForSelector('#closeup:not([hidden])');
+      const near=await page.locator('#closeup .unable').allTextContents();
+      await face.click();
+      await page.waitForSelector('dialog .inspect');
+      const large=await page.locator('dialog .inspect .unable').allTextContents();
+      assert.deepEqual(near,large,'both say the same of #'+id);
+      return large;
+    };
+    s=await until(await begin(),'main');
+    const dear=s.view.you.hand.find(c=>c.cost>s.view.you.don_active&&c.category==='character');
+    if(dear){
+      assert.deepEqual(await line(dear.id,'.hand'),['Costs '+dear.cost+' DON!!. You have '+s.view.you.don_active+' active.']);
+      await page.click('#closeDialog');
+    }
+    const play=s.ask.choices.find(m=>m.do==='play_card'&&m.category==='character');
+    assert.deepEqual(await line(play.card,'.hand'),[],'a card that can be played needs no reason');
+    await page.click('#closeDialog');
+    const known=s.view.you.character_area.map(c=>c.id);
+    s=await until(await send(s,play),'main');
+    const fresh=s.view.you.character_area.find(c=>!known.includes(c.id));
+    assert.equal(fresh.played_turn,s.view.turn);
+    assert.deepEqual(await line(fresh.id,'.you'),['Played this turn, so it cannot attack yet.']);
+    await shot('unable-played');
+    await page.click('#closeDialog');
+    // Turn 3: the Leader has attacked and is rested, and a card in hand costs too much.
+    s=await until(await send(s,end(s)),'main',s=>s.view.turn>=3&&s.ask.choices.some(m=>m.do==='attack'));
+    const hit=s.ask.choices.find(m=>m.do==='attack'&&m.card===s.view.you.leader.id);
+    s=await until(await send(s,hit),'main');
+    assert(s.view.you.leader.rested);
+    assert(!s.ask.choices.some(m=>m.do==='activate_effect'&&m.card===s.view.you.leader.id)===!!(await line(s.view.you.leader.id,'.you')).length);
+    await page.click('#closeDialog');
+    const spent=s.view.you.hand.find(c=>c.cost>s.view.you.don_active&&c.category==='character');
+    assert.deepEqual(await line(spent.id,'.hand'),['Costs '+spent.cost+' DON!!. You have '+s.view.you.don_active+' active.']);
+    await page.click('#closeDialog');
+    await page.mouse.move(2,2);
+    await page.locator('.hand .card[data-card="'+spent.id+'"]').hover();
+    await page.waitForSelector('#closeup:not([hidden]) .unable');
+    await shot('unable-cost');
+    // The opponent's cards never carry a reason.
+    assert.deepEqual(await line(s.view.opponent.leader.id,'.opponent'),[]);
+    await page.click('#closeDialog');
+    console.log('Why a card has no move: played this turn, rested and too dear are named; nothing is said of the rest.');
 
     assert.deepEqual(errors,[]);
   }finally{await browser?.close();server.kill('SIGINT');}

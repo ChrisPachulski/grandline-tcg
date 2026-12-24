@@ -415,6 +415,7 @@ declare namespace Wire {
     events: WireEvent[];                    // what the last move or advance caused; empty for state, new and concede
     saveWarning?: "save failed" | "incompatible";
     untouched?: true;                       // your main phase offers more than ending the turn, and nothing was done in it yet
+    unable?: Record<string, string>;        // in your main phase: card id -> why that card of yours has no move, where it is certain
     earned?: 0;                             // sent once the match was conceded: it pays nothing and counts toward no reward
   }
 

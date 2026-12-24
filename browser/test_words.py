@@ -185,6 +185,31 @@ class WordsTests(unittest.TestCase):
         self.assertFalse(play.untouched({"kind": "waiting"}, begun))
         self.assertFalse(play.untouched(ask, []))
 
+    def test_a_card_without_a_move_says_why_only_when_that_is_certain(self):
+        cards = {"L": {}, "C": {"effect": "[Blocker]"}, "M": {"effect": "[Main] Draw 1 card."}, "N": {"effect": "[Counter] +1000."},
+                 "R": {"effect": "[Rush: Character] (This card can attack Characters on the turn in which it is played.)"},
+                 "E": {"effect": "This Character can attack Characters on the turn in which it is played."}}
+        fighter = lambda i, played, rested=False, words=(), number="C": {
+            "id": i, "number": number, "rested": rested, "played_turn": played, "keywords": list(words)}
+        held = lambda i, category, cost, number="C": {"id": i, "number": number, "category": category, "cost": cost}
+        view = lambda *area, hand=(), trash=(): {"turn": 5, "you": {
+            "leader": {"id": 1, "number": "L", "rested": True, "keywords": []}, "character_area": list(area), "stage_area": [],
+            "hand": list(hand), "trash": list(trash), "don_active": 3}}
+        ask = lambda *choices: {"kind": "main", "choices": [*choices, {"do": "end_turn"}]}
+        rested, fresh = "Rested, so it cannot attack.", "Played this turn, so it cannot attack yet."
+        table = view(fighter(2, 5), fighter(3, 3), fighter(4, 5, True), fighter(5, 5, False, ["Rush"]))
+        self.assertEqual(play.unable(table, ask(), cards), {"1": rested, "2": fresh, "4": rested}, "3 and 5: the reason is not known")
+        self.assertEqual(play.unable(table, ask({"do": "give_don", "card": 2}, {"do": "activate_effect", "card": 1}), cards),
+                         {"2": fresh, "4": rested}, "a DON!! is no move of the card's own, an ability is")
+        hand = [held(11, "character", 5), held(12, "character", 3), held(13, "event", 4, "M"), held(14, "event", 4, "N")]
+        self.assertEqual(play.unable(view(hand=hand), ask(), cards),
+                         {"1": rested, "11": "Costs 5 DON!!. You have 3 active.", "13": "Costs 4 DON!!. You have 3 active."})
+        self.assertEqual(play.unable(view(fighter(2, 5), trash=[{"id": 9, "number": "E"}]), ask(), cards), {"1": rested})
+        rush = [held(15, "character", 3, "R")]
+        self.assertEqual(play.unable(view(fighter(2, 5), hand=rush), ask(), cards), {"1": rested, "2": fresh}, "its own keyword only")
+        self.assertEqual(play.unable(table, {"kind": "counter", "choices": []}, cards), {})
+        self.assertEqual(play.unable(table, {"kind": "waiting"}, cards), {})
+
     def test_a_whole_battle_reads_right_from_both_sides(self):
         battle = [("attack_declared", 1, {"attacker": 1, "target": 3}), ("block_declared", 2, {"blocker": 2, "attacker": 1}),
                   ("counter_used", 2, {"card": KOBY, "target": 2, "power": 2000}),

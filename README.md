@@ -85,7 +85,7 @@ graph TD
 
 ## At the table
 
-Keep or redraw the opening hand. Point at a card to read it, or select it to enlarge it. The action list shows your legal moves. **End your turn** asks first only when you have done nothing that turn and could. When a choice has too many combinations to list, **Choose a different set** or **Choose a different order** lets you build your own. On phones, rotate sideways for a move panel beside the board or use the controls under the hand in portrait.
+Keep or redraw the opening hand. Point at a card to read it, or select it to enlarge it; on your turn it also says why a card of yours cannot act, for example because it was played this turn. The action list shows your legal moves. **End your turn** asks first only when you have done nothing that turn and could. When a choice has too many combinations to list, **Choose a different set** or **Choose a different order** lets you build your own. On phones, rotate sideways for a move panel beside the board or use the controls under the hand in portrait.
 
 | Gesture | Result |
 | --- | --- |

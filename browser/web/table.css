@@ -124,6 +124,7 @@ input,select{color:var(--frost);width:100%}
 .pile{flex-wrap:wrap}.pile .card{width:110px}
 #closeup{position:fixed;z-index:45;display:grid;grid-template-columns:auto 300px;gap:16px;align-items:start;padding:16px;pointer-events:none;text-align:left;background:var(--ink);border:1px solid var(--gold);border-radius:var(--panel-radius);box-shadow:0 18px 60px #000b}
 #closeup[hidden]{display:none}
+#closeup.wide{grid-template-columns:auto 420px}
 #closeup>img{display:block;height:var(--tall);aspect-ratio:737/1000;object-fit:cover;border-radius:5%}
 #closeup small{display:block;color:var(--muted)}
 #closeup h3{margin:4px 0 8px;font:600 24px/1.15 var(--head);color:var(--gold)}
@@ -132,6 +133,8 @@ input,select{color:var(--frost);width:100%}
 #closeup p{margin:10px 0 0;font:17px/1.45 var(--body);color:var(--frost);white-space:pre-line}
 #closeup p b{color:var(--gold);font-weight:600}
 #closeup .none,#closeup footer{color:var(--muted)}
+/* Why this card has no move now. */
+#closeup .unable,.inspect .unable{color:var(--gold)}
 #closeup footer{margin-top:12px;font-size:14px}
 @media(max-width:1000px){
  #status{display:none}.table{grid-template-columns:1fr 267px}aside{padding:15px}
