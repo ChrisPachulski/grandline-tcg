@@ -420,6 +420,35 @@ ring of a legal card while a card there can be used. It never asks what kind of 
 choice fails that, the sheet opens by itself, and the player may still close it. A new kind of decision therefore needs no
 work here to stay playable.
 
+## Watching a match again
+
+A finished solo match can be watched from its result and from Match history (`#watch`), on the table the player uses, Night sea or
+Flat, with the same motion, light and sound. The server replays the record and sends every step; the page puts one on the table
+and works out no rule. A step taken forward plays as it was seen. Any other jump, back or by turn, is simply there.
+
+The controls (`watch.js`, `.watch`) are one element that stands where the answers of a match stand: in the dock beside the hand, in
+the side panel, under the hand on an upright phone, and on a panel under the opening hand. From top to bottom: **Replay** in gold
+Georgia with the step ("41 / 94") and a close button; what the player chose or the newest line of the log; a slider; start of the
+turn, back, play, forward, start of the next turn and **2×** at one height, play the widest; the list of turns. None of them is gold,
+because nothing here is a step into something new. While the slider is dragged only the count and the turn follow. Left and Right step,
+Space plays. The battle log ends where the step does. On landscape phones the turn list stands beside the tape, and under the opening
+cards the slider goes.
+
+**The computer's hand** is offered only once the match is over: **Show Rin's hand** lays small faces in the controls under "Rin's hand ·
+hidden in the match". It never stands on the table, because the player never saw it there. No card in a replay is legal, marked or
+pressable but to read it.
+
+Match history has a plain **Watch** beside **Match details** for each match that can be watched; in the details it is the gold button, and
+**Replay setup** is then a plain one. A match recorded on other cards, another engine or in another season says "recorded with older
+rules" and keeps Replay setup alone. A match between two people is not recorded, and its details say so.
+
+## Reporting a problem
+
+**Report a problem** is a plain button at the foot of the table's settings and of Settings. The form has one text box, one line on
+what else goes in, one line that nothing is sent anywhere, and the gold **Save report**. The answer names the file in monospace, with
+**Show in Finder** on the Mac. Match history opens a report with **Open a report**: the words, the versions, the log folded away and
+the gold **Watch the match**, which starts on the step the report is about.
+
 ## More DON!! for one card
 
 A card that just got a DON!! wears two plain buttons under its power tag while the engine still offers it another: **+1 DON!!**
