@@ -398,7 +398,7 @@ It opens the close-up and the inspection dialog like any card. Face-down Life is
 `keys.js` presses what stands on the page and decides nothing itself. **1 to 9** make the first nine moves of the list while it is open, and of
 an open card's dialog; each of those moves wears its number on a small outlined tag at its left, in muted monospace, drawn only where there
 is a mouse. **Enter** or **Space** press the gold button, which therefore wears no number, and **E** ends the turn, both with the question an
-untouched turn asks. **M** opens and closes the list where it is tucked away. The **arrow keys** go along your cards and between their rows,
+untouched turn asks. **Z** takes the last move back in a Bot Match. **M** opens and closes the list where it is tucked away. The **arrow keys** go along your cards and between their rows,
 with the focus ring and the close-up; the first press goes to a card that has a move, and Enter opens the card. **Escape** closes what is
 open, as everywhere, and then leaves the card.
 
@@ -498,7 +498,7 @@ pressable but to read it.
 Match history has a plain **Watch** beside **Match details** for each match that can be watched; in the details it is the gold button, and
 **Replay setup** is then a plain one. A match recorded before an update is offered the same way: the server plays it again and shows it only
 where it ends exactly as it did. Where it comes out differently the page says "recorded with older rules" and nothing of the replay is shown; a
-recording too old to say how it ended says so in the details and keeps Replay setup alone. A match between two people is not recorded, and its details say so.
+recording too old to say how it ended says so in the details and keeps Replay setup alone. A match between two people is not recorded, and its details say so. A match with moves taken back is recorded as it was finally played.
 
 ## Reporting a problem
 
@@ -655,6 +655,17 @@ match has **Concede** too, after New match, for as long as it is under way; mean
 icons up to 1500px wide, and New match up to 1250px, so the flat view's status between them and the brand keeps clear. It asks "Concede this match? Rin will win."
 (or "The computer will win."), and it is the one header button that still answers while the computer is deciding. Its
 result reads "Defeat" and "You conceded" with no reward line, because a solo match given up pays nothing.
+
+### Take back
+
+A Bot Match has **Take back** before New match: a plain button with an arrow that turns back, never gold, because it is a way out of a
+slip and not the next step. The server says whether the match allows it and whether it can be pressed now; the page has no rule about it. It is
+faded until the first answer and while the computer decides, it goes with the end of the match, and where it is not allowed it is not
+there at all. With it in the header Decks and How to play are icons up to 1850px wide, New match and Take back up to 1439px, and an upright phone leaves Decks out.
+
+The first one in a match asks, in the page's own question, and says what it costs: practice, without rewards. Later ones do not ask.
+The earlier question is simply there, without motion, like a step back in a replay. The result has one muted line, "Practice · 2 moves
+taken back · no rewards", no reward line and no rival star, and the match's line in Match history ends with the count.
 
 ## Shared addresses
 
