@@ -44,6 +44,7 @@ const maintenance={
         ['Passed in preview',source.trial?.ready],
         ['New numbers',source.trial?.ready?[]:source.new_cards],
         ['Existing records changed',source.card_changes],
+        ['Official corrections missing here',Object.keys(source.corrections||{})],
         ['Removed',source.removed_cards],
         ['Printing changes',source.printing_changes]
       ].filter(([,items])=>items?.length);

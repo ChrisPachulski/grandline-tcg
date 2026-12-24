@@ -1,13 +1,15 @@
 """Grandline's official English card reader, isolated from the former installer.
 
 The normalization and printing merge come from the owner's data/corpus/fetch_corpus.py.
-Only public card records and restriction data are read. Never install application files.
+Only public card records, corrections and restriction data are read. Never install application files.
 """
 import html
 import re
 import time
+import unicodedata
 import urllib.request
 from datetime import datetime
+from urllib.parse import urljoin
 
 if __package__:
     from . import operations
@@ -25,6 +27,12 @@ CARD_META = ("rarity", "block", "blocks", "banned_note", "notes", "notes_links",
 PRINT_FIELDS = ("kind", "rarity", "block", "series", "card_sets", "image_official")
 
 NUMBER_RE = re.compile(r"(?:[A-Z]{1,3}\d{2}|P)-\d{3}")
+DATE_RE = re.compile(r"[A-Z][a-z]+ \d{1,2}, \d{4}")
+CIRCLED = {chr(c) for start in (0x2460, 0x2780) for c in range(start, start + 9)}  # rest-DON!! costs, two styles
+
+ERRATA_PAGE = "/rules/errata_card/"
+# the 2022 "up to" announcements state a general reading; the errata page has the text of each card they correct
+GENERAL_NOTICES = ("/rules/announcements/op01.php", "/rules/announcements/st01-04.php")
 
 OVERRIDES = {
     "ST11-005": {"types": ["Music", "FILM"]},                # home page prints the Japanese word for Music
@@ -264,8 +272,79 @@ def parse_bans(page: str) -> dict:
 
 
 
+def correction_links(page: str) -> list[str]:
+    """Paths of the errata page and every correction notice the rules page links, in page order."""
+    links = re.findall(r'<a [^>]*?href="([^"]+)"[^>]*>(.*?)</a>', page, re.S)
+    found = [urljoin(f"{OFFICIAL}/rules/", href) for href, label in links if "errata" in label.lower()]
+    paths = list(dict.fromkeys(url.removeprefix(OFFICIAL) for url in found))
+    if ERRATA_PAGE not in paths or any(not p.startswith("/") for p in paths):
+        raise ValueError("The rules page does not link the errata page as expected.")
+    return [p for p in paths if p not in GENERAL_NOTICES]
+
+
+def text_blocks(page: str) -> list[str]:
+    """The text of each block (paragraph, heading, list item, cell) of the main column; <br> is a line break."""
+    body = re.sub(r"<!--.*?-->", "", main_column(page), flags=re.S).split('<div class="pageFooterCol">', 1)[0]
+    body = re.sub(r"<br[^>]*>", "\n", re.sub(r"\s+", " ", body))
+    body = HTML_TAG.sub("", re.sub(r"</?(?:p|div|d[ltd]|h\d|li|ul|section)\b[^>]*>", "\f", body))
+    blocks = [html.unescape(b).translate(WIDE_BRACKETS) for b in body.split("\f")]
+    return ["\n".join(line.strip() for line in b.split("\n") if line.strip()) for b in blocks if b.strip()]
+
+
+def parse_corrections(page: str, path: str) -> list[dict]:
+    """Every corrected card on the errata page or a notice: number, date, path and the "After" wording."""
+    blocks = text_blocks(page)
+    number = date = None
+    found = []
+    for block, following in zip(blocks, [*blocks[1:], ""]):
+        day = DATE_RE.match(block)
+        head = NUMBER_RE.match(block[day.end():].strip() if day else block)
+        date = iso_date(day.group()) if day else date
+        if head:
+            number = head.group()
+        elif day:
+            number = None
+        if re.fullmatch(r"After:?", block):
+            if not number or not date or not following:
+                raise ValueError(f"A correction without its card, date or wording on {path}")
+            found.append({"number": number, "date": date, "path": path, "after": following})
+    if not found:
+        raise ValueError(f"No corrected card could be read on {path}")
+    return found
+
+
+def plain(text: str | None) -> str:
+    """Letters, digits and signs of a card text, without reminders in brackets: what two wordings are compared on."""
+    text = re.sub(r"\([^()]*\)", "", text or "")
+    text = "".join(f"You may rest {unicodedata.digit(c)} of your DON!! cards" if c in CIRCLED else c for c in text)
+    return re.sub(r"[^a-z0-9+-]", "", re.sub("[−–－]", "-", text).lower())
+
+
+def agrees(card: dict, after: str) -> bool:
+    """True when a card record already has a corrected name, type line or text (whole, or the sentences quoted)."""
+    if not re.search(r"[\[.]", after.replace(card["name"], "")):
+        return after == card["name"] or split(after) == card["types"]
+    stored = [plain(card["effect"]), plain(card["trigger"])]
+    return all(any(plain(line) in text for text in stored) for line in after.split("\n"))
+
+
+def outstanding(corrections: list[dict], cards: dict[str, dict]) -> dict[str, list[dict]]:
+    """Corrections the card records do not have, by number; a later correction of a card replaces its earlier ones."""
+    latest = {n: max(c["date"] for c in corrections if c["number"] == n) for n in {c["number"] for c in corrections}}
+    missing: dict[str, list[dict]] = {}
+    for c in sorted(corrections, key=lambda c: c["number"]):
+        if c["date"] == latest[c["number"]] and c["number"] in cards and not agrees(cards[c["number"]], c["after"]):
+            missing.setdefault(c["number"], []).append({k: c[k] for k in ("date", "path", "after")})
+    return missing
+
+
+def page_name(path: str) -> str:
+    """The file a correction page is kept in: '/news/notice_op18.html' -> 'correction-news-notice-op18-html'."""
+    return "correction-" + re.sub(r"[^a-z0-9]+", "-", path.lower()).strip("-")
+
+
 def collect(folder, offline=False):
-    """Read every series and the ban page in order. Stop at a refusal or incomplete data."""
+    """Read every series, the ban page and the corrections in order. Stop at a refusal or incomplete data."""
     def fetch(name, path):
         target=folder/(name+'.html')
         if offline:
@@ -293,8 +372,10 @@ def collect(folder, offline=False):
         operations.printing_ids(contents)
         pages[sid]=contents
     ban_page=fetch('restrictions','/news/restriction.html')
+    corrections=[c for path in correction_links(fetch('rules','/rules/'))
+                 for c in parse_corrections(fetch(page_name(path),path),path)]
     cards,conflicts=merge_cards(series,pages)
     if any(not NUMBER_RE.fullmatch(c['number']) or not c['colors'] or c['category'] not in CATEGORIES.values()
            or not c['name'] for c in cards):
         raise ValueError('Unexpected card fields. Review source before continuing.')
-    return cards,conflicts,parse_bans(ban_page)
+    return cards,conflicts,parse_bans(ban_page),corrections

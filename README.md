@@ -356,7 +356,7 @@ Run `node browser/test_crew.cjs` for profile persistence, preferences, pack acqu
 
 ### Maintenance and MCP
 
-Settings → Maintenance shows the running engine, rooms and local roster. **Check all cards & restrictions** reads the [official English index](https://en.onepiece-cardgame.com/cardlist/), every listed series and the [active restrictions](https://en.onepiece-cardgame.com/news/restriction.html). An optional 12-hour check runs only while the desktop app is open. The check runs in the background, never installs data and never restarts an active game. The latest full report in `~/grandline-game/maintenance/full.json` takes precedence over a quick index comparison. Failed checks, missing reports, a different corpus or an age over 24 hours cannot certify freshness.
+Settings → Maintenance shows the running engine, rooms and local roster. **Check all cards & restrictions** reads the [official English index](https://en.onepiece-cardgame.com/cardlist/), every listed series, the [active restrictions](https://en.onepiece-cardgame.com/news/restriction.html), and the [errata page](https://en.onepiece-cardgame.com/rules/errata_card/) with the correction notices the rules page links. A corrected card whose new wording is not in the local cards is reported for review, also while the card list still prints the old one. An optional 12-hour check runs only while the desktop app is open. The check runs in the background, never installs data and never restarts an active game. The latest full report in `~/grandline-game/maintenance/full.json` takes precedence over a quick index comparison. Failed checks, missing reports, a different corpus or an age over 24 hours cannot certify freshness.
 
 ```sh
 python3 -B browser/operations.py roster_status
@@ -378,7 +378,7 @@ run="$HOME/grandline-game/maintenance/runs/$(date +%Y%m%d-%H%M%S)"
 .venv/bin/python -B browser/roster.py "$run-replay" --offline "$run/official" --verify
 ```
 
-Inspect `scan.json`, `conflicts.json`, `held.json` and `result.json`. The comparison retains existing image provenance. Existing edits, removals and changed restrictions stop preview creation for manual review. New numbers are compiled against the current engine. Property checks and the scenario suite run on the full trial, then again after excluding unsupported additions. Review tournament dates, printing conflicts, art rights, block exceptions, deck construction and gameplay before selecting a build. The checker cannot establish release dates or automatically author missing effects. Cached replays never publish freshness.
+Inspect `scan.json`, `conflicts.json`, `held.json` and `result.json`. The comparison retains existing image provenance. Existing edits, removals, missing corrections and changed restrictions stop preview creation for manual review. New numbers are compiled against the current engine. Property checks and the scenario suite run on the full trial, then again after excluding unsupported additions. Review tournament dates, printing conflicts, art rights, block exceptions, deck construction and gameplay before selecting a build. The checker cannot establish release dates or automatically author missing effects. Cached replays never publish freshness.
 
 #### Schedule an approved local release
 

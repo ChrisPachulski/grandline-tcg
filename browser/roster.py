@@ -89,7 +89,7 @@ def scan(folder, offline=None):
     folder.mkdir(parents=True, exist_ok=False)
     if not offline:
         (folder/'official').mkdir()
-    incoming, conflicts, bans = roster_source.collect(offline or folder/'official', offline=bool(offline))
+    incoming, conflicts, bans, corrections = roster_source.collect(offline or folder/'official', offline=bool(offline))
     old, digest = operations.roster(operations.ROSTER)
     save(folder/'candidate.json', merge(old, incoming))
     fresh, candidate = operations.roster(folder/'candidate.json')
@@ -97,6 +97,7 @@ def scan(folder, offline=None):
     save(folder/'conflicts.json', conflicts)
     return dict(kind='full', checked=datetime.now(timezone.utc).isoformat(), ok=True,
                 corpus_sha256=digest, formats_sha256=operations.formats_digest(), candidate=candidate, conflicts=len(conflicts),
+                corrections=roster_source.outstanding(corrections, {**fresh, **old}),
                 **differences(old, fresh, rules, bans))
 
 
@@ -108,8 +109,9 @@ def build(folder, report):
     if (digest != report['corpus_sha256'] or candidate != report['candidate']
             or operations.formats_digest()!=report.get('formats_sha256')):
         raise ValueError('Inputs changed since scan')
-    if any(report[k] for k in ('removed_cards','removed_printings','removed_series','card_changes','restrictions_changed')):
-        raise ValueError('Review changes to existing records or restrictions before building')
+    if any(report[k] for k in ('removed_cards','removed_printings','removed_series','card_changes','restrictions_changed',
+                                 'corrections')):
+        raise ValueError('Review changes to existing records, corrections or restrictions before building')
     with tempfile.TemporaryDirectory(dir=folder) as work:
         engine = Path(work)/'engine'
         shutil.copytree(operations.ENGINE, engine, ignore=shutil.ignore_patterns('__pycache__','.hypothesis'))
