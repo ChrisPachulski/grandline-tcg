@@ -12,7 +12,7 @@ const guides=[
   ['DON!!','DON','Power up','Drag your gold DON!! stack to a highlighted Leader or Character. You can also tap the stack, then the recipient. Each attached DON!! adds 1000 power during your turn.'],
   ['Attack','ST01-013','Pick a target','Drag an attacker to a highlighted enemy or select it and choose an attack target. The attacker wins ties. Land a winning attack on a Leader with no Life left to win.'],
   ['Defend','ST01-014','Protect your Leader','Drag a blocker to the attacker, or a counter from your hand to the defending card. Raise its power above the attacker. A Life card may offer a Trigger.'],
-  ['Decks','ST02-001','Choose a Leader','Open Decks to edit a starter or build from scratch. Choose a Leader and 50 cards. The engine checks your list. Saved decks stay in this browser.'],
+  ['Decks','ST02-001','Choose a Leader','Open Decks to edit a starter or build from scratch. Choose a Leader and 50 cards. The engine checks your list. Saved decks are kept with your captain.'],
   ['Store','EB05-061','Grow your collection','Each completed match earns 100 XP and 100 Berries; a win adds 50 of each. Spend Berries in the Store on 12-card set packs, starter decks, sleeves and playmats. A browser-only table gives free five-card packs instead. Every card of today’s sets is playable from day one; a new set is collected for its first year.'],
   ['Multiplayer','EB03-062','Invite another player','Choose a format and deck, then Find match. Two players on the same server pair automatically. Use Play a friend for a private invitation code.']
 ];
