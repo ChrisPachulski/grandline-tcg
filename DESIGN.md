@@ -500,6 +500,25 @@ Match history has a plain **Watch** beside **Match details** for each match that
 where it ends exactly as it did. Where it comes out differently the page says "recorded with older rules" and nothing of the replay is shown; a
 recording too old to say how it ended says so in the details and keeps Replay setup alone. A match between two people is not recorded, and its details say so.
 
+## Records
+
+Records (`#records`, `records.js`) is the second view of Match history: the two are tabs drawn like the captain tabs, **Matches** and
+**Records**, and the menu bar marks Match history for both. It is counted from the finished matches the captain has, and nothing is estimated.
+
+One line says what is counted, then two lists, format and time. A row of figures follows, each a panel with its number first (system sans, 27px,
+so that all numbers hang from one line), its label and what it is a share or an average of. Then tables, two beside each other above 1000px and
+one under the other below: your Leaders, opposing Leaders, Leader against Leader, rival captains, kinds of match, turn order. A table is a panel
+with a gold Georgia heading, small capitals over the columns, a thin line between rows, and **Played** first, so that a small sample shows.
+Numbers end on one line in tabular figures. A column for draws is there only while a row has one. A Leader is a small face, the name and the card number
+in monospace, because many Leaders share a name. There is no chart, no colour for good or bad, and no gold button.
+
+- Leader against Leader lists pairs of at least three matches, as rows and not as a grid of columns, which a phone could not hold; one line counts the rest.
+- A list longer than eight rows ends with **Show all N**.
+- Every figure and row is a button. It opens Match history with only its matches, under a line with **‹ Records**, what they are in gold and
+  **Show all matches**. The way back keeps the filters and puts the focus on the same row.
+- What an old match did not write down is a row of its own ("Not recorded"), never a guess.
+- A captain without a match gets the quiet panel with **Play solo**; a filter that fits nothing says which one and offers **Show all matches**.
+
 ## Reporting a problem
 
 **Report a problem** is a plain button at the foot of the table's settings and of Settings. The form has one text box, one line on
