@@ -1063,6 +1063,14 @@ dialog .motionTitle{margin-top:14px}
 .opening:has(.watchPlace) :is(.rivalLine,.hint,#watchLine){display:none}
 .dock>.watchPlace{margin-top:auto}
 [data-screen=watch]:has(.dock) #log:not([hidden]){display:inline-flex}
+.report textarea{width:100%;resize:vertical;font:15px/1.45 var(--body);color:var(--frost);background:var(--field);border:1px solid var(--control-edge);border-radius:var(--radius);padding:11px 12px}
+.report form p{margin:0}
+.report .savedAt{font:13px/1.5 var(--mono);color:var(--frost);overflow-wrap:anywhere;user-select:all}
+.report .told{color:var(--frost);font-size:16px;overflow-wrap:anywhere}
+.report details{margin-top:16px}
+.report .history{margin-top:10px;border:0;padding:0}
+.preferences>[data-report]{justify-self:start}
+.reportFoot{display:flex;justify-content:flex-end;gap:10px;margin-top:18px}
 /* Beside a hand or under the opening cards height is short: the turn and the hand stand beside the tape. */
 @media(orientation:landscape){
  .opening .watch{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px 10px}

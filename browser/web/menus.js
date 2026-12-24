@@ -53,7 +53,7 @@ $('#preferences').onclick=()=>{
     '<label>Move list<select id="moveListPlace">'+
     '<option value="beside">Beside the table</option><option value="tucked">Tucked away</option></select></label>'+
     '<p>Tucked away gives its width to the cards. Moves opens the list. On an upright phone it stays under the hand.</p>'+
-    '<p id="stored" role="status"></p>'+audioDeck.mixer());
+    '<p id="stored" role="status"></p>'+audioDeck.mixer()+'<div class="soundTitle helpTitle"><button type="button" data-report>Report a problem</button></div>');
   audioDeck.wire();
   $('#pace').value=document.body.dataset.motion;
   $('#still').checked=document.body.classList.contains('calm');
@@ -401,7 +401,7 @@ const hub = (() => {
   function logbook(){
     const entries=harbor.profile?harbor.matches():read('matches',[]);
     const wins=entries.filter(r=>r.result.winner===(r.seat||1)).length;
-    $('#pageBody').innerHTML=heading('Match history')+
+    $('#pageBody').innerHTML=heading('Match history','<button data-open-report>Open a report</button>')+
       '<p class="subtle">Completed matches · '+wins+(wins===1?' win':' wins')+' in '+entries.length+(entries.length===1?' match':' matches')+'</p>'+
       (entries.length?entries.map(r=>'<article class="record">'+thumb(r.you)+'<div><small>'+new Date(r.finished).toLocaleDateString()+
         ' · '+r.turn+' turns · '+(r.settings.level==='human'?'Multiplayer':esc(rivals.description(r.settings)||selection.modes[r.settings.mode]?.[0]|| (r.settings.mode==='draft'?'Draft':r.settings.level+' AI')))+'</small><h3>'+name(r.you)+' vs '+name(r.opponent)+'</h3></div>'+
@@ -442,7 +442,7 @@ const hub = (() => {
       group('first','First turn',{you:'You',ai:'Computer',roll:'Roll for choice'},pref.first)+
       group('level','AI',{fast:'Fast',full:'Full search',...rivals.learned('')},pref.level==='admiral'&&!catalog.admiral?'full':pref.level)+
       '<p>Change these for an individual match in Play solo.</p></section>'+
-      '<p role="status" id="prefNote">Changes are stored in this browser.</p></form>';
+      '<p role="status" id="prefNote">Changes are stored in this browser.</p><button type="button" data-report>Report a problem</button></form>';
     $('.preferences').onchange=e=>{
       const values=new FormData(e.currentTarget);
       const style={...chosenPrefs,motion:values.get('motion'),still:values.get('water')==='still',view:values.get('view')};

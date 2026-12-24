@@ -1,7 +1,8 @@
-// A finished match watched again from the result and from Match history.
+// A finished match watched again from the result and from Match history, and a problem report that opens again.
 const {chromium}=require('playwright');
 const {spawn}=require('node:child_process');
 const {once}=require('node:events');
+const fs=require('node:fs');
 const assert=require('node:assert/strict');
 const path=require('node:path');
 const {resized,settled}=require('./settle.cjs');
@@ -155,8 +156,56 @@ const bare=view=>({...view,game:null});
     await page.waitForSelector('#game .quiet a');
     assert.match(await page.textContent('#game'),/This is not a recorded match/);
     await change({record});
+
+    // A report. While the match goes on a browser's file holds what the page showed and not the match itself.
+    const report=async text=>{
+      await page.click('#preferences');
+      await page.click('dialog [data-report]');
+      await page.fill('#reportText',text);
+      const form=await page.textContent('.report');
+      assert.match(form,/Nothing is sent anywhere/);
+      const down=page.waitForEvent('download');
+      await page.click('.report .gold');
+      const file=await down;
+      await page.waitForSelector('.savedAt');
+      assert.equal(await page.textContent('.savedAt'),file.suggestedFilename());
+      await page.click('#reportDone');
+      const place=await file.path(), body=fs.readFileSync(place,'utf8');
+      return {place,body,data:JSON.parse(body)};
+    };
+    await open('#table');
+    await page.waitForSelector('.mat');
+    const live=await report('It did not ask me.');
+    assert.deepEqual([live.data.match,live.data.text,live.data.window.width,live.data.window.view],[null,'It did not ask me.',1512,'night']);
+    assert.equal(live.data.view.opponent.hand,null);
+    assert(!/seed|profile|device|token/i.test(live.body.replace(live.data.text,'')),'nothing of the match setup or the account');
+    // From a step of a replay it holds the match, and opens again on that step.
+    await open('#history');
+    await page.click('.record [data-watch="'+token+'"]');
+    await page.waitForSelector('.watch');
+    await jump(17);
+    const {place,data}=await report('Here.');
+    assert.equal(data.match,record);
+    assert.equal(data.step,17);
+    const choose=async file=>{
+      await open('#history');
+      const chooser=page.waitForEvent('filechooser');
+      await page.click('[data-open-report]');
+      await (await chooser).setFiles(file);
+      await page.waitForSelector('dialog[open] #title');
+    };
+    await choose(place);
+    assert.equal(await page.textContent('.told'),'Here.');
+    await page.click('#watchReport');
+    await page.waitForSelector('.watch');
+    await same(17);
+    await choose({name:'x.json',mimeType:'application/json',buffer:Buffer.from('{"format":"grandline-report","text":"<img src=x onerror=window.hit=1>","log":["<b>x</b>",3]}')});
+    assert.equal(await page.textContent('.told'),'<img src=x onerror=window.hit=1>');
+    assert.equal(await page.locator('.report img,.report li b,#watchReport').count(),0);
+    await choose({name:'x.json',mimeType:'application/json',buffer:Buffer.from('[]')});
+    assert.match(await page.textContent('#modal'),/not a Grandline problem report/);
     assert.deepEqual(errors,[]);
-    console.log(seen.length+' steps watched forward, back and by turn on both views; '+size+' characters kept.');
+    console.log(seen.length+' steps watched forward, back and by turn on both views; '+size+' characters kept; a report opens on its step.');
   }finally{
     await browser?.close();
     server.kill('SIGINT');

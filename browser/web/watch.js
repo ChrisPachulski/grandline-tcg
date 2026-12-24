@@ -1,5 +1,5 @@
 'use strict';
-// A recorded match watched again. The server replays the match and sends every step; the page only shows
+// A recorded match watched again, and problem reports. The server replays the match and sends every step; the page only shows
 // the one asked for, on the table the player uses, so it never works out a rule.
 const watcher=(()=>{
   const store='grandline.replays';
@@ -223,11 +223,87 @@ const watcher=(()=>{
     panel.remove();
     if(match?.replay)match=null;
   }
+
+  // ---- Problem reports ----
+  const where=()=>({width:innerWidth,height:innerHeight,scale:devicePixelRatio,page:document.body.dataset.screen,view:document.body.dataset.view,
+    moves:document.body.dataset.moves,motion:document.body.dataset.motion,water:document.body.classList.contains('calm')?'still':'moving'});
+  const desktop=async()=>!!(await decks.load()).desktop;
+  // The other captain's name is no part of a problem.
+  function unnamed(line){
+    const name=match.players?.[2-match.view.seat]?.name;
+    return name?line.replace(new RegExp('(^|[^\\p{L}\\p{N}])'+name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'(?![\\p{L}\\p{N}])','gu'),'$1Opponent'):line;
+  }
+  // What the report is about is what the page shows when the form opens: the computer may play on while the player writes.
+  async function form(){
+    const on=match?.view?match:null, mac=await desktop();
+    const about=!on?{}:{log:on.history.map(unnamed),view:on.view,step:on.view.decision,
+      ...(on.replay?{token:source?.token,record:source?.record}:on.players?{}:{token:on.token})};
+    const adds=!on?'No match is open, so the report holds your words, the versions and the window’s size.':
+      on.players?'It also holds the battle log and the table as you see it, but not the match itself: that would show your opponent’s cards.':
+      !mac&&!on.view.result&&!on.replay?'It also holds the battle log and the table as you see it. The match itself can go in once it is over.':
+      'It also holds this match'+(on.view.turn?' up to turn '+on.view.turn:'')+', the battle log, the versions and the window’s size.';
+    show('<section class="report"><h2 id="title">Report a problem</h2><form><label>What went wrong?<textarea id="reportText" rows="5" maxlength="4000" required></textarea></label>'+
+      '<p>'+adds+'</p><p>Nothing is sent anywhere: the report is a file '+(mac?'on this Mac':'on this device')+', and you choose who gets it.</p>'+
+      '<p role="status" id="reportNote"></p><button class="gold">Save report</button></form></section>');
+    $('#reportText').focus();
+    $('.report form').onsubmit=async e=>{
+      e.preventDefault();
+      const button=/** @type {HTMLButtonElement} */(e.currentTarget.querySelector('button'));
+      button.disabled=true;
+      try{
+        const made=await reply({op:'report',text:$('#reportText').value,window:where(),...about});
+        if(button.isConnected)saved(made);
+      }catch(error){
+        if(button.isConnected){$('#reportNote').textContent=error.message;button.disabled=false;}
+      }
+    };
+  }
+  function saved(made){
+    if(made.report){
+      const link=document.createElement('a');
+      link.href=URL.createObjectURL(new Blob([JSON.stringify(made.report,null,1)],{type:'application/json'}));
+      link.download=made.name;
+      link.click();
+      setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+    }
+    $('.report').innerHTML='<h2 id="title">Report saved</h2><p>'+(made.saved?'It is on this Mac:':'It is with your downloads:')+'</p><p class="savedAt">'+esc(made.saved||made.name)+'</p>'+
+      '<p>'+(made.whole?'It holds the match, so it can be watched again: Match history, Open a report.':'It holds what you saw, without the match itself.')+'</p>'+
+      '<p role="status" id="reportNote"></p><div class="reportFoot">'+(made.saved?'<button type="button" id="revealReport">Show in Finder</button>':'')+'<button type="button" class="gold" id="reportDone">Done</button></div>';
+    $('#reportDone').onclick=()=>dialog.close();
+    $('#reportDone').focus();
+    if(made.saved)$('#revealReport').onclick=async()=>{
+      const response=await fetch('/desktop/reveal',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:made.name})});
+      if(!response.ok)$('#reportNote').textContent=(await response.json()).error;
+    };
+  }
+  // A saved report, chosen from a file. Everything in it is text from elsewhere, and the match in it is replayed by the server.
+  function choose(){
+    const input=document.createElement('input');
+    input.type='file';
+    input.accept='.json,application/json';
+    input.onchange=async()=>{if(input.files[0])read(input.files[0]);};
+    input.click();
+  }
+  async function read(chosen){
+    let report=null;
+    try{if(chosen.size<=1048576)report=JSON.parse(await chosen.text());}catch{ /* told below */ }
+    if(report?.format!=='grandline-report' || typeof report.text!=='string'){
+      show('<h2 id="title">Not a report</h2><p>This file is not a Grandline problem report.</p>');
+      return;
+    }
+    const whole=typeof report.match==='string', log=(Array.isArray(report.log)?report.log:[]).filter(line=>typeof line==='string');
+    show('<section class="report"><h2 id="title">Problem report</h2><p class="subtle">'+esc(report.made)+' · '+esc(report.app)+(report.window?.width?' · '+esc(report.window.width)+' × '+esc(report.window.height):'')+'</p>'+
+      '<p class="told">'+esc(report.text)+'</p>'+(whole?'<button type="button" class="gold" id="watchReport">Watch the match</button>':'<p>The match itself is not in this report.</p>')+
+      (log.length?'<details><summary>Battle log</summary><section class="history"><ol>'+log.toReversed().map(line=>'<li>'+esc(line)+'</li>').join('')+'</ol></section></details>':'')+'</section>');
+    if(whole)$('#watchReport').onclick=()=>start({record:report.match,step:Number.isInteger(report.step)?report.step:undefined});
+  }
   document.addEventListener('click',e=>{
-    const button=/** @type {HTMLElement|null} */(/** @type {Element} */(e.target).closest('[data-watch]'));
+    const button=/** @type {HTMLElement|null} */(/** @type {Element} */(e.target).closest('[data-watch],[data-report],[data-open-report]'));
     if(!button)return;
-    start({token:button.dataset.watch,record:own()[button.dataset.watch]?.record});
+    if(button.dataset.watch)start({token:button.dataset.watch,record:own()[button.dataset.watch]?.record});
+    else if('report' in button.dataset)form();
+    else choose();
   });
-  return {keep,kept,enter,shut,mount,lift,start,rate:()=>fast?.5:1};
+  return {keep,kept,enter,shut,mount,lift,form,start,rate:()=>fast?.5:1};
 })();
 window.watcher=watcher;
