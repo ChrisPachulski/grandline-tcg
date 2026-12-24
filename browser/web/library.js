@@ -290,30 +290,6 @@ const decks = (() => {
     const {leader,cards}=working.deck;
     return [...(leader?['1x'+leader]:[]),...ordered(cards).map(([n,q])=>q+'x'+n)].join('\n');
   }
-  // Reads "4xOP01-016", "4 OP01-016" and "OP01-016 x4"; blank lines and names after the number are ignored.
-  // Legality is left to the engine: this only reports what it could not read.
-  function parse(source){
-    const problems=[], counts=new Map(), leaders=[];
-    source.split(/\r?\n/).forEach((raw,i)=>{
-      const line=raw.trim(), at='Line '+(i+1)+': ';
-      if(!line) return;
-      const front=/^(\d+)\s*[x×]?\s*([a-z0-9]+-[a-z0-9]+)(?=\s|$)/i.exec(line);
-      const back=front?null:/^([a-z0-9]+-[a-z0-9]+)\s*[x×]\s*(\d+)(?=\s|$)/i.exec(line);
-      if(!front && !back){problems.push(at+'cannot read “'+line.slice(0,40)+'”');return;}
-      const n=(front?front[2]:back[1]).toUpperCase(), q=Number(front?front[1]:back[2]), c=card(n);
-      if(!c){problems.push(at+n+' is not a known card number');return;}
-      if(q<1){problems.push(at+'the count for '+n+' is 0');return;}
-      if(c.category==='leader'){
-        if(q!==1) problems.push(at+'a deck has 1 Leader, not '+q);
-        else if(leaders.length) problems.push(at+'a second Leader, '+c.name+'. Keep one');
-        leaders.push(n);
-        return;
-      }
-      counts.set(n,(counts.get(n)||0)+q);
-    });
-    if(!leaders.length) problems.push('No Leader. Add it as a 1x line.');
-    return {problems,deck:{leader:leaders[0]||null,cards:[...counts]},size:[...counts.values()].reduce((a,b)=>a+b,0)};
-  }
   let back=null;
   function sheet(html,focus){
     back=document.activeElement;
@@ -344,30 +320,76 @@ const decks = (() => {
       $('#listText').select();
     }
   }
+  // The server reads the list (lists.py): which card a name means depends on the Leader's colors. A name that fits several cards
+  // comes back with all of them and the player picks one. Legality is checked once the list is used.
   function paste(){
-    sheet('<h2>Paste a deck list</h2><p>One card per line, such as 4xOP01-016, 4 OP01-016 or OP01-016 x4, with the Leader as 1x.</p>'+
-      '<textarea id="listText" aria-label="Deck list" spellcheck="false" autocomplete="off" aria-describedby="listReport"></textarea>'+
-      '<div id="listReport" role="status"></div><div class="save"><button data-back>Cancel</button>'+
+    sheet('<h2>Paste a deck list</h2><p>One card per line: how many, and its number or its whole name, such as 4xOP01-016, OP01-016 x4 or 4 Nami. The Leader has a line too.</p>'+
+      '<textarea id="listText" aria-label="Deck list" spellcheck="false" autocomplete="off" aria-describedby="listNews"></textarea>'+
+      '<div id="listReport"><div id="listNews" role="status"></div><ul id="listChoices"></ul></div><div class="save"><button data-back>Cancel</button>'+
       '<button id="useList" class="gold" disabled>Use this list</button></div>','#listText');
-    let reading=null;
-    $('#listText').oninput=e=>{
-      const value=/** @type {HTMLTextAreaElement} */(e.target).value;
-      reading=value.trim()?parse(value):null;
-      $('#useList').disabled=!reading||reading.problems.length>0;
-      $('#listReport').classList.toggle('valid',!!reading&&!reading.problems.length);
-      $('#listReport').innerHTML=!reading?'':reading.problems.length?
-        '<ul>'+reading.problems.map(p=>'<li>'+esc(p)+'</li>').join('')+'</ul>':
-        esc(card(reading.deck.leader).name)+' · '+reading.size+' cards. The rules check runs after you use it.';
+    const field=$('#listText'), picks={};
+    let reading=/** @type {Wire.ReadList|null} */(null), asked=0, soon=0;
+    async function read(){
+      const mine=++asked, source=field.value;
+      wait();
+      if(!source.trim()){report();return;}
+      try{
+        const response=await fetch('/list',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({list:source,picks})});
+        const data=await response.json();
+        if(!response.ok)throw Error(data.error);
+        if(mine===asked&&field.isConnected){reading=data;report();}
+      }catch(error){
+        if(mine===asked&&field.isConnected)report(error instanceof TypeError?'Grandline does not answer. Try again.':error.message);
+      }
+    }
+    function report(problem=''){
+      $('#listReport').removeAttribute('aria-busy');
+      const news=$('#listNews'), choices=$('#listChoices'), held=/** @type {HTMLElement} */(document.activeElement)?.dataset.pick;
+      const open=reading?.choices.filter(c=>!c.number).length||0, missed=reading?.missed||[];
+      const whole=!!reading&&!!reading.leader&&!missed.length&&!open;
+      $('#useList').disabled=!reading||!reading.leader&&!reading.cards.length;
+      $('#listReport').classList.toggle('valid',whole);
+      news.textContent=problem;
+      choices.innerHTML='';
+      if(!reading)return;
+      news.innerHTML='<p>'+(reading.leader?esc(card(reading.leader).name):'No Leader yet')+' · '+reading.size+(reading.size===1?' card':' cards')+
+        (whole?'. The rules check runs after you use it.':'.')+(reading.leader?'':' Add it as a line, or choose one in the deck builder.')+'</p>'+
+        (missed.length?'<p>Left out:</p><ul class="missed">'+missed.map(m=>'<li>Line '+m.line+': “'+esc(m.text)+'” '+esc(m.why)+'</li>').join('')+'</ul>':'')+
+        (open?'<p>'+(open===1?'One name fits':open+' names fit')+' several cards. Pick the card, or the line is left out.</p>':'');
+      choices.innerHTML=reading.choices.map(c=>'<li><label><span>Line '+c.line+': “'+esc(c.text)+'”</span><select data-pick="'+esc(c.text)+'">'+option('','Choose 1 of '+c.options.length)+
+        c.options.map(n=>option(n,[n,card(n).category,...(card(n).cost==null?[]:['cost '+card(n).cost]),...(card(n).power==null?[]:[card(n).power+' power']),card(n).colors.join(' and ')].join(' · '))).join('')+
+        '</select></label></li>').join('');
+      for(const select of /** @type {NodeListOf<HTMLSelectElement>} */(choices.querySelectorAll('select'))){
+        select.value=reading.choices.find(c=>c.text===select.dataset.pick).number||'';
+        if(select.dataset.pick===held)select.focus({preventScroll:true});
+      }
+    }
+    // What was read last stays in sight until the answer is there, but it cannot be used.
+    function wait(){
+      reading=null;
+      $('#useList').disabled=true;
+      $('#listReport').setAttribute('aria-busy','true');
+    }
+    field.oninput=()=>{
+      asked++;
+      wait();
+      clearTimeout(soon);
+      soon=setTimeout(read,120);
+    };
+    $('#listChoices').onchange=e=>{
+      const select=/** @type {HTMLSelectElement} */(e.target);
+      picks[select.dataset.pick]=select.value;
+      read();
     };
     $('#useList').onclick=async()=>{
       const taken=reading, use=$('#useList');
-      if(!taken||taken.problems.length) return;
+      if(!taken) return;
       if(working.dirty){
         const yes=await question('Replace your unsaved deck edits?','Replace');
         // The sheet may have been closed or the text changed while the question was open.
         if(!yes || !use.isConnected || $('#print').hidden || reading!==taken) return;
       }
-      working={name:card(taken.deck.leader).name+' crew',deck:taken.deck,dirty:true};
+      working={name:taken.leader?card(taken.leader).name+' crew':'New crew',deck:{leader:taken.leader,cards:taken.cards},dirty:true};
       back=null;
       closeSheet();
       reload();

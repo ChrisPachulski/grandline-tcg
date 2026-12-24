@@ -420,6 +420,14 @@ declare namespace Wire {
     replay?: true;                          // never sent: the page marks a step of a recorded match with it (watch.js)
   }
 
+  // POST /list {list, picks: a line's text -> the card number picked for it} (lists.read): a pasted deck list as a deck.
+  // missed: the lines left out and why. choices: the names that fit several cards; number is the pick, null until there is one.
+  interface ReadList {
+    leader: CardNumber | null; cards: [CardNumber, number][]; size: number;
+    missed: { line: number; text: string; why: string }[];
+    choices: { line: number; text: string; copies: number; options: CardNumber[]; number: CardNumber | null }[];
+  }
+
   // POST /replay (gui.Handler.replay, replays.py): finished solo matches step by step, and problem reports.
   // {op: "list"} -> Recordings; {op: "record", token} -> Recording, for a browser that keeps its own history;
   // {op: "watch", token | record} -> Replay; {op: "report", text, window, log, view, step, token | record} -> SavedReport.

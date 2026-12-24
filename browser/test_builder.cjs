@@ -7,6 +7,7 @@ const {mkdtempSync,rmSync,readdirSync,readFileSync}=require('node:fs');
 const os=require('node:os');
 const path=require('node:path');
 const assert=require('node:assert/strict');
+const {resized}=require('./settle.cjs');
 
 async function serve(args,home){
   const server=spawn('python3',['-Bu',...args],{env:{...process.env,HOME:home}});
@@ -180,14 +181,66 @@ async function local(browser,errors){
     await page.click('#pasteList');
     const messy=['1x'+red.number+' '+red.name,'','4x'+reds[0].number+' '+reds[0].name,'Nonsense here','4 ZZ99-999',
       reds[1].number+' x2','1x'+leaders.find(c=>c!==red).number,'4x'+red.number,'0x'+reds[2].number].join('\n');
-    await page.fill('#listText',messy);
-    const report=await page.$$eval('#listReport li',l=>l.map(e=>e.textContent));
+    const reported=async text=>{
+      await page.fill('#listText',text);
+      await page.waitForSelector('#listReport:not([aria-busy])',{state:'attached'});
+      return page.$$eval('#listNews li',l=>l.map(e=>e.textContent));
+    };
+    const report=await reported(messy);
     assert.deepEqual(report.map(r=>r.split(':')[0]),['Line 4','Line 5','Line 7','Line 8','Line 9']);
     assert.match(report[1],/ZZ99-999 is not a known card number/);
     assert.match(report[3],/1 Leader, not 4/);
+    assert.match(await page.textContent('#listNews'),new RegExp('^'+red.name.replaceAll('.','\\.')+' · 6 cards\\.Left out:'));
+    assert(await page.isEnabled('#useList'),'what could be read can be used');
+    // Nothing readable: nothing to use. Markup in a list stays text.
+    assert.deepEqual(await reported('4 <img src=x onerror=window.hit=1>'),['Line 1: “4 <img src=x onerror=window.hit=1>” This is not a card number or the whole name of a card.']);
     assert(await page.isDisabled('#useList'));
-    await page.fill('#listText',reds[0].number+' x4');
-    assert.deepEqual(await page.$$eval('#listReport li',l=>l.map(e=>e.textContent)),['No Leader. Add it as a 1x line.']);
+    await reported('');
+    assert(await page.isHidden('#listReport'));
+    assert.deepEqual(await reported(reds[0].number+' x4'),[]);
+    assert.match(await page.textContent('#listNews'),/^No Leader yet · 4 cards\./);
+    // A name that fits several cards lists them beside its line. The player picks, and may pick again; the rest is there already.
+    const blue=leaders.find(c=>c.colors.length===1&&c.colors[0]==='Blue'&&c.name!=='Nami');
+    const named=color=>Object.values(catalog.cards).filter(c=>c.name==='Nami'&&c.category!=='leader'&&c.colors.includes(color)).map(c=>c.number);
+    const mixed='// from a chat\nLeader: '+red.number.toLowerCase()+'\n4 Nami\n4 x '+reds[0].number+'\nLuffy please\n'+reds[1].name+' ('+reds[1].number+') x2';
+    assert.deepEqual(await reported(mixed),['Line 5: “Luffy please” This is not a card number or the whole name of a card.']);
+    assert.match(await page.textContent('#listNews'),/ · 6 cards\..*One name fits several cards/s);
+    const offered=()=>page.$$eval('#listChoices option',l=>l.map(o=>o.value).filter(Boolean));
+    assert.deepEqual((await offered()).sort(),named('Red').sort());
+    assert.match(await page.textContent('#listChoices span'),/^Line 3: “4 Nami”$/);
+    for(const [width,height] of [[1280,800],[390,844],[844,390]]){
+      await resized(page,width,height);
+      const out=await page.evaluate(()=>[...document.querySelectorAll('.sheet :is(h2,textarea,#listReport,.save button)')].filter(n=>{
+        const r=n.getBoundingClientRect();
+        return r.width<20||r.left<-.5||r.top<-.5||r.right>innerWidth+.5||r.bottom>innerHeight+.5;
+      }).map(n=>n.id||n.tagName));
+      assert.deepEqual(out,[],width+'x'+height);
+      const [field,news,save]=await page.evaluate(()=>['#listText','#listReport','.sheet .save'].map(s=>{const {top,bottom}=$(s).getBoundingClientRect();return {top,bottom};}));
+      assert(field.bottom<=news.top&&news.bottom<=save.top,'nothing of the sheet overlaps at '+width+'x'+height);
+      assert(await page.evaluate(()=>$('#listReport').scrollWidth<=$('#listReport').clientWidth),'the list of cards fits at '+width+'x'+height);
+    }
+    await resized(page,1280,800);
+    await page.focus('#listChoices select');
+    const [first,second]=named('Red');
+    for(const number of [first,second]){
+      await page.selectOption('#listChoices select',number);
+      await page.waitForFunction(()=>!$('#useList').disabled&&/ · 10 cards/.test($('#listNews').textContent));
+      assert.equal(await page.inputValue('#listChoices select'),number);
+    }
+    assert.equal(await page.evaluate(()=>document.activeElement.tagName),'SELECT','the picked line keeps the focus');
+    // Another Leader color offers other cards, and a pick that no longer fits is dropped.
+    await reported(mixed.replace(red.number.toLowerCase(),blue.number));
+    assert.deepEqual((await offered()).sort(),named('Blue').sort());
+    assert.equal(await page.inputValue('#listChoices select'),named('Blue').includes(second)?second:'');
+    await reported(mixed);
+    await page.waitForFunction(()=>/ · 10 cards/.test($('#listNews').textContent));
+    await page.click('#useList');
+    await reply(page,true);
+    await page.waitForSelector('#print',{state:'hidden'});
+    assert.equal(await page.textContent('#total'),'10 / 50');
+    assert.equal(await page.locator('#lineup [data-row="'+second+'"]').count(),1);
+    await page.fill('#deckName','Ordered, edited');
+    await page.click('#pasteList');
     const good=['','1x'+red.number+'   '+red.name,'4x'+reds[0].number+' '+reds[0].name,'',reds[1].number.toLowerCase()+' x2','3 '+reds[2].number,'1 '+reds[2].number,'  '].join('\r\n');
     await page.fill('#listText',good);
     await page.waitForSelector('#useList:enabled');

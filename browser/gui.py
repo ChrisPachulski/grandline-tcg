@@ -19,9 +19,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if __package__:
-    from . import ai_worker, play, rooms, formats, operations, illustrations, replays
+    from . import ai_worker, play, rooms, formats, lists, operations, illustrations, replays
 else:
-    import ai_worker, play, rooms, formats, operations, illustrations, replays
+    import ai_worker, play, rooms, formats, lists, operations, illustrations, replays
 if TYPE_CHECKING:
     import host_store
 
@@ -752,12 +752,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_error(403)
             if self.payment_page(post=True):
                 return None
-        if (self.path not in (('/table','/room','/replay','/profile') if host else ('/table','/room','/replay')) or self.headers.get('Content-Type') != 'application/json'
+        if (self.path not in (('/table','/list','/room','/replay','/profile') if host else ('/table','/list','/room','/replay')) or self.headers.get('Content-Type') != 'application/json'
                 or not self.trusted(post=True)):
             return self.send_error(403)
         try:
             size = int(self.headers.get('Content-Length', '0'))
-            if not 0 < size <= {'/profile':1048576,'/replay':262144}.get(self.path,4096):
+            if not 0 < size <= {'/profile':1048576,'/replay':262144,'/list':131072}.get(self.path,4096):
                 raise ValueError('Invalid request length.')
             data = json.loads(self.rfile.read(size))
             if not isinstance(data, dict):
@@ -774,7 +774,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(b'{"error":"Solo play is available in the host app."}',status=403)
             if self.path=='/table' and (move:=self.server.table.think(data, host if personal else None)):
                 data['_ai']=move
-            if self.path=='/replay':
+            if self.path=='/list':
+                result=lists.read(self.server.table.library,data)  # it reads the card list alone, so no match waits for it
+            elif self.path=='/replay':
                 result=self.replay(data)
             elif personal or self.path in ('/room','/profile'):
                 with self.server.table.lock:

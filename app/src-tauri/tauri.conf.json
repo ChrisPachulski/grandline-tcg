@@ -41,6 +41,7 @@
       "../../browser/gui.py": "browser/gui.py",
       "../../browser/ai_worker.py": "browser/ai_worker.py",
       "../../browser/replays.py": "browser/replays.py",
+      "../../browser/lists.py": "browser/lists.py",
       "../../browser/desktop.py": "browser/desktop.py",
       "../../browser/play.py": "browser/play.py",
       "../../browser/operations.py": "browser/operations.py",

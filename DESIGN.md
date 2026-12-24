@@ -242,8 +242,9 @@ choice; counts sit above the bars and costs below. Card types and counters are s
 over label. Below 620px high in landscape the Leader shows as its picture beside the deck name, and the five test
 cards share one row. Copy list, Paste list and Delete sit with Duplicate in the top bar and wrap to their own row on
 narrow portrait screens. Pasting and a refused copy open a sheet over the whole builder, like card details: the
-text box in monospace, problems listed by line in the warning amber, and **Use this list** as the sheet's one gold
-button.
+text box in monospace, then what was read ("Roronoa Zoro · 48 cards"), the lines left out with their number, words and reason in the
+warning amber, and **Use this list** as the sheet's one gold button, enabled as soon as one card was read. A name that fits several
+cards has its line repeated in frost with a list of those cards beside it, under it on narrow screens. Nothing is picked beforehand.
 
 ## Store, pack opening and binder
 
