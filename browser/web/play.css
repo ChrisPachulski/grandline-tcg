@@ -105,6 +105,9 @@
 .eventChoices small,.eventShelf small{font-family:var(--body)}
 .eventShelf span{display:grid;gap:3px;align-self:center;min-width:0}
 .eventShelf button[aria-pressed=true]{background:var(--selected);border-color:var(--gold);color:var(--gold)}
+/* What each event asks stands in its button, because small windows hide the words beside it. */
+#courses [data-kind] span{display:grid;gap:3px;min-width:0}
+#courses [data-kind] small{font:14px/1.2 var(--body);letter-spacing:0;text-transform:none;color:var(--muted)}
 .recentPlays{flex-direction:column;max-height:60vh;overflow:auto;justify-content:start;align-items:center}
 .recentPlays button{display:flex;width:90%;justify-content:start;text-align:left}
 .eventChoices button:hover,.eventShelf button:not([aria-pressed=true]):hover,.recentPlays button:hover{background:var(--control-hover);border-color:var(--gold)}
@@ -196,6 +199,23 @@
 /* The copy count is a strip under the face, so it never covers a printed cost, power or counter. */
 .draftCards b{display:block;padding:3px 6px;background:#081f31;color:var(--gold);text-align:center;border-radius:0 0 7px 7px}
 .draftList #captainDraft{margin-bottom:14px}
+/* A Sealed run: every card opened with its copies in the deck, and the captains in the order they are met. */
+.draftCards .spare img{filter:brightness(.55)}
+.poolCaptains{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:0 0 14px;padding:0;list-style:none}
+.poolCaptains li{display:flex;align-items:center;gap:8px;min-width:0;padding:6px;text-align:left;font:15px/1.15 var(--head);background:var(--control);border:1px solid var(--line);border-radius:var(--radius)}
+.poolCaptains .next{border-color:var(--gold)}
+.poolCaptains :is(img,svg){flex:none;width:32px;height:42px;object-fit:cover;object-position:50% 15%;border-radius:3px;color:var(--gold)}
+.poolCaptains span{min-width:0;overflow-wrap:anywhere}
+.poolCaptains small{display:block;margin-top:3px;font-family:var(--body);color:var(--muted)}
+.poolLevel{display:grid;gap:5px;font-size:15px;color:var(--muted)}
+.poolPage #eventBody>.quiet{align-self:center;min-height:0;max-height:100%;overflow:auto}
+.quiet .poolCaptains{max-width:480px;margin:18px auto}
+@media(max-width:450px){.poolCaptains li{gap:6px;font-size:14px}.poolCaptains :is(img,svg){width:28px;height:37px}}
+@media(orientation:landscape) and (max-height:650px){
+ .poolPage #eventBody>.quiet{margin-block:0;padding-block:10px}
+ .poolPage .quiet h2{font-size:22px;margin:0}
+ .quiet .poolCaptains{margin:8px auto}
+}
 .breakdown{display:flex;flex-direction:column;gap:8px;margin-bottom:14px}
 .breakdown .curve{height:104px}
 .breakdown .tally{grid-template-columns:repeat(3,minmax(0,1fr))}

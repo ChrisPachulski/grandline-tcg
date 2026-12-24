@@ -106,8 +106,8 @@ const STORE={
  "packs intro": ["0\nBerries · 5 free packs"],
  "packs last pull": ["OP16-080","OP16-109","OP13-117","OP07-108","OP14-003"],
  "packs last name": ["Sunrise pack"],
- "voyage bountyBoard": ["DAILY BOUNTY\n0 / 2\nPlay two different Leaders\n100 Berries\nWEEKLY CHEST\n0 / 3\nWin three Standard, Extra or Draft games\n300 Berries\nDECEMBER VOYAGE\n0 / 10\nFinish ten battles\n500 Berries"],
- "voyage milestones": ["First voyage\n\nFinish a match\n\n0 / 1\nHelmsman\n\nWin three duels\n\n0 / 3\nNew waters\n\nPlay three formats\n\n0 / 3\nDraft crew\n\nFinish a draft match\n\n0 / 1\nCaptain\n\nPlay five Leaders\n\n0 / 5"],
+ "voyage bountyBoard": ["DAILY BOUNTY\n0 / 2\nPlay two different Leaders\n100 Berries\nWEEKLY CHEST\n0 / 3\nWin three Standard, Extra, Draft or Sealed games\n300 Berries\nDECEMBER VOYAGE\n0 / 10\nFinish ten battles\n500 Berries"],
+ "voyage milestones": ["First voyage\n\nFinish a match\n\n0 / 1\nHelmsman\n\nWin three duels\n\n0 / 3\nNew waters\n\nPlay three formats\n\n0 / 3\nDraft crew\n\nFinish a Draft or Sealed match\n\n0 / 1\nCaptain\n\nPlay five Leaders\n\n0 / 5"],
  "voyage packs": ["0"]
 };
 

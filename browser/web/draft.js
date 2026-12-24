@@ -13,29 +13,37 @@ const draftRun=(()=>{
   const losses=r=>Object.values(r.results).filter(result=>result===false).length;
   const finished=r=>wins(r)>=3||losses(r)>=2;
   const title=r=>r.picks.length<72?'Resume · '+r.picks.length+' / 72':wins(r)+(wins(r)===1?' win · ':' wins · ')+losses(r)+(losses(r)===1?' loss':' losses');
-  const chosenSet=()=>{const sets=catalog.formats.events;return [shelf,localStorage.getItem('grandline.draft.current')].find(id=>sets.includes(id))||sets.at(-1);};
   // A set's rarest cards; the first stands for the set wherever it is listed.
   const rarity=['SEC','SR','R'];
   const best=id=>Object.values(catalog.cards).filter(c=>c.set===id&&rarity.includes(c.rarity))
     .sort((a,b)=>rarity.indexOf(a.rarity)-rarity.indexOf(b.rarity)||a.number.localeCompare(b.number)).slice(0,3).map(c=>c.number);
+  // What the Events page shows of the draft. Sealed gives the same in pool.js.
+  const kind={current:'grandline.draft.current',mine:'Your drafts',read,title,
+    sets:data=>data.formats.events,first:sets=>sets.at(-1),use:data=>{catalog=data;},
+    label:last=>!last?'Start draft':last.picks.length<72?title(last):(finished(last)?'Results · ':'Continue · ')+title(last),
+    about:(cards,leaders)=>cards+' cards in the packs. All '+leaders+' Leaders are yours to choose from.'};
+  let listed=kind;
+  // The set in the window: the one pressed last, or the one of the run played last.
+  const chosenSet=which=>{const sets=which.sets(catalog);return [shelf,localStorage.getItem(which.current)].find(id=>sets.includes(id))||which.first(sets);};
   // The chosen set, large, with the page's one gold button.
   function eventWindow(id){
-    const last=read(id), all=Object.values(catalog.cards).filter(c=>c.set===id), leaders=all.filter(c=>c.category==='leader').length;
+    const last=listed.read(id), all=Object.values(catalog.cards).filter(c=>c.set===id), leaders=all.filter(c=>c.category==='leader').length;
     return '<div class="eventFaces" aria-hidden="true">'+best(id).map(n=>'<img src="/art/'+n+'" alt="">').join('')+'</div><div class="eventInfo"><small>'+id+'</small><h2>'+named(id)+'</h2>'+
-      '<p>'+(all.length-leaders)+' cards in the packs. All '+leaders+' Leaders are yours to choose from.</p>'+
-      '<button class="setSail" data-event="'+id+'">'+(!last?'Start draft':last.picks.length<72?title(last):(finished(last)?'Results · ':'Continue · ')+title(last))+'</button></div>';
+      '<p>'+listed.about(all.length-leaders,leaders)+'</p>'+
+      '<button class="setSail" data-event="'+id+'">'+listed.label(last)+'</button></div>';
   }
   // Play asks for this page's markup before it holds the catalog, so the sets are drawn as soon as decks.load() answers.
-  function events(){
+  function events(which=kind){
+    listed=which;shelf='';
     decks.load().then(data=>{
-      catalog=data;
+      which.use(data);catalog=data;
       const box=$('.draftEvents');
-      if(!box)return;
-      const id=chosenSet(), started=catalog.formats.events.filter(set=>read(set)).reverse();
+      if(!box||listed!==which)return;
+      const id=chosenSet(which), sets=which.sets(data), started=sets.filter(set=>which.read(set)).reverse();
       box.innerHTML='<section class="eventWindow" aria-live="polite">'+eventWindow(id)+'</section>'+
-        (started.length?'<h3>Your drafts</h3><div class="eventChoices">'+started.map(set=>'<button data-event="'+set+'"><img src="/thumb/'+best(set)[0]+'" alt="">'+
-          named(set)+'<small>'+title(read(set))+'</small></button>').join('')+'</div>':'')+
-        '<h3>Sets</h3><div class="eventShelf" role="group" aria-label="Sets">'+catalog.formats.events.map(set=>'<button data-shelf="'+set+'" aria-pressed="'+(set===id)+'">'+
+        (started.length?'<h3>'+which.mine+'</h3><div class="eventChoices">'+started.map(set=>'<button data-event="'+set+'"><img src="/thumb/'+best(set)[0]+'" alt="">'+
+          named(set)+'<small>'+which.title(which.read(set))+'</small></button>').join('')+'</div>':'')+
+        '<h3>Sets</h3><div class="eventShelf" role="group" aria-label="Sets">'+sets.map(set=>'<button data-shelf="'+set+'" aria-pressed="'+(set===id)+'">'+
           '<img loading="lazy" src="/thumb/'+best(set)[0]+'" alt=""><span><small>'+set+'</small>'+named(set)+'</span></button>').join('')+'</div>';
     });
     return '<div class="draftEvents"></div>';
@@ -73,7 +81,7 @@ const draftRun=(()=>{
   }
   function render(data){
     catalog=data;
-    shelf='';edition=chosenSet();
+    shelf='';edition=chosenSet(kind);
     run=read(edition)||fresh(edition);
     $('#app').innerHTML='<main class="eventPage"><div class="playHead"><a href="#play">‹ Play</a><h3>'+named(edition)+' · Draft</h3>'+
       '<a href="#voyage">Draft rank · '+voyage.rank('draft')+'</a></div><div id="eventBody">Preparing packs…</div><div id="eventFoot"></div></main>';
@@ -158,5 +166,5 @@ const draftRun=(()=>{
     current.results[state.token]=state.view.result.draw?null:state.view.result.winner===state.view.seat;
     save(current);
   }
-  return {events,open,render,record};
+  return {kind,events,open,render,record};
 })();

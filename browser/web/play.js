@@ -85,6 +85,14 @@ const selection=(()=>{
   const pool=()=>mode==='friendly'?'extra':mode;
   const canQueue=()=>!['guided','bot'].includes(mode);
   let available=null, computer=false;
+  // The events, each with what it asks of the player. The last one looked at opens first.
+  const eventKinds={
+    draft:{name:'Draft',art:'OP01-120',asks:'72 picks · 30-card deck',about:'Six packs. Four seats. Build a 30-card deck from your picks.',run:()=>draftRun,
+      side:'Choose a set. Each pick passes the pack to another player. The three other seats are bots.'},
+    pool:{name:'Sealed',art:'EB04-061',asks:'6 packs · 40-card deck',about:'Six packs, all yours. Build a 40-card deck from them, in any colors.',run:()=>poolRun,
+      side:'Choose a set. Four computer captains open packs of the same set and build decks of their own. Sealed counts toward your Draft Rank.'}
+  };
+  let eventKind=localStorage.getItem('grandline.event')==='pool'?'pool':'draft';
   const human=()=>canQueue()&&(mode==='friendly'||!computer);
   function discovery(){
     for(const group of ['play','ranked']){
@@ -201,8 +209,13 @@ const selection=(()=>{
       if(focus==='you' && d.pick==='ST-02' && selected.ai==='ST-02')selected.ai='ST-01';
       $('.sailPage').classList.remove('choosing');
       versus();picker();footer();
+    }else if(d.kind){
+      eventKind=d.kind;
+      try{localStorage.setItem('grandline.event',eventKind);}catch{}
+      paint();
+      /** @type {HTMLElement} */($('[data-kind="'+eventKind+'"]')).focus();
     }else if(d.event){
-      draftRun.open(d.event);
+      eventKinds[eventKind].run().open(d.event);
     }else if(d.dismiss!==undefined){
       $('.sailPage').classList.remove('choosing');
     }else if(d.swap!==undefined){
@@ -216,9 +229,11 @@ const selection=(()=>{
     $('#playTabs').innerHTML=Object.entries({play:'Play',ranked:'Ranked',...(catalog.guest?{}:{events:'Events'}),recent:'Recent'}).map(([id,name])=>
       '<button data-group="'+id+'" aria-pressed="'+(id===tab)+'">'+name+'</button>').join('');
     if(tab==='events'){
-      $('#courses').innerHTML='<h3>Draft events</h3><p>Six packs. Four seats. Build a 30-card deck from your picks.</p><p>Finish at three wins or two losses.</p>';
-      $('#versusStage').innerHTML=draftRun.events();
-      $('#choicesPanel').innerHTML='<h3>Draft Rank</h3><p>'+voyage.rank('draft')+'</p><p>Choose a set. Each pick passes the pack to another player. The three other seats are bots.</p>';
+      const event=eventKinds[eventKind];
+      $('#courses').innerHTML='<h3>Events</h3>'+Object.entries(eventKinds).map(([id,e])=>'<button data-kind="'+id+'" aria-pressed="'+(id===eventKind)+'">'+
+        '<img src="/thumb/'+e.art+'" alt=""><span>'+e.name+'<small>'+e.asks+'</small></span></button>').join('')+'<p>'+event.about+'</p><p>Finish at three wins or two losses.</p>';
+      $('#versusStage').innerHTML=draftRun.events(event.run().kind);
+      $('#choicesPanel').innerHTML='<h3>Draft Rank</h3><p>'+voyage.rank('draft')+'</p><p>'+event.side+'</p>';
       $('#playFoot').innerHTML='<a href="#voyage">View voyage and rewards →</a>';
       return;
     }

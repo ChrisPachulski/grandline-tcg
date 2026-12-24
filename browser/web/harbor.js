@@ -9,14 +9,17 @@ const harbor=(()=>{
     ['matches','grandline.matches','match history'],['voyage','grandline.voyage.v1','voyage and ranks']];
   // One draft for each set that can be drafted, oldest set first.
   const draftParts=()=>catalog.formats.events.slice().reverse().map(id=>[id,'grandline.draft.'+id,(catalog.shop.names[id]||id)+' draft']);
+  const poolParts=()=>catalog.formats.pool.sets.slice().reverse().map(id=>[id,'grandline.pool.'+id,(catalog.shop.names[id]||id)+' Sealed run']);
   function library(){
-    const lib={drafts:{}},broken=[];
-    const drafts=draftParts();
-    for(const [name,key,label] of [...parts,...drafts]){
+    const lib={drafts:{},pools:{}},broken=[];
+    const drafts=draftParts(), runs=poolParts();
+    for(const part of [...parts,...drafts,...runs]){
+      const [name,key,label]=part;
       const record=localRecords.inspect(key);
       if(record.damaged){broken.push(label);continue;}
       if(record.value===undefined)continue;
-      if(drafts.some(([id])=>id===name))lib.drafts[name]=record.value;
+      if(drafts.includes(part))lib.drafts[name]=record.value;
+      else if(runs.includes(part))lib.pools[name]=record.value;
       else lib[name]=record.value;
     }
     return {lib,broken};
@@ -152,7 +155,7 @@ const harbor=(()=>{
   const matches=()=>current.results.filter(r=>!r.unlisted).slice(-100).reverse().map(r=>({...r,settings:{mode:r.mode,level:r.human?'human':r.level||'fast',style:r.style}}));
   function voyage(){
     const receipts=Object.fromEntries(current.results.map(r=>[r.token,{
-      mode:r.mode,won:r.result.winner===r.seat,draw:r.result.draw,kind:r.mode==='draft'?'draft':r.mode.endsWith('_ranked')?'deck':null,
+      mode:r.mode,won:r.result.winner===r.seat,draw:r.result.draw,kind:['draft','pool'].includes(r.mode)?'draft':r.mode.endsWith('_ranked')?'deck':null,
       before:r.before,after:r.after,completed:r.finished,opponent:r.human?r.name:null,face:r.face,you:r.you,turn:r.turn,
       conceded:r.result.reason==='concession',brought:!!r.brought}]));
     return {receipts,deck:current.rank,draft:current.draftRank||0,swap:current.swap};

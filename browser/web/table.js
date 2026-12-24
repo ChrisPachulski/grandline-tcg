@@ -14,6 +14,8 @@ const localRecords=(()=>{
     if(!value||typeof value!=='object'||Array.isArray(value)!==list)throw Error('Unexpected save format');
     if(key.startsWith('grandline.draft.')&&(!Array.isArray(value.picks)||!value.results||!Array.isArray(value.chosen)))
       throw Error('Incomplete draft');
+    if(key.startsWith('grandline.pool.')&&(!Number.isInteger(value.seed)||!Number.isInteger(value.opened)||!value.results||!Array.isArray(value.chosen)))
+      throw Error('Incomplete Sealed run');
     return value;
   }
   function read(key,fallback){
@@ -759,7 +761,7 @@ function actions() {
       (next?rivals.levels[match.settings.level]+' cleared':'All three stars')+'</div>':'';
     const verdict=rival&&!r.draw?'<p class="rivalLine"><b>'+rival.name+'</b> “'+(r.winner===view.seat?rival.won:rival.lost)+'”</p>':'';
     return '<div class="verdict"><div class="laurel">'+icon('helm')+'</div><h2'+(!r.draw&&r.winner===view.seat?' class="victory"':'')+'>'+(r.draw?'Draw':r.winner===view.seat?'Victory':'Defeat')+'</h2><p>Turn '+view.turn+' · '+
-      esc(resultWords(r,view.seat,playerName(false)))+'</p>'+verdict+'</div><div class="spoils">'+medal+(match.earned?'<a class="earned" href="#store">+'+match.earned+' XP · '+(harbor.profile?(harbor.profile.captain.paid?.[match.token]||0).toLocaleString()+' Berries':'1 pack')+' →</a>':'')+voyage.receipt()+(match.players?'<a class="roomReturn" href="#lobby">'+(match.settings.mode?'Play again':'Back to friends')+'</a>':match.settings.mode==='draft'?'':(medal&&next?'<button class="gold" id="nextRival">Play '+rivals.levels[next]+'</button><button id="rematch">Rematch</button>':'<button class="gold" id="rematch">Play again</button>'))+(match.players?'':'<button data-watch="'+esc(match.token)+'">Watch the match</button>')+'</div>';
+      esc(resultWords(r,view.seat,playerName(false)))+'</p>'+verdict+'</div><div class="spoils">'+medal+(match.earned?'<a class="earned" href="#store">+'+match.earned+' XP · '+(harbor.profile?(harbor.profile.captain.paid?.[match.token]||0).toLocaleString()+' Berries':'1 pack')+' →</a>':'')+voyage.receipt()+(match.players?'<a class="roomReturn" href="#lobby">'+(match.settings.mode?'Play again':'Back to friends')+'</a>':['draft','pool'].includes(match.settings.mode)?'':(medal&&next?'<button class="gold" id="nextRival">Play '+rivals.levels[next]+'</button><button id="rematch">Rematch</button>':'<button class="gold" id="rematch">Play again</button>'))+(match.players?'':'<button data-watch="'+esc(match.token)+'">Watch the match</button>')+'</div>';
   }
   if(ask.kind==='waiting') return '<h2>'+heading(ask)+'</h2><p role="status">'+latest()+'</p>';
   const source = ask.source?.number && info(ask.source) ? chooser.seat(ask.source,card(ask.source,'source'),'source') : '';
