@@ -491,7 +491,7 @@ class Profiles:
         return dict(id=key,name=entry['name'][:100],deck=spec,legal=legal,dirty=False)
 
     def appearance(self: 'Profiles', values: Any, styles: list[str] | None = None) -> dict[str, Any]:
-        """Name, portrait and style. Sleeves and playmats past the free ones must have been bought."""
+        """Name, portrait and style. Every environment is free; sleeves and playmats past the free ones must have been bought."""
         if not isinstance(values,dict):
             raise ValueError('Missing captain.')
         name=values.get('name')
@@ -505,7 +505,9 @@ class Profiles:
             """Free, or bought by this captain."""
             if type(index) is not int:
                 return False
-            if kind=='sky' or index<free:
+            if kind=='sky':
+                return 0<=index<len(STORE['styles']['sky'])
+            if index<free:
                 return index in range(3)
             return index<len(STORE['styles'][kind]) and f'{kind}:{index}' in (styles or [])
         if not all(allowed(k,v) for k,v in options.items()):

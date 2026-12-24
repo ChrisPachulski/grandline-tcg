@@ -347,6 +347,13 @@ class Economy(unittest.TestCase):
         self.assertEqual(bought['profile']['captain']['berries'],250+10*sets-STORE['styles']['price'])
         dressed=profile(url,a,'style',version=bought['profile']['appearance'],captain=dict(name='Reef',face='ST01-001',sky=0,mat=0,sleeve=3))
         self.assertEqual(dressed['profile']['captain']['sleeve'],3)
+        # Every environment is free, and one that does not exist is refused.
+        skies=len(STORE['styles']['sky'])
+        look=dict(name='Reef',face='ST01-001',sky=skies-1,mat=0,sleeve=3)
+        under=profile(url,a,'style',version=dressed['profile']['appearance'],captain=look)
+        self.assertEqual(under['profile']['captain']['sky'],skies-1)
+        self.assertIn('Invalid captain style',refused(url,'/profile',dict(device=a,op='style',version=under['profile']['appearance'],
+                                                                         captain=dict(look,sky=skies),nonce=secrets.token_hex(16))))
 
     def test_the_ledger_is_the_balance(self: 'Economy') -> None:
         url,catalog=self.url,self.catalog

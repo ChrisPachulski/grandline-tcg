@@ -64,7 +64,7 @@ const transfer=(()=>{
             message.textContent='Library changed in another tab. Choose the file again.';merge.hidden=true;return;
           }
           // A sleeve or playmat bought in a Mac's store stays there; this browser uses the first one instead.
-          const {name,face}=source, sky=source.sky>2?0:source.sky, mat=source.mat>2?0:source.mat, sleeve=source.sleeve>2?0:source.sleeve;
+          const {name,face}=source, sky=catalog.store.styles.sky[source.sky]?source.sky:0, mat=source.mat>2?0:source.mat, sleeve=source.sleeve>2?0:source.sleeve;
           const owned={...state.owned};
           for(const [n,q] of incoming)owned[n]=Math.max(owned[n]||0,q);
           try{

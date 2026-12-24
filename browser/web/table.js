@@ -1292,7 +1292,7 @@ const seaScene=(()=>{
   const MOST=16, LAMPS=12, HUSHED=8, cell=128, across=8;
   const atlas=document.createElement('canvas'), cells=new Map();
   atlas.width=atlas.height=cell*across;
-  let fresh=true, course=null, begun=0, ended=0, turn=0, count=0, rival=0, lie=null, at=0, listed=false, moving=0;
+  let fresh=true, resting=false, berth=null, spread=0, course=null, begun=0, ended=0, turn=0, count=0, rival=0, lie=null, at=0, listed=false, moving=0;
   const box=new Float32Array(MOST*4), mark=new Float32Array(MOST*4), lamp=new Float32Array(LAMPS*4), hush=new Float32Array(HUSHED*4), rings=[], pending=[];
   // How far down the rival's mirrors reach, where the next ones begin, and the lanterns from left to right.
   const bound=new Float32Array(4);
@@ -1380,7 +1380,8 @@ const seaScene=(()=>{
     // Cards move while the table takes no input, while one is carried, and for a moment after the table was drawn.
     if(!listed || $('#game').inert || $('.floating'))moving=now+.6;
     const live=still || now<=moving;
-    if(live)look(now,still);
+    if(live){look(now,still);hidden=null;}
+    resting=!live;
     sail(now,still,live);
     listen();
     for(const [x,y,strength] of pending.splice(0))if(!still)ring(x,y,now,strength);
@@ -1421,6 +1422,13 @@ const seaScene=(()=>{
       bound[3]=Math.max(bound[3],r.x+r.width+60);
     }
     lamp.fill(0,j*4);
+    // The playmat comes up from the water once its owner has a row to lay it under.
+    const row=find('.mat .you .board'), lead=row&&find('.mat .you .leader');
+    if(lead){
+      const l=spot(lead), r=spot(row);
+      if(!berth)spread=now;
+      berth=[l.x+l.width/2,l.y+l.height,Math.max(r.width*.52,l.width*3.2),l.height];
+    } else berth=null;
   }
   // A card landing, a hit or a press sends rings over the water.
   function ring(x,y,now,strength=1){rings.push([x,y,now,strength]);if(rings.length>4)rings.shift();}
@@ -1429,167 +1437,40 @@ const seaScene=(()=>{
     pending.push([x,y,strength]);
     if(pending.length>4)pending.shift();
   });
-  const changed=()=>{listed=false;};
+  // What no light reaches: the middle of every card that lies still, and an upright phone's list of moves. The water behind it is
+  // not drawn, which pays for the weather and the playmat. While anything may move there is no such place.
+  /** @type {number[][]|null} */
+  let hidden=null;
+  const nothing=/** @type {number[][]} */([]);
+  function covers(){
+    if(hidden)return hidden;
+    hidden=[];
+    for(const node of /** @type {NodeListOf<HTMLElement>} */(document.querySelectorAll('.mat :is(.board,.hand) .card[data-card]'))){
+      const img=node.querySelector('img'), r=node.getBoundingClientRect(), wide=node.offsetWidth, tall=node.offsetHeight;
+      if(!img?.complete || !img.naturalWidth || node.classList.contains('lifted') || node.classList.contains('dealing'))continue;
+      // Clear of its round corners, of the swell, and of the lean of a rested card.
+      const rim=4+wide*.05+(node.classList.contains('rested')||node.querySelector('.rest')?tall*.09:0);
+      hidden.push([r.x+r.width/2-wide/2+rim,r.y+r.height/2-tall/2+rim,r.x+r.width/2+wide/2-rim,r.y+r.height/2+tall/2-rim]);
+    }
+    const list=upright.matches && find('.table>aside');
+    if(list){const r=list.getBoundingClientRect();hidden.push([r.left,r.top+r.height*.14+2,r.right,r.bottom]);}
+    return hidden;
+  }
+  const upright=matchMedia('(max-width:800px) and (orientation:portrait)');
+  const changed=()=>{listed=false;hidden=null;};
   document.addEventListener('waterchange',changed);
+  document.addEventListener('scroll',changed,{capture:true,passive:true});
   return {changed,atlas,box,mark,lamp,hush,rings,settle,read,ring,
     stale(){const was=fresh;fresh=false;return was;},
     get turn(){return turn;},
+    covers(){return resting?covers():nothing;},
     get rows(){return [rival,count];},
     bound,
     get lie(){return lie.at;},
+    berth(now,still){return berth?[...berth,still?1:Math.min(1,(now-spread)/1.2)]:[0,0,0,0,0];},
     heading(now,still){return course?[ended?Math.max(0,1-(now-ended)/1.2):1,still?1:now-begun,course.incoming?1:0]:[0,0,0];},
     course(){return course?[course.from.x+course.from.width/2,course.from.bottom,course.to.x+course.to.width/2,course.to.bottom]:[0,0,0,0];}};
 })();
-
-// The moon road. The eye stands at the rail, one length above the water; every pixel under the skyline is a ray that meets
-// the sea, so the waves, the road of moonlight and the mirrored cards all belong to one place.
-const tableWater=`
-  precision highp float;
-  varying vec2 uv;
-  uniform vec2 view;
-  uniform float time, turn, horizon;
-  uniform vec3 moon, heading;
-  uniform vec4 box[16], mark[16], lamp[12], rings[4], hush[8], course;
-  uniform vec4 bound;
-  uniform ivec2 rows;
-  uniform sampler2D surface, faces;
-  const float FOCAL=.95;
-  vec2 slope(vec2 p){return texture2D(surface,p).rg-.5;}
-  float grain(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
-  vec3 moonward(){return normalize(vec3(0.,(horizon-moon.y)/view.y,FOCAL));}
-  vec3 heavens(vec3 d){
-    float up=max(d.y,0.);
-    vec3 c=mix(vec3(.052,.150,.200),vec3(.013,.043,.082),smoothstep(0.,.30,up));
-    float near=max(dot(d,moonward()),0.);
-    c+=vec3(.42,.40,.31)*pow(near,140.)*.55+vec3(.16,.24,.27)*pow(near,14.)*.42;
-    return c;
-  }
-  void main(){
-    vec2 p=vec2(uv.x*view.x,(1.-uv.y)*view.y);
-    vec2 s=vec2(p.x-moon.x,p.y-horizon)/view.y;
-    vec3 col;
-    // How open the water is here: 0 behind words that stand on it.
-    float open=1.;
-    for(int i=0;i<8;i++){
-      if(hush[i].z<=0.)break;
-      vec2 d=max(abs(p-hush[i].xy)-hush[i].zw,0.);
-      open=min(open,smoothstep(2.,46.,length(d*vec2(.6,1.))));
-    }
-    if(p.y<horizon){
-      vec3 dir=normalize(vec3(s.x,-s.y,FOCAL));
-      col=heavens(dir);
-      // Stars, each its own size and pace.
-      vec2 g=floor(p/7.);
-      float star=grain(g);
-      vec2 off=fract(p/7.)-vec2(grain(g+3.),grain(g+7.));
-      col+=vec3(.75,.86,.9)*step(.978,star)*exp(-dot(off,off)*(30.+60.*grain(g+1.)))*(.35+.65*grain(g+5.))
-        *(.8+.2*sin(time*(1.+star*2.)+star*90.))*smoothstep(-.005,-.05,s.y);
-      // Thin cloud, lit from behind near the moon.
-      vec2 q=vec2(s.x*.55+time*.0018,s.y*2.4);
-      float cloud=smoothstep(.05,.42,slope(q*.5).x+slope(q*1.1+.3).y*.6+.12);
-      float gap=length((p-moon.xy)/moon.z);
-      col=mix(col,vec3(.07,.16,.2)+vec3(.55,.5,.36)*exp(-gap*.55),cloud*.42);
-      // The moon: a lit disc with its seas.
-      float disc=smoothstep(1.02,.98,gap);
-      vec2 m=(p-moon.xy)/moon.z;
-      float seas=smoothstep(.02,.3,slope(m*.16+.21).x+.6*slope(m*.33+.6).y+.08);
-      vec3 face=mix(vec3(1.,.955,.83),vec3(.80,.77,.67),seas)*(1.-.18*dot(m,m));
-      col=mix(col,face,disc*(1.-.35*cloud));
-      col+=vec3(.95,.82,.55)*exp(-max(gap-1.,0.)*2.6)*.30*(1.-disc);
-      col=mix(col,vec3(.10,.225,.27),exp(s.y*110.)*.75)*mix(.5,1.,open);
-    } else {
-      float sy=max(s.y,.0012);
-      vec2 w=vec2(s.x,FOCAL)/sy;
-      float far=length(w);
-      vec2 a=slope(w*.055+time*vec2(.004,-.011));
-      vec2 b=slope(w*.13+.05*a+time*vec2(-.010,-.017));
-      vec2 c=slope(w*.34-.04*b+time*vec2(.020,-.030));
-      vec2 d=slope(w*.9+time*vec2(-.036,-.052));
-      vec2 n=a*.55+b*.62+c*.5+d*.34;
-      // Rings lie flat on the sea, so they are wide and low on the screen.
-      float squash=1./clamp(.16+sy*.75,.18,.8);
-      for(int i=0;i<4;i++){
-        float age=time-rings[i].z;
-        if(age>0.&&age<2.2){
-          vec2 delta=(p-rings[i].xy)*vec2(1.,squash);
-          float r=length(delta), front=r-age*190.;
-          n+=delta/max(r,1.)*.42*rings[i].w*exp(-front*front*.0022)*sin(front*.17)*(1.-age/2.2);
-        }
-      }
-      vec3 dir=normalize(vec3(s.x,-sy,FOCAL));
-      vec3 N=normalize(vec3(-n.x*.5,1.,-n.y*.62));
-      vec3 r=reflect(dir,N);
-      r.y=abs(r.y);
-      float fres=.025+.975*pow(1.-clamp(dot(-dir,N),0.,1.),4.2);
-      float nearer=smoothstep(horizon,view.y*.78,p.y);
-      float lit=mix(.72,1.12,turn>0.?mix(.5,nearer,turn):mix(.5,1.-nearer,-turn));
-      vec3 deep=mix(vec3(.010,.062,.090),vec3(.016,.135,.165),smoothstep(-.3,.4,a.y+b.y*.7))*mix(.8,1.18,nearer);
-      col=mix(deep,heavens(normalize(r)),fres*.92)*lit;
-      col+=vec3(.05,.17,.17)*smoothstep(.22,.6,b.y+c.y*.6)*.42*lit;
-      // Each card stands on the water: dark where it meets the sea, a bright lap at its foot, and its own face mirrored.
-      float shade=0., mirrorOver=0.;
-      for(int i=0;i<16;i++){
-        if(i>=rows.y||i>=rows.x&&p.y<bound.y)break;
-        if(i<rows.x&&p.y>bound.x)continue;
-        vec4 k=mark[i], q=box[i];
-        if(k.x<-.5)continue;
-        float dy=p.y-q.y;
-        if(dy<-14.||dy>q.w*1.05||abs(p.x-q.x)>q.z*2.4)continue;
-        float reach=max(dy,0.);
-        float x=(p.x-q.x+n.x*(5.+reach*.55))/q.z;
-        float v=reach/(q.w*.86)+n.y*(.02+reach*.0011);
-        float body=smoothstep(1.03,.93,abs(x))*smoothstep(-3.,2.,dy);
-        vec2 at=(vec2(mod(k.x,8.),floor(k.x/8.))+vec2(clamp(x,-.98,.98)*.5+.5,clamp(1.-v,.01,.99)))/8.;
-        vec3 mirrored=texture2D(faces,at).rgb*mix(1.,.45,k.y);
-        float fade=exp(-reach/(q.w*.42))*step(v,1.)*k.w;
-        col=mix(col,mirrored*vec3(.62,.80,.84)*.80,body*fade*.80);
-        mirrorOver=max(mirrorOver,body*fade);
-        shade=max(shade,k.w*exp(-abs(dy-3.)*.16)*smoothstep(1.25,.8,abs(x)));
-        float lap=exp(-pow((dy-3.+n.y*9.)*.42,2.))*smoothstep(1.16,.9,abs((p.x-q.x)/q.z))*(.45+.9*smoothstep(-.1,.3,c.x+d.y));
-        float legal=k.z;
-        col+=mix(vec3(.62,.80,.82),vec3(.41,.90,.79)*1.5,legal)*lap*.52*k.w;
-        // Mint light under a card that can act spreads over the water in front of it.
-        col+=vec3(.16,.62,.52)*legal*.32*exp(-reach*.03)*exp(-pow((p.x-q.x)/(q.z*1.25),2.))*step(0.,dy);
-      }
-      // The road of moonlight: rough far water spreads it, near water breaks it into sparks.
-      float toward=max(dot(normalize(r),moonward()),0.);
-      float sharp=mix(900.,170.,smoothstep(1.2,16.,far));
-      float road=pow(toward,sharp)*mix(2.1,1.15,smoothstep(1.2,9.,far))+pow(toward,46.)*.17;
-      float band=exp(-pow((s.x+n.x*.05)/(.050+sy*.235),2.));
-      float glint=smoothstep(.05,.36,n.y+n.x*.35+.10)*(.55+.9*smoothstep(.0,.35,d.y+c.x));
-      road+=band*(glint*mix(.70,1.25,smoothstep(.7,.05,sy))+.085)*(1.-.45*mirrorOver);
-      // On a phone the numbers lie on the road, so it is dimmer there.
-      col+=vec3(1.,.87,.62)*road*lit*(view.x<800.?.40:1.08)*mix(.16,1.,open);
-      // Lanterns for Life lay long broken lines of light towards the eye.
-      if(p.x>bound.z&&p.x<bound.w)for(int j=0;j<12;j++){
-        vec4 l=lamp[j];
-        if(l.w<.5)break;
-        float dy=p.y-l.y;
-        if(dy<2.||dy>210.)continue;
-        float x=(p.x-l.x+n.x*(10.+dy*.5))/(3.5+dy*.045);
-        vec3 tone=l.w>1.5?vec3(1.,.80,.45):vec3(1.,.50,.44);
-        col+=tone*exp(-x*x)*exp(-dy*.017)*(.35+1.5*smoothstep(-.12,.34,c.y+d.y))*.62;
-      }
-      // An attack ploughs the water between the two cards.
-      if(heading.x>0.){
-        vec2 run=course.zw-course.xy;
-        float len=max(length(run),1.), t=dot(p-course.xy,run)/(len*len);
-        float head=clamp(heading.y*1.9,0.,1.);
-        vec2 side=vec2(-run.y,run.x)/len;
-        float off=dot(p-course.xy,side)+n.x*15.;
-        float width=9.+46.*max(head-t,0.);
-        float along=smoothstep(-.01,.05,t)*smoothstep(head+.01,head-.03,t);
-        vec3 tone=heading.z>.5?vec3(1.,.50,.42):vec3(.50,.84,1.);
-        float churn=.35+1.1*smoothstep(-.12,.36,slope(vec2(t*len*.004-time*.5,off*.012)).x+d.x*.7);
-        float core=exp(-off*off/(width*width*.16)), arms=exp(-pow((abs(off)-width)/(3.+width*.10),2.));
-        col+=(tone*core*1.05*churn+mix(tone,vec3(.92,.98,1.),.55)*arms*.55*churn)*along*heading.x;
-        col+=tone*exp(-off*off/5200.)*along*.20*heading.x+tone*exp(-dot(p-course.zw,p-course.zw)/11000.)*.55*heading.x*smoothstep(.8,1.,head);
-      }
-      col*=(1.-.42*shade)*mix(.58,1.,open);
-      col=mix(vec3(.10,.225,.27)*mix(.9,1.,lit),col,smoothstep(0.,.022,s.y));
-    }
-    gl_FragColor=vec4(col+(grain(p+time)-.5)*.012,1.);
-  }`;
 
 // The sea's own surface, worked out once for the ocean and for the light that card effects throw on it (effects.js).
 let bed=null;
@@ -1635,20 +1516,11 @@ function shallows() {
 // The chart stays visible if a device cannot render the water layer.
 function ocean(canvas) {
   const gl = canvas.getContext('webgl', {antialias:false, depth:false, powerPreference:'low-power'});
+  // One flat tint for each environment stands in for the water (table.css).
+  document.body.classList.toggle('dry',!gl);
   if (!gl) return;
 
-  const {size,slopes,light} = shallows();
-  const pixels = new Uint8ClampedArray(size*size*4);
-  for (let i=0; i<light.length; i++) {
-    pixels[i*4]=128+slopes[2*i];
-    pixels[i*4+1]=128+slopes[2*i+1];
-    pixels[i*4+2]=light[i]*3;
-    pixels[i*4+3]=255;
-  }
-  gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
-  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,size,size,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(pixels.buffer));
-  gl.generateMipmap(gl.TEXTURE_2D);
-  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+  const bed = seas.surface(gl);
   const program = gl.createProgram();
   function attach(type, source) {
     const shader = gl.createShader(type);
@@ -1710,74 +1582,36 @@ function ocean(canvas) {
       water+=vec3(1.,.94,.79)*(.62*pow(sun,240.)+1.18*pow(sun,1300.));
       if(environment==1.) water=mix(water.bgr*vec3(1.45,.72,.5),vec3(.15,.04,.22),.35)+vec3(.42,.16,.03)*pow(sun,19.);
       if(environment==2.) water=vec3(.022,.036,.105)+water.b*vec3(.19,.36,.74)+vec3(.6,.63,.85)*pow(sun,165.);
+      if(environment==3.) water=mix(vec3(dot(water,vec3(.25,.45,.3))),water,.22)*vec3(.62,.74,.78)+vec3(.012,.026,.034);
+      if(environment==4.) water=vec3(.008,.026,.058)+water.g*vec3(.07,.50,.42)+water.b*vec3(.10,.03,.22)+vec3(.5,.75,.68)*pow(sun,165.);
+      if(environment==5.) water=vec3(.050,.052,.105)+water.b*vec3(.34,.31,.46)+vec3(.34,.17,.12)*pow(sun,12.);
       gl_FragColor=vec4(water,1.);
     }`);
   gl.linkProgram(program);
   if (!gl.getProgramParameter(program,gl.LINK_STATUS)) return;
   gl.useProgram(program);
-  gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
+  const whole=gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER,whole);
   gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
   const pos=gl.getAttribLocation(program,'pos'), time=gl.getUniformLocation(program,'time');
   gl.enableVertexAttribArray(pos);
   gl.vertexAttribPointer(pos,2,gl.FLOAT,false,0,0);
 
-  // The night sea has its own water: the same slopes, drawn as the scene of this match.
-  const table=(()=>{
-    const own=gl.createProgram();
-    for(const [type,source] of [[gl.VERTEX_SHADER,'attribute vec2 pos;varying vec2 uv;void main(){uv=pos*.5+.5;gl_Position=vec4(pos,0.,1.);}'],[gl.FRAGMENT_SHADER,tableWater]]){
-      const shader=gl.createShader(Number(type));
-      gl.shaderSource(shader,String(source));
-      gl.compileShader(shader);
-      if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS))console.error(gl.getShaderInfoLog(shader));
-      gl.attachShader(own,shader);
-    }
-    gl.bindAttribLocation(own,pos,'pos');
-    gl.linkProgram(own);
-    if(!gl.getProgramParameter(own,gl.LINK_STATUS))return null;
-    const at={}, u=name=>at[name]??=gl.getUniformLocation(own,name);
-    const faces=gl.createTexture();
-    function paint(now,still){
-      seaScene.settle(now,still);
-      seaScene.read(now,still);
-      gl.useProgram(own);
-      gl.activeTexture(gl.TEXTURE1);
-      gl.bindTexture(gl.TEXTURE_2D,faces);
-      if(seaScene.stale()){
-        gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,seaScene.atlas);
-        gl.generateMipmap(gl.TEXTURE_2D);
-        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
-      }
-      gl.activeTexture(gl.TEXTURE0);
-      gl.uniform1i(u('surface'),0);
-      gl.uniform1i(u('faces'),1);
-      gl.uniform2f(u('view'),canvas.clientWidth,canvas.clientHeight);
-      gl.uniform1f(u('time'),now);
-      gl.uniform1f(u('turn'),seaScene.turn);
-      gl.uniform4fv(u('box'),seaScene.box);
-      gl.uniform4fv(u('mark'),seaScene.mark);
-      gl.uniform4fv(u('lamp'),seaScene.lamp);
-      const rings=new Float32Array(16).fill(-99);
-      seaScene.rings.forEach((r,i)=>{rings.set(r,i*4);});
-      gl.uniform4fv(u('rings'),rings);
-      const [horizon,...moon]=seaScene.lie;
-      gl.uniform1f(u('horizon'),horizon);
-      gl.uniform3fv(u('moon'),moon);
-      gl.uniform4fv(u('hush'),seaScene.hush);
-      gl.uniform2i(u('rows'),...seaScene.rows);
-      gl.uniform4fv(u('bound'),seaScene.bound);
-      gl.uniform3fv(u('heading'),seaScene.heading(now,still));
-      gl.uniform4fv(u('course'),seaScene.course());
-      gl.drawArrays(gl.TRIANGLES,0,3);
-      gl.useProgram(program);
-    }
-    return {paint};
-  })();
+  // The night sea has its own water: the same slopes, drawn as the scene of this match in the captain's environment (seas.js).
+  const sea=seas.painter(gl,pos,bed);
+  const chosen=kind=>Number(document.body.dataset[kind])||0;
+  function table(now,still){
+    seaScene.settle(now,still);
+    seaScene.read(now,still);
+    sea.draw(seaScene,{width:canvas.clientWidth,height:canvas.clientHeight,now,still,sky:chosen('sky'),mat:chosen('mat')});
+    gl.useProgram(program);
+    gl.bindBuffer(gl.ARRAY_BUFFER,whole);
+    gl.vertexAttribPointer(pos,2,gl.FLOAT,false,0,0);
+  }
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   let frame, last=0, elapsed=0;
   // Where the night sea is drawn, and when it stands still: also with motion off, because its cards and lights belong to the match.
-  const atTable=()=>!!table && night() && ['table','duel','watch'].includes(document.body.dataset.screen);
+  const atTable=()=>night() && ['table','duel','watch'].includes(document.body.dataset.screen);
   const calm=()=>reduced.matches || document.body.classList.contains('calm') || atTable() && document.body.dataset.motion==='off';
   // Frames that come late make the scene cheaper, a step at a time and for this visit: first the cards stop riding the
   // swell, then the picture gets coarser, down to half its width.
@@ -1818,10 +1652,10 @@ function ocean(canvas) {
     last=now;
     document.body.classList.toggle('atSea',away);
     // A still night sea is always the same picture, whenever it is drawn.
-    if(away)table.paint(still?40:elapsed,still);
+    if(away)table(still?40:elapsed,still);
     else {
       gl.uniform1f(time,elapsed);
-      gl.uniform1f(gl.getUniformLocation(program,"environment"),Number(document.body.dataset.sky)||0);
+      gl.uniform1f(gl.getUniformLocation(program,"environment"),chosen('sky'));
       gl.drawArrays(gl.TRIANGLES,0,3);
     }
     if (!still) frame=requestAnimationFrame(tick);
@@ -1833,7 +1667,7 @@ function ocean(canvas) {
   function fit(){
     const w=canvas.clientWidth,h=canvas.clientHeight;
     // The night sea asks more of each pixel, and its water is soft: it is drawn a little coarser.
-    const scale=Math.min(devicePixelRatio, Math.sqrt((atTable()?950000:1350000)/(w*h)))*share;
+    const scale=Math.min(devicePixelRatio, Math.sqrt((atTable()?880000:1350000)/(w*h)))*share;
     canvas.width=Math.round(w*scale);
     canvas.height=Math.round(h*scale);
     gl.viewport(0,0,canvas.width,canvas.height);
@@ -1850,7 +1684,7 @@ function ocean(canvas) {
     if(atTable())for(const node of document.querySelectorAll('.mat,.mat .leader,.divide>span,.opening,.opening .duel,.fan .card:first-child'))laid.observe(node);
   });
   // A lost picture leaves the chart, as on a device without WebGL.
-  canvas.addEventListener('webglcontextlost',()=>{document.body.classList.remove('atSea');});
+  canvas.addEventListener('webglcontextlost',()=>{document.body.classList.remove('atSea');document.body.classList.add('dry');});
   reduced.addEventListener('change',draw);
   document.addEventListener('waterchange',draw);
   document.addEventListener('visibilitychange',draw);

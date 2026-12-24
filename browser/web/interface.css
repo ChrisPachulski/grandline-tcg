@@ -1168,6 +1168,8 @@ body.atSea:before{background:linear-gradient(transparent 62%,#03111dcc)}
 [data-view=night] .hand{background:none;border:0}
 [data-view=night] .slot{position:relative;border:0;background:none;align-content:end;padding-bottom:8px;color:var(--frost);text-shadow:var(--shade)}
 [data-view=night] .slot:before{content:"";position:absolute;left:12%;right:12%;bottom:-5px;height:12px;border:1px solid #b5dbed55;border-radius:50%}
+/* The hem of a playmat runs under the word of the Stage's empty place. */
+.atSea .side.you .slot.stage{background:radial-gradient(closest-side,#03111dd9 35%,transparent) 50% 100%/100% 40px no-repeat}
 [data-view=night] .board .card{box-shadow:0 0 0 1px #0006,0 -6px 22px #0005}
 [data-view=night] .board .card.legal{box-shadow:0 0 0 2px var(--mint)}
 [data-view=night] .board .leader{outline-offset:1px}

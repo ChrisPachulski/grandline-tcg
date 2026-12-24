@@ -508,7 +508,7 @@ declare namespace Wire {
     pack: { price: number; counts: number[]; size: number; slots: { count: number; odds: Record<string, number> }[]; lower: Record<string, string>;
       missingFirst: string[]; sells: Record<string, number> };
     promo: { price: number; size: number }; starter: { price: number }; convert: Record<string, number>; complete: number;
-    collectDays: number; styles: { price: number; free: number; sleeve: string[]; mat: string[] }; open: string[];
+    collectDays: number; styles: { price: number; free: number; sky: string[]; sleeve: string[]; mat: string[] }; open: string[];
     // Pearls, bought with money: prices in Pearls (null: not sold for Pearls), what they are worth, and the switch for packs.
     pearls: { name: string; worth: { pearls: number; amount: number }; packs: boolean; pack: number | null; promo: number | null;
       starter: number | null; style: number | null };
