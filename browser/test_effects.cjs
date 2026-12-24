@@ -118,6 +118,12 @@ run(async ({reach,ready,leave,url})=>{
     // The face-off: both Leaders and both names, once for a new match, ended at once by a click or a key.
     const begin=()=>page.evaluate(()=>{window.settledNew=false;update({op:'new',deck:'ST-01',opponent:'ST-02',level:'fast',first:'you',seed:11}).then(()=>{window.settledNew=true;});});
     await page.evaluate(()=>{window.met=0;new MutationObserver(l=>{for(const r of l)for(const n of r.addedNodes)if(n instanceof Element&&n.matches('.faceoff'))met++;}).observe(document.body,{childList:true});});
+    // Each picture of the sea while the hand waits for its deal: no card is mirrored before it is there.
+    await page.evaluate(()=>{
+      window.waited=window.early=0;
+      const {read}=seaScene;
+      seaScene.read=(...at)=>{read(...at);const fan=$('.fan');if(fan&&getComputedStyle(fan).visibility==='hidden'){waited++;if(seaScene.rows[1])early++;}};
+    });
     for(const end of ['click','key','time']){
       await begin();
       await page.waitForSelector('.faceoff');
@@ -132,6 +138,9 @@ run(async ({reach,ready,leave,url})=>{
       assert.equal(await page.evaluate(()=>getComputedStyle($('.fan')).visibility),'visible');
     }
     assert.equal(await page.evaluate(()=>met),3,'one for each new match');
+    const {sea,waited,early}=await page.evaluate(()=>({sea:document.body.classList.contains('atSea'),waited,early}));
+    assert.equal(waited>0,sea,'the sea was drawn behind the face-off');
+    assert.equal(early,0,'mirrors of cards that are not dealt yet, in '+early+' of '+waited+' pictures');
     await page.addInitScript(()=>{window.met=0;addEventListener('DOMContentLoaded',()=>new MutationObserver(l=>{for(const r of l)for(const n of r.addedNodes)if(n instanceof Element&&n.matches('.faceoff'))met++;}).observe(document.body,{childList:true}));});
     await page.reload();
     await page.waitForSelector('.fan');
@@ -162,4 +171,4 @@ run(async ({reach,ready,leave,url})=>{
     }
     await page.close();
   }
-},'Nine effects at two paces, behind the cards and gone after; keywords; motion off and reduced; the face-off once per match.').catch(error=>{console.error(error);process.exitCode=1;});
+},'Nine effects at two paces, behind the cards and gone after; keywords; motion off and reduced; the face-off once per match, and no card mirrored before its deal.').catch(error=>{console.error(error);process.exitCode=1;});

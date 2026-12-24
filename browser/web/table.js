@@ -1395,8 +1395,8 @@ const seaScene=(()=>{
     for(const node of /** @type {NodeListOf<HTMLElement>} */(document.querySelectorAll('.mat .opponent .board .card[data-card],.mat .you .board .card[data-card],.fan .card[data-card],.floating:has(img)'))){
       if(i>=MOST)break;
       const has=name=>node.classList.contains(name), flying=has('floating');
-      // A card that is still being dealt shows its back.
-      if(has('lifted') || has('dealing'))continue;
+      // A card that is still being dealt shows its back, and one that waits for its deal behind the face-off is not there yet.
+      if(has('lifted') || has('dealing') || getComputedStyle(node).visibility==='hidden')continue;
       const img=node.querySelector('img'), r=node.getBoundingClientRect(), wide=flying?r.width:Math.min(r.width,node.offsetWidth), tall=flying?r.height:node.offsetHeight;
       const key=flying?'':node.dataset.card, born=since.get(key)??now;
       if(key)here.set(key,born);

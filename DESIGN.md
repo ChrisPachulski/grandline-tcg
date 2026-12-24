@@ -202,7 +202,7 @@ and the Stage at the right end, on an arc: your wings lead, theirs stand back. E
 picture serves with the list beside it and without. An empty place is a ring on the water. Life is a row of lanterns beside its
 count, the deck and the Trash are small piles, and active DON!! are small cards; low windows and phones keep the numbers and drop the pictures.
 The scene mirrors the face-up cards on the table, the cards in your own hand and the lanterns, all of them read off the page: a sleeve,
-the rival's hand and face-down Life have no mirror. An attack turns the road to its colour. Before the first turn the moon stands
+the rival's hand and face-down Life have no mirror, and no card has one before it is dealt. An attack turns the road to its colour. Before the first turn the moon stands
 between the two captains with VS cut into it, then it goes to its place. The header's status line is not shown here, because the centre line and the dock say the same.
 
 The scene follows the cards while they move and reads nothing of the page while they rest. When frames come late for a while it gets
