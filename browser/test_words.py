@@ -259,7 +259,9 @@ class WordsTests(unittest.TestCase):
 
     def test_a_solo_log_names_the_opponent_as_the_board_does(self):
         script = (ROOT / "browser" / "web" / "play.js").read_text(encoding="utf-8")
-        shown = dict(re.findall(r"^    (\w+):\{name:'(\w+)'", script, re.MULTILINE))
+        # Only the rivals' own table: the events further down are written the same way.
+        profiles = script.split("const profiles={", 1)[1].split("\n  };", 1)[0]
+        shown = dict(re.findall(r"^    (\w+):\{name:'(\w+)'", profiles, re.MULTILINE))
         self.assertEqual(gui.RIVALS, shown, "the names of the rivals in web/play.js")
         table = self.table()
         state = table.update({"op": "state"})
