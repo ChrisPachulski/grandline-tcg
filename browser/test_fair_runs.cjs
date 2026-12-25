@@ -253,9 +253,11 @@ async function onTheMac(browser,errors){
       await page.click('#hostSync');
       await page.click('details summary');
       assert.equal(await page.textContent('#endSolo'),'Concede solo game');
+      // Conceding reloads the page: the mark goes with the old page, and the results are read from the new one.
+      await page.evaluate(()=>{window.conceding=true;});
       await page.click('#endSolo');
       assert.deepEqual(await answer(page,true),['Concede the synced solo match for every linked device? It counts as a loss.','Concede']);
-      await page.waitForFunction(()=>window.harbor===undefined||harbor.profile&&!harbor.solo);
+      await page.waitForFunction(()=>{try{return !window.conceding&&harbor.profile&&!harbor.solo;}catch{return false;}});
       assert.deepEqual(await results(),[false],mode+': thrown away is given up');
       await page.close();
       await stop();
