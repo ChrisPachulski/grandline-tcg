@@ -70,7 +70,7 @@ run(async({view,reach,ready,resize,leave})=>{
           await page.click('#closeDialog');
         }
       }
-      // By mouse in one game, by keyboard in the next, by the card's own dialog or the list as a finger would in the third.
+      // By mouse in one game, by keyboard in the next. test_course_page.cjs plays one by touch.
       if(at%3===1&&await page.evaluate(()=>!$('.opening')))await page.keyboard.press(/^(end_turn|no_block|no_counter)$/.test(step.do)?'Enter':'1');
       else await page.click('#game [data-move="'+step.n+'"]');
       await page.waitForFunction(n=>!busy&&(match.view.result||match.course.step>n),i+1,{timeout:20000});

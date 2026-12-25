@@ -170,6 +170,17 @@ async function run(){
       await page.tap('[data-course="game:life"]');
       await page.waitForSelector('.lessonName');
       assert.match(await page.textContent('.lessonName'),/^When a hit helps/);
+      // And the whole lesson with a finger.
+      await page.tap('#startDuel');
+      const {length}=games.find(g=>g.id==='life').line.filter(s=>typeof s==='object');
+      for(let i=1;i<=length;i++){
+        await page.waitForFunction(n=>!busy&&match?.course?.step===n&&match.ask.kind!=='waiting',i);
+        await page.tap('#game [data-move="'+await page.evaluate(()=>match.ask.choices[0].n)+'"]');
+      }
+      await page.waitForSelector('.lessonEnd');
+      await page.tap('.actions .gold[data-course]');
+      await page.waitForSelector('.lessonName');
+      console.log('Touch: a lesson opened, played in '+length+' taps and left for the next one.');
       await page.context().close();
     }
     // A captain from before the course: the first game, a star and a ranked match count, and with three matches played the menu stays as it was.
