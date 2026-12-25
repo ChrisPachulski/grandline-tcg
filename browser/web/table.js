@@ -1089,7 +1089,8 @@ function handPaging(){
 const paged=new ResizeObserver(()=>{handPaging();showMarked();});
 // A guided game brings the card it marks into view where the hand is wider than the window.
 function showMarked(){
-  const strip=$('.hand>div'), meant=match.ask.lesson&&strip?.querySelector('.card.legal');
+  // The observer still reports a table the player has just left.
+  const strip=$('.hand>div'), meant=match?.ask.lesson&&strip?.querySelector('.card.legal');
   if(!meant)return;
   const m=meant.getBoundingClientRect(), s=strip.getBoundingClientRect();
   if(m.left<s.left||m.right>s.right)strip.scrollLeft+=m.left+m.width/2-s.left-s.width/2;
