@@ -933,6 +933,7 @@ class Store:
             result=reply
         changed=dict(solos={owner},games=set() if op=='discard' or not solo.game else {solo.game})
         over=op!='discard' and solo.finished and solo.settings['mode']!='guided'
+        taught=op in ('move','advance') and solo.finished and solo.settings['mode']=='guided' and result['view']['result']['winner']==1
         record=None
         if over:
             with contextlib.suppress(*DAMAGE):  # a match that cannot be recorded still counts
@@ -946,6 +947,8 @@ class Store:
                             dict(name='Computer',leader=result['view']['opponent']['leader']['number'],
                                  face=result['view']['opponent']['leader']['number'])]
                     self.record_result(dict(state=result),dict(players=actors))
+                if taught:
+                    self.profiles.learned(owner,'game:'+solo.settings.get('lesson','first'))
                 self.checkpoint(changed)
             self.writes+=1
             self.last_write=time.monotonic()

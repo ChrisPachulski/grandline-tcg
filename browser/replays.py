@@ -160,7 +160,8 @@ def steps(own: 'gui.Table', record: dict[str, Any]) -> list[dict[str, Any]]:
     state = own.step(dict(op='state'))
     rival = lambda: [c['number'] for c in own.call('view', game=own.game, seat=2)['you']['hand']]
     frames, hands = [shown(own, state, 0)], [rival()]
-    turns = [*record['moves'], *([[0, None]] if record['conceded'] else [])]
+    # A guided game of the course begins in the middle of its match: what came before its first step is played already.
+    turns = [*record['moves'][state['ask']['decision']:], *([[0, None]] if record['conceded'] else [])]
     for seat, move in turns:
         logged, did = len(own.history), 'Concede' if not seat else answered(state, move, own) if seat == 1 else ''
         state = again(own, state, seat, move) if seat else own.step(dict(op='concede', token=own.token))

@@ -25,6 +25,7 @@ STORE=formats.STORE
 CURRENCIES=('berries','pearls')  # Berries are earned by playing, Pearls bought with money; the ledger never mixes them
 STYLES=('pressure','control','guard')
 LEVELS=('rookie','fast','full','admiral')
+COURSE_MARKS=formats.COURSE_MARKS
 BROUGHT_PACKS=10                 # free packs a new captain may bring; more are dropped, not refused
 
 
@@ -455,6 +456,13 @@ class Profiles:
         record['used']=time.time()
         self.db.execute('UPDATE captains SET data=? WHERE id=?',(json.dumps(record),owner))
 
+    def learned(self: 'Profiles', owner: str, step: str) -> None:
+        """A finished guided game is a step of the course the captain has done. It pays nothing."""
+        entry=self.read(owner)
+        if step not in entry['captain'].get('course',{}):
+            entry['captain'].setdefault('course',{})[step]=True
+            self.save(owner,entry)
+
     def live(self,owner):
         for code,room in self.host.table.rooms.rooms.items():
             for player in room['players']:
@@ -604,10 +612,15 @@ class Profiles:
                                               or not isinstance(last.get('picks'),list) or len(last['picks'])>5
                                               or not all(known(n) for n in last['picks'])):
             raise ValueError('unreadable last pack')
+        # Progress in the course is worth no refusal: a mark this build does not know is left behind.
+        course=c.get('course')
+        course={k:True for k in sorted(COURSE_MARKS) if isinstance(course,dict) and course.get(k) is True}
         xp,packs=c.get('xp',0),c.get('packs',1)
         if not whole(xp,0,100000000) or not whole(packs,0,100000):
             raise ValueError('unreadable balance')
         captain=dict(appearance,owned=owned,xp=xp,packs=min(packs,BROUGHT_PACKS),started=True,awards=awards,claimed=claimed)
+        if course:
+            captain['course']=course
         if last:
             captain['last']=dict(name=last['name'],picks=last['picks'])
         return captain
@@ -730,7 +743,7 @@ class Profiles:
         solo=self.host.solos.get(owner)
         book=self.host.table.rooms.friends
         return (not self.db.execute('SELECT 1 FROM devices WHERE captain=?',(owner,)).fetchone()
-                and c['xp']==0 and c['packs']==1 and not c.get('awards') and not c.get('claimed') and not c.get('last')
+                and c['xp']==0 and c['packs']==1 and not c.get('awards') and not c.get('claimed') and not c.get('last') and not c.get('course')
                 and not self.db.execute('SELECT 1 FROM ledger WHERE captain=?',(owner,)).fetchone()
                 and not self.db.execute('SELECT 1 FROM orders WHERE captain=?',(owner,)).fetchone()
                 and not c.get('bought') and not c.get('styles')
@@ -1118,7 +1131,7 @@ class Profiles:
                     return dict(deleted=True)
                 self.db.execute('DELETE FROM devices WHERE captain=? AND proof!=?',(owner,proof))
                 self.db.execute('DELETE FROM recovery WHERE captain=?',(owner,))
-            elif op in ('deck','remove-deck','style','buy','claim','swap','order','poster'):
+            elif op in ('deck','remove-deck','style','buy','claim','swap','order','poster','course'):
                 nonce=body.get('nonce')
                 if not isinstance(nonce,str) or not re.fullmatch('[0-9a-f]{32}',nonce):
                     raise ValueError('Missing change identifier.')
@@ -1176,6 +1189,16 @@ class Profiles:
             return self.redeem(data['captain'],body)
         if op=='order':
             return self.order(owner,data,body)
+        if op=='course':
+            # A text read, or the pointer on the main menu put away or called back. A guided game is marked by the host itself (learned).
+            step,on=body.get('step'),body.get('on')
+            if not isinstance(step,str) or step not in COURSE_MARKS or step.startswith('game:') or type(on) is not bool:
+                raise ValueError('Unknown step of the course.')
+            marks={k:True for k in (*data['captain'].get('course',{}),step) if on or k!=step}
+            data['captain'].pop('course',None)
+            if marks:
+                data['captain']['course']=marks
+            return {}
         if op=='swap':
             from datetime import date
             today=date.today().isoformat()

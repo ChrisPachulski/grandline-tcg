@@ -61,6 +61,11 @@ def older_form(ask: dict[str, Any]) -> dict[str, Any] | None:
     return {**ask, 'mode_texts': None, 'choices': choices}
 
 
+def taught_view(view: dict[str, Any]) -> dict[str, Any]:
+    """The player's view once a guided game of the course has made its point. The engine's match is left where it stands."""
+    return dict(view, result=dict(winner=1, reason='lesson', draw=False), phase='game_over', battle=None)
+
+
 def conceded_view(view: dict[str, Any]) -> dict[str, Any]:
     """The player's view of a solo match they gave up. The engine's game stays where it was, so hidden cards stay hidden."""
     return dict(view, result=dict(winner=2, reason='concession', draw=False), decision=view['decision']+1,
@@ -107,7 +112,7 @@ class Table:
         self.shop = formats.shop(self.library, formats.RULES)
         payload=dict(cards=self.library,held=self.held,starters=self.starters,
                      formats=dict(formats.library(self),pool=dict(pools.EVENT,sets=pools.editions(self))),
-                     shop=self.shop,store=formats.STORE)
+                     shop=self.shop,store=formats.STORE,course=formats.course())
         self.catalog=json.dumps(payload).encode()
         self.guest_catalog=json.dumps(dict(payload,guest=True)).encode()
 
@@ -219,7 +224,7 @@ class Table:
         """Under the lock: the solo game this advance would move, when a worker can choose for it."""
         key = self.game
         if (self.conceded or self.workers() is None or not isinstance(key, str) or key not in self.games or data.get('op') != 'advance'
-                or data.get('token') != self.token):
+                or data.get('token') != self.token or 'lesson' in self.settings):
             return None
         game = self.games[key]
         ask = self.call('decision', game=key, seat=1)
@@ -303,7 +308,7 @@ class Table:
         if mode not in formats.MODES:
             raise ValueError('Unknown format.')
         if mode=='guided':
-            data=dict(deck='ST-01',opponent='ST-02',first='you',level='fast',seed=11)
+            data=formats.lesson_match(data.get('lesson'))
         deck = self.deck_spec(data.get('deck', 'ST-01'))
         first = data.get('first', 'you')
         level = data.get('level', 'fast')
@@ -356,6 +361,8 @@ class Table:
             self.settings['sealed']=True
         if mode in formats.RUNS:
             self.settings[mode]=data[mode]
+        if mode=='guided' and data.get('lesson'):
+            self.settings['lesson']=data['lesson']
         self.moves=[]
         self.conceded=False
         self.takebacks=0
@@ -365,6 +372,51 @@ class Table:
         self.names = {}
         self.board = None
         self.seq = 0
+        if 'lesson' in self.settings:
+            self.begin_lesson(formats.LESSONS[self.settings['lesson']]['line'])
+
+    def begin_lesson(self: 'Table', line: list[Any]) -> None:
+        """Play a guided game of the course up to its first step. The battle log then opens with the turn it begins in."""
+        for at,choice in enumerate(itertools.takewhile(lambda entry: type(entry) is int, line)):
+            waits = self.call('decision', game=self.game, seat=1)['kind']=='waiting'
+            self.call('act', game=self.game, seat=2 if waits else 1, decision=at, choice=choice)
+        if isinstance(line[0],dict):
+            return
+        seen = self.call('events', game=self.game, seat=1, since=0)['events']
+        self.seq = max(e['seq'] for e in seen if e['kind']=='turn_started')-1
+        self.board = play.board_of(self.call('view', game=self.game, seat=1))
+
+    def script(self: 'Table', decision: int) -> Any:
+        """What the line of this guided game of the course holds for a decision: a step, the computer's choice, or None at its end.
+        Every decision of a match has its place in the line, so the engine's own count finds it."""
+        line = formats.LESSONS[self.settings['lesson']]['line']
+        return line[decision] if decision<len(line) else None
+
+    def scripted(self: 'Table', decision: int) -> dict[str, Any]:
+        """The computer's choice at this decision of a guided game, as the trace of a computer move would name it."""
+        ask = self.call('decision', game=self.game, seat=2)
+        answer = {k: v for k, v in ask['choices'][self.script(decision)].items() if k != 'n'}
+        return dict(seat=2, decision=decision, answer=answer)
+
+    def taught(self: 'Table', view: dict[str, Any]) -> bool:
+        """Whether a guided game of the course has made its point before the match itself was won."""
+        return 'lesson' in self.settings and not view['result'] and self.script(view['decision']) is None
+
+    def seat_view(self: 'Table') -> dict[str, Any]:
+        """The player's view of the match, with the end a concession or a finished lesson gives it."""
+        view = self.call('view', game=self.game, seat=1)
+        return conceded_view(view) if self.conceded else taught_view(view) if self.taught(view) else view
+
+    def marked(self: 'Table', decision: int) -> int:
+        """The one choice a guided game marks at this decision."""
+        return self.script(decision)['n'] if 'lesson' in self.settings else formats.RULES['lesson'][self.lesson_step]
+
+    def told(self: 'Table', view: dict[str, Any]) -> dict[str, Any]:
+        """What the page shows of a guided game of the course: its name, how far it is, and the words of this step or of its end."""
+        key = self.settings['lesson']
+        game, entry = formats.LESSONS[key], self.script(view['decision'])
+        words = dict(end=game['end']) if view['result'] and not self.conceded else dict(say=entry['say']) if isinstance(entry,dict) else {}
+        return dict(id=key, title=game['title'], step=self.lesson_step+1, steps=len(formats.lesson_steps(key)), **words)
 
     def binding(self: 'Table') -> bool:
         """An event match and a ranked one are settled once: while such a match is open no other takes its place, or a losing one could be left
@@ -466,14 +518,12 @@ class Table:
             return pools.state(self,data.get('pool'),bool(data.get('build')))
         if op not in ('state', 'new', 'move', 'advance', 'concede', 'takeback'):
             raise ValueError('Unknown table command.')
-        before = self.call('view', game=self.game, seat=1) if op != 'state' and self.game else None
-        if before and self.conceded:
-            before = conceded_view(before)
+        before = self.seat_view() if op != 'state' and self.game else None
         # A concession names the match, not a decision: the computer may have moved on since the page last heard.
         if op != 'state' and (not before or data.get('token') != self.token
                               or (op != 'concede' and data.get('decision') != before['decision'])):
             raise ValueError('The table changed in another tab. Refresh to resume.')
-        if self.conceded and op in ('move', 'advance', 'takeback'):
+        if op in ('move', 'advance', 'takeback') and before and (self.conceded or before['result'] and before['result']['reason']=='lesson'):
             raise ValueError('The match has ended.')
         if op == 'new' and before and not before['result'] and self.binding():
             raise ValueError(UNSETTLED)
@@ -487,7 +537,7 @@ class Table:
             replays.take_back(self)
         if op == 'move':
             move=play.move_args(data)
-            if self.settings['mode']=='guided' and move.get('choice')!=formats.RULES['lesson'][self.lesson_step]:
+            if self.settings['mode']=='guided' and move.get('choice')!=self.marked(data['decision']):
                 raise ValueError('Follow the marked lesson move.')
             self.call('act', game=self.game, seat=1, decision=data['decision'],**move)
             self.lesson_step+=1
@@ -495,7 +545,9 @@ class Table:
             if self.call('decision', game=self.game, seat=1)['kind'] != 'waiting':
                 raise ValueError('It is your turn. Refresh to resume.')
             fresh = recorded is None
-            if fresh:
+            if fresh and 'lesson' in self.settings:
+                recorded = self.scripted(data['decision'])
+            elif fresh:
                 recorded = data.get('_ai')  # chosen by a worker outside the lock; checked like a saved move
             learned = fresh and self.ai_level()==play.ADMIRAL
             if learned and recorded is None:
@@ -513,17 +565,18 @@ class Table:
                 made=[recorded]
             self.ai_turns.setdefault(str(self.lesson_step),[]).extend(made)
         ask = self.call('decision', game=self.game, seat=1)
+        view = self.seat_view()
+        # Given up, or a guided game that has made its point: the engine's match is left where it stands.
+        left = bool(view['result']) and ask['kind']!='game_over'
         # The page asks once before a turn ends with nothing done in it. The Guided First Game marks its own moves.
         idle = (self.settings['mode']!='guided' and ask['kind']=='main'
                 and play.untouched(ask, self.call('events', game=self.game, seat=1, since=0)['events']))
         offered = dict(ask)  # every legal choice, also where the lesson marks one
-        if self.settings['mode']=='guided' and ask.get('choices'):
-            step = formats.RULES['lesson'][self.lesson_step]
+        if self.settings['mode']=='guided' and ask.get('choices') and not left:
+            step = self.marked(ask['decision'])
             ask['choices']=[c for c in ask['choices'] if c['n']==step]
             ask['lesson']=self.lesson_step+1
-        view = self.call('view', game=self.game, seat=1)
-        if self.conceded:
-            view = conceded_view(view)
+        if left:
             ask = dict(game=ask['game'], kind='game_over', decision=view['decision'], seq=ask['seq'], yours=False,
                        deciding_seat=0, result=view['result'])
         unable = play.unable(view, offered, self.library)
@@ -547,8 +600,9 @@ class Table:
         unpaid = self.conceded or bool(self.takebacks and view['result'])
         return dict(token=self.token, settings=self.shown_settings(bool(view['result'])), view=view, ask=ask,
                     history=self.history[-150:], cards=self.cards, events=news['events'] if op in ('move','advance') else [],
-                    **({'untouched':True} if idle and not self.conceded else {}),
-                    **({'unable':unable} if unable and not self.conceded else {}),
+                    **({'course':self.told(view)} if 'lesson' in self.settings else {}),
+                    **({'untouched':True} if idle and not left else {}),
+                    **({'unable':unable} if unable and not left else {}),
                     **({} if back is None else {'takeback':back}), **({'takebacks':self.takebacks} if self.takebacks else {}),
                     **({'binding':True} if not view['result'] and self.binding() else {}), **({'earned':0} if unpaid else {}))
 

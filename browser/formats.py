@@ -38,6 +38,31 @@ STORE = json.loads((Path(__file__).resolve().parent/'web'/'store.json').read_tex
 OPEN = frozenset(STORE['open'])
 # Lists that placed at official events, written by tournaments.py. Not roster data either.
 PLACED = json.loads((Path(__file__).resolve().parent/'web'/'tournaments.json').read_text())['decks']
+# The course: the short texts of How to play, in their order there, and the guided games that follow the Guided First Game.
+COURSE = json.loads((Path(__file__).resolve().parent/'web'/'course.json').read_text())
+LESSONS = {g['id']:g for g in COURSE['games']}
+# What a captain's record can hold of the course: the texts read, the guided games finished, and the pointer on the main menu put away.
+COURSE_MARKS = frozenset(('hidden','game:first',*('text:'+t for t in COURSE['texts']),*('game:'+key for key in LESSONS)))
+
+
+def lesson_match(key: Any) -> dict[str, Any]:
+    """The match a guided game is played in: the Guided First Game without a key, else the game of the course by that name."""
+    if key is None:
+        return dict(deck='ST-01',opponent='ST-02',first='you',level='fast',seed=11)
+    if not isinstance(key,str) or key not in LESSONS:
+        raise ValueError('Unknown guided game.')
+    return dict({k:LESSONS[key][k] for k in ('deck','opponent','first','seed')},level='fast',lesson=key)
+
+
+def lesson_steps(key: str) -> list[int]:
+    """Where a guided game of the course asks the player: the places in its line that hold a step and not the computer's number."""
+    return [i for i,entry in enumerate(LESSONS[key]['line']) if isinstance(entry,dict)]
+
+
+def course() -> dict[str, Any]:
+    """What the page shows of the course before a game of it is played. The lines stay on the server."""
+    return dict(texts=COURSE['texts'],games=[dict({k:g[k] for k in ('id','title','topic','about','deck','opponent')},
+                                                  steps=len(lesson_steps(g['id']))) for g in COURSE['games']])
 
 
 def verdict(table: Any, spec: Any, mode: str = 'extra') -> dict[str, Any]:
