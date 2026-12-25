@@ -673,7 +673,8 @@ friend's challenge. Both ask first. On small screens it shrinks to its white fla
 match has **Concede** too, after New match, for as long as it is under way; meanwhile Decks and How to play shrink to their
 icons up to 1500px wide, and New match up to 1250px, so the flat view's status between them and the brand keeps clear. It asks "Concede this match? Rin will win."
 (or "The computer will win."), and it is the one header button that still answers while the computer is deciding. Its
-result reads "Defeat" and "You conceded" with no reward line, because a solo match given up pays nothing.
+result reads "Defeat" and "You conceded" with no reward line, because a solo match given up pays nothing. For a match of a run or a ranked one
+the question ends with what it costs: "It counts as a loss for your run." or "for your rank."
 
 ### Take back
 
@@ -715,6 +716,12 @@ the helm and a number; the next one has a gold edge. The gold button is **Build 
 The deck builder shows the opened cards and the set's Leaders alone, "2 opened" under a card, without what belongs to saved decks: the
 deck list, the name, Duplicate, Paste list and Delete. It has **Build for me**, **Done** and the gold **Play captain N**, and no Save,
 because every change is kept.
+
+**A match of a run is settled once.** While it is open the gold button of the run's page is **Resume match**, in the place of Play next crew
+and Play captain N. Any other start of a solo match, from Set sail too, asks instead of beginning: "Your Sealed match is still open. It counts for your
+run, so finish it or concede it before you start another.", with **Resume match** in gold. Once the deck is ready the text under the Leader says
+"A match stays open until it ends or you concede it." and, on a browser-only table, that the match counts as a loss if the server stops; when that
+has happened the page says so once. A ranked match against the computer asks the same way, with "rank" for "run".
 
 ## Do and don't
 
