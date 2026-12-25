@@ -34,4 +34,10 @@ async function resized(page,width,height){
   told(await page.evaluate(steady,[width,height]),'the page at '+width+'x'+height);
 }
 
-module.exports={resized,settled,steady};
+// Settings of the table as a player's browser keeps them, for a page or a whole context. Nothing is written over: a page that
+// is loaded again finds what was chosen in it. A page that may not keep anything is left alone.
+const kept=(target,prefs)=>target.addInitScript(p=>{
+  try{if(!localStorage.getItem('grandline.preferences'))localStorage.setItem('grandline.preferences',JSON.stringify(p));}catch{}
+},prefs);
+
+module.exports={resized,settled,steady,kept};

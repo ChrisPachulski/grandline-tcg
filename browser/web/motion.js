@@ -7,7 +7,7 @@ const motion = (() => {
   // A repeated gift of DON!! plays at Quick speed whatever the setting.
   let hurry=false;
   const speed=()=>reduced.matches || document.body.dataset.motion==='off' ? 0 :
-    hurry || document.body.dataset.motion==='quick' ? .5 : 1;
+    (hurry || document.body.dataset.motion==='quick' ? .5 : 1)*(window.watcher?.rate()??1);
   const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms*speed()));
   const rect=node=>node?.getBoundingClientRect();
   const element=id=>$('.mat [data-card="'+id+'"]');
@@ -55,14 +55,6 @@ const motion = (() => {
     document.body.append(veil);
     animate(veil,[{opacity:0},{opacity:1,offset:.18},{opacity:0}],520).then(()=>veil.remove());
   }
-  function ring(r) {
-    if(!speed()) return;
-    const [x,y]=center(r), size=Math.max(r.width,r.height)*1.15, wave=document.createElement('i');
-    wave.className='ring';
-    Object.assign(wave.style,{left:x-size/2+'px',top:y-size/2+'px',width:size+'px',height:size+'px'});
-    document.body.append(wave);
-    animate(wave,[{opacity:.9,transform:'scale(.45)'},{opacity:0,transform:'scale(1.25)'}],380).then(()=>wave.remove());
-  }
   function banner(text,ms=1100,style='') {
     const divider=$('.divide');
     if(!speed() || !divider) return;
@@ -70,12 +62,13 @@ const motion = (() => {
     const label=document.createElement('strong'), r=rect(divider);
     label.className='turnBanner '+style;
     label.textContent=text;
-    const [x,y]=center(r), width=Math.min(r.width,innerWidth);
+    const [x,y]=center(r), width=Math.min(r.width,innerWidth), night=document.body.dataset.view==='night';
     // Size against the actual play area. The action panel can take half a phone's width.
     Object.assign(label.style,{left:x+'px',top:y+'px',width:width+'px',textAlign:'center',
-      fontSize:Math.min(width*.072,innerHeight*.057,48)+'px',lineHeight:'1.32',letterSpacing:'.04em',
-      background:'linear-gradient(90deg,transparent,var(--ink) 10% 90%,transparent)',
-      borderBlock:'1px solid var(--line)'});
+      fontSize:Math.min(width*.072,innerHeight*.057,48)+'px',lineHeight:night?'1.1':'1.32',letterSpacing:'.04em',
+      // On the night sea the rows stand close to the centre line: only a soft shade behind the words, so no card or number is covered.
+      background:night?'radial-gradient(ellipse 34% 50% at center,#04121ed9 30%,#04121e00)':'linear-gradient(90deg,transparent,var(--ink) 10% 90%,transparent)',
+      borderBlock:night?'0':'1px solid var(--line)'});
     animate(divider,[{opacity:0},{opacity:0,offset:.84},{opacity:1}],ms,0,'linear');
     // Keep the backdrop full width even during the entrance.
     document.body.append(label);
@@ -87,10 +80,11 @@ const motion = (() => {
       {opacity:0,transform:'translate(-50%,-50%) scaleY(.7)'}],ms,0,'linear').then(()=>label.remove());
   }
   // The banner hangs on the page, so it has to go when the table does.
-  function clear(){$('.turnBanner')?.remove();}
+  function clear(){$('.turnBanner')?.remove();window.effects?.clear();}
   function burst(r, color) {
     if(!speed()) return;
     const [x,y]=center(r);
+    document.dispatchEvent(new CustomEvent('ripple',{detail:{x,y:r.y+r.height,strength:1.6}}));
     for(let i=0;i<14;i++){
       const spark=document.createElement('i');
       spark.className='spark';
@@ -118,16 +112,6 @@ const motion = (() => {
   // Trace only the public board. The same reply can include a play, attack and KO of a
   // card that has no visible source in the old frame; never fly a card out of a hidden zone.
   const fighter=id=>$('.mat .board [data-card="'+id+'"]');
-  function wake(start,x,y,windup,run,color){
-    const trail=document.createElement('i');
-    const [left,top]=center(start);
-    trail.className='trail';
-    Object.assign(trail.style,{left:left+'px',top:(top-4)+'px',width:Math.hypot(x,y)+'px',
-      rotate:Math.atan2(y,x)+'rad',background:'linear-gradient(90deg, transparent,'+color+' 70%,var(--frost))'});
-    document.body.append(trail);
-    animate(trail,[{opacity:0,transform:'scale(0,.1)'},{opacity:.9,transform:'scale(1,1)',offset:run/(run+140)},
-      {opacity:0,transform:'scale(1,.08)'}],run+140,windup,'linear').then(()=>trail.remove());
-  }
   // An arrow over the mat, in the mat's own coordinates. Offsets ignore transforms, so cards in flight don't bend it.
   function place(node){
     let x=0,y=0;
@@ -194,24 +178,30 @@ const motion = (() => {
     const win=result?.attacker_won;
     const tilt=x>0?8:-8, pull=Math.min(.12,start.width*.35/span);
     const contact=1-Math.min(.45,start.width*.75/span);
-    const color=!result||!win?'#85dcff':'var(--gold)';
+    const id=+a.dataset.card, target=+b.dataset.card;
     const actor=floating(a,start);
     a.classList.add('lifted');
     const hit=translate(x*contact,y*contact)+' rotate('+(-tilt)+'deg) scale(1.08)';
     try{
       // A drawn-back card accelerates towards the near edge of its target. Split the
       // flight at contact so the sound and recoil stay aligned even on a slow display.
-      wake(start,x,y,88,112,color);
+      if(result) window.effects?.wake(id,start,end,88,112);
+      const word=!result||win?window.effects?.name(id,start,result?'land':'block',target):null;
+      // The word rides with its card: out, contact and back.
+      const at=k=>({translate:x*k+'px '+y*k+'px'});
+      animate(word,[{...at(0),easing:ease},{...at(-pull),offset:.44,easing:'ease-in'},at(contact)],200,0,'linear');
       await animate(actor,[
         {transform:'none',easing:ease},
         {transform:translate(-x*pull,-y*pull)+' rotate('+tilt+'deg) scale(1.16)',offset:.44,easing:'ease-in'},
         {transform:hit}],200,0,'linear');
       if(!a.isConnected || !b.isConnected || !speed()) return;
       const recoil=Math.min(.11,end.width*(win ? .25 : .055)/span);
-      burst(end,color);
+      if(result) window.effects?.land(id,target,start,end,win);
+      else window.effects?.wall(id,start,end);
       cue(result?'strike':'block');
-      callout(result?result.attacker_power+' vs '+result.target_power:'Block',end);
+      if(result || !word) callout(result?result.attacker_power+' vs '+result.target_power:'Block',end);
       const bounce=win ? .14 : .32;
+      animate(word,[at(contact),{...at(contact),offset:.12},{...at(contact-bounce),offset:.4,easing:ease},at(0)],255,0,'linear');
       await Promise.all([
         animate(actor,[{transform:hit},{transform:hit,offset:.12},
           {transform:translate(x*(contact-bounce),y*(contact-bounce))+' rotate('+tilt+'deg)',offset:.4,easing:ease},
@@ -235,6 +225,7 @@ const motion = (() => {
     card.classList.add('lifted');
     try{
       callout('K.O.',start);
+      window.effects?.sink(+card.dataset.card,start);
       cue('ko');
       const lift=Math.min(start.height*.58,Math.max(0,start.top-12));
       const turn=x>0?1:-1;
@@ -250,14 +241,16 @@ const motion = (() => {
       actor.remove();
     }
   }
-  async function combat(events) {
+  async function combat(events,cards) {
     if(!speed()) return;
+    window.effects?.begin(cards);
     // The cards act the attack out now; the next render draws the arrow for whatever is still pending.
     if(events.some(e=>['attack_declared','block_declared','battle_result'].includes(e.kind))) $('.battleArrow')?.remove();
     // A declaration and its result can arrive together, or on separate
     // decisions with a block and counters in between.
     let declared;
     for(const e of events){
+      window.effects?.act(e);
       if(e.kind==='attack_declared') declared=e;
       if(e.kind==='block_declared'){
         declared=null;
@@ -270,12 +263,17 @@ const motion = (() => {
       if(e.kind==='knocked_out') await knockOut(fighter(e.card.id));
       if(e.kind==='counter_used'){
         const target=element(e.target);
-        if(target) callout(e.power?'+'+e.power:'Counter',rect(target));
+        if(target){
+          window.effects?.lift(e.card?.number,rect(target),e.power);
+          callout(e.power?'+'+e.power:'Counter',rect(target));
+        }
         cue('counter');
       }
       if(e.kind==='life_lost'){
         const own=e.seat===match.view.seat, life=$(own?'.you .life':'.opponent .life'), board=$(own?'.you .board':'.opponent .board');
         duelFX.life(own,life,board);
+        const leader=board?.querySelector('.leader');
+        if(leader && life) window.effects?.shatter(rect(leader),rect(life));
         cue('life');
         flash(board);
         animate(life,[{transform:'scale(1.35)',color:'white'},{transform:'none'}],310);
@@ -286,7 +284,9 @@ const motion = (() => {
       const a=fighter(declared.attacker),b=fighter(declared.target);
       if(a && b){
         const start=rect(a),[x,y]=distance(rect(b),start);
-        wake(start,x,y,60,125,'#ff897c');
+        window.effects?.wake(declared.attacker,start,rect(b),60,125);
+        const word=window.effects?.name(declared.attacker,start,'attack',declared.target);
+        animate(word,[{translate:'0 0'},{translate:.18*x+'px '+.18*y+'px',offset:.55},{translate:'0 0'}],330,0,'ease-in-out');
         await animate(a,[{transform:'none'},{transform:translate(.18*x,.18*y)+' scale(1.1)',offset:.55},
           {transform:'none'}],330,0,'ease-in-out');
       }
@@ -314,7 +314,7 @@ const motion = (() => {
     // The match ends once: on the reply that brings the result. A match that earned XP already has its sound from audioDeck.events.
     const {result}=match.view, ended=previous?.view && !previous.view.result && result, won=ended && !result.draw && result.winner===match.view.seat;
     if(ended && !match.earned) window.audioDeck?.cue(won?'victory':'defeat');
-    if(ended) banner(result.draw?'Draw':won?'Victory':'Defeat',1600,won?'':'fallen');
+    if(ended) banner(outcomeWord(result,match.view.seat),1600,won?'':'fallen');
     try{await arrive(positions,previous,origin);}finally{hurry=false;}
   }
   async function arrive(positions,previous,origin) {
@@ -364,12 +364,12 @@ const motion = (() => {
       const start=origin?.play===id?origin.box:positions.get(id);
       if(start){
         const [x,y]=distance(start,dest);
-        if(Math.abs(x)+Math.abs(y)<3 && start.width===dest.width) continue;
+        // The swell moves a moored card a few pixels: that is no flight.
+        if(Math.abs(x)+Math.abs(y)<9 && Math.abs(start.width-dest.width)<4) continue;
         const landed=inHand.has(id) && !node.closest('.hand');
         jobs.push(animate(node,[{transform:translate(x,y)+' scale('+start.width/dest.width+') rotate(-5deg)'},
           {transform:'translateY(-5px) scale(1.05)',offset:.73},{transform:'none'}],390).then(()=>{
           if(!landed) return;
-          ring(dest);
           duelFX.arrival(node);
           if(!played++) cue('play');
         }));
@@ -522,6 +522,6 @@ const motion = (() => {
       if(move){e.stopImmediatePropagation();update({op:'move',choice:move.n});}
     }
   },true);
-  return {snapshot,combat,settle,clear,battle,pause:delay,active:()=>speed()>0};
+  return {snapshot,combat,settle,clear,battle,pause:delay,active:()=>speed()>0,pace:speed};
 })();
 window.motion=motion;

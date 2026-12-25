@@ -239,7 +239,7 @@ sys.exit(not run.wasSuccessful() or (print("no test ran", file=sys.stderr) or 1 
 # run_client python: the Python client tests; browser: the browser scenarios; all: both.
 # Each test file is a step of its own, queued with `par`; the caller joins them.
 run_client() {
-  local scope="$1" file
+  local scope="$1" file view
   "$PY" -B -c 'import sys; sys.exit("Python 3.11 or newer is required") if sys.version_info < (3,11) else None'
   # The level Admiral is played by the Rust server. Where Rust is installed its tests must run; elsewhere they skip.
   step "Rust server for the level Admiral"
@@ -258,6 +258,14 @@ run_client() {
   fi
   if [[ "$scope" != python ]]; then
     for file in $(client_files 'test_*.cjs'); do
+      # The longest scenario is a step for each view of the table.
+      if [[ "$file" == browser/test_large.cjs ]]; then
+        for view in night flat; do
+          step "$file $view"
+          par client_step node "$file" "$view"
+        done
+        continue
+      fi
       step "$file"
       par client_step node "$file"
     done

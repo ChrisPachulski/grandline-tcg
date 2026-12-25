@@ -197,21 +197,22 @@ const shop=(()=>{
   function table(){
     const s=rules().styles, mine=captain()?.styles||[];
     return '<div class="styleShop">'+['sleeve','mat'].map(kind=>'<section class="box '+kind+'Shop"><h2>'+(kind==='sleeve'?'Card sleeves':'Playmats')+
-      '</h2><div class="styleGrid">'+s[kind].map((name,i)=>{
+      '</h2>'+(kind==='mat'?crew.matNote:'')+'<div class="styleGrid">'+s[kind].map((name,i)=>{
         const item=kind+':'+i, free=i<s.free, have=free||mine.includes(item);
         return '<article class="styleItem"><button class="styleLook" data-look="'+item+'" aria-haspopup="dialog" aria-label="Show the '+esc(name)+
           (kind==='sleeve'?' sleeve':' playmat')+' larger">'+sample(kind,i)+'</button><span>'+esc(name)+'<small>'+(free?'Included':have?'Yours':'&nbsp;')+'</small></span>'+
           styleBuy(item,have)+'</article>';
       }).join('')+'</div></section>').join('')+'</div>';
   }
-  const sample=(kind,i)=>'<i class="sample '+kind+i+'">'+(kind==='sleeve'?icon(['helm','sail','star','wave','lamp','rose'][i]):'')+'</i>';
+  const sample=(kind,i)=>'<i class="sample '+kind+i+'">'+(kind==='sleeve'?icon(['helm','sail','star','wave','lamp','rose'][i]):seas.view(crew.sky(),i))+'</i>';
   const styleBuy=(item,have)=>have?'<a class="wear" href="#style">Wear</a>':'<span class="buyRow">'+berryButton(item,rules().styles.price)+pearlButton(item)+cash(item)+'</span>';
   function lookSheet(item){
     const [kind,key]=item.split(':'), i=Number(key), s=rules().styles, name=s[kind][i];
     const have=i<s.free||(captain()?.styles||[]).includes(item);
     sheet('<section class="storeSheet lookSheet"><small>'+(kind==='sleeve'?'Card sleeve':'Playmat')+'</small><h2 id="title">'+esc(name)+'</h2>'+
-      '<div class="lookBig '+kind+'">'+sample(kind,i)+'</div>'+styleBuy(item,have)+(have?'':short(s.price,'this '+(kind==='sleeve'?'sleeve':'playmat'))+
+      '<div class="lookBig '+kind+'">'+sample(kind,i)+'</div>'+(kind==='mat'?crew.matNote:'')+styleBuy(item,have)+(have?'':short(s.price,'this '+(kind==='sleeve'?'sleeve':'playmat'))+
       pearlShort(pearlPrice(kind,key),'this '+(kind==='sleeve'?'sleeve':'playmat')))+'</section>');
+    seas.hang(dialog);
   }
   // Sheets use the app's dialog; their buttons act like the page's.
   function sheet(html){
@@ -285,6 +286,7 @@ const shop=(()=>{
       '<div id="storeBody">'+(section==='packs'?shopWindow(chosen())+'<div class="packShelf" role="group" aria-label="Packs">'+packs().map(tile).join('')+'</div>':
         section==='starters'?starters():section==='orders'?orders():section==='pearls'&&paying()?bundles():table())+'</div><p class="storeStatus" role="status"></p>';
     root.onclick=act;
+    seas.hang(root);
     // The tab bar scrolls inside itself on a narrow screen; the chosen tab stays in view.
     const bar=$('.storeTabs'), on=/** @type {HTMLElement|null} */(document.querySelector('.storeTabs [aria-pressed=true]'));
     if(bar&&on&&(on.offsetLeft+on.offsetWidth>bar.scrollLeft+bar.clientWidth||on.offsetLeft<bar.scrollLeft)) bar.scrollLeft=on.offsetLeft-8;
@@ -359,6 +361,7 @@ const shop=(()=>{
   // Which pack of a purchase is showing, so a reload comes back to it. Kept for this tab only.
   const place='grandline.opening.v1';
   function remember(pack,at){
+    if(pack.event){pack.event.seen(at);return;}
     if(pack.id) try{sessionStorage.setItem(place,JSON.stringify({id:pack.id,at}));}catch{}
   }
   function resume(pack){
@@ -435,7 +438,7 @@ const shop=(()=>{
     Promise.allSettled(anim.map(a=>a.finished)).then(clear);
   }
   // One copy per number in the gallery. Keep the underlying purchase and its order untouched.
-  function showcase(list){
+  function showcase(list,event=null){
     const hits=[...new Set(list.flatMap(p=>p.picks))].map(n=>catalog.cards[n]).filter(Boolean).sort(rank);
     if(!hits.length)return;
     let current=0;
@@ -450,7 +453,8 @@ const shop=(()=>{
       $('#title').textContent=c.name;
       $('#showRarity').textContent=(rarityName[c.rarity]||c.rarity)+' · '+c.number;
       const fresh=list.some(p=>p.picks.some((n,i)=>n===c.number&&p.fresh?.[i]));
-      $('#showOwned').textContent=(fresh?'New to your collection · ':'')+crew.count(c.number)+' owned';
+      const pulled=list.flatMap(p=>p.picks).filter(n=>n===c.number).length;
+      $('#showOwned').textContent=event?(pulled===1?'1 copy':pulled+' copies')+' in these packs':(fresh?'New to your collection · ':'')+crew.count(c.number)+' owned';
       $('#showIndex').textContent=(current+1)+' / '+hits.length;
     }
     const art=$('#showPrint');
@@ -472,6 +476,7 @@ const shop=(()=>{
     art.onpointercancel=()=>{startX=null;};
     $('#showPrev').onclick=()=>step(-1);
     $('#showNext').onclick=()=>step(1);
+    $('#inBinder').hidden=!!event;
     $('#inBinder').onclick=()=>{dialog.close();hub.lastPull();};
     $('.showcase').onkeydown=e=>{
       if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();step(e.key==='ArrowRight'?1:-1);}
@@ -515,19 +520,19 @@ const shop=(()=>{
         if(individual)audioDeck.cue('foil');
       }
       b.setAttribute('aria-label',[(b.querySelector('.sr')?.textContent||''),rarityName[rarity],
-        b.nextElementSibling?.textContent||'already in your collection'].filter(Boolean).join(' · '));
+        b.nextElementSibling?.textContent||(pack.event?'':'already in your collection')].filter(Boolean).join(' · '));
       const left=[...document.querySelectorAll('.pull:not(.turned)')];
       if(!left.length) done();
       return left[0];
     };
     // Gold moves to the next useful step: every card is face up, so the next pack, or Done.
     function done(){
-      $('#openTotal').textContent=(several?'Pack '+(at+1)+' of '+list.length+' · ':'')+tally([one]);
+      $('#openTotal').textContent=pack.event?count:(several?'Pack '+(at+1)+' of '+list.length+' · ':'')+tally([one]);
       document.querySelector('.posterNews')?.classList.add('shown');
       $('#showAll').hidden=true;
       if(pack.kind!=='starter'){
         $('#showAll').insertAdjacentHTML('afterend','<button id="highlights">Highlights</button>');
-        $('#highlights').onclick=()=>showcase([one]);
+        $('#highlights').onclick=()=>showcase([one],pack.event);
       }
       $('#showAll').classList.remove('gold');
       $(several?'#nextPack':'#doneOpening').classList.add('gold');
@@ -565,11 +570,13 @@ const shop=(()=>{
   function summary(pack,list){
     remember(pack,list.length);
     $('#pageBody').innerHTML='<div class="unpack summary"><div class="openHead"><h1>'+esc(title(pack,list.length))+'</h1>'+
-      '<p id="openTotal" role="status">'+tally(list)+'</p><div class="openTools"><button id="highlights">Highlights</button><a id="doneOpening" class="button gold" href="#store">Done</a></div></div>'+
+      '<p id="openTotal" role="status">'+(pack.event?list.flatMap(p=>p.picks).length+' cards':tally(list))+'</p><div class="openTools"><button id="highlights">Highlights</button>'+
+      (pack.event?'<button id="doneOpening" class="gold">'+esc(pack.event.next)+'</button>':'<a id="doneOpening" class="button gold" href="#store">Done</a>')+'</div></div>'+
       '<div class="summaryGrid">'+list.map((one,p)=>one.picks.map((n,i)=>'<div class="sumCell"><button data-inspect="'+n+'" aria-label="'+
         esc((catalog.cards[n]?.name||n)+', pack '+(p+1))+'">'+thumb(n)+'</button>'+note(one,i)+'</div>').join('')).join('')+'</div>'+
       posterNews(list).replace('class="posterNews"','class="posterNews shown"')+'</div>';
-    $('#highlights').onclick=()=>showcase(list);
+    $('#highlights').onclick=()=>showcase(list,pack.event);
+    if(pack.event)$('#doneOpening').onclick=pack.event.done;
     fit();
     window.addEventListener('resize',fit);
   }
@@ -599,7 +606,10 @@ const shop=(()=>{
   function forSet(code){
     if(packs().includes(code)){current=code;section='packs';}
   }
-  return {init,page,opening,showcase,link,balance,forSet,posterOffer,usePoster,pearling:()=>!!catalog&&!!harbor.profile&&pearling(),pearls,
+  // An event's packs, opened like bought ones: event.seen hears which pack is showing, event.done ends the summary. Nothing is added
+  // to the collection, so nothing is said about it.
+  const unpack=(pack,list,at)=>{showPack(pack,list,at,true);};
+  return {init,page,opening,unpack,showcase,link,balance,forSet,posterOffer,usePoster,pearling:()=>!!catalog&&!!harbor.profile&&pearling(),pearls,
     rules:()=>catalog?.store,show:s=>{section=s;}};
 })();
 window.shop=shop;

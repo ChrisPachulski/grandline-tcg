@@ -206,9 +206,10 @@ def source_report(digest, path=None):
               'printing_changes','new_series','removed_series')
         if (report.get('kind')!='full' or any(not isinstance(report.get(k),list) for k in keys)
                 or any(type(report.get(k)) is not int or report[k]<=0 for k in ('series','printings'))
-                or not isinstance(report.get('errata'),dict) or type(report.get('restrictions_changed')) is not bool):
+                or any(not isinstance(report.get(k),dict) for k in ('errata','corrections'))
+                or type(report.get('restrictions_changed')) is not bool):
             raise ValueError
-        changed=any(report[k] for k in keys) or report['restrictions_changed'] or report['errata']
+        changed=any(report[k] for k in (*keys,'restrictions_changed','errata','corrections'))
         reason=(f"{report['series']} sets · {len(report['new_cards'])} new cards · "
                 f"{len(report['errata'])} text or stat edits · {len(report['removed_cards'])} removed. "
                 + ('Restrictions changed.' if report['restrictions_changed'] else 'Restrictions match.'))
@@ -217,6 +218,8 @@ def source_report(digest, path=None):
             trial=dict(ready=[],held=report['new_cards'],version=roster_store.VERSION)
             reason=f"{report['series']} sets · {report['printings']} printings · {len(report['new_cards'])} collection only. "
             reason+=('Restrictions changed.' if report['restrictions_changed'] else 'Restrictions match.')
+        if report['corrections']:
+            reason+=f" Official corrections missing here: {len(report['corrections'])}."
         if trial and trial['ready']:
             reason+=f" Trial · {len(trial['ready'])} passed, {len(trial['held'])} held."
         elif changed:
@@ -225,7 +228,7 @@ def source_report(digest, path=None):
             reason+=' Preview blocked. See the operator report.'
         return dict(status='review' if changed or report.get('preview_error') else 'checked',
                     checked=checked,reason=reason,trial=trial,
-                    **{k:report[k] for k in (*keys,'errata','restrictions_changed','series','printings')})
+                    **{k:report[k] for k in (*keys,'errata','corrections','restrictions_changed','series','printings')})
     except (OSError, ValueError, AttributeError, TypeError, KeyError):
         return dict(status='unknown',reason='No verified source report. Freshness unknown.')
 

@@ -17,7 +17,9 @@ if getattr(roster_store,'PINNED_SEASON',None):
     SEASON = next((s for s in RULES['seasons'] if s['id']==roster_store.PINNED_SEASON),SEASON)
 ROTATED = set(SEASON['rotated'])
 BANNED = set(RULES['banned'])
-MODES = ('bot','guided','standard','extra','standard_ranked','extra_ranked','draft')
+MODES = ('bot','guided','standard','extra','standard_ranked','extra_ranked','draft','pool')
+# The events played as a run of matches: the mode, and where a captain's record keeps its runs (pools.py is Sealed).
+RUNS = {'draft':'drafts','pool':'pools'}
 FIRST_EVENTS = ('OP-01','OP-04')  # the only sets a draft saved without rules can be
 DRAFT_RULES = 2                   # raise it, and keep the old pod, whenever the same picks would replay differently
 SEATS = 4
@@ -34,6 +36,33 @@ CONSTRUCTED_ONLY = ('size','copies','banned','pair')
 # Prices, pack slots and the sets open to everyone. Not roster data: a new roster never changes it.
 STORE = json.loads((Path(__file__).resolve().parent/'web'/'store.json').read_text())
 OPEN = frozenset(STORE['open'])
+# Lists that placed at official events, written by tournaments.py. Not roster data either.
+PLACED = json.loads((Path(__file__).resolve().parent/'web'/'tournaments.json').read_text())['decks']
+# The course: the short texts of How to play, in their order there, and the guided games that follow the Guided First Game.
+COURSE = json.loads((Path(__file__).resolve().parent/'web'/'course.json').read_text())
+LESSONS = {g['id']:g for g in COURSE['games']}
+# What a captain's record can hold of the course: the texts read, the guided games finished, and the pointer on the main menu put away.
+COURSE_MARKS = frozenset(('hidden','game:first',*('text:'+t for t in COURSE['texts']),*('game:'+key for key in LESSONS)))
+
+
+def lesson_match(key: Any) -> dict[str, Any]:
+    """The match a guided game is played in: the Guided First Game without a key, else the game of the course by that name."""
+    if key is None:
+        return dict(deck='ST-01',opponent='ST-02',first='you',level='fast',seed=11)
+    if not isinstance(key,str) or key not in LESSONS:
+        raise ValueError('Unknown guided game.')
+    return dict({k:LESSONS[key][k] for k in ('deck','opponent','first','seed')},level='fast',lesson=key)
+
+
+def lesson_steps(key: str) -> list[int]:
+    """Where a guided game of the course asks the player: the places in its line that hold a step and not the computer's number."""
+    return [i for i,entry in enumerate(LESSONS[key]['line']) if isinstance(entry,dict)]
+
+
+def course() -> dict[str, Any]:
+    """What the page shows of the course before a game of it is played. The lines stay on the server."""
+    return dict(texts=COURSE['texts'],games=[dict({k:g[k] for k in ('id','title','topic','about','deck','opponent')},
+                                                  steps=len(lesson_steps(g['id']))) for g in COURSE['games']])
 
 
 def verdict(table: Any, spec: Any, mode: str = 'extra') -> dict[str, Any]:
@@ -59,7 +88,9 @@ def verdict(table: Any, spec: Any, mode: str = 'extra') -> dict[str, Any]:
 
 def library(table: Any) -> dict[str, Any]:
     decks=[]
-    for d in RULES['decks']:
+    # A tournament list stays off the shelf while the selected roster lacks one of its cards.
+    placed=[d for d in PLACED if all(n in table.library for n in (d['leader'],*(n for n,_ in d['cards'])))]
+    for d in (*RULES['decks'],*placed):
         spec=table.deck_spec(d['id'] if d['id'] in ('ST-01','ST-02') else d)
         result=verdict(table,spec)
         numbers={d['leader'], *(n for n,_ in d['cards'])}
@@ -148,11 +179,11 @@ def shares(cards: dict[str, dict[str, Any]], number: str, leader: str) -> bool:
     return bool(set(cards[number]['colors']).intersection(cards[leader]['colors']))
 
 
-def playable(table: Any, leader: str, numbers: list[str]) -> list[str]:
-    """The different cards of a pool this Leader may play, by the engine's deck check without the constructed-only rules."""
+def playable(table: Any, leader: str, numbers: list[str], waived: tuple[str, ...] = CONSTRUCTED_ONLY) -> list[str]:
+    """The different cards of a pool this Leader may play, by the engine's deck check without the rules an event waives."""
     different=sorted(set(numbers))
     result=verdict(table,dict(leader=leader,cards=[[n,1] for n in different]),'draft')
-    refused=[p for p in result['problems'] if p['code'] not in CONSTRUCTED_ONLY]
+    refused=[p for p in result['problems'] if p['code'] not in waived]
     if any(leader in p['cards'] for p in refused):
         return []
     out={n for p in refused for n in p['cards']}

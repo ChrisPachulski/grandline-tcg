@@ -19,13 +19,16 @@ async function run(){
       window.$=s=>document.querySelector(s);
       window.match={view:{seat:1}};
       window.duelFX={arrival(){},life(){}};
+      // Which effect each step asks for, in order. What they draw is test_effects.cjs's business.
+      window.effects={begin(){},act(){},clear(){},name:()=>null};
+      for(const kind of ['wake','land','wall','sink','lift','shatter'])effects[kind]=()=>traces.push(kind);
       window.rival='Rin';
       window.playerName=()=>rival;
       window.traces=[];
       window.audioDeck={cue:s=>traces.push(s)};
       const native=Element.prototype.animate;
       Element.prototype.animate=function(frames,options){
-        if(this.matches('.floating,.trail'))traces.push(this.className+':'+options.duration);
+        if(this.matches('.floating'))traces.push(this.className+':'+options.duration);
         return native.call(this,frames,options);
       };
     });
@@ -41,10 +44,10 @@ async function run(){
     const block={kind:'block_declared',attacker:1,blocker:2};
     const result={...attack,kind:'battle_result',attacker_power:5000,target_power:6000,attacker_won:false};
     const ko={kind:'knocked_out',card:{id:2}};
-    assert.deepEqual(await replay([attack]),['trail:132.5']);
+    assert.deepEqual(await replay([attack]),['wake']);
     // A blocked declaration must not lunge a second time at the original target.
-    assert.deepEqual(await replay([attack,block]),['trail:126','floating:100','block','floating:127.5']);
-    assert.deepEqual(await replay([result],'cinematic'),['trail:252','floating:200','strike','floating:255']);
+    assert.deepEqual(await replay([attack,block]),['floating:100','wall','block','floating:127.5']);
+    assert.deepEqual(await replay([result],'cinematic'),['wake','floating:200','land','strike','floating:255']);
     assert.deepEqual(await replay([{...result,target:3},{...ko,card:{id:3}}]),[],'no hand flights');
     assert.deepEqual(await replay([attack,block,result,ko],'off'),[]);
     await page.evaluate(()=>{document.body.dataset.motion="quick";});
@@ -54,7 +57,7 @@ async function run(){
     await page.emulateMedia({reducedMotion:'no-preference'});
     await page.waitForFunction(()=>motion.active());
     assert.deepEqual(await replay([attack,{...result,attacker_power:6000,attacker_won:true},ko]),
-      ['trail:126','floating:100','strike','floating:127.5','ko','floating:165']);
+      ['wake','floating:100','land','strike','floating:127.5','sink','ko','floating:165']);
     assert.equal(await page.locator('[data-card="2"]').isVisible(),false);
     // The rival's name, and the longest a captain can have.
     for(const rival of ['Rin','W'.repeat(18)])for(const [width,height] of [[390,844],[667,320],[1440,900]]){
@@ -72,7 +75,7 @@ async function run(){
       },rival);
       assert(fit,rival+': turn banner at '+width+'x'+height);
     }
-    await page.waitForFunction(()=>!document.querySelector('.trail,.turnBanner,.impact,.spark'),null,{timeout:3000});
+    await page.waitForFunction(()=>!document.querySelector('.turnBanner,.impact,.spark'),null,{timeout:3000});
     assert.deepEqual(errors,[]);
     console.log('Attack, block, win, loss, KO, hand privacy, turn banners and motion preferences passed');
   }finally{await browser.close();}

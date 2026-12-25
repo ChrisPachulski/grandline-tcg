@@ -11,7 +11,7 @@ const voyage=(()=>{
     const id=match.token;
     if(!state.receipts[id]){
       const result=match.view.result,won=result.winner===match.view.seat;
-      const kind=mode==='draft'?'draft':mode.endsWith('_ranked')?'deck':null;
+      const kind=['draft','pool'].includes(mode)?'draft':mode.endsWith('_ranked')?'deck':null;
       const before=state[kind]||0;
       const after=Math.min(96,before+(result.draw?0:won?1:before%6?-1:0));
       if(kind)state[kind]=after;
@@ -19,6 +19,7 @@ const voyage=(()=>{
       state.receipts[id]={mode,won,kind,after,before,you:match.view.you.leader.number,turn:match.view.turn,
         completed:Date.now(),draw:result.draw,opponent:rival?.name,face:rival?.face,conceded:result.reason==='concession'};
       if(match.earned===0)state.receipts[id].earned=0;
+      if(match.takebacks)state.receipts[id].takebacks=match.takebacks;
       if(mode==='bot'&&match.settings.style)Object.assign(state.receipts[id],{style:match.settings.style,level:match.settings.level});
       try{localRecords.write(key,state);}catch{}
     }
@@ -48,7 +49,7 @@ const voyage=(()=>{
     const recent=games.filter(r=>r.completed&&r.completed<=now.getTime()&&!r.conceded);
     const today=recent.filter(r=>stamp(new Date(r.completed))===day);
     const weekly=recent.filter(r=>r.won&&stamp(new Date(r.completed))>=week&&
-      ['draft','standard','extra','standard_ranked','extra_ranked'].includes(r.mode));
+      ['draft','pool','standard','extra','standard_ranked','extra_ranked'].includes(r.mode));
     const monthly=recent.filter(r=>stamp(new Date(r.completed)).startsWith(month));
     const tasks=[
       ['Finish two battles',today.length,2],
@@ -59,7 +60,7 @@ const voyage=(()=>{
     const idx=(Math.floor(Date.UTC(now.getFullYear(),now.getMonth(),now.getDate())/86400000)+Number(swapped))%tasks.length;
     return [
       ['day-'+day,'Daily bounty',...tasks[idx],!swapped],
-      ['week-'+week,'Weekly chest','Win three Standard, Extra or Draft games',weekly.length,3],
+      ['week-'+week,'Weekly chest','Win three Standard, Extra, Draft or Sealed games',weekly.length,3],
       ['month-'+month,now.toLocaleDateString(undefined,{month:'long'})+' voyage','Finish ten battles',monthly.length,10]
     ];
   }
@@ -98,14 +99,14 @@ const voyage=(()=>{
     const games=played();
     const achievements=/** @type {[string,string,number,number][]} */([['First voyage','Finish a match',games.length,1],['Helmsman','Win three duels',games.filter(r=>r.won).length,3],
       ['New waters','Play three formats',new Set(games.map(r=>r.mode)).size,3],
-      ['Draft crew','Finish a draft match',games.filter(r=>r.kind==='draft').length,1],['Captain','Play five Leaders',new Set(games.map(r=>r.you)).size,5]]);
+      ['Draft crew','Finish a Draft or Sealed match',games.filter(r=>r.kind==='draft').length,1],['Captain','Play five Leaders',new Set(games.map(r=>r.you)).size,5]]);
     $('#pageBody').innerHTML='<div class="pageTitle"><h1>Voyage</h1>'+crew.packLink()+'<a href="#play" class="setSail">Set sail</a></div>'+
-      board(games,paid)+'<p class="subtle bountyNote">Local resets at midnight, Monday and the first of each month. Lessons and concessions don’t count toward these rewards'+
-        (shown().some(r=>r.brought&&!r.conceded)?', nor games brought from another device':'')+'.</p>'+
+      board(games,paid)+'<p class="subtle bountyNote">Local resets at midnight, Monday and the first of each month. Lessons, concessions and matches with a move taken back don’t count toward these rewards'+
+        (shown().some(r=>r.brought&&!r.conceded&&!r.takebacks)?', nor games brought from another device':'')+'.</p>'+
       '<div class="rankPair">'+progress('deck')+progress('draft')+'</div>'+
       rivals(shown())+'<h2>Captain’s log</h2><p class="subtle">Complete each bounty to claim '+(harbor.profile?prize('once'):'a pack')+'.</p><div class="milestones">'+achievements.map(([title,desc,n,max])=>
         '<article>'+icon(n>=max?'check':'sail')+'<div><strong>'+title+'</strong><p>'+desc+'</p></div><b>'+Math.min(max,n)+' / '+max+'</b>'+(n>=max?(crew.claimed(title)?claimedLabel(title,paid):'<button class="gold" data-claim="'+title+'">Claim '+(harbor.profile?prize(title):'pack')+'</button>'):'')+'</article>').join('')+
-      '</div><p class="subtle">Local ranks track ranked and draft games. Six wins advance a tier. A loss costs one step, down to your current tier’s floor.</p>';
+      '</div><p class="subtle">Local ranks track ranked, Draft and Sealed games. Six wins advance a tier. A loss costs one step, down to your current tier’s floor.</p>';
   }
   document.addEventListener('click',async e=>{
     if(location.hash!=='#voyage')return;
@@ -146,9 +147,9 @@ const voyage=(()=>{
     if(!r)return '';
     const promoted=r.kind&&r.after>r.before&&tier(r.after)!==tier(r.before);
     const earned=promoted?'earned promotion':'earned';
-    if(r.mode==='draft')return '<a class="'+earned+'" href="#events">'+(promoted?'Rank up · ':'')+'Return to draft →</a>'+progress('draft');
+    if(r.kind==='draft')return '<a class="'+earned+'" href="#'+(r.mode==='pool'?'pool':'events')+'">'+(promoted?'Rank up · ':'')+(r.mode==='pool'?'Return to Sealed →':'Return to draft →')+'</a>'+progress('draft');
     if(r.kind)return '<a class="'+earned+'" href="#voyage">'+(promoted?'Rank up · ':'')+tier(r.after)+' · '+(r.after===96?'Max rank':(r.after%6)+' / 6')+' →</a>';
-    return r.mode==='guided'?'<a class="earned" href="#play">Choose your next match →</a>':'<a class="earned" href="#voyage">View voyage →</a>';
+    return r.mode==='guided'?'<a class="earned" href="#course">See the whole course →</a>':'<a class="earned" href="#voyage">View voyage →</a>';
   }
   return {rank,record,recent,page,receipt,badge};
 })();

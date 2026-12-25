@@ -12,28 +12,33 @@ const guides=[
   ['DON!!','DON','Power up','Drag your gold DON!! stack to a highlighted Leader or Character. You can also tap the stack, then the recipient. Each attached DON!! adds 1000 power during your turn.'],
   ['Attack','ST01-013','Pick a target','Drag an attacker to a highlighted enemy or select it and choose an attack target. The attacker wins ties. Land a winning attack on a Leader with no Life left to win.'],
   ['Defend','ST01-014','Protect your Leader','Drag a blocker to the attacker, or a counter from your hand to the defending card. Raise its power above the attacker. A Life card may offer a Trigger.'],
-  ['Decks','ST02-001','Choose a Leader','Open Decks to edit a starter or build from scratch. Choose a Leader and 50 cards. The engine checks your list. Saved decks stay in this browser.'],
+  ['Decks','ST02-001','Choose a Leader','Open Decks to edit a starter or build from scratch. Choose a Leader and 50 cards. The engine checks your list. Saved decks are kept with your captain.'],
   ['Store','EB05-061','Grow your collection','Each completed match earns 100 XP and 100 Berries; a win adds 50 of each. Spend Berries in the Store on 12-card set packs, starter decks, sleeves and playmats. A browser-only table gives free five-card packs instead. Every card of today’s sets is playable from day one; a new set is collected for its first year.'],
   ['Multiplayer','EB03-062','Invite another player','Choose a format and deck, then Find match. Two players on the same server pair automatically. Use Play a friend for a private invitation code.']
 ];
 $('#help').onclick=()=>{
   show('<h2 id="title">How to play</h2><div class="guideTabs">'+guides.slice(0,5).map(([name],i)=>
-    '<button data-guide="'+i+'">'+name+'</button>').join('')+'</div><div id="lesson"></div>'+
+    '<button data-guide="'+i+'">'+name+'</button>').join('')+'<button data-guide="keys" class="forKeys">Keys</button></div><div id="lesson"></div>'+
     '<p>Every legal move also appears in the move list. Release outside the highlighted area or press Escape to cancel a drag.</p>');
   const select=i=>{
-    const [,art,heading,text]=guides[i];
-    $('#lesson').innerHTML='<img src="/thumb/'+art+'" alt=""><section><h3>'+heading+'</h3><p>'+text+'</p></section>';
-    /** @type {NodeListOf<HTMLElement>} */(document.querySelectorAll('[data-guide]')).forEach(b=>{b.setAttribute('aria-pressed',String(Number(b.dataset.guide)===i));});
+    const [,art,heading,text]=guides[Number(i)]||[];
+    $('#lesson').innerHTML=i==='keys'?'<section><h3>Keys</h3>'+shortcuts.help()+'</section>':'<img src="/thumb/'+art+'" alt=""><section><h3>'+heading+'</h3><p>'+text+'</p></section>';
+    /** @type {NodeListOf<HTMLElement>} */(document.querySelectorAll('[data-guide]')).forEach(b=>{b.setAttribute('aria-pressed',String(b.dataset.guide===String(i)));});
   };
-  $('.guideTabs').onclick=e=>{if(e.target.dataset.guide) select(+e.target.dataset.guide);};
+  $('.guideTabs').onclick=e=>{const {guide}=e.target.dataset;if(guide) select(guide==='keys'?guide:+guide);};
   select(0);
 };
+// Only what the player chose is kept: a setting nobody touched follows the default. The move list's default depends on the
+// table's view, so it has no value of its own until it is chosen.
+let chosenPrefs={};
 function applyPrefs(prefs){
-  document.body.dataset.motion=prefs.motion||'cinematic';
+  chosenPrefs=prefs;
+  const {dataset}=document.body, before=dataset.view+' '+dataset.moves;
+  dataset.motion=prefs.motion||'cinematic';
   document.body.classList.toggle('calm',!!prefs.still);
-  const list=prefs.moves==='tucked'?'tucked':'beside', moved=(document.body.dataset.moves||'beside')!==list;
-  document.body.dataset.moves=list;
-  if(moved)tucked.redraw();
+  dataset.view=prefs.view==='flat'?'flat':'night';
+  dataset.moves=['beside','tucked'].includes(prefs.moves)?prefs.moves:dataset.view==='flat'?'beside':'tucked';
+  if(before!==dataset.view+' '+dataset.moves)tucked.redraw();
   document.dispatchEvent(new Event('waterchange'));
 }
 try {applyPrefs(JSON.parse(localStorage.getItem('grandline.preferences'))||{});} catch {applyPrefs({});}
@@ -43,33 +48,40 @@ $('#preferences').onclick=()=>{
     '<option value="cinematic">Cinematic</option><option value="quick">Quick</option><option value="off">Off</option></select></label>'+
     '<label class="toggle"><input type="checkbox" id="still"> Still water</label>'+
     '<p>Reduced motion on your device pauses both effects.</p>'+
-    '<div class="soundTitle layoutTitle"><h3>'+icon('tiles')+' Layout</h3></div><label>Move list<select id="moveListPlace">'+
+    '<div class="soundTitle layoutTitle"><h3>'+icon('tiles')+' Layout</h3></div><label>Table view<select id="tableView">'+
+    '<option value="night">Night sea</option><option value="flat">Flat</option></select></label>'+
+    '<label>Move list<select id="moveListPlace">'+
     '<option value="beside">Beside the table</option><option value="tucked">Tucked away</option></select></label>'+
     '<p>Tucked away gives its width to the cards. Moves opens the list. On an upright phone it stays under the hand.</p>'+
-    '<p id="stored" role="status"></p>'+audioDeck.mixer());
+    '<p id="stored" role="status"></p>'+audioDeck.mixer()+'<div class="soundTitle helpTitle"><button type="button" data-report>Report a problem</button></div>');
   audioDeck.wire();
   $('#pace').value=document.body.dataset.motion;
   $('#still').checked=document.body.classList.contains('calm');
-  $('#moveListPlace').value=document.body.dataset.moves;
-  $('#pace').onchange=$('#still').onchange=$('#moveListPlace').onchange=()=>{
-    const prefs={still:$('#still').checked,motion:$('#pace').value,moves:$('#moveListPlace').value};
-    applyPrefs(prefs);
-    try{localStorage.setItem('grandline.preferences',JSON.stringify(prefs));$('#stored').textContent='Saved on this browser.';}
+  const shown=()=>{$('#tableView').value=document.body.dataset.view;$('#moveListPlace').value=document.body.dataset.moves;};
+  shown();
+  const keep=(key,value)=>()=>{
+    applyPrefs({...chosenPrefs,[key]:value()});
+    shown();
+    try{localStorage.setItem('grandline.preferences',JSON.stringify(chosenPrefs));$('#stored').textContent='Saved on this browser.';}
     catch{$('#stored').textContent='Applied for this visit.';}
   };
+  $('#pace').onchange=keep('motion',()=>$('#pace').value);
+  $('#still').onchange=keep('still',()=>$('#still').checked);
+  $('#tableView').onchange=keep('view',()=>$('#tableView').value);
+  $('#moveListPlace').onchange=keep('moves',()=>$('#moveListPlace').value);
 };
 
 // Outside the table the browser only needs the public catalog and local data.
 const hub = (() => {
   const app=$('#app');
-  const screens={home:'Main menu',decks:'My decks',collection:'Card collection',history:'Match history',
-    play:'Play',events:'Draft',voyage:'Voyage',health:'Maintenance',audio:'Audio',duel:'Multiplayer table',profile:'Captain profile',style:'Customize',packs:'Packs',store:'Store',orders:'Orders',opening:'Pack opening',lobby:'Multiplayer',friends:'Play a friend',settings:'Settings',guide:'How to play',table:'Table'};
+  const screens={home:'Main menu',decks:'My decks',collection:'Card collection',history:'Match history',records:'Records',
+    play:'Play',events:'Draft',pool:'Sealed',voyage:'Voyage',health:'Maintenance',audio:'Audio',duel:'Multiplayer table',profile:'Captain profile',style:'Customize',course:'Course',packs:'Packs',store:'Store',orders:'Orders',opening:'Pack opening',lobby:'Multiplayer',friends:'Play a friend',settings:'Settings',guide:'How to play',table:'Table',watch:'Replay'};
   const routes={voyage:'sail',lobby:'people',decks:'stack',collection:'tiles',store:'chest',history:'time',guide:'book',settings:'gear'};
   // The Store link carries the balance of a captain kept on the Mac.
   const purse=()=>harbor.profile?'<b class="purse">'+shop.balance().toLocaleString()+'</b>':'';
   const spotlight=['EB02-061','EB03-062','EB05-061','OP01-120','EB04-061','OP01-001'];
   const filters={owned:'',search:'',type:'',color:'',set:'',rarity:'',favorites:false,page:0};
-  let catalog,route,index=0,lesson=0;
+  let catalog,route,index=0,lesson=/** @type {number|'keys'} */(0);
   const read=(key,fallback)=>{
     return localRecords.read('grandline.'+key,fallback);
   };
@@ -79,7 +91,7 @@ const hub = (() => {
   }
   const favorites=new Set(read('favorites',[]));
   const defaults=()=>read('defaults',{first:'you',level:'fast'});
-  const link=(id,extra='')=>'<a href="#'+id+'" '+(route===id?'aria-current="page"':'')+
+  const link=(id,extra='')=>'<a href="#'+id+'" '+(route===id||id==='history'&&route==='records'||id==='guide'&&route==='course'?'aria-current="page"':'')+
     ' aria-label="'+screens[id]+'" title="'+screens[id]+'">'+icon(routes[id])+'<span>'+screens[id]+'</span>'+extra+'</a>';
   const entry=n=>catalog.cards[n]||catalog.held?.[n];
   const archive=()=>[...Object.values(catalog.cards),...Object.values(catalog.held||{})];
@@ -87,9 +99,27 @@ const hub = (() => {
   const thumb=n=>'<img loading="lazy" src="/thumb/'+n+'" alt="'+name(n)+'">';
   const full=n=>'<img src="/art/'+n+'" alt="'+name(n)+'">';
   const option=decks.option;
+  // The solo match left open, on this page or on the last visit. The page of its event leads back to it.
+  const underway=()=>harbor.profile?harbor.solo:!catalog.guest&&(match ? (!match.view.result && {turn:match.view.turn,you:match.view.you.leader.number,settings:match.settings}):read('current',null));
+  const resumes=(mode,edition)=>{const {settings}=underway()||{};return settings?.mode===mode&&settings[mode].edition===edition;};
+  const saves=()=>!!harbor.profile||!!catalog.desktop;
+  // What the page of a run says before its match is begun.
+  const terms=()=>'A match stays open until it ends or you concede it.'+(saves()?'':' This table keeps no save: if its server stops meanwhile, the match counts as a loss.');
+  const titled=mode=>selection.modes[mode]?.[0]||{draft:'Draft',pool:'Sealed'}[mode];
+  // An event match that went with a table without a save ends as terms() says it would. The words for the player, or nothing.
+  function lapse(now){
+    const left=harbor.profile||now.players?null:read('current',null);
+    if(!left||left.token===now.token||now.saveWarning==='incompatible'||!['draft','pool'].includes(left.settings.mode))return '';
+    const {token,settings,seat,turn,first}=left;
+    record({token,settings,earned:0,view:{seat,turn,...(first==null?{}:{first_seat:first?seat:3-seat}),you:{leader:{number:left.you}},opponent:{leader:{number:left.opponent}},
+      result:{winner:3-seat,reason:'concession',draw:false}}});
+    return 'The server stopped during your '+titled(settings.mode)+' match and kept no save of it, so it counts as a loss.';
+  }
   function record(state) {
     const {view,settings,token}=state;
-    const item={token,settings,seat:view.seat,turn:view.turn,you:view.you.leader.number,opponent:view.opponent.leader.number};
+    const item={token,settings,seat:view.seat,turn:view.turn,you:view.you.leader.number,opponent:view.opponent.leader.number,
+      ...(view.first_seat?{first:view.first_seat===view.seat}:{})};
+    if(view.result&&settings.mode==='guided')course.played(state);
     if(harbor.profile&&!view.result)return;
     if(!view.result){
       if(!state.players)write('current',item);
@@ -102,20 +132,28 @@ const hub = (() => {
       state.receipt=harbor.voyage().receipts[token];
       return;
     }
+    // A game of the course is a lesson and no match: it leaves its step done, and no line in the history.
+    if(settings.lesson){
+      write('current',null);
+      state.receipt={mode:'guided'};
+      return;
+    }
     if(settings.mode!=='guided')crew.finish(state);
     voyage.record(state);
     if(settings.mode==='draft')draftRun.record(state);
+    if(settings.mode==='pool')poolRun.record(state);
     if(!state.players)write('current',null);
+    if(!state.players)watcher.keep(state);
     const records=read('matches',[]);
     if(records.some(r=>r.token===token)) return;
-    write('matches',[{...item,result:view.result,finished:Date.now(),...(state.earned===0?{earned:0}:{})},...records].slice(0,100));
+    write('matches',[{...item,result:view.result,finished:Date.now(),...(state.earned===0?{earned:0}:{}),...(state.takebacks?{takebacks:state.takebacks}:{})},...records].slice(0,100));
   }
   async function start(command){
     const button=$('#startDuel') || $('#replayMatch');
     button.disabled=true;
     try {
       // The live server checks both fields before it will replace an existing game.
-      if(harbor.solo&&!match){
+      if(harbor.solo&&!harbor.solo.binding&&!match){
         const replace=await question('Replace your synced solo game?','Replace');
         if(!replace||!button.isConnected||match)return;
       }
@@ -126,6 +164,15 @@ const hub = (() => {
         if(!response.ok) throw Error(result.error);
         if(!button.isConnected) return;
         match=result;
+        const lost=lapse(match);
+        if(lost)await question(lost,'Continue');
+      }
+      // The server lets no match take the place of one that counts.
+      if(match.binding){
+        const {mode}=match.settings;
+        if(await question('Your '+titled(mode)+' match is still open. It counts for your '+(mode.endsWith('_ranked')?'rank':'run')+
+          ', so finish it or concede it before you start another.','Resume match'))location.hash='table';
+        return;
       }
       if(location.hash!=='#table') history.pushState(null,'','#table');
       enter('table');
@@ -138,20 +185,23 @@ const hub = (() => {
     lobby.depart();
     lobby.stop();
     dialog.close();
+    watcher.shut();
     if(match?.players && id!=='duel')match=null;
     route=id;
     document.body.dataset.screen=id;
     document.title='Grandline · '+screens[id];
-    app.hidden=id==='table'||id==='duel';
-    $('#new').hidden=id==='duel';
-    $('#decks').hidden=id==='duel';
+    app.hidden=id==='table'||id==='duel'||id==='watch';
+    $('#new').hidden=$('#decks').hidden=id==='duel'||id==='watch';
     $('header .brand').href=id==='duel'?'#lobby':'#home';
+    if(id==='watch')$('#log').hidden=true;
     $('body>header').hidden=$('#game').hidden=!app.hidden;
     $('#notice').hidden=true;
     app.innerHTML='';
     if(!app.hidden) $('#game').replaceChildren();
     window.motion?.clear();
     scrollTo(0,0);
+    // A still sea is drawn only when something changes: the table's own water comes and goes with the table.
+    document.dispatchEvent(new Event('waterchange'));
   }
   function mast(){
     return '<div class="mast"><a class="brand" href="#home" aria-label="Main menu">'+icon('helm')+
@@ -176,13 +226,13 @@ const hub = (() => {
       (kept?'The other open games go on. ':'')+'Captains, friends and results are safe. ';
   }
   function home(){
-    const current=harbor.profile?harbor.solo:!catalog.guest&&(match ? (!match.view.result && {turn:match.view.turn,you:match.view.you.leader.number}):read('current',null));
+    const current=underway();
     app.innerHTML='<div class="landing">'+crew.badge()+'<div class="utilities">'+crew.packLink()+audioDeck.button()+link('guide')+link('settings')+
       '</div><section class="titleMenu"><div class="crest">'+icon('helm')+'</div><h1>Grandline</h1>'+
       '<div class="destinations">'+(current?'<a href="#table" class="continue">'+icon('sail')+
       '<span>Resume match<small>'+name(current.you)+' · '+(current.turn?'Turn '+current.turn:'Opening hand')+'</small></a>':'')+
       '<button class="'+(current?'':'gold')+'" data-solo>'+icon(current?'plus':'sail')+(current?'New match':'Set sail')+'</button>'+
-      (lobby.active()?'<a href="#lobby">'+icon('people')+'Resume battle</a>':link('lobby'))+link('decks')+link('collection')+link('store',purse())+link('voyage',voyage.badge())+link('history')+'</div></section><section id="showcase"></section></div>';
+      (lobby.active()?'<a href="#lobby">'+icon('people')+'Resume battle</a>':link('lobby'))+link('decks')+link('collection')+link('store',purse())+link('voyage',voyage.badge())+link('history')+'</div>'+(current?'':course.pointer())+'</section><section id="showcase"></section></div>';
     carousel();
     if(catalog.desktop){
       if(catalog.temporaryProfile&&!temporaryWarningShown){
@@ -211,12 +261,12 @@ const hub = (() => {
       const spec=d.deck||d, leader=spec.leader;
       const total=spec.cards.reduce((n,row)=>n+row[1],0);
       const playable=d.deck?d.legal:!d.problems.length;
-      const badge=d.deck?(playable?'Saved':'Draft'):d.id.replace('deck_','List ');
+      const badge=d.deck?(playable?'Saved':'Draft'):d.event?decks.placing(d):d.id.replace('deck_','List ');
       return '<article class="box"><button class="boxArt" data-build="'+esc(d.id)+'">'+
         (leader?thumb(leader):icon('helm'))+'<b>'+esc(badge)+'</b></button>'+
         '<section><small>'+(leader&&catalog.cards[leader]?decks.colors(catalog.cards[leader]):'')+total+' / 50 cards'+
         (d.deck?'':playable?d.standard?' · Standard':' · Extra':' · Needs edits')+'</small>'+
-        '<h3>'+esc(d.name)+'</h3><div><button data-build="'+esc(d.id)+'">'+(d.deck?'Edit':'Edit a copy')+'</button>'+
+        '<h3>'+esc(d.event?catalog.cards[leader].name+', '+d.name:d.name)+'</h3><div><button data-build="'+esc(d.id)+'">'+(d.deck?'Edit':'Edit a copy')+'</button>'+
         (playable?'<button data-use="'+esc(d.id)+'">Play</button>':'')+
         (d.deck?'<button data-drop="'+esc(d.id)+'" data-version="'+esc(d.version??'')+'">Delete</button>':'')+'</div></section></article>';
     }
@@ -224,7 +274,7 @@ const hub = (() => {
       (decks.dirty()?'<button data-build="">Continue unsaved edits</button>':'')+
       '<div class="crewSearch"><input id="crewQuery" type="search" placeholder="Search by deck or Leader" aria-label="Search decks">'+
       '<select id="crewColor" aria-label="Leader color">'+option('','All colors')+['Red','Green','Blue','Black','Purple','Yellow'].map(color=>option(color,color)).join('')+'</select>'+
-      '<select id="crewSource" aria-label="Deck library">'+option('ST-','Starter decks')+option('deck_','Constructed lists')+option('','All templates')+'</select></div>'+
+      '<select id="crewSource" aria-label="Deck library">'+option('ST-','Starter decks')+option('event_','Tournament decks')+option('deck_','Constructed lists')+option('','All templates')+'</select></div>'+
       '<p id="deckStatus" role="status" hidden></p><div id="deckShelves"></div>';
     ['crewQuery','crewColor','crewSource'].forEach((id,i)=>{if(kept[i]!=null)/** @type {HTMLInputElement} */($('#'+id)).value=kept[i];});
     let limit=12;
@@ -259,7 +309,7 @@ const hub = (() => {
       '</small><h2 id="title">'+name(n)+'</h2><strong>'+esc(c.category)+' · '+esc(c.types.join(' / '))+
       '</strong><div class="printed"><div><small>Owned</small><b>'+crew.count(n)+'</b></div>'+stats+'</div><p>'+esc(c.effect||'')+'</p><p>'+esc(c.trigger||'')+
       '</p><p>'+(c.held?'Collection only · Effect verification pending':c.banned?'Banned':c.category==='leader'?'Leader':c.copy_limit?'Up to '+c.copy_limit+' copies':'Unlimited copies')+
-      '</p>'+(route==='collection'?shop.posterOffer(n):'')+'<div class="pair">'+star(n)+(!c.banned&&!c.held?'<button class="gold" data-found="'+n+'">Start a deck</button>':'')+'</div></div></section>');
+      '</p>'+(route==='collection'?shop.posterOffer(n):'')+'<div class="pair">'+star(n)+(!c.banned&&!c.held&&route!=='pool'?'<button class="gold" data-found="'+n+'">Start a deck</button>':'')+'</div></div></section>');
   }
   function latestPull(){
     const pack=crew.last();
@@ -382,22 +432,65 @@ const hub = (() => {
       (c.held?' · Collection only':crew.count(c.number)?'<span class="copies">×'+crew.count(c.number)+'</span>':'')+'</small></button>'+star(c.number)+'</article>').join('')||
       '<p class="empty">No cards here yet. Reset the filters or star a card to find it here.</p>';
   }
+  // Match history and Records are two views of the same matches.
+  const finished=(all=false)=>harbor.profile?harbor.matches(all):read('matches',[]);
+  const journal=()=>'<div class="crewTabs">'+[['history','Matches'],['records','Records']].map(([id,label])=>
+    '<a href="#'+id+'"'+(route===id?' aria-current="page"':'')+'>'+label+'</a>').join('')+'</div>';
+  // The matches behind one figure of Records, while Match history shows only those: label is safe in the page.
+  let behind=/** @type {{label:string,tokens:Set<string>}|null} */(null);
+  function standings(){
+    const lost=harbor.profile?harbor.profile.results.filter(r=>r.unlisted&&r.mode!=='guided').length:0;
+    tallies.page({matches:finished(true),name,tabs:journal(),
+      note:(harbor.profile?'Every finished match this Mac keeps for your captain':'The newest 100 finished matches, as this browser keeps them')+
+        ', without lessons and without practice matches where a move was taken back. Choose a figure or a row to see its matches.'+
+        (lost?' '+lost.toLocaleString()+(lost===1?' older result was':' older results were')+' kept without an opponent and cannot be counted.':''),
+      open:(label,tokens)=>{behind={label,tokens:new Set(tokens)};location.hash='history';}});
+  }
   function logbook(){
-    const entries=harbor.profile?harbor.matches():read('matches',[]);
+    const entries=behind?finished(true).filter(r=>behind.tokens.has(r.token)):finished();
     const wins=entries.filter(r=>r.result.winner===(r.seat||1)).length;
-    $('#pageBody').innerHTML=heading('Match history')+
+    $('#pageBody').innerHTML=heading('Match history',journal()+'<button data-open-report>Open a report</button>')+
+      (behind?'<div class="behind"><a href="#records">‹ Records</a><strong>'+behind.label+'</strong><button type="button" data-everything>Show all matches</button></div>':'')+
       '<p class="subtle">Completed matches · '+wins+(wins===1?' win':' wins')+' in '+entries.length+(entries.length===1?' match':' matches')+'</p>'+
       (entries.length?entries.map(r=>'<article class="record">'+thumb(r.you)+'<div><small>'+new Date(r.finished).toLocaleDateString()+
-        ' · '+r.turn+' turns · '+(r.settings.level==='human'?'Multiplayer':esc(rivals.description(r.settings)||selection.modes[r.settings.mode]?.[0]|| (r.settings.mode==='draft'?'Draft':r.settings.level+' AI')))+'</small><h3>'+name(r.you)+' vs '+name(r.opponent)+'</h3></div>'+
+        ' · '+r.turn+' turns · '+(r.settings.level==='human'?'Multiplayer':esc(rivals.description(r.settings)||selection.modes[r.settings.mode]?.[0]|| ({draft:'Draft',pool:'Sealed'}[r.settings.mode]||'Solo')))+(r.takebacks?' · '+takenBack(r.takebacks):'')+'</small><h3>'+name(r.you)+' vs '+name(r.opponent)+'</h3></div>'+
         '<strong>'+(r.result.draw?'Draw':r.result.winner===(r.seat||1)?'Victory':'Defeat')+'</strong><button data-revisit="'+esc(r.token)+'">Match details</button></article>').join(''):
         '<div class="quiet">'+icon('time')+'<h2>No completed matches yet</h2><p>Finish a match to see the leaders, result and seed here.</p><button class="gold" data-solo>Play solo</button></div>');
+    // The recordings are asked for apart: a match that has one gets its button when the answer is there.
+    const page=$('#pageBody');
+    watcher.kept().then(held=>{
+      recorded=held;
+      for(const button of /** @type {NodeListOf<HTMLElement>} */(page.querySelectorAll('[data-revisit]')))
+        if(held.get(button.dataset.revisit))button.insertAdjacentHTML('beforebegin','<button data-watch="'+esc(button.dataset.revisit)+'">Watch</button>');
+    }).catch(()=>{ /* no answer: the page lists the results alone */ });
+  }
+  let recorded=/** @type {Map<string,boolean>} */(new Map());
+  // What a match's details say about watching it.
+  const watching=r=>recorded.get(r.token)?'<button class="gold" data-watch="'+esc(r.token)+'">Watch the match</button>':
+    recorded.has(r.token)?'<p>This match was recorded with older rules, so it cannot be watched.</p>':
+    r.settings.level==='human'?'<p>A match between two people is not recorded.</p>':'';
+  // The course and its short texts are two views of How to play. A guest has the texts alone.
+  const manual=()=>heading('How to play',course.offered()?'<div class="crewTabs">'+[['course','Course'],['guide','Short texts']].map(([id,label])=>
+    '<a href="#'+id+'"'+(route===id?' aria-current="page"':'')+'>'+label+'</a>').join('')+'</div>':'');
+  function voyagePlan(){
+    if(!course.offered()){location.replace('#guide');return;}
+    $('#pageBody').innerHTML=manual();
+    course.page();
+  }
+  // Opens a text of the course by its place, also from the page of texts itself.
+  function openText(i){
+    lesson=i;
+    if(route==='guide')guide();else location.hash='guide';
   }
   function guide(){
-    const [,art,headingText,text]=guides[lesson];
-    $('#pageBody').innerHTML=heading('How to play')+'<div class="reader"><div>'+guides.map(([name],i)=>
-      '<button data-lesson="'+i+'" aria-pressed="'+(i===lesson)+'">'+name+'</button>').join('')+'</div>'+
+    const [,art,headingText,text]=guides[Number(lesson)]||[];
+    if(lesson!=='keys'&&course.offered())course.mark('text:'+catalog.course.texts[lesson]);
+    $('#pageBody').innerHTML=manual()+'<div class="reader"><div>'+guides.map(([name],i)=>
+      '<button data-lesson="'+i+'" aria-pressed="'+(i===lesson)+'">'+name+'</button>').join('')+
+      '<button data-lesson="keys" class="forKeys" aria-pressed="'+(lesson==='keys')+'">Keys</button></div>'+
+      (lesson==='keys'?'<section><div><small>At the table</small><h2>Keys</h2>'+shortcuts.help()+'</div></section></div>':
       '<section>'+full(art)+'<div><small>Lesson '+(lesson+1)+' of '+guides.length+'</small><h2>'+headingText+'</h2><p>'+text+'</p>'+
-      (lesson<guides.length-1?'<button class="gold" data-lesson="'+(lesson+1)+'">Next lesson</button>':'<a href="#decks">Open my decks →</a>')+'</div></section></div>';
+      (lesson<guides.length-1?'<button class="gold" data-lesson="'+(lesson+1)+'">Next lesson</button>':course.offered()?'<a class="setSail" href="#course">Continue the course</a>':'<a href="#decks">Open my decks →</a>')+'</div></section></div>');
   }
   function settings(){
     const pref=defaults();
@@ -405,7 +498,8 @@ const hub = (() => {
       Object.entries(values).map(([value,label])=>'<label><input type="radio" name="'+key+'" value="'+value+'" '+
         (value===active?'checked':'')+'><span>'+label+'</span></label>').join('')+'</div></fieldset>';
     $('#pageBody').innerHTML=heading('Settings','<div class="crewTabs"><a href="#health">Maintenance</a><a href="#style">Customize</a><a href="#audio">'+icon('music')+' Audio</a></div>')+'<form class="preferences">'+
-      '<section><h2>'+icon('gear')+'Appearance</h2>'+
+      '<section class="looks"><h2>'+icon('gear')+'Appearance</h2>'+
+      group('view','Table view',{night:'Night sea',flat:'Flat'},document.body.dataset.view)+
       group('motion','Card movement',{cinematic:'Cinematic',quick:'Quick',off:'Off'},document.body.dataset.motion)+
       group('water','Ocean',{moving:'Animated',still:'Still'},document.body.classList.contains('calm')?'still':'moving')+
       '<p>Reduced motion on this device pauses both effects.</p></section>'+
@@ -413,10 +507,10 @@ const hub = (() => {
       group('first','First turn',{you:'You',ai:'Computer',roll:'Roll for choice'},pref.first)+
       group('level','AI',{fast:'Fast',full:'Full search',...rivals.learned('')},pref.level==='admiral'&&!catalog.admiral?'full':pref.level)+
       '<p>Change these for an individual match in Play solo.</p></section>'+
-      '<p role="status" id="prefNote">Changes are stored in this browser.</p></form>';
+      '<p role="status" id="prefNote">Changes are stored in this browser.</p><button type="button" data-report>Report a problem</button></form>';
     $('.preferences').onchange=e=>{
       const values=new FormData(e.currentTarget);
-      const style={motion:values.get('motion'),still:values.get('water')==='still',moves:document.body.dataset.moves};
+      const style={...chosenPrefs,motion:values.get('motion'),still:values.get('water')==='still',view:values.get('view')};
       applyPrefs(style);
       $('#prefNote').textContent=write('preferences',style)&&write('defaults',{first:values.get('first'),level:values.get('level')})?
         'Saved in this browser.':'Storage unavailable. Appearance applies to this visit.';
@@ -425,16 +519,24 @@ const hub = (() => {
   async function navigate(){
     const hash=location.hash.slice(1);
     const id=Object.hasOwn(screens,hash)?hash:'home';
+    // Watching one of them comes back to the same matches; any other page lets them go.
+    if(!['history','watch'].includes(id))behind=null;
     enter(id);
     if(id==='duel'){
       await harbor.boot(await decks.load());
       if(route===id)return lobby.resume();
       return;
     }
+    if(id==='watch'){
+      await harbor.boot(await decks.load());
+      if(route===id)await watcher.enter();
+      return;
+    }
     if(id==='table'){
       if(!busy){
         const data=await decks.load();
         await harbor.boot(data);
+        course.init(data);
         if(route!==id)return;
         if(data.guest){location.hash='lobby';return;}
         await update({op:'state',expected:harbor.profile?harbor.solo?.token:read('current',null)?.token});
@@ -448,14 +550,17 @@ const hub = (() => {
       await harbor.boot(catalog);
       if(route!==id) return;
       crew.init(catalog);
+      course.init(catalog);
       shop.init(catalog);
       if(id==='packs'){location.replace('#store');return;}
       if(id==='orders'){shop.show('orders');location.replace('#store');return;}
       if(id==='home') return home();
       if(id==='play'||(id==='lobby'&&!lobby.active()))return await selection.render(catalog,id==='lobby');
-      if(id==='events'&&catalog.guest){location.hash='lobby';return;}
+      if((id==='events'||id==='pool')&&catalog.guest){location.hash='lobby';return;}
       if(id==='events')return draftRun.render(catalog);
-      app.innerHTML=mast()+'<main id="pageBody"></main>';
+      const frame=()=>{app.innerHTML=mast()+'<main id="pageBody"></main>';};
+      if(id==='pool')return poolRun.render(catalog,frame);
+      frame();
       if(['profile','style'].includes(id)) return crew.page(id);
       if(id==='store') return shop.page();
       if(id==='opening') return shop.opening();
@@ -463,7 +568,7 @@ const hub = (() => {
       if(id==='health')return maintenance.page(catalog);
       if(id==='audio')return audioDeck.screen();
       if(id==='lobby'||id==='friends')return lobby.open(catalog);
-      ({decks:deckPage,collection,history:logbook,settings,guide})[id]();
+      ({decks:deckPage,collection,history:logbook,records:standings,settings,guide,course:voyagePlan})[id]();
     }catch(e){
       if(route===id) app.innerHTML='<div class="quiet"><p>'+esc(e.message)+'</p><button data-retry>Try again</button></div>';
     }
@@ -473,8 +578,9 @@ const hub = (() => {
     if(!b || !catalog) return;
     const d=b.dataset;
     if(d.solo!==undefined) matchMenu();
+    if(d.everything!==undefined){behind=null;logbook();}
     if(d.retry!==undefined) navigate();
-    if(d.lesson!==undefined){lesson=+d.lesson;guide();}
+    if(d.lesson!==undefined){lesson=d.lesson==='keys'?d.lesson:+d.lesson;guide();}
     if(d.step){index=(index+ +d.step+spotlight.length)%spotlight.length;carousel();}
     if(d.page){filters.page+=+d.page;results();scrollTo(0,0);}
     if(d.set!==undefined&&route==='collection'){Object.assign(filters,{set:d.set,page:0});collection();scrollTo(0,0);}
@@ -521,13 +627,13 @@ const hub = (() => {
       matchMenu(saved || {deck:d.use});
     }
     if(d.revisit){
-      const r=(harbor.profile?harbor.matches():read('matches',[])).find(item=>item.token===d.revisit);
-      if(harbor.profile||r?.settings.level==='human' || r?.settings.mode==='draft'){
-        show('<h2 id="title">Match result</h2><p>'+name(r.you)+' vs '+name(r.opponent)+' · '+r.turn+' turns · '+esc(resultWords(r.result,r.seat||1,'the opponent'))+'</p>');
+      const r=finished(true).find(item=>item.token===d.revisit);
+      if(harbor.profile||r?.settings.level==='human' || ['draft','pool'].includes(r?.settings.mode)){
+        show('<h2 id="title">Match result</h2><p>'+name(r.you)+' vs '+name(r.opponent)+' · '+r.turn+' turns · '+esc(resultWords(r.result,r.seat||1,'the opponent'))+(r.takebacks?' · '+takenBack(r.takebacks):'')+'</p>'+watching(r));
         return;
       }
-      if(r) show('<h2 id="title">'+name(r.you)+' vs '+name(r.opponent)+'</h2><p>Seed '+r.settings.seed+' · '+r.turn+' turns · '+esc(resultWords(r.result,r.seat||1,'the opponent'))+'</p>'+
-        '<p>Replay the same decks and shuffle in practice. Starting replaces any current match.</p><button class="gold" id="replayMatch">Replay setup</button>');
+      if(r) show('<h2 id="title">'+name(r.you)+' vs '+name(r.opponent)+'</h2><p>Seed '+r.settings.seed+' · '+r.turn+' turns · '+esc(resultWords(r.result,r.seat||1,'the opponent'))+(r.takebacks?' · '+takenBack(r.takebacks):'')+'</p>'+
+        watching(r)+'<p>Replay the same decks and shuffle in practice. Starting replaces any current match.</p><button '+(recorded.get(r.token)?'':'class="gold" ')+'id="replayMatch">Replay setup</button>');
       if(r) $('#replayMatch').onclick=()=>start({op:'new',...r.settings,mode:'bot'});
     }
   }
@@ -537,6 +643,6 @@ const hub = (() => {
     dialog.addEventListener('click',action);
     navigate();
   }
-  return {init,start,record,defaults,lastPull,refreshDecks:()=>{if(route==='decks') deckPage();}};
+  return {init,start,read:openText,reread:voyagePlan,record:state=>{const lost=lapse(state);record(state);return lost;},lapse,resumes,terms,defaults,lastPull,refreshDecks:()=>{if(route==='decks') deckPage();}};
 })();
 window.hub=hub;

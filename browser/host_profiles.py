@@ -11,9 +11,9 @@ from datetime import date, timedelta
 from typing import Any, Literal, cast, overload
 
 if __package__:
-    from . import formats, friends
+    from . import formats, friends, pools
 else:
-    import formats, friends
+    import formats, friends, pools
 try:
     payments: Any = importlib.import_module(f'{__package__}.payments' if __package__ else 'payments')
 except ImportError:  # a packaged app that does not list payments.py sells for Berries only
@@ -23,6 +23,9 @@ PACKS=(('Sunrise','Red','Yellow'),('Deep sea','Blue','Purple'),('Wild tide','Gre
 DAY=re.compile('[0-9]{4}-[0-9]{2}-[0-9]{2}')
 STORE=formats.STORE
 CURRENCIES=('berries','pearls')  # Berries are earned by playing, Pearls bought with money; the ledger never mixes them
+STYLES=('pressure','control','guard')
+LEVELS=('rookie','fast','full','admiral')
+COURSE_MARKS=formats.COURSE_MARKS
 BROUGHT_PACKS=10                 # free packs a new captain may bring; more are dropped, not refused
 
 
@@ -69,6 +72,13 @@ def roll(rng: secrets.SystemRandom, odds: dict[str, float]) -> str:
         if point<0:
             return rarity
     return rarity
+
+
+def faced(settings: dict[str, Any]) -> dict[str, str]:
+    """The rival captain and level of a Bot Match, for its result; nothing for any other match."""
+    if settings.get('mode','bot')!='bot' or settings.get('level') not in LEVELS:
+        return {}
+    return dict(level=settings['level'],**({'style':settings['style']} if settings.get('style') in STYLES else {}))
 
 
 def ruled(draft: dict[str, Any]) -> dict[str, int]:
@@ -446,6 +456,13 @@ class Profiles:
         record['used']=time.time()
         self.db.execute('UPDATE captains SET data=? WHERE id=?',(json.dumps(record),owner))
 
+    def learned(self: 'Profiles', owner: str, step: str) -> None:
+        """A finished guided game is a step of the course the captain has done. It pays nothing."""
+        entry=self.read(owner)
+        if step not in entry['captain'].get('course',{}):
+            entry['captain'].setdefault('course',{})[step]=True
+            self.save(owner,entry)
+
     def live(self,owner):
         for code,room in self.host.table.rooms.rooms.items():
             for player in room['players']:
@@ -491,7 +508,7 @@ class Profiles:
         return dict(id=key,name=entry['name'][:100],deck=spec,legal=legal,dirty=False)
 
     def appearance(self: 'Profiles', values: Any, styles: list[str] | None = None) -> dict[str, Any]:
-        """Name, portrait and style. Sleeves and playmats past the free ones must have been bought."""
+        """Name, portrait and style. Every environment is free; sleeves and playmats past the free ones must have been bought."""
         if not isinstance(values,dict):
             raise ValueError('Missing captain.')
         name=values.get('name')
@@ -505,7 +522,9 @@ class Profiles:
             """Free, or bought by this captain."""
             if type(index) is not int:
                 return False
-            if kind=='sky' or index<free:
+            if kind=='sky':
+                return 0<=index<len(STORE['styles']['sky'])
+            if index<free:
                 return index in range(3)
             return index<len(STORE['styles'][kind]) and f'{kind}:{index}' in (styles or [])
         if not all(allowed(k,v) for k,v in options.items()):
@@ -562,6 +581,9 @@ class Profiles:
                     rank=voyage['deck'],draftRank=voyage['draft'],
                     results=moved('History',lambda m:self.history(m,voyage['receipts']),lib.get('matches') or []),
                     drafts=moved('Drafts',self.drafts,lib.get('drafts') or {}),used=time.time())
+        runs=moved('Sealed runs',self.sealed_runs,lib.get('pools') or {})
+        if runs:
+            record['pools']=runs
         if voyage['swap']:
             record['swap']=voyage['swap']
         return record
@@ -590,10 +612,15 @@ class Profiles:
                                               or not isinstance(last.get('picks'),list) or len(last['picks'])>5
                                               or not all(known(n) for n in last['picks'])):
             raise ValueError('unreadable last pack')
+        # Progress in the course is worth no refusal: a mark this build does not know is left behind.
+        course=c.get('course')
+        course={k:True for k in sorted(COURSE_MARKS) if isinstance(course,dict) and course.get(k) is True}
         xp,packs=c.get('xp',0),c.get('packs',1)
         if not whole(xp,0,100000000) or not whole(packs,0,100000):
             raise ValueError('unreadable balance')
         captain=dict(appearance,owned=owned,xp=xp,packs=min(packs,BROUGHT_PACKS),started=True,awards=awards,claimed=claimed)
+        if course:
+            captain['course']=course
         if last:
             captain['last']=dict(name=last['name'],picks=last['picks'])
         return captain
@@ -655,7 +682,12 @@ class Profiles:
             rows.setdefault(m['token'],dict(token=m['token'],mode=mode,seat=seat,result=outcome(m['result']),
                 turn=m.get('turn',0),finished=m['finished'],you=m['you'],opponent=m['opponent'],
                 name=(extra['name'] or 'Opponent') if human else 'Computer',face=extra['face'] or m['opponent'],
-                before=extra['before'],after=extra['after'],human=human,brought=True))
+                before=extra['before'],after=extra['after'],human=human,brought=True,**faced(settings),
+                **({'takebacks':m['takebacks']} if whole(m.get('takebacks'),1,10000) else {})))
+            # Before results said who went first, only a solo match that did not roll for it could tell.
+            first=m.get('first',{'you':True,'ai':False}.get(str(settings.get('first'))))
+            if type(first) is bool:
+                rows[m['token']]['first']=first
         for token,r in receipts.items():
             if token in rows:
                 continue
@@ -694,6 +726,16 @@ class Profiles:
                                results=results,version=1,**ruled(run))
         return kept
 
+    def sealed_runs(self: 'Profiles', runs: Any) -> dict:
+        """Every Sealed run dealt again from its seed; the deck and Leader must fit the packs."""
+        if not isinstance(runs,dict):
+            raise ValueError('unreadable record')
+        for edition,run in runs.items():
+            if run is not None and (not isinstance(run,dict) or run.get('edition')!=edition):
+                raise ValueError('unreadable Sealed run')
+        return {edition:dict(pools.kept(self.host.table,run),results=pools.recorded(run.get('results',{})),version=1)
+                for edition,run in runs.items() if run is not None}
+
     def untouched(self: 'Profiles', owner: str) -> bool:
         """Only a captain nobody has used yet may be removed when its last device moves to another captain."""
         record=self.read(owner)
@@ -701,12 +743,12 @@ class Profiles:
         solo=self.host.solos.get(owner)
         book=self.host.table.rooms.friends
         return (not self.db.execute('SELECT 1 FROM devices WHERE captain=?',(owner,)).fetchone()
-                and c['xp']==0 and c['packs']==1 and not c.get('awards') and not c.get('claimed') and not c.get('last')
+                and c['xp']==0 and c['packs']==1 and not c.get('awards') and not c.get('claimed') and not c.get('last') and not c.get('course')
                 and not self.db.execute('SELECT 1 FROM ledger WHERE captain=?',(owner,)).fetchone()
                 and not self.db.execute('SELECT 1 FROM orders WHERE captain=?',(owner,)).fetchone()
                 and not c.get('bought') and not c.get('styles')
                 and c['owned']==starter_collection(self.host.table) and not record['results'] and not record['decks']
-                and not record.get('drafts') and not record.get('rank') and not record.get('draftRank')
+                and not record.get('drafts') and not record.get('pools') and not record.get('rank') and not record.get('draftRank')
                 and not (solo and solo.game) and not any(owner in k.split(':') for k in [*book.links,*book.pending]))
 
     def remove(self: 'Profiles', owner: str) -> None:
@@ -720,6 +762,7 @@ class Profiles:
         book.links={k:v for k,v in book.links.items() if owner not in k.split(':')}
         book.pending={k:v for k,v in book.pending.items() if owner not in k.split(':')}
         self.db.execute('DELETE FROM ledger WHERE captain=?',(owner,))
+        self.db.execute('DELETE FROM replays WHERE captain=?',(owner,))
         # Orders are a record of money and stay; a later delivery finds no captain and waits for a refund.
         self.db.execute('UPDATE orders SET captain=NULL WHERE captain=?',(owner,))
         self.db.execute('DELETE FROM captains WHERE id=?',(owner,))
@@ -763,21 +806,27 @@ class Profiles:
             # A completed match pays Berries where it used to pay a pack.
             self.credit(owner,f'match:{token}:{owner}',STORE['match']['completed']+(STORE['match']['win'] if win else 0))
             c['awards'][token]=amount
-            track='draftRank' if mode=='draft' else 'rank'
+            # Draft and Sealed share one rank, and each match belongs to a run.
+            shelf=formats.RUNS.get(mode)
+            track='draftRank' if shelf else 'rank'
             before=entry.get(track,0)
-            if mode=='draft':
-                run=entry['drafts'][state['settings']['draft']['edition']]
+            if shelf:
+                run=entry[shelf][state['settings'][mode]['edition']]
                 run['results'][token]=None if result['draw'] else win
                 run['version']+=1
                 entry['draftRank']=before
-            if (mode.endswith('_ranked') or mode=='draft') and not result['draw']:
+            if (mode.endswith('_ranked') or shelf) and not result['draw']:
                 entry[track]=min(96,before+(1 if win else -1 if before%6 else 0))
             entry['results'].append(dict(token=token,mode=mode,seat=seat,result=result,
                 turn=state['view']['turn'],finished=stamp,you=player['leader'],opponent=other['leader'],
-                name=other['name'],face=other['face'],before=before,after=entry[track],human='players' in state))
-            if mode=='bot' and 'players' not in state and state['settings'].get('style'):
-                entry['results'][-1].update(style=state['settings']['style'],level=state['settings']['level'])
+                name=other['name'],face=other['face'],before=before,after=entry[track],human='players' in state,
+                **self.conditions(state,seat)))
             self.save(owner,entry)
+
+    def conditions(self: 'Profiles', state: dict[str, Any], seat: int) -> dict[str, Any]:
+        """What a result says beside its outcome: whether this seat went first, once that was settled, and whom a Bot Match was against."""
+        first=state['view'].get('first_seat')
+        return {**({'first':first==seat} if first else {}),**faced(state['settings'])}
 
     @overload
     def draft(self: 'Profiles', owner: str, data: Any, launch: Literal[False] = False) -> dict[str, Any]: ...
@@ -823,6 +872,37 @@ class Profiles:
             with self.db:
                 self.save(owner,entry)
         return dict(pool,run=updated)
+
+    def sealed_run(self: 'Profiles', owner: str, data: Any, launch: bool = False) -> dict[str, Any]:
+        """A captain's Sealed run for one set, kept like a draft: a pack once opened stays open, and a run under way is never replaced."""
+        run=data.get('pool')
+        updated=pools.kept(self.host.table,run)
+        entry=self.read(owner)
+        runs=entry.setdefault('pools',{})
+        prior=runs.get(updated['edition'])
+        version=prior['version'] if prior else 0
+        if run.get('version',0)!=version:
+            raise ValueError('This run changed on another device. Reload to continue.')
+        old=bool(prior) and (prior['seed'],prior['rules'])==(updated['seed'],updated['rules'])
+        over=bool(prior) and pools.finished(prior)
+        results=prior['results'] if old else {}
+        if prior and (over and launch if old else not over):
+            raise ValueError('Finish the Sealed run you have in this set before you start another.')
+        if old and updated['opened']<prior['opened']:
+            raise ValueError('A pack you opened stays open.')
+        if launch:
+            if not old or run.get('opponent')!=len(results)%pools.EVENT['captains']:
+                raise ValueError('Start from the active Sealed run.')
+            data['pool']=dict(run,results=results)
+            return {}
+        reply=pools.state(self.host.table,dict(updated,results=results),bool(data.get('build')))
+        updated.update(results=results,version=version)
+        if updated!=prior:
+            updated['version']+=1
+            runs[updated['edition']]=updated
+            with self.db:
+                self.save(owner,entry)
+        return dict(reply,run=updated)
 
     def booster(self: 'Profiles', owned: dict[str, int], name: str) -> list[str]:
         """Twelve different cards from one set, slot by slot. A rarity the set lacks falls to the nearest lower one."""
@@ -1051,7 +1131,7 @@ class Profiles:
                     return dict(deleted=True)
                 self.db.execute('DELETE FROM devices WHERE captain=? AND proof!=?',(owner,proof))
                 self.db.execute('DELETE FROM recovery WHERE captain=?',(owner,))
-            elif op in ('deck','remove-deck','style','buy','claim','swap','order','poster'):
+            elif op in ('deck','remove-deck','style','buy','claim','swap','order','poster','course'):
                 nonce=body.get('nonce')
                 if not isinstance(nonce,str) or not re.fullmatch('[0-9a-f]{32}',nonce):
                     raise ValueError('Missing change identifier.')
@@ -1109,6 +1189,16 @@ class Profiles:
             return self.redeem(data['captain'],body)
         if op=='order':
             return self.order(owner,data,body)
+        if op=='course':
+            # A text read, or the pointer on the main menu put away or called back. A guided game is marked by the host itself (learned).
+            step,on=body.get('step'),body.get('on')
+            if not isinstance(step,str) or step not in COURSE_MARKS or step.startswith('game:') or type(on) is not bool:
+                raise ValueError('Unknown step of the course.')
+            marks={k:True for k in (*data['captain'].get('course',{}),step) if on or k!=step}
+            data['captain'].pop('course',None)
+            if marks:
+                data['captain']['course']=marks
+            return {}
         if op=='swap':
             from datetime import date
             today=date.today().isoformat()
@@ -1123,7 +1213,7 @@ class Profiles:
         from datetime import date, datetime, timedelta
         # Lessons never count toward a bounty, nor results brought in with a library: only games this host recorded.
         games=[g for g in data['results'] if g['mode']!='guided' and not g.get('brought')]
-        goals={'First voyage':bool(games),'Draft crew':any(g['mode']=='draft' for g in games),'Helmsman':sum(g['result']['winner']==g['seat'] for g in games)>=3,
+        goals={'First voyage':bool(games),'Draft crew':any(g['mode'] in formats.RUNS for g in games),'Helmsman':sum(g['result']['winner']==g['seat'] for g in games)>=3,
                'New waters':len({g['mode'] for g in games})>=3,'Captain':len({g['you'] for g in games})>=5}
         today=date.today()
         week=today-timedelta(days=today.weekday())
@@ -1133,7 +1223,7 @@ class Profiles:
         goals['day-'+today.isoformat()]=[len(daily)>=2,any(g['result']['winner']==g['seat'] for g in daily),
             len({g['you'] for g in daily})>=2][((today-date(1970,1,1)).days+int(data.get('swap')==today.isoformat()))%3]
         goals['week-'+week.isoformat()]=sum(d>=week and g['result']['winner']==g['seat']
-                and g['mode'] in ('standard','extra','draft','standard_ranked','extra_ranked') for d,g in eligible)>=3
+                and g['mode'] in ('standard','extra','standard_ranked','extra_ranked',*formats.RUNS) for d,g in eligible)>=3
         goals['month-'+today.isoformat()[:7]]=sum(d.replace(day=1)==today.replace(day=1) for d,_ in eligible)>=10
         c=data['captain']
         if isinstance(key,str) and key.startswith('set:'):

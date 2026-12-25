@@ -95,6 +95,14 @@
  "styles": {
   "price": 300,
   "free": 3,
+  "sky": [
+   "Tropical",
+   "Sunset",
+   "Moonlit",
+   "Storm",
+   "Northern lights",
+   "Before dawn"
+  ],
   "sleeve": [
    "Compass",
    "Regatta",

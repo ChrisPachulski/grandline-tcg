@@ -1,9 +1,37 @@
-// The end of a match on the centre line: one banner, one sound, nothing with motion off, and gone with its table.
+// The end of a match on the centre line: one banner, one sound, nothing with motion off, and gone with its table. The hand that
+// makes room for the result stays whole.
 const assert=require('node:assert/strict');
 const {run}=require('./choices_harness.cjs');
 const {winningLine}=require('./gui_harness.cjs');
 
-run(async ({reach})=>{
+run(async ({view,reach})=>{
+  // With the move list tucked away the result takes room from the hand, which slides aside. Its four cards fit, so no arrow
+  // comes up for them, and on the night sea none is cut on its way.
+  {
+    const {page}=await reach('won',{reducedMotion:'no-preference',prefs:{view,moves:'tucked'}});
+    const slide=await page.evaluate(async choice=>{
+      update({op:'move',choice});
+      const late=performance.now()+20000, cut=[];
+      while(!$('.finish')&&performance.now()<late)await new Promise(requestAnimationFrame);
+      let frames=0, moved=0;
+      for(const end=performance.now()+700;performance.now()<end;frames++){
+        const strip=$('.hand>div'), r=strip.getBoundingClientRect(), clips=getComputedStyle(strip).overflowX!=='visible';
+        for(const card of strip.querySelectorAll('.card')){
+          const c=card.getBoundingClientRect();
+          if(card.getAnimations().some(a=>a.playState==='running'))moved++;
+          if(clips&&(c.left<r.left-1||c.right>r.right+1))cut.push(Math.round(c.right-r.right));
+        }
+        await new Promise(requestAnimationFrame);
+      }
+      return {frames,moved,cut,cards:document.querySelectorAll('.hand .card').length,arrows:$('.hand').classList.contains('expanded')};
+    },winningLine.at(-1));
+    assert.equal(slide.cards,4);
+    assert(slide.moved>0,'the hand slides');
+    if(view==='night')assert.deepEqual(slide.cut,[],'cards cut on their way in '+slide.frames+' frames');
+    assert.equal(slide.arrows,false,'arrows beside a hand that fits');
+    await page.waitForFunction(()=>!busy);
+    await page.close();
+  }
   // The match ends on the centre line, once, with one sound; not with motion off or reduced.
   for(const [name,last,word,tone,motion] of [['won',winningLine.at(-1),'Victory','rgb(243, 204, 134)','cinematic'],['lost',6,'Defeat','rgb(239, 244, 237)','cinematic'],
     ['lost',6,null,null,'off'],['lost',6,null,null,'reduced']]){
@@ -74,4 +102,4 @@ run(async ({reach})=>{
     await page.waitForFunction(()=>!busy);
     await page.close();
   }
-},'Victory, Defeat and Draw once each on the centre line with one sound, and no banner over the next screen.').catch(error=>{console.error(error);process.exitCode=1;});
+},'Victory, Defeat and Draw once each on the centre line with one sound, no banner over the next screen, and a hand that slides aside whole.').catch(error=>{console.error(error);process.exitCode=1;});

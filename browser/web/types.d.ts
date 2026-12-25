@@ -386,14 +386,15 @@ declare namespace Wire {
   type LibraryCard = ListedCard & { standard: boolean };
   // A choice with its words (play.choice_text).
   type Labelled<C> = C & { label: string };
-  // A decision as the page receives it: every choice labelled; lesson is the step number (from 1) of the guided
-  // first game, whose decisions list only the marked choice.
+  // A decision as the page receives it: every choice labelled; lesson is the step number (from 1) of a guided
+  // game, whose decisions list only the marked choice.
   type TableAsk<D = WireDecision> = D extends { choices: (infer C)[] }
     ? Omit<D, "choices"> & { choices: Labelled<C>[]; lesson?: number }
     : D;
 
-  // POST /table {op: "state" | "new" | "move" | "advance" | "concede"}: the solo table (gui.Table.step, Table.update).
+  // POST /table {op: "state" | "new" | "move" | "advance" | "concede" | "takeback"}: the solo table (gui.Table.step, Table.update).
   // concede needs the token alone and ends the match as a loss with reason "concession", whoever is deciding.
+  // takeback answers with the state of the question the player answered last, as it was then, under a new token (replays.take_back).
   interface SoloSettings {
     deck: DeckRef;
     opponent?: DeckRef;    // the computer's deck list: sent only once the match is over (Rematch, Next rival, Replay)
@@ -404,18 +405,77 @@ declare namespace Wire {
     sealed?: boolean;      // the computer's seat is sealed (PROTOCOL.md 5); absent in the lesson and in older saves
     mode: OpenString;      // a key of formats.MODES
     draft?: unknown;       // the draft record a draft match started from
+    pool?: unknown;        // the Sealed run a match of it started from
+    lesson?: string;       // mode guided: the game of the course; absent for the Guided First Game
   }
+  // How far a guided game of the course is: the words of the step it marks, or of its end once its point is made. The match can
+  // still be open then; the result says winner 1 and reason "lesson" (gui.Table.told).
+  interface CourseStep { id: string; title: string; step: number; steps: number; say?: string; end?: string }
+  // A game of the course as the catalog lists it (formats.course). Its line stays on the server.
+  interface CourseGame { id: string; title: string; topic: string; about: string; deck: string; opponent: string; steps?: number }
   interface TableState {
-    token: string;                          // sent back with the next new, move, advance or concede
+    token: string;                          // sent back with the next new, move, advance, concede or takeback
     settings: SoloSettings;
     view: View;                             // seat 1
     ask: TableAsk;
     history: string[];                      // the battle log in words, oldest first, at most 150 lines
     cards: Record<CardNumber, LibraryCard>; // the records of both decks
-    events: WireEvent[];                    // what the last move or advance caused; empty for state, new and concede
+    events: WireEvent[];                    // what the last move or advance caused; empty for every other op
     saveWarning?: "save failed" | "incompatible";
-    earned?: 0;                             // sent once the match was conceded: it pays nothing and counts toward no reward
+    untouched?: true;                       // your main phase offers more than ending the turn, and nothing was done in it yet
+    unable?: Record<string, string>;        // in your main phase: card id -> why that card of yours has no move, where it is certain
+    takeback?: boolean;                     // whether a move can be taken back now; left out of a match that never allows it and once it is over
+    takebacks?: number;                     // how many moves were taken back in this match: from the first one on it is practice
+    binding?: true;                         // an open event or ranked match: no new one takes its place before it ends or is conceded (gui.Table.binding)
+    course?: CourseStep;                    // only in a guided game of the course
+    earned?: 0;                             // sent once the match was conceded, or ended as practice: it pays nothing and counts toward no reward
+    replay?: true;                          // never sent: the page marks a step of a recorded match with it (watch.js)
   }
+
+  // One Sealed run (pools.py): opened counts the packs seen, results are by match token, null for a draw. version is the host's.
+  interface PoolRun { edition: string; rules: number; seed: number; opened: number; leader: CardNumber | null; chosen: CardNumber[]; level: OpenString;
+    results: Record<string, boolean | null>; version?: number }
+  // POST /table {op: "pool", pool: PoolRun, build} (pools.state): the packs the seed deals, the Leaders lent, the check of the deck so far,
+  // the Leaders of the captains already met and, when build was asked for, a deck. A host keeps the run and sends it back.
+  interface PoolState { packs: CardNumber[][]; leaders: CardNumber[]; check: { legal: boolean; don: number; problems: DeckProblem[] }; met: CardNumber[];
+    suggest?: { leader: CardNumber; chosen: CardNumber[] }; run?: PoolRun }
+  // An event's deck in the deck builder (library.js): the cards and copies it may use, its size, and who checks and keeps it.
+  interface EventDeck { title: string; play: string; size: number; leader: CardNumber | null; cards: [CardNumber, number][]; leaders: CardNumber[];
+    copies: Map<CardNumber, number>; check(deck: BuiltDeck): Promise<PoolState["check"]>; suggest(): Promise<BuiltDeck>; start(): void; left(deck: BuiltDeck): void }
+  interface BuiltDeck { leader: CardNumber | null; cards: [CardNumber, number][] }
+
+  // POST /list {list, picks: a line's text -> the card number picked for it} (lists.read): a pasted deck list as a deck.
+  // missed: the lines left out and why. choices: the names that fit several cards; number is the pick, null until there is one.
+  interface ReadList {
+    leader: CardNumber | null; cards: [CardNumber, number][]; size: number;
+    missed: { line: number; text: string; why: string }[];
+    choices: { line: number; text: string; copies: number; options: CardNumber[]; number: CardNumber | null }[];
+  }
+
+  // POST /replay (gui.Handler.replay, replays.py): finished solo matches step by step, and problem reports.
+  // {op: "list"} -> Recordings; {op: "record", token} -> Recording, for a browser that keeps its own history;
+  // {op: "watch", token | record} -> Replay; {op: "report", text, window, log, view, step, token | record} -> SavedReport.
+  interface Recordings { rules: string; kept: Record<string, boolean> }  // match token -> can be asked for; one from other rules may still be refused
+  // record: packed by the server, never read by the page. lasting: it says how the match ended, so another version can try it.
+  interface Recording { record: string; rules: string; lasting?: true }
+  interface ReplayFrame {
+    view: View;                    // seat 1, as it was sent in the match
+    ask: { kind: OpenString; decision: number; seq: number; yours: boolean; deciding_seat: 0 | Seat; purpose?: string | null; text?: string; result?: GameResult };
+    events: WireEvent[];           // what the step before this position caused
+    log: string[];                 // the lines this step added to the battle log
+    did?: string;                  // your own answer that led here, in the words of its button
+    rival?: CardNumber[];          // the computer's hand; only in a match that is over
+  }
+  interface Replay { frames: ReplayFrame[]; cards: Record<CardNumber, LibraryCard>; settings: { mode: OpenString; level: OpenString; style?: RivalStyle } }
+  interface ProblemReport {
+    format: "grandline-report"; version: 1; made: string; text: string; app: string; rules: string;
+    window: Record<string, number | string>;
+    match: string | null;          // a Recording's record; null for a match between two people, or one still under way in a browser
+    step: number | null;           // the position the report is about
+    log: string[]; view: View | null;
+  }
+  // The Mac window writes the file and says where (saved); any other page gets the report to download.
+  interface SavedReport { name: string; whole: boolean; saved?: string; report?: ProblemReport }
 
   // POST /room: two-player tables (rooms.Rooms.update).
   interface RoomPlayer { name: string; face: CardNumber; leader: CardNumber; online: boolean }
@@ -450,8 +510,9 @@ declare namespace Wire {
     cards: Record<CardNumber, LibraryCard>;
     held: Record<CardNumber, { number: CardNumber; held: true; [field: string]: unknown }>;
     starters: DeckList[];
-    // events: the sets a pod can draft, newest first. draftRules: the rules a new draft begins under.
-    formats: { decks: FormatDeck[]; season: string; asOf: string; pairs: unknown; events: string[]; draftRules: number };
+    // events: the sets a pod can draft, newest first. draftRules: the rules a new draft begins under. pool: Sealed (events.json) and its sets.
+    formats: { decks: FormatDeck[]; season: string; asOf: string; pairs: unknown; events: string[]; draftRules: number;
+      pool: { name: string; rules: number; packs: number; deck: number; wins: number; losses: number; captains: number; sets: string[]; [field: string]: unknown } };
     guest?: boolean;
     admiral?: true;                   // the level Admiral can be played here (gui.py, offer_admiral)
     desktop?: true;
@@ -464,6 +525,7 @@ declare namespace Wire {
     permanent?: string;
     shop: Shop;                       // what the store sells, worked out from the catalog (formats.shop)
     store: StoreRules;                // browser/web/store.json
+    course: { texts: string[]; games: CourseGame[] };   // the short texts by name, in the order of guides in menus.js, and the guided games
     collect?: Record<string, string>; // a private host's collectible sets: set -> the day it opens to everyone
   }
   interface Shop { packs: string[]; starters: string[]; promo: CardNumber[]; names: Record<string, string> }
@@ -472,7 +534,7 @@ declare namespace Wire {
     pack: { price: number; counts: number[]; size: number; slots: { count: number; odds: Record<string, number> }[]; lower: Record<string, string>;
       missingFirst: string[]; sells: Record<string, number> };
     promo: { price: number; size: number }; starter: { price: number }; convert: Record<string, number>; complete: number;
-    collectDays: number; styles: { price: number; free: number; sleeve: string[]; mat: string[] }; open: string[];
+    collectDays: number; styles: { price: number; free: number; sky: string[]; sleeve: string[]; mat: string[] }; open: string[];
     // Pearls, bought with money: prices in Pearls (null: not sold for Pearls), what they are worth, and the switch for packs.
     pearls: { name: string; worth: { pearls: number; amount: number }; packs: boolean; pack: number | null; promo: number | null;
       starter: number | null; style: number | null };
@@ -498,6 +560,8 @@ declare namespace Wire {
     name: string; face: CardNumber | null; before: number; after: number; human: boolean;
     unlisted?: true;                  // counted in Voyage, not shown in History
     brought?: true;                   // brought in with a library, marked once by the host: never counts for a bounty
+    first?: boolean;                  // this captain went first; absent where it was not written down
+    style?: RivalStyle; level?: OpenString; // Bot Match only: the rival captain, if any, and the computer's level
   }
   interface ProfileRecord {
     revision: number; appearance: number;
@@ -506,11 +570,13 @@ declare namespace Wire {
       last?: Opened; berries?: number; paid?: Record<string, number>; bought?: Record<string, true>; styles?: string[];
       pearls?: number;                // below 0 while a refunded Pearl purchase is owed
       posters?: Record<string, number>; packsOpened?: number;
+      course?: Record<string, true>;  // the course: "text:play", "game:don", and "hidden" for its line on the main menu; absent until something is
       arrived?: CardNumber[] };          // the cards it arrived with beyond the starter collection, written once by the host
     decks: Record<string, { id: string; name: string; deck: DeckSpec; legal: boolean; version: number }>;
     rank: number; draftRank?: number; swap?: string; results: ProfileResult[];
     drafts?: Record<string, { edition: string; seed: number; picks: number[]; chosen: CardNumber[]; leader: CardNumber | null;
       results: Record<string, boolean | null>; version: number; rules?: number }>;
+    pools?: Record<string, PoolRun>;
     used?: number;                    // seconds since 1970, the last change
   }
   // POST /desktop/captains and /desktop/reconnect: the Mac window only.
@@ -522,14 +588,17 @@ declare namespace Wire {
   interface ServerError { error: string }
 }
 
-// Objects the scripts publish on window: crew (crew.js), hub (menus.js), motion (motion.js) and audioDeck (sound.js).
+// Objects the scripts publish on window: crew (crew.js), hub (menus.js), motion (motion.js), effects (effects.js),
+// audioDeck (sound.js) and watcher (watch.js).
 // Each file also binds its object to a global const, whose type the window property takes.
 interface Window {
   crew: typeof crew;
   shop: typeof shop;
   hub: typeof hub;
   motion: typeof motion;
+  effects: typeof effects;
   audioDeck: typeof audioDeck;
+  watcher: typeof watcher;
 }
 
 // Safari before 14.1 named the Web Audio constructor webkitAudioContext (sound.js falls back to it).

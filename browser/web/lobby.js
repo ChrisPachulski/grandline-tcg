@@ -71,6 +71,10 @@ const lobby=(()=>{
     const label=solo||room?.queue?'Concede':'End table';
     button.querySelector('span').textContent=button.title=label;
     button.setAttribute('aria-label',label);
+    // The server says where moves can be taken back, and when: never in a match for a prize or against a person.
+    const back=$('#takeback');
+    back.hidden=!solo||match.takeback===undefined;
+    back.disabled=!match?.takeback;
   }
   async function send(op,data={},controller=new AbortController()){
     const timer=setTimeout(()=>controller.abort(),10000);
@@ -222,7 +226,7 @@ const lobby=(()=>{
   function form(){
     const invited=invitation();
     const eligible=library.formats.decks.filter(d=>!d.problems.length);
-    const options=eligible.map(s=>decks.option(s.id,s.id+' · '+library.cards[s.leader].name))
+    const options=eligible.map(s=>decks.option(s.id,s.event?library.cards[s.leader].name+' · '+s.name:s.id+' · '+library.cards[s.leader].name))
       .concat(decks.specs().map(d=>decks.option(d.id,d.name))).join('');
     $('#pageBody').innerHTML='<div class="pageTitle"><h1>Play a friend</h1><a href="#lobby">Find match</a><a href="#profile" class="roomIdentity">'+
       esc(crew.identity().name)+' · Edit profile</a></div>'+
@@ -326,6 +330,7 @@ const lobby=(()=>{
     if(room&&room.code===asked.code&&!room.finished)change('leave');
   }
   $('#concede').onclick=()=>location.hash==='#table'?concede():resign();
+  $('#takeback').onclick=()=>takeBack();
   function waiting(){
     if(room.queue){
       if(!room.started)return showSearch(room);
@@ -397,15 +402,26 @@ const lobby=(()=>{
     const awaited=location.hash==='#duel'&&match?.players&&!room?.finished&&(held?.state||match).ask.kind==='waiting';
     if(seat && ['#lobby','#duel','#friends'].includes(location.hash)) clock=setTimeout(poll,document.hidden?2400:awaited?250:650);
   }
+  // The two Leaders meet once, when this tab first sees a match before its first turn. A reload finds the match remembered.
+  function opens(state,previous){
+    if(previous||state.view.turn||state.view.result)return false;
+    try{
+      if(sessionStorage.getItem('grandline.faced')===state.token)return false;
+      sessionStorage.setItem('grandline.faced',state.token);
+      return true;
+    }catch{return false;}
+  }
   async function present(state,origin){
     if(!state || location.hash!=='#duel')return;
     const previous=match?.players && match.token===state.token?match:null;
     const positions=motion.snapshot();
-    if(previous) await motion.combat(state.events);
+    if(previous) await motion.combat(state.events,state.cards);
     if(location.hash!=='#duel')return;
     match=state;
     hub.record(state);
-    render();audioDeck.events(state);
+    render();
+    if(opens(state,previous))await effects.faceoff();
+    audioDeck.events(state);
     if(previous)duelFX.resolve(state.events);
     if(previous||state.ask.kind==='mulligan')await motion.settle(positions,previous,origin);
   }

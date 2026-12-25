@@ -4,7 +4,10 @@ const crew=(()=>{
   const faces=['ST01-001','ST02-001','OP01-001','EB03-001','OP03-040','EB05-010','OP01-002','OP03-001','OP02-026','EB03-061'];
   const ranks=['Deckhand','Navigator','First mate','Captain','Commodore','Admiral'];
   const packs=[['Sunrise','EB02-061','Red','Yellow'],['Deep sea','EB03-062','Blue','Purple'],['Wild tide','OP01-001','Green','Black']];
-  const styles={sky:['Tropical','Sunset','Moonlit'],mat:['Chart','Felt','Teak'],sleeve:['Compass','Regatta','Starlight']};
+  // What a playmat is on the table. Said wherever one is chosen or bought.
+  const matNote='<p class="matNote">Light in the water under your cards.<span> In <a href="#settings">Flat view</a> it covers the table.</span></p>';
+  // The names of a browser-only captain, who has the free ones. Environments are free for everyone (store.json).
+  const kinds=['sky','mat','sleeve'], styles={mat:['Chart','Felt','Teak'],sleeve:['Compass','Regatta','Starlight']};
   const empty={name:'Captain',face:faces[0],xp:0,packs:1,owned:{},awards:{},sky:0,mat:0,sleeve:0};
   let catalog, state=read(), panel='profile';
   function read(){
@@ -15,7 +18,7 @@ const crew=(()=>{
     catch{const notice=$('#notice');notice.hidden=false;notice.textContent='Storage unavailable. Changes last for this tab.';}
   }
   function apply(){
-    for(const k of Object.keys(styles)) document.body.dataset[k]=state[k];
+    for(const k of kinds) document.body.dataset[k]=state[k];
     document.dispatchEvent(new Event('waterchange'));
   }
   apply();
@@ -46,6 +49,14 @@ const crew=(()=>{
     if(state.claimed[key])return;
     state.claimed[key]=true;
     state.packs++;
+    save();
+  }
+  // A step of the course (course.js). The record has the field only once something of it is done.
+  function learn(step,on){
+    const {[step]:was,...rest}=state.course||{};
+    const marks=on?{...rest,[step]:true}:rest;
+    if(Object.keys(marks).length)state.course=marks;
+    else delete state.course;
     save();
   }
   function finish(match){
@@ -109,6 +120,7 @@ const crew=(()=>{
         for(const choice of $('#faces').children) choice.setAttribute('aria-pressed',choice===b);
       };
     }
+    if(id==='style')seas.hang(root);
     if(id==='style') $('#variants').onclick=e=>{
       const b=e.target.closest('[data-variant]');
       if(!b)return;
@@ -141,14 +153,16 @@ const crew=(()=>{
   // The three of each that were always free, then those bought in the store. A captain on the Mac sees what the store sells.
   function style(){
     const sold=catalog.store.styles, mine=state.styles||[];
-    const names=kind=>kind==='sky'||!harbor.profile?styles[kind]:sold[kind];
-    return '<div id="variants">'+Object.keys(styles).map(kind=>'<section><h3>'+({sky:'Environment',mat:'Playmat',sleeve:'Card sleeve'})[kind]+'</h3>'+
+    const names=kind=>kind==='sky'||harbor.profile?sold[kind]:styles[kind];
+    // Each environment is shown with the playmat worn now, and each playmat on the environment chosen now.
+    const picture=(kind,i)=>kind==='sky'?seas.view(i,state.mat):kind==='mat'?seas.view(state.sky,i):icon(['helm','sail','star','wave','lamp','rose'][i]);
+    return '<div id="variants">'+kinds.map(kind=>'<section class="'+kind+'Choice"><div class="styleHead"><h3>'+({sky:'Environment',mat:'Playmat',sleeve:'Card sleeve'})[kind]+'</h3></div>'+
       names(kind).map((label,i)=>{
         const have=kind==='sky'||i<sold.free||mine.includes(kind+':'+i);
         return '<button data-variant="'+kind+'" data-index="'+i+'" aria-pressed="'+(state[kind]===i)+'" '+(have?'':'disabled')+'><i class="sample '+kind+i+'">'+
-          (kind==='sleeve'?icon(['helm','sail','star','wave','lamp','rose'][i]):'')+'</i><span>'+label+(have?'':'<small>In the store</small>')+'</span>'+
+          picture(kind,i)+'</i><span>'+label+(have?'':'<small>In the store</small>')+'</span>'+
           (state[kind]===i?icon('check'):'')+'</button>';
-      }).join('')+'</section>').join('')+(harbor.profile?'<a class="storeLink" href="#store">More sleeves and playmats in the store →</a>':'')+'</div>';
+      }).join('')+(kind==='mat'?matNote:'')+'</section>').join('')+(harbor.profile?'<a class="storeLink" href="#store">More sleeves and playmats in the store →</a>':'')+'</div>';
   }
   function packRoom(){
     return '<div class="packIntro"><strong>'+state.packs+' available</strong><span>Five cards per pack. Earn one pack for every completed match.</span>'+
@@ -186,7 +200,7 @@ const crew=(()=>{
     if(animate) window.audioDeck?.cue('pack');
   }
   window.addEventListener('storage',e=>{if(e.key===key&&!harbor.profile){state=read();apply();}});
-  return {init,badge,packLink,last:()=>state.last,claim,claimed:key=>!!state.claimed?.[key],finish,page,count,packs:()=>state.packs,
-    identity:()=>({name:state.name,face:state.face}),back:()=>['helm','sail','star','wave','lamp','rose'][state.sleeve]};
+  return {matNote,init,badge,packLink,last:()=>state.last,claim,claimed:key=>!!state.claimed?.[key],course:()=>state.course||{},learn,finish,page,count,packs:()=>state.packs,
+    identity:()=>({name:state.name,face:state.face}),sky:()=>state.sky,back:()=>['helm','sail','star','wave','lamp','rose'][state.sleeve]};
 })();
 window.crew=crew;

@@ -141,14 +141,14 @@
   "end_of_your_next_turn": 3
  },
  "selector_fields": {
-  "up_to": 1854,
+  "up_to": 1852,
   "cat": 1723,
   "side": 1468,
   "ref": 1050,
   "cost": 754,
   "types": 415,
   "zone": 280,
-  "n": 138,
+  "n": 140,
   "power": 136,
   "names": 135,
   "not_names": 106,
@@ -9065,7 +9065,7 @@
   },
   {
    "number": "OP01-047",
-   "text_hash": "3ff2400159f6",
+   "text_hash": "d4db629f6e9e",
    "category": "Character",
    "colors": [
     "Green"
@@ -17948,7 +17948,7 @@
   },
   {
    "number": "OP05-032",
-   "text_hash": "97d9b9ab8c57",
+   "text_hash": "a16751dbe015",
    "category": "Character",
    "colors": [
     "Green"
@@ -27591,7 +27591,7 @@
   },
   {
    "number": "OP09-058",
-   "text_hash": "412acff1c9c5",
+   "text_hash": "633633ad961d",
    "category": "Event",
    "colors": [
     "Blue"
@@ -44173,7 +44173,7 @@
   },
   {
    "number": "OP16-081",
-   "text_hash": "aa4c058fb769",
+   "text_hash": "0ec9bc45a417",
    "category": "Character",
    "colors": [
     "Black"
@@ -47361,7 +47361,7 @@
   },
   {
    "number": "OP18-005",
-   "text_hash": "a48fe0826c82",
+   "text_hash": "07618e28fffb",
    "category": "Character",
    "colors": [
     "Red"
@@ -52959,7 +52959,7 @@
   },
   {
    "number": "ST04-001",
-   "text_hash": "d0242ce41671",
+   "text_hash": "b787f7202fd7",
    "category": "Leader",
    "colors": [
     "Purple"
@@ -56150,7 +56150,7 @@
   },
   {
    "number": "ST14-014",
-   "text_hash": "3cb2e49a74ac",
+   "text_hash": "e7e8a4c802d6",
    "category": "Event",
    "colors": [
     "Black"

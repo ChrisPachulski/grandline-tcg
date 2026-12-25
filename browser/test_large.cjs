@@ -24,12 +24,25 @@ function whole(){
     for(const part of all('.stats>*,.resources>*,.divide>span,.hand,.dock,.mat>.pickBar'))if(meet(box(n),box(part)))problems.push(name+' meets '+part.className);
   }
   // The DON!! card behind one card may touch the edge of the copy number beside it, never its digits.
-  if(!tray)for(const n of all('.board .underlay'))for(const tag of n.closest('.board>*').previousElementSibling?.querySelectorAll('.identity')||[])
-    if(box(tag).right-box(n).left>5.5)problems.push('DON!! covers the number '+tag.textContent);
-  // The Life pips stand beside the heart.
-  for(const n of all('.lifeTrack'))if(box(n).left-box(n.previousElementSibling).right>16)problems.push('the Life pips drift from the heart');
+  const row=n=>[...n.closest('.board').children].sort((a,b)=>box(a).left-box(b).left), before=n=>{const own=row(n);return own[own.indexOf(n.closest('.board>*'))-1];};
+  if(!tray)for(const n of all('.board .underlay'))for(const tag of before(n)?.querySelectorAll('.identity')||[])
+    if(box(tag).right-box(n).left>5.5&&box(tag).bottom>box(n).top&&box(tag).top<box(n).bottom)problems.push('DON!! covers the number '+tag.textContent);
+  // The Life pips stand beside the heart. On the night sea they are the lanterns, beside the count, and the heart is not drawn.
+  for(const n of all('.lifeTrack')){
+    const count=document.createRange();
+    count.selectNodeContents(n.nextSibling);
+    if(!box(n.previousElementSibling).width){if(count.getBoundingClientRect().left-box(n).right>16)problems.push('the lanterns drift from the count');}
+    else if(box(n).left-box(n.previousElementSibling).right>16)problems.push('the Life pips drift from the heart');
+  }
+  // On the night sea what is left to do hangs beside the two totals: it stays on the mat, and off everything else there.
+  const need=$('.divide em'), night=document.body.dataset.view==='night', hangs=n=>night&&need&&n.matches('.divide>span')&&getComputedStyle(n).overflowX==='visible';
+  if(night&&need){
+    const r=box(need), mat=box($('.mat'));
+    if(r.left<mat.left||r.right>mat.right)problems.push('what is left to do leaves the mat');
+    for(const part of all('.board>*,.board .card b,.stats>*,.resources>*,.duelScore .fighter,.duelScore b,.dock,.mat>.pickBar'))if(!need.contains(part)&&meet(r,box(part)))problems.push('what is left to do meets '+part.className);
+  }
   for(const n of all('header,.stats,.stats>*,.resources,.divide>span,.duelScore .fighter,.dock,.dock button,aside .actions,aside h2,aside button,.tray,.tray button'))
-    if(n.scrollWidth>n.clientWidth+1&&n.clientWidth)problems.push('runs out of '+n.tagName+' '+n.className+': '+n.textContent.slice(0,40));
+    if(n.scrollWidth>n.clientWidth+1&&n.clientWidth&&!hangs(n))problems.push('runs out of '+n.tagName+' '+n.className+': '+n.textContent.slice(0,40));
   for(const side of all('.side'))for(const n of side.querySelectorAll('.stats,.resources'))
     if(box(n).top<box(side).top-.5||box(n).bottom>box(side).bottom+.5)problems.push(n.className+' leaves its row');
   if(document.documentElement.scrollWidth>innerWidth||document.documentElement.scrollHeight>innerHeight+1)problems.push('page overflow');
@@ -197,6 +210,8 @@ run(async ({reach,ready,leave,sent,resize,tidy})=>{
     }
     {
       const {page}=await open('block');
+      // A card under the pointer is lifted, and the arrow keeps to its place.
+      await page.mouse.move(3,3);
       for(const [w,h] of LARGE){
         await resize(page,w,h);
         await tidy(page,at('block',w,h),whole);

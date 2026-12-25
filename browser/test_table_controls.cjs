@@ -5,6 +5,7 @@ const {once}=require('node:events');
 const {spawn}=require('node:child_process');
 const path=require('node:path');
 const assert=require('node:assert/strict');
+const {kept}=require('./settle.cjs');
 
 const SIZES=[[1512,982],[1440,900],[1200,800],[1024,768],[844,390],[390,844]];
 const shots=process.env.GL_SHOTS_DIR;
@@ -47,8 +48,10 @@ async function run(){
     const url=String((await once(server.stdout,'data'))[0]).match(/http:\/\/\S+/)[0];
     browser=await chromium.launch();
     const errors=[];
-    const open=async()=>{
+    // The answers are pressed in the list, so it stands beside the table.
+    const open=async(view='night')=>{
       const p=await (await browser.newContext({viewport:{width:1440,height:900},reducedMotion:'reduce'})).newPage();
+      await kept(p,{view,moves:'beside'});
       p.setDefaultTimeout(9000);
       p.on('pageerror',e=>errors.push(e.message));
       return p;
@@ -67,7 +70,8 @@ async function run(){
       await p.setViewportSize({width:1440,height:900});
     };
 
-    const solo=await open();
+    // The flat view has the status line in its header; the night sea leaves its place to the moon (test_look.cjs measures that header).
+    const solo=await open('flat');
     await solo.goto(url+'#table');
     await solo.waitForSelector('main [data-move]');
     assert(await solo.isVisible('#concede'),'a solo match can be conceded');
@@ -210,7 +214,9 @@ async function run(){
     for(let i=0;i<10&&!await stacked();i++){
       if(await kind(active)==='main'){
         const reply=active.p.waitForResponse(r=>r.url().endsWith('/room')&&r.request().postDataJSON().op==='move');
+        const asks=await active.p.evaluate(()=>!!match.untouched);
         await active.p.click('main [data-action=end_turn]');
+        if(asks)await active.p.click('#question [value=yes]');
         assert((await reply).ok());
         await active.p.waitForFunction(()=>!busy);
       }else await act(active);

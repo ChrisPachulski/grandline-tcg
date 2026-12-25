@@ -1,0 +1,17 @@
+{
+ "about": "The rules of the events that README.md describes under Play and formats, with Bandai's page for each. The draft's own numbers are in browser/formats.py, because saved drafts replay by them.",
+ "pool": {
+  "about": "Sealed: a deck out of the packs a captain opens. Raise rules whenever the same seed would give other packs or other captains' decks. waived: the deck checks of constructed play that do not hold here (size has its own number below). leaders: how many of a set's Leaders must be able to fill a deck from the set before it is offered. curve and support shape a computer captain's deck: cards wanted at cost 0-2, 3-4, 5-6 and 7 or more, and its Events and Stages.",
+  "name": "Sealed",
+  "rules": 1,
+  "packs": 6,
+  "deck": 40,
+  "wins": 3,
+  "losses": 2,
+  "captains": 4,
+  "leaders": 2,
+  "waived": ["size", "color", "copies", "banned", "pair"],
+  "curve": [12, 14, 9, 5],
+  "support": 6
+ }
+}

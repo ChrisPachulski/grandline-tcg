@@ -5,6 +5,7 @@ const {spawn}=require('node:child_process');
 const {once}=require('node:events');
 const path=require('node:path');
 const assert=require('node:assert/strict');
+const {kept}=require('./settle.cjs');
 
 // Four [Rush] Zoro (OP01-025) and Red characters too dear to play early. Against ST-01, seed 21 plays Zoro on
 // turn 3 and attacks with it before the player has anything to decide, which used to arrive as one reply.
@@ -23,6 +24,8 @@ async function run(){
     // A fresh browser profile on a new match against the computer, which moves first.
     async function open(deck,seed){
       const page=await browser.newPage({viewport:{width:1280,height:800}});
+      // These answers are pressed in the list, so it stands beside the table.
+      await kept(page,{moves:'beside'});
       page.setDefaultTimeout(15000);
       page.on('pageerror',e=>errors.push(e.message));
       // Note, for every attack the table animates, whether the attacking card is on the page at that moment.
@@ -63,7 +66,12 @@ async function run(){
         await page.waitForSelector('main:not([inert])');
         return state;
       };
-      t.pass=state=>t.table(()=>page.click('main [data-move="'+(state.ask.choices.find(c=>pass.includes(c.do))||state.ask.choices[0]).n+'"]'));
+      // Ending a turn with nothing done in it is asked about first.
+      t.press=async(state,choice)=>{
+        await page.click('main [data-move="'+choice.n+'"]');
+        if(state.untouched&&choice.do==='end_turn')await page.click('#question [value=yes]');
+      };
+      t.pass=state=>t.table(()=>t.press(state,state.ask.choices.find(c=>pass.includes(c.do))||state.ask.choices[0]));
       t.steps=from=>{
         const steps=t.replies.slice(from).filter(r=>r.op==='advance');
         for(const r of steps)assert.equal(r.body.view.decision,r.sent+1,'one decision per advance');
@@ -91,7 +99,7 @@ async function run(){
     a.hold=true;
     const [ended]=await Promise.all([
       page.waitForResponse(r=>r.url()===url+'table'&&r.request().postDataJSON().op==='move'),
-      page.click('main [data-move="'+state.ask.choices.find(c=>c.do==='end_turn').n+'"]')]);
+      a.press(state,state.ask.choices.find(c=>c.do==='end_turn'))]);
     const waiting=await ended.json();
     assert.equal(waiting.ask.kind,'waiting');
     await page.waitForSelector('.actions p[role=status]');

@@ -9,14 +9,17 @@ const harbor=(()=>{
     ['matches','grandline.matches','match history'],['voyage','grandline.voyage.v1','voyage and ranks']];
   // One draft for each set that can be drafted, oldest set first.
   const draftParts=()=>catalog.formats.events.slice().reverse().map(id=>[id,'grandline.draft.'+id,(catalog.shop.names[id]||id)+' draft']);
+  const poolParts=()=>catalog.formats.pool.sets.slice().reverse().map(id=>[id,'grandline.pool.'+id,(catalog.shop.names[id]||id)+' Sealed run']);
   function library(){
-    const lib={drafts:{}},broken=[];
-    const drafts=draftParts();
-    for(const [name,key,label] of [...parts,...drafts]){
+    const lib={drafts:{},pools:{}},broken=[];
+    const drafts=draftParts(), runs=poolParts();
+    for(const part of [...parts,...drafts,...runs]){
+      const [name,key,label]=part;
       const record=localRecords.inspect(key);
       if(record.damaged){broken.push(label);continue;}
       if(record.value===undefined)continue;
-      if(drafts.some(([id])=>id===name))lib.drafts[name]=record.value;
+      if(drafts.includes(part))lib.drafts[name]=record.value;
+      else if(runs.includes(part))lib.pools[name]=record.value;
       else lib[name]=record.value;
     }
     return {lib,broken};
@@ -149,12 +152,13 @@ const harbor=(()=>{
     catch{notice('Unable to save the change on this device. Check browser storage.');throw Error('Storage unavailable');}
     return deliver(id,command);
   }
-  const matches=()=>current.results.filter(r=>!r.unlisted).slice(-100).reverse().map(r=>({...r,settings:{mode:r.mode,level:r.human?'human':r.level||'fast',style:r.style}}));
+  // Match history lists the newest 100; Records counts every one. A level that was never written down stays unknown.
+  const matches=(all=false)=>current.results.filter(r=>!r.unlisted).slice(all?0:-100).reverse().map(r=>({...r,settings:{mode:r.mode,level:r.human?'human':r.level,style:r.style}}));
   function voyage(){
     const receipts=Object.fromEntries(current.results.map(r=>[r.token,{
-      mode:r.mode,won:r.result.winner===r.seat,draw:r.result.draw,kind:r.mode==='draft'?'draft':r.mode.endsWith('_ranked')?'deck':null,
+      mode:r.mode,won:r.result.winner===r.seat,draw:r.result.draw,kind:['draft','pool'].includes(r.mode)?'draft':r.mode.endsWith('_ranked')?'deck':null,
       before:r.before,after:r.after,completed:r.finished,opponent:r.human?r.name:null,face:r.face,you:r.you,turn:r.turn,
-      conceded:r.result.reason==='concession',brought:!!r.brought}]));
+      conceded:r.result.reason==='concession',brought:!!r.brought,takebacks:r.takebacks}]));
     return {receipts,deck:current.rank,draft:current.draftRank||0,swap:current.swap};
   }
   function recoverSeat(){
@@ -170,7 +174,7 @@ const harbor=(()=>{
       (catalog?.permanent&&location.origin!==catalog.permanent?'<button id="permanentHost">Use the permanent address</button>':'')+
       '<output id="pairCode" aria-live="polite"></output>'+
       '<form id="pairDevice"><label>Switch captain<input id="pairInput" aria-label="Device code" required pattern="[a-fA-F0-9]{16}" maxlength="16" placeholder="16-character device code" autocomplete="off"></label><button>Switch</button></form>'+
-      '<details><summary>Manage devices &amp; data</summary>'+(solo?'<button id="endSolo">Discard solo game</button>':'')+'<button id="profileExport">Export synced data</button><button id="recoveryKey">Make recovery key</button><button id="revokeDevices">Disconnect other devices</button>'+
+      '<details><summary>Manage devices &amp; data</summary>'+(solo?'<button id="endSolo">'+(solo.binding?'Concede':'Discard')+' solo game</button>':'')+'<button id="profileExport">Export synced data</button><button id="recoveryKey">Make recovery key</button><button id="revokeDevices">Disconnect other devices</button>'+
       '<button id="deleteProfile">Delete host profile</button></details>':
       (catalog?.autoLink?'<p>Keep your captain, collection, decks, history, ranks and drafts on this Mac. The originals stay in this browser.</p>':
       '<p>Keep your captain, decks and collection on this private host. New multiplayer results and rewards follow you. Local history and rank stay here.</p>')+
@@ -235,8 +239,8 @@ const harbor=(()=>{
     if(live)$('#resumeHost').onclick=recoverSeat;
     if(solo)$('#endSolo').onclick=async()=>{
       // The token is the match the player was shown; the server refuses it if the match has moved on since.
-      const token=solo.token;
-      if(!await sure($('#endSolo'),'Discard the synced solo match for every linked device?','Discard'))return;
+      const {token,binding}=solo, way=binding?'Concede':'Discard';
+      if(!await sure($('#endSolo'),way+' the synced solo match for every linked device?'+(binding?' It counts as a loss.':''),way))return;
       const response=await fetch('/table',{method:'POST',headers:{'Content-Type':'application/json'},
         body:JSON.stringify({op:'discard',token,profileDevice:device})});
       if(response.ok)location.reload();else notice('The match changed. Refresh before discarding.');

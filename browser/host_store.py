@@ -20,8 +20,10 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     import ai_worker
 if __package__:
-    from . import roster_store
+    from . import formats, replays, roster_store
 else:
+    import formats
+    import replays
     import roster_store
 try:
     payments: Any = importlib.import_module(f'{__package__}.payments' if __package__ else 'payments')
@@ -362,6 +364,9 @@ class Store:
           CREATE TABLE IF NOT EXISTS solo_rows (owner TEXT PRIMARY KEY, body TEXT NOT NULL);
           CREATE TABLE IF NOT EXISTS results (
               token TEXT PRIMARY KEY, completed INTEGER NOT NULL, mode TEXT NOT NULL, result TEXT NOT NULL);
+          CREATE TABLE IF NOT EXISTS replays (
+              captain TEXT NOT NULL, token TEXT NOT NULL, rules TEXT NOT NULL, body TEXT NOT NULL, at REAL NOT NULL,
+              PRIMARY KEY(captain, token));
         """)
 
     def close(self: 'Store') -> None:
@@ -644,7 +649,8 @@ class Store:
                 for field,value in fields.items():
                     setattr(solo,field,value)
                 solo.cards=cards
-                solo.conceded=bool(entry.get('conceded'))  # written only for a match that was given up
+                solo.conceded=bool(entry.get('conceded'))     # written only for a match that was given up
+                solo.takebacks=int(entry.get('takebacks',0))  # and this only for one in which a move was taken back
         if self.strict and (manager.rooms or self.solos) and state['version']!=self.version:
             raise OlderGames
         for name,key in [('room '+code,r['game']) for code,r in manager.rooms.items()]+[('solo '+o,s.game) for o,s in self.solos.items()]:
@@ -724,9 +730,10 @@ class Store:
             solo_batch=[]
             for owner in write_solos:
                 s=live_solos[owner]
-                # A match that was not conceded is saved exactly as before, so a save reads the same on either side of an update.
+                # A match without a concession or a take-back is saved exactly as before, so a save reads the same on either side of an update.
                 solo_body=encode(dict({field:getattr(s,field) for field in SOLO_FIELDS},numbers=list(s.cards),
-                                      **({'conceded':True} if s.conceded else {})))
+                                      **({'conceded':True} if s.conceded else {}),
+                                      **({'takebacks':s.takebacks} if s.takebacks else {})))
                 solo_batch.append((owner,solo_body))
                 next_solos.add(owner)
                 next_entries['solo_rows',owner]=row_entry('solo_rows',owner,solo_body)
@@ -876,8 +883,13 @@ class Store:
         return solo.ai_snapshot(data) if solo else None
 
     def solo_summary(self,owner):
+        """The captain's open solo match as the menu shows it, whether it has to be settled, and the event it belongs to."""
         game=self.solos.get(owner)
-        return game.summary if game and not game.finished else None
+        if not game or not game.summary or game.finished:
+            return None
+        mode=game.settings['mode']
+        run={mode:dict(edition=game.settings[mode]['edition'])} if mode in formats.RUNS else {}
+        return dict(game.summary,binding=game.binding(),settings=dict(mode=mode,**run))
 
     def solo(self: 'Store', data: dict[str, Any]) -> dict[str, Any]:
         owner=data.get('_captain')
@@ -891,8 +903,14 @@ class Store:
             raise ValueError('The host is draining. Finish existing games first.')
         if op=='draft':
             return self.profiles.draft(owner,data)
+        if op=='pool':
+            return self.profiles.sealed_run(owner,data)
         if op=='new' and data.get('mode')=='draft':
             self.profiles.draft(owner,data,launch=True)
+        if op=='new' and data.get('mode')=='pool':
+            self.profiles.sealed_run(owner,data,launch=True)
+        if op=='discard' and solo.game and not solo.finished and solo.binding():
+            op,data='concede',dict(data,op='concede')  # one that has to be settled is given up, not lost sight of
         if op=='discard':
             if not solo.game or data.get('token')!=solo.token:
                 raise ValueError('The game has changed.')
@@ -914,13 +932,23 @@ class Store:
             solo.summary=dict(token=solo.token,turn=reply['view']['turn'],you=reply['view']['you']['leader']['number'])
             result=reply
         changed=dict(solos={owner},games=set() if op=='discard' or not solo.game else {solo.game})
+        over=op!='discard' and solo.finished and solo.settings['mode']!='guided'
+        taught=op in ('move','advance') and solo.finished and solo.settings['mode']=='guided' and result['view']['result']['winner']==1
+        record=None
+        if over:
+            with contextlib.suppress(*DAMAGE):  # a match that cannot be recorded still counts
+                record=replays.record_of(solo)
         try:
             with self.db:
-                if op!='discard' and solo.finished and solo.settings['mode']!='guided':
+                if record:
+                    self.keep_recording(owner,solo.token,record)
+                if over:
                     actors=[dict(captain=owner,leader=solo.summary['you']),
                             dict(name='Computer',leader=result['view']['opponent']['leader']['number'],
                                  face=result['view']['opponent']['leader']['number'])]
                     self.record_result(dict(state=result),dict(players=actors))
+                if taught:
+                    self.profiles.learned(owner,'game:'+solo.settings.get('lesson','first'))
                 self.checkpoint(changed)
             self.writes+=1
             self.last_write=time.monotonic()
@@ -928,6 +956,28 @@ class Store:
             self.failed=True
             raise OSError('Could not save solo game.') from error
         return result
+
+    def keep_recording(self: 'Store', owner: str, token: str, record: dict[str, Any]) -> None:
+        """A finished solo match, to be watched again: the newest ones of each captain, as many as Match history lists."""
+        self.db.execute('INSERT OR IGNORE INTO replays VALUES(?,?,?,?,?)',(owner,token,record['rules'],replays.pack(record),time.time()))
+        self.db.execute('DELETE FROM replays WHERE captain=? AND token NOT IN (SELECT token FROM replays WHERE captain=? ORDER BY at DESC LIMIT ?)',
+                        (owner,owner,replays.KEEP))
+
+    def recording(self: 'Store', owner: str, token: Any) -> str | None:
+        """This captain's packed record of a match, or None."""
+        try:
+            row=self.db.execute('SELECT body FROM replays WHERE captain=? AND token=?',(owner,str(token))).fetchone()
+        except sqlite3.Error as error:
+            raise OSError('Storage unavailable') from error
+        return row[0] if row else None
+
+    def recordings(self: 'Store', owner: str) -> dict[str, bool]:
+        """The matches this captain has a record of, and whether each can be tried here (replays.watchable)."""
+        try:
+            rows=self.db.execute('SELECT token,rules,body FROM replays WHERE captain=?',(owner,)).fetchall()
+        except sqlite3.Error as error:
+            raise OSError('Storage unavailable') from error
+        return {token:made==replays.rules() or replays.watchable(body) for token,made,body in rows}
 
     def record_result(self,reply,personal=None):
         state=reply.get('state')
@@ -939,32 +989,35 @@ class Store:
         stamp=int(time.time()*1000)
         inserted=self.db.execute('INSERT OR IGNORE INTO results VALUES(?,?,?,?)',
                                  (token,stamp,mode,encode(result))).rowcount
-        if inserted and personal and result['reason']=='concession':
-            self.record_given_up(personal,state,stamp)
+        if inserted and personal and (result['reason']=='concession' or state.get('takebacks')):
+            self.record_unpaid(personal,state,stamp)
         elif inserted:
             self.profiles.settle(personal or self.table.rooms.rooms[reply['code']],state,stamp)
 
-    def record_given_up(self: 'Store', personal: dict[str, Any], state: dict[str, Any], stamp: int) -> None:
-        """A solo match its captain conceded: a loss in the history, the draft run and the rank, and nothing gained by it.
-        Otherwise starting a match and giving it up at once would pay every time."""
+    def record_unpaid(self: 'Store', personal: dict[str, Any], state: dict[str, Any], stamp: int) -> None:
+        """A solo match that pays nothing: its line in the history, and no gain. One its captain conceded is also a loss of the
+        event's run and the rank; otherwise starting a match and giving it up at once would pay every time. One with moves
+        taken back is practice, which only Bot Match allows (replays.offer), so it has no run and no rank."""
         player,other=personal['players']
         entry=self.profiles.read(player['captain'])
         if any(r['token']==state['token'] for r in entry['results']):
             return
         settings=state['settings']
         mode=settings['mode']
-        track='draftRank' if mode=='draft' else 'rank'
+        shelf=formats.RUNS.get(mode)
+        track='draftRank' if shelf else 'rank'
         before=entry.get(track,0)
-        entry[track]=before-1 if (mode.endswith('_ranked') or mode=='draft') and before%6 else before
-        if mode=='draft':
-            run=entry['drafts'][settings['draft']['edition']]
+        entry[track]=before-1 if (mode.endswith('_ranked') or shelf) and before%6 else before
+        if shelf:
+            run=entry[shelf][settings[mode]['edition']]
             run['results'][state['token']]=False
             run['version']+=1
         # brought: the mark of a result that is history only, which no bounty or achievement counts (Profiles.claim).
         entry['results'].append(dict(token=state['token'],mode=mode,seat=1,result=state['view']['result'],
             turn=state['view']['turn'],finished=stamp,you=player['leader'],opponent=other['leader'],name=other['name'],
             face=other['face'],before=before,after=entry[track],human=False,brought=True,
-            **({'style':settings['style'],'level':settings['level']} if mode=='bot' and settings.get('style') else {})))
+            **({'takebacks':state['takebacks']} if state.get('takebacks') else {}),
+            **self.profiles.conditions(state,1)))
         self.profiles.save(player['captain'],entry)
 
     def request(self: 'Store', path: str, body: dict[str, Any]) -> dict[str, Any]:

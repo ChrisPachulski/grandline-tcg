@@ -20,7 +20,7 @@ const rivals=(()=>{
   // A win can outlive the 100-row history page. Read the original settlement records.
   function wins(style){
     const rows=harbor.profile?harbor.profile.results:Object.values(localRecords.read('grandline.voyage.v1',{}).receipts||{});
-    return new Set(rows.filter(r=>r.mode==='bot'&&r.style===style&&!r.brought&&
+    return new Set(rows.filter(r=>r.mode==='bot'&&r.style===style&&!r.brought&&r.earned!==0&&
       (r.result?!r.result.draw&&r.result.winner===r.seat:r.won&&!r.draw)).map(r=>r.level));
   }
   function nextLevel(s){
@@ -64,7 +64,7 @@ const rivals=(()=>{
       hint();
     };
   }
-  return {challenge,profile,levels,offer,learned,description,nextLevel,wins};
+  return {challenge,profile,levels,captains:()=>Object.entries(profiles),offer,learned,description,nextLevel,wins};
 })();
 
 const selection=(()=>{
@@ -77,6 +77,7 @@ const selection=(()=>{
     standard_ranked:['Standard Ranked','Best of one. Win to advance your local Deck Rank. Standard rotation applies.','ST21-001'],
     extra_ranked:['Extra Ranked','Best of one. All blocks and constructed restrictions. Counts toward Deck Rank.','ST02-001']
   };
+  let shelf='';
   let catalog,items,tab='play',mode='bot',focus='you',selected,settings,pending,back;
   const root=()=>$('#app');
   const ranked=()=>mode.endsWith('_ranked');
@@ -85,6 +86,17 @@ const selection=(()=>{
   const pool=()=>mode==='friendly'?'extra':mode;
   const canQueue=()=>!['guided','bot'].includes(mode);
   let available=null, computer=false;
+  // The guided game chosen: the id of one of the course, null for the first.
+  let lesson=/** @type {string|null} */(null);
+  const taught=()=>course.game(lesson);
+  // The events, each with what it asks of the player. The last one looked at opens first.
+  const eventKinds={
+    draft:{name:'Draft',art:'OP01-120',asks:'72 picks · 30-card deck',about:'Six packs. Four seats. Build a 30-card deck from your picks.',run:()=>draftRun,
+      side:'Choose a set. Each pick passes the pack to another player. The three other seats are bots.'},
+    pool:{name:'Sealed',art:'EB04-061',asks:'6 packs · 40-card deck',about:'Six packs, all yours. Build a 40-card deck from them, in any colors.',run:()=>poolRun,
+      side:'Choose a set. Four computer captains open packs of the same set and build decks of their own. Sealed counts toward your Draft Rank.'}
+  };
+  let eventKind=localStorage.getItem('grandline.event')==='pool'?'pool':'draft';
   const human=()=>canQueue()&&(mode==='friendly'||!computer);
   function discovery(){
     for(const group of ['play','ranked']){
@@ -114,7 +126,7 @@ const selection=(()=>{
   const deck=id=>items.find(d=>d.id===id);
   function begin(draft){
     pending=draft;
-    back=location.hash||'#home';
+    back=location.hash==='#table'&&draft?.course?'#course':location.hash||'#home';
     dialog.close();
     location.hash='play';
   }
@@ -131,7 +143,9 @@ const selection=(()=>{
   async function render(data,friendly=false,restore=null){
     catalog=data;
     rivals.offer(data);
-    const draft=pending;
+    course.init(data);
+    // A step of the course brings its choices with it and leaves the decks as they were.
+    const plan=pending?.course, draft=plan?null:pending;
     pending=null;
     const records=decks.saved();
     items=data.formats.decks.map(d=>({...d,spec:d.id==='ST-01'||d.id==='ST-02'?d.id:{leader:d.leader,cards:d.cards}}));
@@ -170,6 +184,11 @@ const selection=(()=>{
       mode=restore.mode;tab=ranked()?'ranked':'play';
       if(deck(restore.deck))selected.you=restore.deck;
     }
+    lesson=null;
+    if(plan&&!catalog.guest){
+      mode=plan.mode;tab=ranked()?'ranked':'play';computer=!!plan.computer;lesson=plan.lesson||null;
+      if(plan.style)settings={...settings,style:plan.style,level:plan.level};
+    }
     root().innerHTML='<main class="sailPage"><div class="playHead"><button id="backPlay">‹ Back</button><strong>Play</strong>'+
       '<div id="playTabs"></div><a class="playRank" href="#voyage">'+icon('helm')+' '+voyage.rank('deck')+'</a></div>'+
       '<div class="playStage"><section id="courses"></section><section id="versusStage"></section>'+
@@ -182,7 +201,11 @@ const selection=(()=>{
     const b=e.target.closest('button');
     if(!b)return;
     const d=b.dataset;
-    if(d.opponent){
+    if(d.lists!==undefined){
+      shelf=d.lists;picker();
+      $('#pickList').scrollTop=0;
+      /** @type {HTMLElement} */($('.pickShelf [aria-pressed=true]')).focus();
+    }else if(d.opponent){
       computer=d.opponent==='computer';
       focus='you';paint();
     }else if(d.group){
@@ -193,6 +216,9 @@ const selection=(()=>{
       paint();
     }else if(d.mode){
       computer=false;mode=d.mode;tab=ranked()?'ranked':'play';paint();
+    }else if(d.game){
+      lesson=d.game==='first'?null:d.game;paint();
+      /** @type {HTMLElement} */($('[data-game="'+d.game+'"]')).focus();
     }else if(d.side && !active()){
       focus=d.side;picker();
       $('.sailPage').classList.add('choosing');
@@ -201,8 +227,13 @@ const selection=(()=>{
       if(focus==='you' && d.pick==='ST-02' && selected.ai==='ST-02')selected.ai='ST-01';
       $('.sailPage').classList.remove('choosing');
       versus();picker();footer();
+    }else if(d.kind){
+      eventKind=d.kind;
+      try{localStorage.setItem('grandline.event',eventKind);}catch{}
+      paint();
+      /** @type {HTMLElement} */($('[data-kind="'+eventKind+'"]')).focus();
     }else if(d.event){
-      draftRun.open(d.event);
+      eventKinds[eventKind].run().open(d.event);
     }else if(d.dismiss!==undefined){
       $('.sailPage').classList.remove('choosing');
     }else if(d.swap!==undefined){
@@ -216,9 +247,11 @@ const selection=(()=>{
     $('#playTabs').innerHTML=Object.entries({play:'Play',ranked:'Ranked',...(catalog.guest?{}:{events:'Events'}),recent:'Recent'}).map(([id,name])=>
       '<button data-group="'+id+'" aria-pressed="'+(id===tab)+'">'+name+'</button>').join('');
     if(tab==='events'){
-      $('#courses').innerHTML='<h3>Draft events</h3><p>Six packs. Four seats. Build a 30-card deck from your picks.</p><p>Finish at three wins or two losses.</p>';
-      $('#versusStage').innerHTML=draftRun.events();
-      $('#choicesPanel').innerHTML='<h3>Draft Rank</h3><p>'+voyage.rank('draft')+'</p><p>Choose a set. Each pick passes the pack to another player. The three other seats are bots.</p>';
+      const event=eventKinds[eventKind];
+      $('#courses').innerHTML='<h3>Events</h3>'+Object.entries(eventKinds).map(([id,e])=>'<button data-kind="'+id+'" aria-pressed="'+(id===eventKind)+'">'+
+        '<img src="/thumb/'+e.art+'" alt=""><span>'+e.name+'<small>'+e.asks+'</small></span></button>').join('')+'<p>'+event.about+'</p><p>Finish at three wins or two losses.</p>';
+      $('#versusStage').innerHTML=draftRun.events(event.run().kind);
+      $('#choicesPanel').innerHTML='<h3>Draft Rank</h3><p>'+voyage.rank('draft')+'</p><p>'+event.side+'</p>';
       $('#playFoot').innerHTML='<a href="#voyage">View voyage and rewards →</a>';
       return;
     }
@@ -231,10 +264,10 @@ const selection=(()=>{
     }
     const visible=Object.keys(modes).filter(id=>id.endsWith('_ranked')===ranked()&&(!catalog.guest||!['bot','guided'].includes(id)));
     $('#courses').innerHTML='<h3>'+(ranked()?'Ranked play':'Choose a format')+'</h3>'+
-      visible.map(id=>'<button data-mode="'+id+'" aria-pressed="'+(mode===id)+'"><img src="/thumb/'+modes[id][2]+'" alt=""><span>'+modes[id][0]+(!['bot','guided'].includes(id)?'<small class="poolBadge" data-pool="'+(id==='friendly'?'extra':id)+'"></small>':'')+'</span></button>').join('')+
-      '<p>'+modes[mode][1]+'</p>';
+      visible.map(id=>'<button data-mode="'+id+'" aria-pressed="'+(mode===id)+'"><img src="/thumb/'+modes[id][2]+'" alt=""><span>'+(id==='guided'?'Guided games':modes[id][0])+(!['bot','guided'].includes(id)?'<small class="poolBadge" data-pool="'+(id==='friendly'?'extra':id)+'"></small>':'')+'</span></button>').join('')+
+      '<p>'+(mode==='guided'?esc(taught().about):modes[mode][1])+'</p>';
     for(const side of ['you','ai']){
-      if(mode==='guided')selected[side]=side==='you'?'ST-01':'ST-02';
+      if(mode==='guided')selected[side]=side==='you'?taught().deck:taught().opponent;
       if(problems(deck(selected[side])))selected[side]=side==='you'?(standard()?'ST-21':'ST-01'):(standard()?'ST-22':'ST-02');
     }
     versus();picker();footer();
@@ -254,7 +287,7 @@ const selection=(()=>{
       const d=deck(selected[side]), c=catalog.cards[d.leader];
       if(human()&&side==='ai')return '<div class="seatCard guestSeat"><span class="flag">Opponent</span><div class="stackFace unknownCrew">'+icon('helm')+'</div><strong>Next player</strong><small aria-live="polite" data-pool="'+pool()+'"></small></div>';
       return '<button class="seatCard" data-side="'+side+'" '+(active()?'disabled':'')+'><span class="flag">'+(side==='you'?'Your crew':captain?captain.name+' · '+captain.role:'Computer')+'</span>'+
-        '<div class="stackFace">'+art(d.leader)+'</div><strong>'+esc(c.name)+'</strong><small>'+decks.colors(c)+esc(d.name)+'</small>'+
+        '<div class="stackFace">'+art(d.leader)+'</div><strong>'+esc(c.name)+'</strong><small>'+decks.colors(c)+esc(d.name)+(d.event?'<br>'+esc(decks.placing(d)):'')+'</small>'+
         (!active()?'<span class="changeSide">Change deck</span>':'')+'</button>';
     }
     $('#versusStage').innerHTML='<div class="showdown">'+seat('you')+'<div class="crossing"><i>VS</i>'+
@@ -263,21 +296,27 @@ const selection=(()=>{
   function picker(){
     const box=$('#choicesPanel');
     if(active()){
-      box.innerHTML='<h3>Captain’s log</h3><p>'+modes[mode][1]+'</p><p>Play as Luffy. The guide marks a move and explains it before you commit.</p>';return;
+      const scroll=$('#lessonList')?.scrollTop||0;
+      box.innerHTML='<h3>Guided games</h3><p>One move is marked at a time, with the reason for it. No rank or rewards.</p><div id="lessonList">'+course.games().map(g=>
+        '<button data-game="'+g.id+'" aria-pressed="'+(g===taught())+'"><span><b>'+esc(g.title)+'</b><small>'+esc(g.topic)+'</small></span>'+(course.learned(g.id)?'<i role="img" aria-label="Done">'+icon('check')+'</i>':'')+'</button>').join('')+
+        '</div><a href="#course">The whole course →</a>';
+      $('#lessonList').scrollTop=scroll;return;
     }
     const previous=$('#pickFilter')?.value||'';
     const scroll=$('#pickList')?.scrollTop||0;
     box.innerHTML='<div class="pickTeam"><button data-side="you" aria-pressed="'+(focus==='you')+'">Your decks</button><button data-side="ai" aria-pressed="'+(focus==='ai')+'">Opponent</button><button data-dismiss>Done</button></div>'+
       '<input type="search" id="pickFilter" aria-label="Filter decks" placeholder="Search decks or Leaders"><div id="pickList"></div>';
     if(human())box.querySelector('[data-side=ai]').remove();
+    if(items.some(d=>d.event))$('#pickFilter').insertAdjacentHTML('afterend','<div class="pickTeam pickShelf" role="group" aria-label="Shelf">'+
+      [['','All decks'],['event','Tournament']].map(([id,name])=>'<button data-lists="'+id+'" aria-pressed="'+(shelf===id)+'">'+name+'</button>').join('')+'</div>');
     function filter(){
       const query=$('#pickFilter').value.trim().toLowerCase();
-      const sorted=items.filter(d=>[d.id,d.name,catalog.cards[d.leader]?.name].join(' ').toLowerCase().includes(query));
+      const sorted=items.filter(d=>(!shelf||d.event)&&[d.id,d.name,catalog.cards[d.leader]?.name].join(' ').toLowerCase().includes(query));
       const row=d=>{
         const why=problems(d),c=catalog.cards[d.leader];
         return '<button data-pick="'+esc(d.id)+'" aria-pressed="'+(d.id===selected[focus])+'" '+(why?'disabled':'')+'>'+
           (c?'<img loading="lazy" src="/thumb/'+d.leader+'" alt="">':icon('stack'))+'<span><b>'+esc(d.name)+'</b>'+
-          '<small>'+(c?decks.colors(c)+esc(c.name):'No leader')+'</small><em>'+esc(why||(/^(ST-|deck_)/.test(d.id)?d.id.replace('deck_','List '):'Saved deck')+' · Legal')+'</em></span></button>';
+          '<small>'+(c?decks.colors(c)+esc(c.name):'No leader')+'</small><em>'+esc(why||(d.event?decks.placing(d):/^(ST-|deck_)/.test(d.id)?d.id.replace('deck_','List '):'Saved deck')+' · Legal')+'</em></span></button>';
       };
       $('#pickList').innerHTML=sorted.filter(d=>!problems(d)).map(row).join('')+sorted.filter(d=>problems(d)).map(row).join('')||'<p>No matching decks.</p>';
     }
@@ -304,7 +343,7 @@ const selection=(()=>{
     }
     const switches=(field,title,values)=>'<fieldset><legend>'+title+'</legend>'+Object.entries(values).map(([k,text])=>
       '<label><input type="radio" name="'+field+'" value="'+k+'" '+(settings[field]===k?'checked':'')+'><span>'+text+'</span></label>').join('')+'</fieldset>';
-    $('#playFoot').innerHTML='<form class="matchform">'+(mode==='guided'?'<p>Follow the marked moves · No rewards</p>':
+    $('#playFoot').innerHTML='<form class="matchform">'+(mode==='guided'?'<p class="lessonName"><b>'+esc(taught().title)+'</b> <span>Follow the marked moves · No rewards</span></p><a href="#course">All lessons</a>':
       switches('first','First turn',{you:'You',ai:'Computer',roll:'Roll'})+switches('level','AI',skills)+
       '<label class="seedField">Seed<input type="number" name="seed" placeholder="Random" min="0" max="9007199254740991" value="'+esc(settings.seed)+'"></label>')+
       (canQueue()?'<button type="button" data-opponent="human">Find a player</button>':'')+
@@ -312,7 +351,7 @@ const selection=(()=>{
     if(canQueue())$('.matchform').classList.add('dualPlay');
     discovery();
     const form=$('.matchform');
-    if(match && !match.view.result && !match.players && match.view.turn){
+    if(match && !match.view.result && !match.binding && !match.players && match.view.turn){
       $('#startDuel').textContent='Replace match';
       $('#startDuel').title='Leave your current match on turn '+match.view.turn+' and deal a new hand';
     }
@@ -324,7 +363,7 @@ const selection=(()=>{
       if(mode!=='guided')try{localStorage.setItem('grandline.matchup',JSON.stringify(selected));}catch{}
       const style=mode==='bot'?settings.style:'';
       if(style)try{localStorage.setItem('grandline.rival',JSON.stringify({mode,style,level:settings.level}));}catch{}
-      hub.start({op:'new',mode,style,deck:a.spec,opponent:b.spec,level:settings.level,first:settings.first,seed:settings.seed===''?null:Number(settings.seed)});
+      hub.start({op:'new',mode,...(mode==='guided'&&lesson?{lesson}:{}),style,deck:a.spec,opponent:b.spec,level:settings.level,first:settings.first,seed:settings.seed===''?null:Number(settings.seed)});
     };
   }
   window.addEventListener('keydown',e=>{

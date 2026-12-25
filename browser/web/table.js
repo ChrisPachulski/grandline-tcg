@@ -14,6 +14,8 @@ const localRecords=(()=>{
     if(!value||typeof value!=='object'||Array.isArray(value)!==list)throw Error('Unexpected save format');
     if(key.startsWith('grandline.draft.')&&(!Array.isArray(value.picks)||!value.results||!Array.isArray(value.chosen)))
       throw Error('Incomplete draft');
+    if(key.startsWith('grandline.pool.')&&(!Number.isInteger(value.seed)||!Number.isInteger(value.opened)||!value.results||!Array.isArray(value.chosen)))
+      throw Error('Incomplete Sealed run');
     return value;
   }
   function read(key,fallback){
@@ -87,6 +89,7 @@ async function update(data, origin) {
   if(location.hash==='#duel' && data.op==='move'){
     gifts.chosen(data);
     tucked.chosen(data);
+    shortcuts.chosen(data);
     return lobby.move(data.answer??data.choice,origin);
   }
   // A new match waits for a computer step still in flight instead of being dropped.
@@ -94,6 +97,7 @@ async function update(data, origin) {
   if (busy) return;
   gifts.chosen(data);
   tucked.chosen(data);
+  shortcuts.chosen(data);
   busy = true;
   let release;
   idle = new Promise(resolve=>{release=resolve;});
@@ -104,7 +108,7 @@ async function update(data, origin) {
   const previous=match;
   const positions=window.motion?.snapshot();
   const pending=advance?0:setTimeout(()=>{notice.hidden=false;},420);
-  if(!advance) notice.textContent = data.op === 'move' ? 'Resolving moves…' : data.op === 'concede' ? 'Ending the match…' : 'Dealing cards…';
+  if(!advance) notice.textContent = data.op === 'move' ? 'Resolving moves…' : data.op === 'concede' ? 'Ending the match…' : data.op === 'takeback' ? 'Taking your move back…' : 'Dealing cards…';
   pondering = advance && admirals();
   hold(!pondering);
   const step = advance ? new AbortController() : null;
@@ -120,22 +124,30 @@ async function update(data, origin) {
     if(data.expected && data.expected!==result.token){
       clearTimeout(pending);
       notice.hidden=false;
-      notice.innerHTML='This session ended or the table changed. <button id="reload">Open current table</button>';
+      notice.innerHTML=(esc(window.hub?.lapse(result))||'This session ended or the table changed.')+' <button id="reload">Open current table</button>';
       $('#reload').onclick=()=>update({op:'state'});
       return;
     }
     clearTimeout(pending);
     notice.hidden=true;
-    if (previous && (data.op==='move' || advance)) await window.motion?.combat(result.events || []);
+    if (previous && (data.op==='move' || advance)) await window.motion?.combat(result.events || [],result.cards);
     if(harbor.device&&result.view.result)await harbor.refresh();
     match = result;
-    window.hub?.record(match);
-    window.audioDeck?.events(match);
+    const lost=window.hub?.record(match);
+    // A new match opens with its two Leaders, and the deal is heard after them. Reopening the table never asks for a new one.
+    const opens=data.op==='new';
+    if(!opens)window.audioDeck?.events(match);
     if(window.hub && location.hash!=='#table') return;
     render();
+    if(opens){
+      await window.effects?.faceoff();
+      window.audioDeck?.events(match);
+    }
     if(previous && (advance || data.op==='move'))duelFX.resolve(match.events);
-    await window.motion?.settle(positions,previous,origin);
-    notice.hidden = !result.saveWarning;
+    // An earlier question is simply there, like a step back in a replay.
+    if(data.op!=='takeback')await window.motion?.settle(positions,previous,origin);
+    notice.hidden = !result.saveWarning && !lost;
+    if(lost)notice.textContent=lost;
     if(result.saveWarning)notice.textContent=result.saveWarning==='incompatible'
       ?'The saved game could not be replayed. A backup was kept.':'Could not save this turn. Keep this window open.';
     next=computerTurn();
@@ -162,13 +174,24 @@ async function update(data, origin) {
 // Giving up a solo match, whoever is deciding. The server ends it; the page only asks.
 async function concede(){
   const {token}=match;
-  if(!await question('Concede this match? '+(rivals.profile(match.settings)?.name||'The computer')+' will win.','Concede'))return;
+  const cost=match.binding?' It counts as a loss for your '+(match.settings.mode.endsWith('_ranked')?'rank.':'run.'):'';
+  if(!await question('Concede this match? '+(rivals.profile(match.settings)?.name||'The computer')+' will win.'+cost,'Concede'))return;
   const open=()=>location.hash==='#table'&&match?.token===token&&!match.view.result;
   // The match can have ended, or another begun, behind the question.
   if(!open())return;
   awaited?.abort();
   while(busy)await idle;
   if(open())await update({op:'concede'});
+}
+
+// Back to the question the player answered last. The server plays the match again up to it; the page only asks, the first time in a match.
+async function takeBack(){
+  const {token,takeback,takebacks}=match;
+  const open=()=>location.hash==='#table'&&match?.token===token&&!busy;
+  if(!takeback||!open())return;
+  if(!takebacks&&!await question('Take back your last move? It shows you nothing new, but you can act on what you have seen since. So this becomes a practice match: it pays no '+
+    (harbor.profile?'Berries or XP':'XP or pack')+', earns no rival star and counts toward no bounty or achievement.','Take back'))return;
+  if(open())await update({op:'takeback'});
 }
 
 // The name each seat goes by everywhere on the table. The battle log is written with the same one (gui.py, rooms.py).
@@ -239,7 +262,17 @@ function said(m,ask=match.ask){
   return m.do==='skip_trigger'?(ask.ability?'Do not use: add it to your hand':'Add it to your hand'):m.label;
 }
 
+// A counter for a card that is not under attack is legal but changes nothing in this battle. The engine names both cards.
+const astray=m=>m.do==='counter' && match.ask.kind==='counter' && match.ask.target!=null && m.target!=null && m.target!==match.ask.target;
+const noHelp='Does not help in this battle';
+// Counters for the card under attack first, then those that name no card yet, then the rest.
+const ranked=moves=>match.ask.kind==='counter'?[...moves].sort((a,b)=>{
+  const place=m=>m.target===match.ask.target?0:astray(m)?2:1;
+  return place(a)-place(b);
+}):[...moves];
+
 function move(m, label, style='') {
+  if(m.do==='counter' && match.ask.kind==='counter' && m.target!=null)style+=astray(m)?' astray':' helps';
   // Short labels on small screens keep the target and copy IDs visible.
   // The inspection dialog always retains the full description.
   const short = {
@@ -256,8 +289,9 @@ function move(m, label, style='') {
     // What the ability does: the printed line without the tags before it, which the dialog keeps.
     const ability=m.do==='activate_effect' && m.text ? '<span class="ability">'+esc(m.text.replace(/^(\[[^\]]+\][ /]*)+/,''))+'</span>' : '';
     const line=target && info(target) ? ' <span class="aimed">→ '+title(target)+' #'+target.id+'</span>' : '';
-    label = '<span class="long">'+esc(said(m))+'</span><span class="short">'+image(c)+
-      '<span><strong>'+short+'</strong><br>'+title(c)+' #'+c.id+line+ability+'</span></span>';
+    const aside=astray(m);
+    label = '<span class="long">'+esc(said(m))+(aside?' · '+noHelp:'')+'</span><span class="short">'+image(c)+
+      '<span><strong>'+short+'</strong><br>'+title(c)+' #'+c.id+line+ability+(aside?'<span class="noHelp">'+noHelp+'</span>':'')+'</span></span>';
   }
   const refs = [m.card,m.target,...(m.cards||[])].filter(Boolean).join(' ');
   return '<button data-refs="'+refs+'" class="move '+style+'" data-move="'+m.n+'" data-action="'+m.do+'">'+
@@ -275,7 +309,7 @@ function opening() {
     (ask.lesson?lessonHint(ask):hand?(first?'You go first.':playerLabel(false)+' goes first.')+'<span class="extra"> Keep these cards or redraw all five once.</span>':
     'You won the roll. Choose who takes the first turn.')+'</p></div>'+
     (hand?'<div class="fan">'+view.you.hand.map(c=>card(c)).join('')+'</div>':'')+
-    '<div class="openingActions">'+ask.choices.map((m,i)=> move(m,
+    '<div class="'+(match.replay?'watchPlace':'openingActions')+'">'+ask.choices.map((m,i)=> move(m,
       hand ? (m.do==='redraw_hand'?icon('again')+'Redraw hand':icon('check')+'Keep hand') : esc(m.label),i?'':'gold')).join('')+
     '</div>'+(rival?'<p class="rivalLine"><b>'+rivals.description(match.settings)+'</b> “'+rival.line+'”</p>':hand?'<p class="hint">Select a card to inspect it</p>':'')+'</section>';
 }
@@ -291,14 +325,14 @@ function side(key) {
   const active=!match.view.result && match.view.active_seat===(key==='you'?match.view.seat:3-match.view.seat);
   const capacity=Math.max(s.life_count,info(leader)?.life||0);
   const track='<i class="lifeTrack" aria-hidden="true">'+Array.from({length:capacity},(_,i)=>
-    '<i'+(i>=s.life_count?' class="spent"':s.life[i]?.face_up?' class="shown"':'')+'></i>').join('')+'</i>';
+    '<i'+(i>=s.life_count?' class="spent"':s.life[i]?.face_up?' class="shown"':'')+'>'+icon('lamp')+'</i>').join('')+'</i>';
   // Top card first, as the engine lists them. A face-down Life card has no number here and never gets a picture.
   const shown=s.life.flatMap((c,i)=>c.face_up?['<i><button data-card="'+c.id+'" class="card lifeFace" aria-label="Inspect '+title(c)+
     ' #'+c.id+', face-up Life card '+(i+1)+' from the top">'+image(c)+'</button></i>']:[]).join('');
   return '<section class="side '+key+(active?' inTurn':'')+'"><div class="stats"><strong>'+
     playerLabel(key==='you')+'</strong><span class="life'+(!s.life_count?' empty':'')+'"><svg aria-hidden="true" style="width:1em;height:1em;fill:currentColor;align-self:center" viewBox="0 0 24 24"><path d="M12 21 3 12C-3 4 7 0 12 6C17 0 27 4 21 12Z"/></svg>'+track+' '+s.life_count+' Life</span>'+(shown?'<div class="lifeFaces">'+shown+'</div>':'')+
-    '<span>Hand <b>'+s.hand_count+'</b></span><span>Deck <b>'+s.deck_count+'</b></span>'+
-    '<button data-trash="'+key+'">Trash <b>'+s.trash.length+'</b></button></div>'+
+    '<span class="held">Hand <b>'+s.hand_count+'</b></span><span class="deckHeap"><i class="heapFace"><i class="cardBack">'+icon(crew.back())+'</i></i>Deck <b>'+s.deck_count+'</b></span>'+
+    '<button data-trash="'+key+'">'+(s.trash.length&&info(s.trash.at(-1))?'<i class="heapFace">'+image(s.trash.at(-1))+'</i>':'')+'Trash <b>'+s.trash.length+'</b></button></div>'+
     '<div class="board">'+drawn(leader,'leader')+slots+
     (s.stage_area.length?drawn(s.stage_area[0]):'<div class="slot stage">Stage</div>')+'</div>'+
     '<div class="resources">'+(key==='you' && match.ask.choices?.some(m=>m.do==='give_don')
@@ -313,6 +347,9 @@ const prompts = {waiting:'Waiting',main:'Main phase', block:'Block attack', coun
   order:'Choose order', top_or_bottom:'Arrange cards', pick_number:'Choose a number', pick_modes:'Choose an effect',
   yes_no:'Use effect?',trigger:'Life trigger'};
 function lessonHint(ask){
+  // A game of the course brings its own words for every step.
+  const {course:told}=match;
+  if(told?.say)return '<b class="lessonStep">Step '+told.step+' of '+told.steps+'</b> · '+esc(told.say);
   const instruction={
     keep_hand:'Keep these five cards. Your Leader starts with five Life.',
     redraw_hand:'Take a fresh opening hand. You may redraw only once.',
@@ -417,9 +454,17 @@ const chooser=(()=>{
   // The picks belong to one decision. Drawing the same one again keeps them.
   function current(){
     const now=match.token+' '+match.ask.decision;
-    if(now!==decision){decision=now;picked=[];low=[];shut=false;}
+    if(now!==decision){
+      decision=now;picked=[];low=[];shut=false;
+      // A guided game lays an order out as it marks it: only Confirm is left to press.
+      if(fixed(match.ask)){
+        const [c]=match.ask.choices;
+        picked=[...c.order||c.top||[]];low=[...c.bottom||[]];
+      }
+    }
     return match.ask;
   }
+  const fixed=ask=>!!ask.lesson && sorting(ask) && ask.choices?.length===1;
   const several=ask=>ask.kind==='pick_cards' && ask.max>1;
   const split=ask=>ask.kind==='top_or_bottom';
   const sorting=ask=>split(ask) || ask.kind==='order';
@@ -480,7 +525,7 @@ const chooser=(()=>{
     const pass=ask.choices.filter(cardless)
       .map(c=>'<button type="button" data-answer="'+c.n+'">'+(c.cards?'Choose none':esc(said(c,ask)))+'</button>').join('')+
       (none(ask)?'<button type="button" data-picks="none">Choose none</button>':'');
-    return (confirms(ask)?'<span class="count" role="status"></span>':'')+pass+(sorting(ask)?'<button type="button" data-picks="reset">Reset</button>':'')+
+    return (confirms(ask)?'<span class="count" role="status"></span>':'')+pass+(sorting(ask)&&!fixed(ask)?'<button type="button" data-picks="reset">Reset</button>':'')+
       (confirms(ask)?'<button type="button" class="gold" data-picks="confirm">Confirm</button>':'');
   }
   // DON!! cards all look alike: what tells them apart is where they are.
@@ -508,7 +553,7 @@ const chooser=(()=>{
     const how=split(ask)?(ask.one_end_for_all?'All the cards go to one end, the top or the bottom.':'Send each card to the top or the bottom.')+' 1 is nearest the top.':
       ask.effects?'Choose them in order: 1 happens first.':sorting(ask)?'Choose them in order: 1 ends up nearest the top.':'';
     return '<section class="tray" tabindex="-1" aria-labelledby="trayTitle"><header><div><h2 id="trayTitle">'+heading(ask)+'</h2><p>'+
-      (ask.lesson?lessonHint(ask)+' ':'')+brief(ask)+(how?' <b>'+how+'</b>':'')+'</p></div><button type="button" data-tray="hide">Show table</button></header>'+
+      (match.course?.say?lessonHint(ask):(ask.lesson?lessonHint(ask)+' ':'')+brief(ask))+(how&&!fixed(ask)?' <b>'+how+'</b>':'')+'</p></div><button type="button" data-tray="hide">Show table</button></header>'+
       '<div class="trayCards">'+offers(ask).map((c,i)=>laid(ask,c,i)).join('')+'</div>'+
       (split(ask)?'<div class="lanes">'+['Top','Bottom'].map(end=>'<div><h3>'+end+'</h3><ol data-lane="'+end.toLowerCase()+'"></ol></div>').join('')+'</div>':'')+
       '<footer>'+controls(ask)+'</footer></section>';
@@ -657,7 +702,7 @@ const chooser=(()=>{
       return;
     }
     const off=(end==='bottom'?low:picked).includes(id);
-    if(!off && !open(ask,id,end))return;
+    if(fixed(ask) || !off && !open(ask,id,end))return;
     picked=picked.filter(i=>i!==id);
     low=low.filter(i=>i!==id);
     if(!off)(end==='bottom'?low:picked).push(id);
@@ -735,27 +780,25 @@ function actions() {
     const r = view.result;
     const rival=rivals.profile(match.settings);
     const next=rival&&r.winner===view.seat?rivals.nextLevel(match.settings):null;
-    const earnedStar=rival&&r.winner===view.seat&&rivals.wins(match.settings.style).has(match.settings.level);
+    const earnedStar=rival&&!match.takebacks&&r.winner===view.seat&&rivals.wins(match.settings.style).has(match.settings.level);
     const medal=earnedStar?'<div class="rivalMedal">'+icon('star')+
       (next?rivals.levels[match.settings.level]+' cleared':'All three stars')+'</div>':'';
+    const practice=match.takebacks?'<p class="practiceNote">Practice · '+takenBack(match.takebacks)+' · no rewards</p>':'';
     const verdict=rival&&!r.draw?'<p class="rivalLine"><b>'+rival.name+'</b> “'+(r.winner===view.seat?rival.won:rival.lost)+'”</p>':'';
-    return '<h2'+(!r.draw&&r.winner===view.seat?' class="victory"':'')+'>'+(r.draw?'Draw':r.winner===view.seat?'Victory':'Defeat')+'</h2><p>Turn '+view.turn+' · '+
-      esc(resultWords(r,view.seat,playerName(false)))+'</p>'+verdict+medal+(match.earned?'<a class="earned" href="#store">+'+match.earned+' XP · '+(harbor.profile?(harbor.profile.captain.paid?.[match.token]||0).toLocaleString()+' Berries':'1 pack')+' →</a>':'')+voyage.receipt()+(match.players?'<a class="roomReturn" href="#lobby">'+(match.settings.mode?'Play again':'Back to friends')+'</a>':match.settings.mode==='draft'?'':(medal&&next?'<button class="gold" id="nextRival">Play '+rivals.levels[next]+'</button><button id="rematch">Rematch</button>':'<button class="gold" id="rematch">Play again</button>'));
+    // A guided game leads on to the next step of the course; one of the course ends with what it was about.
+    const taught=match.settings.mode==='guided'&&r.winner===view.seat;
+    return '<div class="verdict"><div class="laurel">'+icon('helm')+'</div><h2'+(!r.draw&&r.winner===view.seat?' class="victory"':'')+'>'+outcomeWord(r,view.seat)+'</h2><p'+(match.course?.end?' class="lessonEnd">'+esc(match.course.end):'>Turn '+view.turn+' · '+
+      esc(resultWords(r,view.seat,playerName(false))))+'</p>'+verdict+'</div><div class="spoils">'+medal+practice+(match.earned?'<a class="earned" href="#store">+'+match.earned+' XP · '+(harbor.profile?(harbor.profile.captain.paid?.[match.token]||0).toLocaleString()+' Berries':'1 pack')+' →</a>':'')+voyage.receipt()+(match.players?'<a class="roomReturn" href="#lobby">'+(match.settings.mode?'Play again':'Back to friends')+'</a>':['draft','pool'].includes(match.settings.mode)?'':taught?course.onward():(medal&&next?'<button class="gold" id="nextRival">Play '+rivals.levels[next]+'</button><button id="rematch">Rematch</button>':'<button class="gold" id="rematch">Play again</button>'))+(match.players?'':'<button data-watch="'+esc(match.token)+'">Watch the match</button>')+'</div>';
   }
   if(ask.kind==='waiting') return '<h2>'+heading(ask)+'</h2><p role="status">'+latest()+'</p>';
   const source = ask.source?.number && info(ask.source) ? chooser.seat(ask.source,card(ask.source,'source'),'source') : '';
   let detail = brief(ask);
   for(const e of ask.effects||[]) detail += '<br>Effect '+e.effect+' · '+esc(e.text);
-  if(ask.lesson) detail=lessonHint(ask)+' '+(ask.text?esc(ask.text):'');
+  if(ask.lesson) detail=lessonHint(ask)+(ask.text&&!match.course?' '+esc(ask.text):'');
   // The Confirm beside the cards is the gold button when there is one.
   const custom=cutShort(ask)?
     '<button id="composeAnswer"'+(chooser.confirms(ask)?'':' class="gold"')+'>'+(ask.kind==='pick_cards'?'Choose a different set':'Choose a different order')+'</button>':'';
-  const moves = [...ask.choices];
-  if (ask.kind === 'counter') {
-    // Keep counters for the current defender together, above other legal targets.
-    const priority = m => m.target === ask.target ? 0 : m.target ? 2 : 1;
-    moves.sort((a,b) => priority(a)-priority(b));
-  }
+  const moves = ranked(ask.choices);
   // DON!! comes from the stack, so its rows for every card stand after the moves that have no other place.
   if(ask.kind==='main')moves.sort((a,b)=>(a.do==='give_don'?1:0)-(b.do==='give_don'?1:0));
   return '<h2>'+heading(ask)+'</h2><div class="moves">'+source+
@@ -771,13 +814,14 @@ function choiceGallery(ask) {
 
 // The move list tucked away, a setting of this device for players who no longer need it. The panel's width goes to the cards,
 // a dock beside the hand keeps the phase, the newest log line and the answers no card can give, and the panel itself waits
-// behind Moves. Only where the panel stands beside the mat; the guided game and a finished match always show it.
+// behind Moves. Only where the panel stands beside the mat; the guided game always shows it. A finished match on the night
+// sea keeps the table as it was and has its result where the dock stood; in the flat view the panel comes back for it.
 const tucked=(()=>{
   const beside=matchMedia('(min-width:801px),(orientation:landscape) and (max-height:620px)');
   const low=matchMedia('(orientation:landscape) and (max-height:620px)');
   let decision='', shown=false, needed=false, dismissed=false, returning=false;
   const chosenHere=()=>document.body.dataset.moves==='tucked';
-  const on=()=>chosenHere() && beside.matches && !match.view.result && !match.ask.lesson && match.settings?.mode!=='guided';
+  const on=()=>chosenHere() && beside.matches && (night() || !match.view.result || !!match.replay) && !match.ask.lesson && match.settings?.mode!=='guided';
   const sheet=()=>/** @type {HTMLElement|null} */($('.tucked>aside'));
   // Compared as play.py writes the line: without the tags before the text or how a DON!! cost is paid.
   const plain=text=>text.replace(/\s+/g,' ').replace(/^(?:\[[^\]]+\][ /]*)+/,'').replace(/\s*\(You may re(?:turn|st) the specified[^)]*\)/g,'').trim().toLowerCase();
@@ -792,6 +836,7 @@ const tucked=(()=>{
       count+(cutShort(ask)?'+':'')+'</b></button></header>'+(asked?'<p class="asked">'+asked+'</p>':'')+
       (line?'<p class="newest" title="'+esc(line)+'">'+esc(line)+'</p>':'')+'<div class="answers"></div></section>';
   }
+  const outcome=()=>'<section class="dock" aria-label="Result">'+finish()+'</section>';
   const close='<button type="button" class="closeList" data-list="hide" aria-label="Close the move list">'+icon('close')+'</button>';
   const panel=()=>'<aside id="moveList" role="dialog" aria-label="Moves and battle log" tabindex="-1" hidden>'+close;
   // The controls through which a choice's cards open their dialogs: the cards on the table, and the Trash button of a pile
@@ -834,7 +879,7 @@ const tucked=(()=>{
       decision=now;
       dismissed=false;
     }
-    if(!node){shown=needed=returning=false;return;}
+    if(!node || match.view.result || match.replay){shown=needed=returning=false;resized.disconnect();covered.disconnect();return;}
     size=measure();
     resized.disconnect();
     resized.observe(node);
@@ -885,7 +930,8 @@ const tucked=(()=>{
   function chosen(data){
     if(data.op!=='move' || !shown)return;
     shown=needed=false;
-    returning=true;
+    // By a key of its own the player needs no button under the focus: Enter goes on with the gold one.
+    returning=!shortcuts.led();
     paint();
   }
   // The list takes the focus when it opens by itself, and Moves gets it back after an answer from the list, unless a tray took it.
@@ -902,8 +948,11 @@ const tucked=(()=>{
   // The setting changed, or the window crossed into or out of a shape that has the panel beside the mat.
   function redraw(){if(match && $('#game .table'))render();}
   beside.addEventListener('change',()=>{if(chosenHere())redraw();});
-  return {on,dock,panel,mount,cover,show,chosen,redraw,open:()=>shown};
+  return {on,dock,outcome,panel,mount,cover,show,chosen,redraw,open:()=>shown};
 })();
+
+// The night sea, the table's own view (DESIGN.md, "The night sea"), or the flat rows on the ocean of the menus. A setting.
+const night=()=>document.body.dataset.view==='night';
 
 // The mat only illustrates public engine events. No lookup in either hand or Life pile.
 const duelFX=(()=>{
@@ -932,7 +981,10 @@ const duelFX=(()=>{
   }
   function arrival(node){
     if(!node?.isConnected || !window.motion?.active() || !node.closest('.board'))return;
-    ornament(node,'landfall');
+    window.effects?.splash(node);
+    // On the table's sea the ring starts where the card meets the water.
+    const r=node.getBoundingClientRect();
+    document.dispatchEvent(new CustomEvent('ripple',{detail:{x:r.x+r.width/2,y:r.bottom,strength:1}}));
   }
   function resolve(events){
     if(!events?.length || !window.motion?.active() || !$('.mat') || match.view.result)return;
@@ -945,7 +997,8 @@ const duelFX=(()=>{
       if(!face)continue;
       seen.add(e.card.id);
       const source=$('.board [data-card="'+e.card.id+'"]');
-      if(source)ornament(source,'abilityWave');
+      // A card that has just been played lands first, then its ability opens.
+      if(source)window.effects?.rose(source,e.card.number,events.some(p=>p.kind==='card_played'&&p.card.id===e.card.id)?600:0);
       if(seen.size>1)continue;
       const label=ornament($('.mat'),'abilityCue');
       const timing=/^\[(On Play|When Attacking|On K.O.|On Block|Activate: Main|Trigger)\]/i.exec(e.text||'')?.[1];
@@ -986,6 +1039,7 @@ const duelFX=(()=>{
         // Two cards are wider than what is left of a phone beside that point: the whole box stays in the window.
         const reach=node.offsetWidth/2+8;
         node.style.left=Math.max(reach,Math.min(innerWidth-reach,line.left+line.width*.74))+'px';
+        for(const e of used)if(e.kind!=='counter_used')window.effects?.tide(e.card.number,half,node.getBoundingClientRect());
         node.addEventListener('animationend',()=>node.remove(),{once:true});
         setTimeout(()=>node.remove(),1500);
       },()=>{ /* no picture, nothing to show */ });
@@ -1017,7 +1071,11 @@ function handPaging(){
   if(!strip) return;
   const at=strip.scrollLeft;
   hand.classList.remove('expanded');
-  const expanded=strip.scrollWidth>strip.clientWidth+1;
+  // Measured from where the cards are laid out: one still on its way there reaches further, and is no reason for the arrows. The
+  // room for them ends before the padding only where the strip scrolls.
+  const [first,last]=[strip.firstElementChild,strip.lastElementChild].map(n=>/** @type {HTMLElement|null} */(n)), style=getComputedStyle(strip);
+  const room=strip.clientWidth-parseFloat(style.paddingLeft)-(style.overflowX==='visible'?0:parseFloat(style.paddingRight));
+  const expanded=!!first && last.offsetLeft+last.offsetWidth-first.offsetLeft>room+1;
   hand.classList.toggle('expanded',expanded);
   for (const button of hand.querySelectorAll('.scrollHand')){
     button.hidden=!expanded;
@@ -1028,7 +1086,15 @@ function handPaging(){
 }
 // A new window size reaches the strip and its cards a frame later, so their own sizes are what is watched. The arrows change
 // the strip's padding, which its border box leaves out.
-const paged=new ResizeObserver(handPaging);
+const paged=new ResizeObserver(()=>{handPaging();showMarked();});
+// A guided game brings the card it marks into view where the hand is wider than the window.
+function showMarked(){
+  // The observer still reports a table the player has just left.
+  const strip=$('.hand>div'), meant=match?.ask.lesson&&strip?.querySelector('.card.legal');
+  if(!meant)return;
+  const m=meant.getBoundingClientRect(), s=strip.getBoundingClientRect();
+  if(m.left<s.left||m.right>s.right)strip.scrollLeft+=m.left+m.width/2-s.left-s.width/2;
+}
 
 // The list fades at its foot while more rows lie below.
 function listFoot(){
@@ -1038,6 +1104,8 @@ function listFoot(){
 const footed=new ResizeObserver(listFoot);
 document.addEventListener('scroll',e=>{if(e.target instanceof Element && e.target.matches('.moves'))listFoot();},{capture:true,passive:true});
 
+// The answers in the side panel, or how the match ended.
+const finish=()=>match.replay?'<div class="actions watchPlace"></div>':'<div class="actions '+(match.view.result?'finish':'')+'">'+actions()+'</div>';
 let onTable='';
 function render() {
   closeup.hide();
@@ -1048,41 +1116,56 @@ function render() {
   const scroll=$('.hand>div')?.scrollLeft||0;
   const setup = ['first_player','mulligan'].includes(ask.kind);
   $('#log').hidden = setup;
-  $('#status').textContent = setup ? 'Match setup' : 'Turn '+view.turn+'  /  '+(heading(ask) || 'Game over');
+  $('#status').textContent = setup ? 'Match setup' : 'Turn '+view.turn+'  /  '+(heading(ask) || (view.result?.reason==='lesson'?'Lesson complete':'Game over'));
   const waiting=ask.kind==='waiting' && !view.turn;
   $('#log').hidden=setup||waiting;
-  const away=tucked.on();
-  $('#game').innerHTML = waiting?'<section class="opening waiting"><div class="duel">'+portrait('you')+'<i>VS</i>'+portrait('opponent')+'</div><div class="intro"><h1>Waiting for '+playerLabel(false)+'</h1><p>'+(match.players?'Waiting for the other player.':latest())+'</p></div></section>':setup ? opening() :
+  const away=tucked.on(), over=view.result||match.replay;
+  if(match.replay)$('#status').textContent='Replay'+(view.turn?'  /  Turn '+view.turn:'');
+  watcher.lift();
+  // The drawing is replaced on every reply; the swell under the cards goes on from where it was.
+  $('#game').style.setProperty('--swell',-(performance.now()/1000).toFixed(2)+'s');
+  $('#game').innerHTML = waiting?'<section class="opening waiting"><div class="duel">'+portrait('you')+'<i>VS</i>'+portrait('opponent')+'</div><div class="intro"><h1>Waiting for '+playerLabel(false)+'</h1><p>'+(match.players?'Waiting for the other player.':latest())+'</p></div>'+(match.replay?'<div class="watchPlace"></div>':'')+'</section>':setup ? opening() :
     '<div class="table'+(away?' tucked':'')+'"><div class="mat">'+side('opponent')+'<div class="divide" role="status"><span>'+
-    (view.result?'Match complete':battleText())+'</span></div>'+side('you')+
+    (view.result?view.result.reason==='lesson'?'Lesson complete':'Match complete':battleText())+'</span></div>'+side('you')+
     '<section class="hand"><button class="scrollHand back" aria-label="Previous cards" hidden>‹</button>'+
     '<button class="scrollHand forward" aria-label="Next cards" hidden>›</button><small>Your hand · '+view.you.hand_count+'</small><div style="--cards:'+view.you.hand.length+'">'+
-    (view.you.hand.map(c=>chooser.seat(c,card(c))).join('')||'No cards in hand')+'</div></section>'+(away?tucked.dock():'')+'</div>'+
-    (away?tucked.panel():'<aside>')+'<div class="actions '+(view.result?'finish':'')+'">'+(view.result?'<div class="laurel">'+icon('helm')+'</div>':'')+actions()+'</div><section class="history"><h3>Battle log</h3><ol>'+
+    (view.you.hand.map(c=>chooser.seat(c,card(c))).join('')||'No cards in hand')+'</div></section>'+(!away?'':over?tucked.outcome():tucked.dock())+'</div>'+
+    (away?tucked.panel():'<aside>')+(away&&over?'':finish())+'<section class="history"><h3>Battle log</h3><ol>'+
     match.history.slice().reverse().map(line=>'<li>'+esc(line)+'</li>').join('')+'</ol></section></aside></div>';
   chooser.mount();
   tucked.mount();
+  watcher.mount();
   handPaging();
   paged.disconnect();
   for(const node of document.querySelectorAll('.hand>div,.hand>div>:first-child'))paged.observe(node,{box:'border-box'});
   if($('.hand>div')) $('.hand>div').scrollLeft=scroll;
+  showMarked();
   gifts.place();
+  shortcuts.mount();
   lobby.controls();
   footed.disconnect();
   for(const list of document.querySelectorAll('.moves'))footed.observe(list);
   window.motion?.battle();
+  // Still water is drawn once, so it is drawn again for a changed table, and once its pictures are in.
+  document.dispatchEvent(new Event('waterchange'));
+  Promise.all([...document.querySelectorAll('.mat img')].map(img=>/** @type {HTMLImageElement} */(img).decode().catch(()=>{}))).then(()=>document.dispatchEvent(new Event('waterchange')));
 }
 
 // The numbers a card of this type prints: a Stage has no Counter, whatever the record holds.
 const printed={leader:['power','life'],character:['cost','power','counter'],event:['cost'],stage:['cost']};
 const statsOf=(card,record)=>(printed[record.category]||['cost','power','counter','life']).filter(k=>(card?.[k]??record[k])!=null);
 
+const takenBack=n=>n+(n===1?' move':' moves')+' taken back';
+
+// How the match ended, in a word. A guided game can end before the match it is played in does.
+const outcomeWord=(r,you)=>r.draw?'Draw':r.reason==='lesson'?'Lesson complete':r.winner===you?'Victory':'Defeat';
+
 // How the match ended, in a sentence.
 function resultWords(r,you,opponent){
   const own=r.winner===you, loser=own?opponent+'’s':'your', lost=own?opponent:'You';
   const words={life:loser+' Leader was hit with no Life left', deck_out:loser+' deck ran out of cards',
     deck_out_win:(own?'your':opponent+'’s')+' deck ran out, which wins with this Leader', effect:'a card’s effect ended the match',
-    concession:lost+' conceded', draw:'both captains lost at the same moment', loop:'neither captain could stop a loop'}[r.reason]||
+    concession:lost+' conceded', draw:'both captains lost at the same moment', loop:'neither captain could stop a loop', lesson:'the lesson ends here'}[r.reason]||
     r.reason.replaceAll('_',' ');
   return words[0].toUpperCase()+words.slice(1);
 }
@@ -1093,24 +1176,27 @@ function show(content) {
   if(!dialog.open) dialog.showModal();
   dialog.scrollTop=0;
 }
+// Why a card of the player's own has no move, in the server's words. It says nothing where it is not sure.
+const unable=id=>match?.unable?.[id]?'<p class="unable">'+esc(match.unable[id])+'</p>':'';
 function inspect(id) {
   const c=lookup(id);
   if (!c || !info(c)) return;
   const d=info(c);
-  const moves=(match.ask.choices||[]).filter(m=>m.card===id || m.cards?.includes(id) || m.target===id);
+  const moves=ranked((match.ask.choices||[]).filter(m=>m.card===id || m.cards?.includes(id) || m.target===id));
   const stats=statsOf(c,d).map(k=>k+' '+(c[k]??d[k]));
   show('<section class="inspect">'+image(c)+'<div><small>'+(d.number?d.number+' · ':'')+'#'+id+' · '+esc(d.category)+
-    '</small><h2 id="title">'+title(c)+'</h2><strong>'+stats.join(' · ')+'</strong>'+
+    '</small><h2 id="title">'+title(c)+'</h2><strong>'+stats.join(' · ')+'</strong>'+unable(id)+
     (c.keywords?.length?'<p>'+esc(c.keywords.join(' · '))+'</p>':'')+'<p>'+
     esc(d.effect||'')+'</p><p>'+esc(d.trigger||'')+'</p>'+
     (window.motion && moves.some(m=>m.do==='attack' && m.card===id)
       ? '<button class="gold target" data-aim="'+id+'">Choose attack target</button>':'')+moves.map(m=>move(m)).join('')+'</div></section>');
+  shortcuts.number(dialog);
 }
 
 // Pointing at a small card opens a large copy beside it with its rules text in ordinary type. It takes no clicks,
 // so the card under it can still be selected or dragged. Touch has no hover: a tap opens the inspection dialog.
 const closeup=(()=>{
-  const small='.card[data-card],[data-inspect],[data-preview],[data-take],[data-include]';
+  const small='.card[data-card],[data-inspect],[data-preview],[data-take],[data-include],[data-face]';
   const gap=12, column=300, frame=48, shape=.737;
   const panel=document.createElement('div');
   panel.id='closeup';
@@ -1137,7 +1223,7 @@ const closeup=(()=>{
       .map(k=>'<span>'+k+' <b>'+(inPlay?.[k]??record[k])+'</b></span>').join('');
     const text=[record.effect,record.trigger].filter(Boolean).map(t=>'<p>'+rules(t)+'</p>').join('');
     panel.innerHTML='<img src="/art/'+number+'" alt=""><div><small>'+esc([...record.colors,record.category].join(' · '))+
-      (inPlay?' · #'+inPlay.id:'')+'</small><h3>'+esc(record.name)+'</h3><div class="facts">'+stats+'</div>'+
+      (inPlay?' · #'+inPlay.id:'')+'</small><h3>'+esc(record.name)+'</h3><div class="facts">'+stats+'</div>'+(inPlay?unable(inPlay.id):'')+
       (text||'<p class="none">No effect text.</p>')+'<footer>'+esc(record.types.join(' / '))+'</footer></div>';
     return true;
   }
@@ -1149,6 +1235,13 @@ const closeup=(()=>{
     const sides={above:tall(r.top),below:tall(innerHeight-r.bottom),right:wide(innerWidth-r.right),left:wide(r.left)};
     const side=Object.keys(sides).reduce((a,b)=>sides[b]>sides[a]?b:a);
     panel.style.setProperty('--tall',Math.max(220,sides[side])+'px');
+    // Words taller than the room above or below the card get a wider column, where the window has the width for it.
+    const room=side==='above'?r.top:side==='below'?innerHeight-r.bottom:Infinity;
+    panel.classList.remove('wide');
+    if(panel.offsetHeight>room-2*gap){
+      panel.classList.add('wide');
+      if(panel.offsetWidth>innerWidth-2*gap)panel.classList.remove('wide');
+    }
     const w=panel.offsetWidth, h=panel.offsetHeight;
     const left=side==='right'?r.right+gap:side==='left'?r.left-gap-w:r.left+r.width/2-w/2;
     const top=side==='above'?r.top-gap-h:side==='below'?r.bottom+gap:r.top+r.height/2-h/2;
@@ -1187,6 +1280,17 @@ const closeup=(()=>{
   return {hide};
 })();
 
+// A listed move. Ending a turn in which nothing was done is asked about once; the server says when that is so.
+async function press(choice){
+  const asked=match;
+  if(match.untouched && match.ask.choices.find(m=>m.n===choice)?.do==='end_turn'){
+    if(!await question('End your turn? You have not made a move this turn.','End turn'))return;
+    // The match can have ended, or moved on in another window, behind the question.
+    if(match.token!==asked.token || match.ask.decision!==asked.ask.decision || match.ask.kind!=='main')return;
+  }
+  return update({op:'move',choice});
+}
+
 $('#log').onclick=()=>show('<h2 id="title">Battle log</h2><section class="history">'+$('.history ol').outerHTML+'</section>');
 $('#closeDialog').onclick=()=>dialog.close();
 // Preview the actual cards affected by each choice, including duplicate copies.
@@ -1207,7 +1311,7 @@ document.addEventListener('click', e=>{
   if(!b || (busy && !pondering)) return;
   const d=b.dataset;
   if (b.id==='composeAnswer')composeAnswer(match.ask);
-  if (d.move!==undefined) update({op:'move',choice:Number(d.move)});
+  if (d.move!==undefined) press(Number(d.move));
   if (d.answer!==undefined) update({op:'move',choice:Number(d.answer)});
   if (d.give) gifts.give(d.give==='all');
   if (d.choose) chooser.press(Number(d.choose),d.end);
@@ -1227,11 +1331,202 @@ document.addEventListener('click', e=>{
 });
 document.addEventListener('DOMContentLoaded',()=>window.hub ? hub.init() : update({op:'state'}));
 
-// The chart stays visible if a device cannot render the water layer.
-function ocean(canvas) {
-  const gl = canvas.getContext('webgl', {antialias:false, depth:false, powerPreference:'low-power'});
-  if (!gl) return;
+// What the night sea knows of the table: where each card stands, how it stands, and its face. The faces are drawn into one
+// texture, so the water can mirror them. The page is read on every frame while cards move, and not at all while they only
+// ride the swell: those reads cost more than the drawing. Only faces already on the page are read, and never one of a hand
+// on the table or of a Life pile.
+const seaScene=(()=>{
+  const MOST=16, LAMPS=12, HUSHED=8, cell=128, across=8;
+  const atlas=document.createElement('canvas'), cells=new Map();
+  atlas.width=atlas.height=cell*across;
+  let fresh=true, resting=false, berth=null, spread=0, course=null, begun=0, ended=0, turn=0, count=0, rival=0, lie=null, at=0, listed=false, moving=0;
+  const box=new Float32Array(MOST*4), mark=new Float32Array(MOST*4), lamp=new Float32Array(LAMPS*4), hush=new Float32Array(HUSHED*4), rings=[], pending=[];
+  // How far down the rival's mirrors reach, where the next ones begin, and the lanterns from left to right.
+  const bound=new Float32Array(4);
+  // When each card came to stand here: its mirror comes up with it instead of appearing at once.
+  let since=new Map();
+  function face(img){
+    const key=img?.getAttribute('src');
+    if(!key || !img.complete || !img.naturalWidth)return -1;
+    if(!cells.has(key)){
+      if(cells.size>=across*across)cells.clear();
+      const place=cells.size;
+      cells.set(key,place);
+      atlas.getContext('2d').drawImage(img,place%across*cell,Math.floor(place/across)*cell,cell,cell);
+      fresh=true;
+    }
+    return cells.get(key);
+  }
+  // A layout box in the window. Unlike the drawn box it ignores the swell and a card's tilt, so the skyline holds still.
+  function spot(node){
+    let x=0,y=0;
+    for(let n=node;n;n=/** @type {HTMLElement|null} */(n.offsetParent)){x+=n.offsetLeft;y+=n.offsetTop;}
+    return {x,y,width:node.offsetWidth,height:node.offsetHeight};
+  }
+  const find=selector=>/** @type {HTMLElement|null} */($(selector));
+  // The skyline and the moon [skyline, x, y, radius]. In a match the skyline runs behind the rival's Leader and the moon
+  // stands over it. Before the first turn the moon stands between the two captains and the hand is dealt on the shore line.
+  function goal(){
+    const small=innerWidth<=800 || innerHeight<=620, lead=find('.side.opponent .leader');
+    if(lead){
+      const r=spot(lead);
+      return [r.y+r.height*(small?.1:.36),r.x+r.width/2,small?r.y-(innerWidth>innerHeight?26:46):r.y-26,small?17:Math.min(50,r.width*.36)];
+    }
+    const duel=find('.opening .duel'), versus=find('.opening .duel i'), fan=find('.fan');
+    if(!duel)return [innerHeight*.4,innerWidth/2,innerHeight*.18,small?24:50];
+    const row=spot(duel), dealt=fan&&spot(fan), skyline=dealt?dealt.y+dealt.height*.5:innerHeight*.62;
+    if(versus?.offsetWidth){const r=spot(versus);return [skyline,r.x+r.width/2,r.y+r.height/2,small?26:46];}
+    // On a landscape phone the heading of the hand stands between the captains: the moon keeps to the gap beside it.
+    const captain=find('.captain.you'), heading=find('.intro');
+    if(!dealt || !captain || !heading)return [skyline,innerWidth/2,row.y+row.height/2,18];
+    const left=spot(captain).x+captain.offsetWidth, right=spot(heading).x;
+    return [skyline,(left+right)/2,row.y+row.height/2,Math.max(0,Math.min(18,(right-left)/2-6))];
+  }
+  // From the opening hand to the table the moon glides to its new place. Everything else is taken at once.
+  function settle(now,still){
+    if(lie?.there && listed && !still)return;
+    const to=goal(), shape=innerWidth+'x'+innerHeight;
+    if(!lie || still || lie.shape!==shape || !find('.side.opponent'))lie={shape,at:to};
+    else {
+      const step=1-Math.exp(-Math.min(.1,Math.max(0,now-at))*4.5);
+      lie.at=lie.at.map((v,i)=>Math.abs(to[i]-v)<.2?to[i]:v+(to[i]-v)*step);
+    }
+    lie.there=lie.at.every((v,i)=>v===to[i]);
+    at=now;
+  }
+  // The attack under decision, or the one that just ended, as a line over the water.
+  function sail(now,still,live){
+    if(!live){if(ended && now-ended>1.2){course=null;ended=0;}return;}
+    const battle=match?.view.battle, on=battle && !match.view.result && ['attack','block','counter'].includes(battle.step);
+    const a=on && $('.mat .board [data-card="'+battle.attacker+'"]'), b=on && $('.mat .board [data-card="'+battle.target+'"]');
+    if(a && b){
+      const pair=battle.attacker+'>'+battle.target;
+      if(course?.pair!==pair || ended)begun=now;
+      ended=0;
+      course={pair,from:a.getBoundingClientRect(),to:b.getBoundingClientRect(),incoming:!!a.closest('.opponent')};
+    } else if(course && !ended)ended=now;
+    if(ended && (still || now-ended>1.2)){course=null;ended=0;}
+  }
+  // Moonlight is dimmed behind these words: they stand on the open water. Read again when the table or the window changes.
+  function listen(){
+    if(listed)return;
+    listed=true;
+    const small=innerWidth<=800 || innerHeight<=620;
+    let i=0;
+    for(const node of /** @type {NodeListOf<HTMLElement>} */(document.querySelectorAll('.divide>span,.dock>.asked,.opening :is(.rivalLine,.hint)'+(small?',.side .stats,.side .resources':'')))){
+      const r=node.getBoundingClientRect();
+      if(!r.width || i>=HUSHED)continue;
+      hush.set([r.x+r.width/2,r.y+r.height/2,r.width/2,r.height/2],i++*4);
+    }
+    hush.fill(0,i*4);
+  }
+  // still: one picture that is right at once, with nothing on its way.
+  function read(now,still){
+    const ours=match?.view.active_seat===match?.view.seat?1:-1;
+    turn=still||!turn?ours:turn+(ours-turn)*.08;
+    // Cards move while the table takes no input, while one is carried, and for a moment after the table was drawn.
+    if(!listed || $('#game').inert || $('.floating'))moving=now+.6;
+    const live=still || now<=moving;
+    if(live){look(now,still);hidden=null;}
+    resting=!live;
+    sail(now,still,live);
+    listen();
+    for(const [x,y,strength] of pending.splice(0))if(!still)ring(x,y,now,strength);
+    if(still)rings.length=0;
+  }
+  function look(now,still){
+    let i=0;
+    const here=new Map();
+    // The rival's row first. A pixel of the water then asks only the row whose cards can reach it.
+    bound.set([0,1e5,1e5,0]);
+    for(const node of /** @type {NodeListOf<HTMLElement>} */(document.querySelectorAll('.mat .opponent .board .card[data-card],.mat .you .board .card[data-card],.fan .card[data-card],.floating:has(img)'))){
+      if(i>=MOST)break;
+      const has=name=>node.classList.contains(name), flying=has('floating');
+      // A card that is still being dealt shows its back, and one that waits for its deal behind the face-off is not there yet.
+      if(has('lifted') || has('dealing') || getComputedStyle(node).visibility==='hidden')continue;
+      const img=node.querySelector('img'), r=node.getBoundingClientRect(), wide=flying?r.width:Math.min(r.width,node.offsetWidth), tall=flying?r.height:node.offsetHeight;
+      const key=flying?'':node.dataset.card, born=since.get(key)??now;
+      if(key)here.set(key,born);
+      const c=match && !flying?lookup(Number(key)):null, foot=r.y+r.height/2+tall/2;
+      box.set([r.x+r.width/2,foot,wide/2,tall],i*4);
+      if(node.closest('.opponent')){
+        rival=i+1;
+        bound[0]=Math.max(bound[0],foot+tall*1.05);
+      } else bound[1]=Math.min(bound[1],foot-14);
+      mark.set([face(img),c?.rested?1:0,has('legal')&&!node.closest('.fan')?1:0,still||flying?1:Math.min(1,(now-born)/.45)],i*4);
+      i++;
+    }
+    since=here;
+    count=i;
+    if(!bound[0])rival=0;
+    let j=0;
+    for(const node of document.querySelectorAll('.mat .lifeTrack>i:not(.spent)')){
+      if(j>=LAMPS)break;
+      const r=node.getBoundingClientRect();
+      if(!r.width)continue;
+      lamp.set([r.x+r.width/2,r.y+r.height/2,r.width,node.classList.contains('shown')?2:1],j++*4);
+      bound[2]=Math.min(bound[2],r.x-60);
+      bound[3]=Math.max(bound[3],r.x+r.width+60);
+    }
+    lamp.fill(0,j*4);
+    // The playmat comes up from the water once its owner has a row to lay it under.
+    const row=find('.mat .you .board'), lead=row&&find('.mat .you .leader');
+    if(lead){
+      const l=spot(lead), r=spot(row);
+      if(!berth)spread=now;
+      berth=[l.x+l.width/2,l.y+l.height,Math.max(r.width*.52,l.width*3.2),l.height];
+    } else berth=null;
+  }
+  // A card landing, a hit or a press sends rings over the water.
+  function ring(x,y,now,strength=1){rings.push([x,y,now,strength]);if(rings.length>4)rings.shift();}
+  document.addEventListener('ripple',e=>{
+    const {x,y,strength}=/** @type {CustomEvent} */(e).detail;
+    pending.push([x,y,strength]);
+    if(pending.length>4)pending.shift();
+  });
+  // What no light reaches: the middle of every card that lies still, and an upright phone's list of moves. The water behind it is
+  // not drawn, which pays for the weather and the playmat. While anything may move there is no such place.
+  /** @type {number[][]|null} */
+  let hidden=null;
+  const nothing=/** @type {number[][]} */([]);
+  function covers(){
+    if(hidden)return hidden;
+    hidden=[];
+    // A full hand scrolls inside its strip, which cuts the cards at its ends.
+    const strip=find('.hand>div')?.getBoundingClientRect();
+    for(const node of /** @type {NodeListOf<HTMLElement>} */(document.querySelectorAll('.mat :is(.board,.hand) .card[data-card]'))){
+      const img=node.querySelector('img'), r=node.getBoundingClientRect(), wide=node.offsetWidth, tall=node.offsetHeight;
+      if(!img?.complete || !img.naturalWidth || node.classList.contains('lifted') || node.classList.contains('dealing'))continue;
+      // Clear of its round corners, of the swell, and of the lean of a rested card.
+      const rim=4+wide*.05+(node.classList.contains('rested')||node.querySelector('.rest')?tall*.09:0);
+      const inHand=strip && !!node.closest('.hand'), left=r.x+r.width/2-wide/2+rim, right=r.x+r.width/2+wide/2-rim;
+      const place=[inHand?Math.max(left,strip.left):left,r.y+r.height/2-tall/2+rim,inHand?Math.min(right,strip.right):right,r.y+r.height/2+tall/2-rim];
+      if(place[0]<place[2] && place[1]<place[3])hidden.push(place);
+    }
+    const list=upright.matches && find('.table>aside');
+    if(list){const r=list.getBoundingClientRect();hidden.push([r.left,r.top+r.height*.14+2,r.right,r.bottom]);}
+    return hidden;
+  }
+  const upright=matchMedia('(max-width:800px) and (orientation:portrait)');
+  const changed=()=>{listed=false;hidden=null;};
+  document.addEventListener('waterchange',changed);
+  document.addEventListener('scroll',changed,{capture:true,passive:true});
+  return {changed,atlas,box,mark,lamp,hush,rings,settle,read,ring,
+    stale(){const was=fresh;fresh=false;return was;},
+    get turn(){return turn;},
+    covers(){return resting?covers():nothing;},
+    get rows(){return [rival,count];},
+    bound,
+    get lie(){return lie.at;},
+    berth(now,still){return berth?[...berth,still?1:Math.min(1,(now-spread)/1.2)]:[0,0,0,0,0];},
+    heading(now,still){return course?[ended?Math.max(0,1-(now-ended)/1.2):1,still?1:now-begun,course.incoming?1:0]:[0,0,0];},
+    course(){return course?[course.from.x+course.from.width/2,course.from.bottom,course.to.x+course.to.width/2,course.to.bottom]:[0,0,0,0];}};
+})();
 
+// The sea's own surface, worked out once for the ocean and for the light that card effects throw on it (effects.js).
+let bed=null;
+function shallows() {
+  if (bed) return bed;
   // A periodic field of surface slopes. Sum directional waves once, then
   // sample at different scales and velocities to separate swell from ripples.
   const size = 256, slopes = new Float32Array(size*size*2);
@@ -1255,7 +1550,6 @@ function ocean(canvas) {
   // Focus refracted light onto a shallow seabed. Accumulating rays in a
   // periodic tile lets the shader sample the bright folds without a ray march.
   const light = new Float32Array(size*size);
-  const pixels = new Uint8ClampedArray(size*size*4);
   for (let i=0; i<light.length; i++) {
     const x=i%size, y=Math.floor(i/size);
     const right=y*size+(x+1)%size, down=(i+size)%light.length;
@@ -1265,15 +1559,19 @@ function ocean(canvas) {
       const rx=Math.floor(x+u+.11*sx)&255, ry=Math.floor(y+v+.11*sy)&255;
       light[ry*size+rx]++;
     }
-    pixels[i*4]=128+slopes[2*i];
-    pixels[i*4+1]=128+slopes[2*i+1];
-    pixels[i*4+3]=255;
   }
-  for (let i=0; i<light.length; i++) pixels[4*i+2]=light[i]*3;
-  gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
-  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,size,size,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(pixels.buffer));
-  gl.generateMipmap(gl.TEXTURE_2D);
-  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+  bed={size,slopes,light};
+  return bed;
+}
+
+// The chart stays visible if a device cannot render the water layer.
+function ocean(canvas) {
+  const gl = canvas.getContext('webgl', {antialias:false, depth:false, powerPreference:'low-power'});
+  // One flat tint for each environment stands in for the water (table.css).
+  document.body.classList.toggle('dry',!gl);
+  if (!gl) return;
+
+  const bed = seas.surface(gl);
   const program = gl.createProgram();
   function attach(type, source) {
     const shader = gl.createShader(type);
@@ -1335,49 +1633,109 @@ function ocean(canvas) {
       water+=vec3(1.,.94,.79)*(.62*pow(sun,240.)+1.18*pow(sun,1300.));
       if(environment==1.) water=mix(water.bgr*vec3(1.45,.72,.5),vec3(.15,.04,.22),.35)+vec3(.42,.16,.03)*pow(sun,19.);
       if(environment==2.) water=vec3(.022,.036,.105)+water.b*vec3(.19,.36,.74)+vec3(.6,.63,.85)*pow(sun,165.);
+      if(environment==3.) water=mix(vec3(dot(water,vec3(.25,.45,.3))),water,.22)*vec3(.62,.74,.78)+vec3(.012,.026,.034);
+      if(environment==4.) water=vec3(.010,.022,.060)+water.g*water.g*vec3(.06,1.15,.62)+water.b*vec3(.11,.02,.24)+vec3(.5,.75,.68)*pow(sun,165.);
+      if(environment==5.) water=vec3(.050,.052,.105)+water.b*vec3(.34,.31,.46)+vec3(.34,.17,.12)*pow(sun,12.);
       gl_FragColor=vec4(water,1.);
     }`);
   gl.linkProgram(program);
   if (!gl.getProgramParameter(program,gl.LINK_STATUS)) return;
   gl.useProgram(program);
-  gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
+  const whole=gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER,whole);
   gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
   const pos=gl.getAttribLocation(program,'pos'), time=gl.getUniformLocation(program,'time');
   gl.enableVertexAttribArray(pos);
   gl.vertexAttribPointer(pos,2,gl.FLOAT,false,0,0);
+
+  // The night sea has its own water: the same slopes, drawn as the scene of this match in the captain's environment (seas.js).
+  const sea=seas.painter(gl,pos,bed);
+  const chosen=kind=>Number(document.body.dataset[kind])||0;
+  function table(now,still){
+    seaScene.settle(now,still);
+    seaScene.read(now,still);
+    sea.draw(seaScene,{width:canvas.clientWidth,height:canvas.clientHeight,now,still,sky:chosen('sky'),mat:chosen('mat')});
+    gl.useProgram(program);
+    gl.bindBuffer(gl.ARRAY_BUFFER,whole);
+    gl.vertexAttribPointer(pos,2,gl.FLOAT,false,0,0);
+  }
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   let frame, last=0, elapsed=0;
+  // Where the night sea is drawn, and when it stands still: also with motion off, because its cards and lights belong to the match.
+  const atTable=()=>night() && ['table','duel','watch'].includes(document.body.dataset.screen);
+  const calm=()=>reduced.matches || document.body.classList.contains('calm') || atTable() && document.body.dataset.motion==='off';
+  // Frames that come late make the scene cheaper, a step at a time and for this visit: first the cards stop riding the
+  // swell, then the picture gets coarser, down to half its width.
+  let share=1, lateness=0;
+  function pace(gap){
+    if(gap>400)return;
+    lateness+=((gap>45?1:0)-lateness)*.03;
+    const {classList}=document.body;
+    if(lateness<.5 || share<=.5)return;
+    lateness=0;
+    if(atTable() && !classList.contains('moored')){classList.add('moored');return;}
+    share=Math.max(.5,share*.75);
+    fit();
+  }
   const splash=gl.getUniformLocation(program,'splash');
   gl.uniform3f(splash,0,0,-3);
+  // Still water keeps still: a ring in it would stand there until something else redraws the sea.
+  function ripple(x,y){
+    if (calm()) return;
+    seaScene.ring(x,y,elapsed);
+    gl.uniform3f(splash,x/canvas.clientWidth,1-y/canvas.clientHeight,elapsed);
+  }
   document.addEventListener('pointerdown',event=>{
-    if (reduced.matches || dialog.open || !/** @type {Element} */(event.target).closest('main')) return;
-    gl.uniform3f(splash,event.clientX/canvas.clientWidth,1-event.clientY/canvas.clientHeight,elapsed);
+    if (!dialog.open && /** @type {Element} */(event.target).closest('main')) ripple(event.clientX,event.clientY);
+  });
+  // A heavy card or a Leader's hit moves the sea itself (effects.js).
+  document.addEventListener('swell',event=>{
+    const {x,y}=/** @type {CustomEvent<{x: number, y: number}>} */(event).detail;
+    ripple(x,y);
   });
   function draw(){
     cancelAnimationFrame(frame);
     if (document.hidden || gl.isContextLost()) return;
-    const now=performance.now();
+    const now=performance.now(), still=calm(), away=atTable();
+    if(!still && last)pace(now-last);
+    if(away!==document.body.classList.contains('atSea'))fit();
     elapsed+=Math.min(80,now-last)/1000;
     last=now;
-    gl.uniform1f(time,elapsed);
-    gl.uniform1f(gl.getUniformLocation(program,"environment"),Number(document.body.dataset.sky)||0);
-    gl.drawArrays(gl.TRIANGLES,0,3);
-    if (!reduced.matches && !document.body.classList.contains('calm')) frame=requestAnimationFrame(tick);
+    document.body.classList.toggle('atSea',away);
+    // A still night sea is always the same picture, whenever it is drawn.
+    if(away)table(still?40:elapsed,still);
+    else {
+      gl.uniform1f(time,elapsed);
+      gl.uniform1f(gl.getUniformLocation(program,"environment"),chosen('sky'));
+      gl.drawArrays(gl.TRIANGLES,0,3);
+    }
+    if (!still) frame=requestAnimationFrame(tick);
   }
   function tick(now){
     if (now-last<28) frame=requestAnimationFrame(tick);
     else draw();
   }
-  function resize(){
+  function fit(){
     const w=canvas.clientWidth,h=canvas.clientHeight;
-    const scale=Math.min(devicePixelRatio, Math.sqrt(1350000/(w*h)));
+    // The night sea asks more of each pixel, and its water is soft: it is drawn a little coarser.
+    const scale=Math.min(devicePixelRatio, Math.sqrt((atTable()?880000:1350000)/(w*h)))*share;
     canvas.width=Math.round(w*scale);
     canvas.height=Math.round(h*scale);
     gl.viewport(0,0,canvas.width,canvas.height);
     gl.uniform1f(gl.getUniformLocation(program,'aspect'),w/h);
-    draw();
   }
-  new ResizeObserver(resize).observe(canvas);
+  new ResizeObserver(()=>{fit();document.dispatchEvent(new Event('waterchange'));}).observe(canvas);
+  // A new window size reaches the cards and the words over the next frames, so they are watched: a still sea follows them.
+  // Their last step can be a move without a new size, which nothing reports, so it is drawn once more when they rest.
+  let rest=0;
+  const follow=()=>{seaScene.changed();if(calm() && atTable())draw();};
+  const laid=new ResizeObserver(()=>{follow();clearTimeout(rest);rest=setTimeout(follow,200);});
+  document.addEventListener('waterchange',()=>{
+    laid.disconnect();
+    if(atTable())for(const node of document.querySelectorAll('.mat,.mat .leader,.divide>span,.opening,.opening .duel,.fan .card:first-child'))laid.observe(node);
+  });
+  // A lost picture leaves the chart, as on a device without WebGL.
+  canvas.addEventListener('webglcontextlost',()=>{document.body.classList.remove('atSea');document.body.classList.add('dry');});
   reduced.addEventListener('change',draw);
   document.addEventListener('waterchange',draw);
   document.addEventListener('visibilitychange',draw);

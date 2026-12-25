@@ -30,6 +30,11 @@ player's and of the computer's the player also gives the match up, on a copy of 
 refused concession, an accepted one, late requests after it and its restored save send is compared. A conceded match
 is over, so it may send what any finished one does (solo_line) and nothing more.
 
+The solo games of odd seeds are Bot Matches in which the player takes moves back (BACKS): one, later a few in a row, later
+all of them, back to the first question. The table then plays its own record again in a new game of the engine (solo_back)
+and every reply to it is compared like any other. What the player saw on a line it left it has seen, so those cards stay
+the same in both games.
+
 A hand picked from blind must be offered in an order that does not tell where its cards came from: the same whatever
 order they came to the hand in, and another under another seed (blind_faults).
 
@@ -68,6 +73,7 @@ import io
 import itertools
 import json
 import os
+import pickle
 import random
 import secrets
 import shlex
@@ -112,10 +118,14 @@ ORDERS_SHIFT = 800_000                       # game seeds of the orders layer
 ORDERS_FIRST = {1: 79, 2: 34, 3: 8}
 CONCEDE_EVERY = 6                            # a solo match is given up at each side's first decision, then at every sixth
 REDRAWS = 4                                  # other arrangements tried when the other seat's answer needs its cards
+# A Bot Match's take-backs: after so many more answers of the player's (from, to), so many moves in a row (the last: to the
+# first question).
+BACKS = ((3, 5, 1), (3, 5, 3), (4, 6, STEP_CAP))
 # The areas every seat may see, written here on purpose and not read from serve.py.
 OPEN_AREAS = ("trash", "leader", "characters", "stage", "cost_area", "don_deck", "resolving", "attached")
 CARD_KEYS = ("iid", "target", "don")         # engine action fields holding one card
 LIST_KEYS = ("targets", "ids", "top", "bottom")
+TAKE_BACK = {"kind": "take_back"}            # stands among a first game's answers; the engine has no such action
 FORMATS = json.loads((ROOT / "browser" / "web" / "formats.json").read_text(encoding="utf-8"))["decks"]
 PROTOCOL = (ENGINE_DIR / "PROTOCOL.md").read_text(encoding="utf-8")
 FIRSTS = (1, 2, None)
@@ -381,7 +391,8 @@ def decks_for(seed: int, catalog: list[dict]) -> list[dict]:
 
 
 # the game state under watch, and what to do with its events, its deck shuffles and the order of its blind picks
-WATCH: dict = {"state": None, "events": [], "shuffle": None, "blind": None}
+# made: the orders those came out in, one after another
+WATCH: dict = {"state": None, "events": [], "shuffle": None, "blind": None, "made": []}
 
 
 def watch(state: dict | None, events: list[dict], shuffle: Callable[[list[dict]], list[dict]] | None,
@@ -402,16 +413,24 @@ def watch(state: dict | None, events: list[dict], shuffle: Callable[[list[dict]]
         def shuffled(state_: dict, cards: list[dict]) -> list[dict]:
             """core.shuffled; the watched game's result goes through the check (kept, or given another order)."""
             out = inner_shuffled(state_, cards)
-            return WATCH["shuffle"](out) if state_ is WATCH["state"] and WATCH["shuffle"] else out
+            if state_ is not WATCH["state"] or not WATCH["shuffle"]:
+                return out
+            out = WATCH["shuffle"](out)
+            WATCH["made"].append([c["iid"] for c in out])
+            return out
 
         def dealt_blind(state_: dict, ids: list[int]) -> list[int]:
             """core.dealt_blind; the watched game's order goes through the check."""
             out = inner_blind(state_, ids)
-            return WATCH["blind"](list(ids), out) if state_ is WATCH["state"] and WATCH["blind"] else out
+            if state_ is not WATCH["state"] or not WATCH["blind"]:
+                return out
+            out = WATCH["blind"](list(ids), out)
+            WATCH["made"].append(list(out))
+            return out
 
         game.apply, core.shuffled, core.dealt_blind, WATCH["wrapped"] = apply, shuffled, dealt_blind, True
         WATCH["order"] = inner_blind
-    WATCH.update(state=state, events=events, shuffle=shuffle, blind=blind)
+    WATCH.update(state=state, events=events, shuffle=shuffle, blind=blind, made=[])
 
 
 def seen_now(state: dict, raw: list[dict]) -> dict[int, set[int]]:
@@ -584,6 +603,22 @@ def engine_act(ctx: dict, seat: int, pick: int | dict) -> str:
     return wire(ctx["server"], "act", game=ctx["g"]["id"], seat=seat, decision=ctx["g"]["step"], **how)
 
 
+def back_plan(seed: int) -> list[list[int]]:
+    """When the player of a Bot Match takes moves back: the answers to wait for, then how many moves, for each of BACKS."""
+    rng = random.Random(f"check-leaks-back:{seed}")
+    return [[rng.randint(low, high), many] for low, high, many in BACKS]
+
+
+def back_due(plan: list[list[int]], offered: bool | None) -> bool:
+    """Whether the player takes a move back at this question of its own. plan counts down; the table says whether it may."""
+    if plan and not plan[0][0] and not (offered and plan[0][1]):
+        plan.pop(0)
+    due = bool(plan) and not plan[0][0]
+    if plan:
+        plan[0][due] -= 1
+    return due
+
+
 def first_game(seed: int, decks: list[dict], begin: Callable[..., dict] = engine_start) -> dict:
     """Play a seed's game to its end (or the step cap) and keep each seat's lines, sightings and the answers given."""
     raw: list[dict] = []
@@ -614,6 +649,7 @@ def first_game(seed: int, decks: list[dict], begin: Callable[..., dict] = engine
     rec["ids"] = dict(g["ids"][1])   # seat 1's ids as the game opens
     since = {1: 0, 2: 0}
     marks = {"n": 0, "gone": {1: {}, 2: {}}, "shown": {1: {}, 2: {}}}
+    plan, stood = back_plan(seed), {}   # stood: what this check had noted when each question was first asked
     for step in itertools.count():
         rec["sights"].append(seen_now(state, raw))
         rec["told"].append(seen_now(state, [e for e in raw if e["type"] != "zone_move"]))
@@ -630,6 +666,13 @@ def first_game(seed: int, decks: list[dict], begin: Callable[..., dict] = engine
             rec["lines"][seat].append(lines)
         if pend["kind"] == "game_over" or step >= STEP_CAP:
             break
+        if "back" in ctx:
+            stood[len(ctx["log"])] = copy.deepcopy((marks, blind["order"]))
+            if pend["seat"] == 1 and back_due(plan, ctx["last"].get("takeback")):
+                rec["answers"].append((1, TAKE_BACK, False, 0))
+                rec["acts"][1][step] = ctx["back"](ctx)
+                marks, blind["order"] = copy.deepcopy(stood[len(ctx["log"])])
+                continue
         legal = game.legal_actions(state, pend["seat"])
         action = pick(rng, legal)
         rec["answers"].append((pend["seat"], action, (state["choice"] or {}).get("purpose") == "effects",
@@ -913,10 +956,10 @@ def second_game(rec: dict, viewer: int, cut: int, variant: int, catalog_numbers:
     out = {"seed": seed, "viewer": viewer, "cut": cut, "variant": variant, "moved": moved, "replaced": replaced,
            "reached": 0, "stopped": None, "differences": [], "lines": 0, "kinds": Counter(), "events": Counter(),
            "reshuffled": 0, "copies": 0, "orders": 0, "needs": None, "redrawn": 0, "held": 0,
-           "codes": Counter(), "gave_up": Counter()}
+           "codes": Counter(), "gave_up": Counter(), **({"backs": 0} if "back" in ctx else {})}
     if started != rec["started"] and ctx.get("started_for") == viewer:   # the engine's own start reply is the host's
         out["differences"].append(f"start: {first_difference(json.loads(rec['started']), json.loads(started))}")
-    since = 0
+    since, stood = 0, {}   # stood: which card lay in which one's place when each question was first asked
     twin_steps = set(rng.sample(range(cut + 1), min(cut + 1, 12)))
     for step in range(cut + 1):
         pend = game.pending(state)
@@ -931,9 +974,17 @@ def second_game(rec: dict, viewer: int, cut: int, variant: int, catalog_numbers:
         out["reached"] = step
         if step == cut or step >= len(rec["answers"]):
             break
+        seat, action, effects, number = rec["answers"][step]
+        if "back" in ctx:
+            stood[len(ctx["log"])] = dict(swap)
+        if action is TAKE_BACK:
+            compare(out, [("solo:taken_back", rec["acts"][viewer][step])], [("solo:taken_back", ctx["back"](ctx))], step)
+            swap.clear()
+            swap.update(stood[len(ctx["log"])])
+            out["backs"] += 1
+            continue
         if step in twin_steps:
             out["copies"] += other_copy(g, viewer, swap, rng, hold)
-        seat, action, effects, number = rec["answers"][step]
         mine = translate(action, swap, effects)
         if seat != viewer and not effects and action["kind"] in ("order", "top_bottom", "choose"):
             lost = lost_after(rec, viewer, step, cut) - hold
@@ -1047,9 +1098,14 @@ def host_pipe(server: dict) -> types.SimpleNamespace:
         req = json.loads(line)
         if req.get("op") == "start" and "id_seed" in HOST:
             req.update(id_seed=HOST.pop("id_seed"), **({"seed": HOST.pop("seed")} if "seed" in HOST else {}))
+        if req.get("op") == "act" and "again" in HOST:
+            lay_again(HOST["again"])
         rep = answered(server, json.dumps(req))
         if req.get("op") == "start" and rep["ok"]:
             HOST["g"] = server["games"][rep["result"]["game"]]
+            if "again" in HOST:
+                HOST["again"]["g"] = HOST["g"]
+                put_back(HOST["g"], HOST["again"]["opening"])
             if callable(HOST.get("hook")):
                 HOST.pop("hook")(HOST["g"])
         replies.append(json.dumps(rep, separators=(",", ":")) + "\n")
@@ -1065,6 +1121,16 @@ def host_table() -> object:
         HOST["server"] = serve.new_server()   # the host's module is loaded only when the host layer is asked for
         HOST["table"] = importlib.import_module("gui").Table(host_pipe(HOST["server"]))
     return HOST["table"]
+
+
+def bot_table() -> object:
+    """A second table on the same engine. It keeps the record of its match, as every table does that can start its engine again; a
+    take-back is that record played again."""
+    if "bot" not in HOST:
+        host_table()
+        pipe = host_pipe(HOST["server"])
+        HOST["bot"] = importlib.import_module("gui").Table(pipe, restart=lambda: pipe)
+    return HOST["bot"]
 
 
 def room_call(rooms: object, **data: object) -> dict:
@@ -1224,10 +1290,75 @@ def other_list(table: object, deck: dict, rng: random.Random) -> dict:
     return {"leader": deck["leader"], "cards": [[n, k] for n, k in rows]}
 
 
+def taken(g: dict) -> bytes:
+    """Everything the engine has of a game but the name it goes by."""
+    return pickle.dumps({k: v for k, v in g.items() if k != "id"})
+
+
+def put_back(g: dict, saved: bytes) -> None:
+    """Make a game the saved one. Its state stays the same object, which is what this check watches."""
+    fresh, state = pickle.loads(saved), g["state"]
+    state.clear()
+    state.update(fresh.pop("state"))
+    g.update(fresh)
+    MIRROR["touched"] = state
+
+
+def lay_again(again: dict) -> None:
+    """Before an answer is played again: the game as it stood when that answer was given, and the orders its shuffles and
+    its blind picks came out in then."""
+    entry = again["log"][again["n"]]
+    again["n"] += 1
+    put_back(again["g"], entry["before"])
+    made = [list(order) for order in entry["made"]]
+
+    def dealt(out: list[dict]) -> list[dict]:
+        """The next shuffled deck, in the order it had."""
+        by = {c["iid"]: c for c in out}
+        MIRROR["touched"] = WATCH["state"]
+        return [by[i] for i in made.pop(0)]
+
+    def offered(_lies: list[int], _out: list[int]) -> list[int]:
+        """The next hand offered blind, in the order it had."""
+        MIRROR["touched"] = WATCH["state"]
+        return made.pop(0)
+
+    watch(again["g"]["state"], [], dealt, offered)
+
+
+def at_question(out: dict) -> list[dict]:
+    """What a reply shows of the table and asks, without the engine's number of the game."""
+    return [{k: v for k, v in out[part].items() if k != "game"} for part in ("view", "ask")]
+
+
+def solo_back(ctx: dict) -> str:
+    """The player takes its last move back: what its browser gets. The table plays its record again in a new game of the
+    engine, dealt from the seed. In the second game of a pair the cards lie elsewhere than its seed puts them (hook,
+    reorder), so the new game is given the old one's opening table and every replayed answer the game it was given to
+    (lay_again). The game under watch then goes on as the replayed one, under its name."""
+    table, g, log = ctx["table"], ctx["g"], ctx["log"]
+    watched, again = dict(WATCH), {"g": None, "n": 0, "log": log, "opening": ctx["opening"]}
+    HOST["again"] = again
+    try:
+        out = table_call(table, op="takeback", token=table.token, decision=g["step"])
+    finally:
+        del HOST["again"]
+        WATCH.update(watched)
+    assert "error" not in out, out
+    del log[again["n"]:]
+    put_back(g, taken(again["g"]))
+    g["id"] = again["g"]["id"]
+    HOST["server"]["games"][g["id"]] = g
+    assert at_question(out) == ctx["asked"][len(log)], "a take-back is another position than its question had"
+    ctx["last"] = out
+    return solo_line(out)
+
+
 def solo_start(decks: list[dict], seed: int, hook: Callable[[dict], None] | None = None) -> dict:
-    """A solo match begun through Table.update. The second game has another seed and names another deck list for the
-    computer; its table is the first game's (hook)."""
-    table = host_table()
+    """A solo match begun through Table.update: a Bot Match with take-backs for an odd seed, Extra for an even one. The
+    second game has another seed and names another deck list for the computer; its table is the first game's (hook)."""
+    bot = seed % 2 == 1
+    table = bot_table() if bot else host_table()
     rng = random.Random(f"check-leaks-solo-list:{seed}")
     rows = [{"leader": d["leader"], "cards": [[n, k] for n, k in sorted(Counter(d["cards"]).items())]} for d in decks]
     theirs = other_list(table, decks[1], rng) if hook else rows[1]
@@ -1236,10 +1367,12 @@ def solo_start(decks: list[dict], seed: int, hook: Callable[[dict], None] | None
     HOST.update(id_seed=SEED_BASE + seed, hook=hook)
     first = {1: "you", 2: "ai", None: "roll"}[FIRSTS[seed % 3]]
     began = table_call(table, op="new", token=held["token"], decision=held["ask"]["decision"], deck=rows[0],
-                       opponent=theirs, first=first, level="fast", mode="extra", seed=game_seed(seed, hook is not None))
+                       opponent=theirs, first=first, level="fast", mode="bot" if bot else "extra",
+                       seed=game_seed(seed, hook is not None))
     assert "error" not in began, began
     return {"server": HOST["server"], "g": HOST["g"], "started": solo_line(began), "table": table, "last": began,
-            "observe": solo_observe, "act": solo_act, "started_for": 1, "viewers": (1,)}
+            "observe": solo_observe, "act": solo_act, "started_for": 1, "viewers": (1,),
+            **({"back": solo_back, "log": [], "opening": taken(HOST["g"]), "asked": {0: at_question(began)}} if bot else {})}
 
 
 def twin_of(table: object) -> object:
@@ -1322,6 +1455,9 @@ def solo_act(ctx: dict, seat: int, pick: int | dict) -> str:
     move chosen by the host's AI worker takes). Either way the answer goes to the player's browser."""
     table, g = ctx["table"], ctx["g"]
     how: dict = {"choice": pick} if isinstance(pick, int) else {"answer": pick}
+    if "log" in ctx:
+        WATCH["made"] = []
+        ctx["log"].append({"before": taken(g), "made": WATCH["made"]})
     if seat == 1:
         out = table_call(table, op="move", token=table.token, decision=g["step"], **how)
     else:
@@ -1329,6 +1465,8 @@ def solo_act(ctx: dict, seat: int, pick: int | dict) -> str:
         out = table_call(table, op="advance", token=table.token, decision=g["step"],
                          _ai={"seat": 2, "decision": g["step"], "answer": answer})
     ctx["last"] = out if "error" not in out else ctx["last"]
+    if "log" in ctx:
+        ctx["asked"][len(ctx["log"])] = at_question(ctx["last"])
     return solo_line(out)
 
 
@@ -1497,6 +1635,8 @@ def report(outs: list[dict], label: str, began: float) -> int:
     print(f"  error codes: {dict(codes.most_common())}")
     if gave_up := sum((o["gave_up"] for o in outs), Counter()):
         print(f"  solo matches given up, by whose decision it was: {dict(gave_up.most_common())}")
+    if bots := [o["backs"] for o in outs if "backs" in o]:
+        print(f"  moves taken back in Bot Matches, each reply compared: {sum(bots)} in {len(bots)} pairs")
     for o, d in differences[:40]:
         print(f"  LEAK seed {o['seed']} viewer {o['viewer']} cut {o['cut']} variant {o['variant']}: {d[:300]}")
     print(f"  differences: {len(differences)} in {len({(o['seed'], o['viewer'], o['cut'], o['variant']) for o, _ in differences})} pairs")

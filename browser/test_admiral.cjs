@@ -5,7 +5,7 @@ const {spawn}=require('node:child_process');
 const {once}=require('node:events');
 const path=require('node:path'),os=require('node:os'),fs=require('node:fs');
 const assert=require('node:assert/strict');
-const {resized}=require('./settle.cjs');
+const {resized,kept}=require('./settle.cjs');
 
 const built=process.env.GRANDLINE_ADMIRAL||path.join(__dirname,'..','engine-rs','target','release','grandline-engine');
 const home=fs.mkdtempSync(path.join(os.tmpdir(),'grandline-admiral-'));
@@ -31,6 +31,8 @@ async function run(){
     const url=await address(server);
     browser=await chromium.launch();
     const p=await browser.newPage({viewport:{width:1280,height:800}});
+    // The header's status and the list say who is thinking: both are read here, as the flat view draws them.
+    await kept(p,{view:'flat',moves:'beside'});
     const errors=[];
     p.on('pageerror',e=>errors.push(e.message));
     p.setDefaultTimeout(15000);

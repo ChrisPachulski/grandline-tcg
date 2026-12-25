@@ -34,6 +34,10 @@ dialog .tracks{gap:14px 26px;padding:8px 0 4px;border:0}
 /* A solo match under way has Concede beside New match: the buttons before it keep their icons and leave the status its room. */
 @media(max-width:1500px){nav:has(#new:not([hidden])~#concede:not([hidden])) :is(#decks,#help){font-size:0;gap:0}}
 @media(max-width:1250px){nav:has(#new:not([hidden])~#concede:not([hidden])) #new{font-size:0;gap:0}}
+/* Take back stands there too in a match that allows it, so they do it from a wider window on. */
+@media(max-width:1850px){nav:has(#takeback:not([hidden])) :is(#decks,#help){font-size:0;gap:0}}
+@media(max-width:1439px){nav:has(#takeback:not([hidden])) :is(#takeback,#new){font-size:0;gap:0}}
+@media(max-width:600px) and (orientation:portrait){nav:has(#takeback:not([hidden])) #decks{display:none}}
 .mat .card,#don{user-select:none;-webkit-touch-callout:none}
 .board .card.legal,#don{touch-action:none;cursor:grab}
 .board .card.receives{touch-action:auto;cursor:pointer}
@@ -52,11 +56,42 @@ dialog .tracks{gap:14px 26px;padding:8px 0 4px;border:0}
 .floating img{width:100%;height:100%;border-radius:inherit}
 .floating b,.floating .underlay{display:none}
 .spark{position:fixed;z-index:51;width:18px;height:3px;pointer-events:none;border-radius:100%;background:currentColor;box-shadow:0 0 8px currentColor}
-.veil,.ring,.turnBanner{position:fixed;pointer-events:none;opacity:0}
+.veil,.turnBanner{position:fixed;pointer-events:none;opacity:0}
 .veil{z-index:44;border-radius:var(--panel-radius);background:#ff939238;box-shadow:inset 0 0 56px 8px #ff9392b0}
-.ring{z-index:44;border:2px solid var(--gold);border-radius:50%;box-shadow:0 0 14px #f3cc8699}
+/* The light card effects throw on the sea (effects.js): over the mat's own surface, under every card, tag and number on it. */
+.mat{isolation:isolate}
+.seaLight{position:absolute;z-index:-1;inset:0;width:100%;height:100%;pointer-events:none}
+/* The two Leaders before the opening deal, over the bare sea. The opening screen returns as they leave for their portraits. */
+.faceoff{position:fixed;inset:0;z-index:60;overflow:hidden;display:grid;grid-template-columns:1fr 1fr;place-items:center;cursor:pointer;user-select:none;background:#04142199}
+.faceoff canvas{position:absolute;inset:0;width:100%;height:100%}
+.champion{position:relative;display:grid;justify-items:center;gap:clamp(10px,2.6vh,26px);margin:0;padding:0 3vw;text-align:center}
+.champion.you{grid-area:1/1;top:4vh}
+.champion.opponent{grid-area:1/2;top:-4vh}
+.champion img{height:min(52vh,46vw);aspect-ratio:737/1000;object-fit:cover;border-radius:6%;box-shadow:0 24px 60px #000b}
+.champion figcaption{text-shadow:0 2px 3px #021627,0 0 22px #021627}
+.champion strong{display:block;font:500 clamp(22px,3.3vw,54px)/1.12 var(--head);text-wrap:balance}
+.champion span{display:block;margin-top:.35em;color:var(--gold);font-size:clamp(14px,1.5vw,24px);font-weight:600}
+.meeting{position:absolute;left:50%;top:50%;translate:-50% -50%;color:var(--gold);filter:drop-shadow(0 4px 12px #021627)}
+.meeting svg{display:block;width:clamp(54px,7vw,104px);height:auto;aspect-ratio:1}
+body:has(.faceoff:not(.leaving)) :is(header,#game),body:has(.faceoff) .fan{visibility:hidden}
+.faceoff.leaving{background:#04142100;transition:background-color .3s}
+body:has(.faceoff.leaving) :is(header,#game){animation:surface .3s ease-in both}
+body[data-motion=quick]:has(.faceoff.leaving) :is(header,#game){animation-duration:.15s}
+@keyframes surface{0%,35%{opacity:0}100%{opacity:1}}
+@media(orientation:portrait){
+ .faceoff{grid-template:1fr 1fr/1fr}
+ .champion.opponent{grid-area:1/1;top:1.5vh}
+ .champion.you{grid-area:2/1;top:-1.5vh}
+ .champion img{height:min(29vh,80vw)}
+ .champion strong{font-size:clamp(20px,5.6vw,40px)}
+}
+@media(orientation:landscape) and (max-height:500px){.champion{gap:6px}.champion img{height:54vh}}
+.keyword{position:fixed;z-index:52;transform:translate(-50%,-50%);padding:.16em .6em;white-space:nowrap;pointer-events:none;font-family:var(--head);font-weight:600;line-height:1.2;color:var(--gold);background:#061522ee;border:1px solid currentColor;border-radius:5px;box-shadow:0 4px 14px #0009}
 .turnBanner{z-index:56;white-space:nowrap;font:600 clamp(28px,4.2vw,58px) var(--head);color:var(--gold);text-shadow:0 2px 0 var(--gold-ink),0 0 28px #000c}
 .turnBanner.fallen{color:var(--frost);text-shadow:0 2px 0 var(--ink),0 0 28px #000c}
+/* The result is said once at a time: its own heading waits until the banner has gone. Its entrance is an animation of opacity, which only an important declaration overrides; held at its start, it plays when the banner leaves. */
+.finish .verdict h2{transition:opacity .3s}
+body:has(.turnBanner) .finish .verdict h2{opacity:0!important;animation-play-state:paused}
 .lifted{opacity:.22;pointer-events:none}
 .aim{outline:2px dashed var(--mint)!important;outline-offset:4px;border-radius:6px;background:#70f5dc17}
 .over{outline:3px solid var(--gold)!important;background:#ffd9873d;box-shadow:0 0 25px #f0bd6880!important}
@@ -73,6 +108,26 @@ dialog .tracks{gap:14px 26px;padding:8px 0 4px;border:0}
 .history li{line-height:1.45;padding:8px 2px}
 .moves .move{background:linear-gradient(105deg,#163449,#0e283c);border-color:#29465b}
 .moves .move:hover{border-color:#6fd8c2;background:#1b4053}
+/* Counter step: a counter for the card under attack wears the mint edge; one for another card is a plain outline that says so. */
+:is(.moves,.inspect) .move.helps{border-color:var(--mint)}
+:is(.moves,.inspect) .move.astray{background:none;border-color:var(--line);color:var(--muted)}
+:is(.moves,.inspect) .move.astray:hover{border-color:var(--control-edge);background:var(--control)}
+:is(.moves,.inspect) .move.astray strong{color:var(--muted)}
+.move .noHelp{display:block}
+/* The keyboard: a move wears the number that makes it, only where there is a mouse and so a keyboard. */
+kbd{font:600 12px var(--mono);color:var(--frost);background:var(--control);border:1px solid var(--control-edge);border-radius:4px;padding:2px 7px;white-space:nowrap}
+.keys{margin:0;display:grid;gap:9px}
+.keys div{display:grid;grid-template-columns:minmax(150px,auto) 1fr;gap:4px 16px;align-items:baseline;font-size:14px;line-height:1.45}
+.keys dt{color:var(--muted)}
+.keys dd{margin:0}
+@media(hover:hover) and (pointer:fine){
+ .move[data-key]::before{content:attr(data-key) / "";flex:none;align-self:flex-start;min-width:19px;font:600 11px/17px var(--mono);text-align:center;color:var(--muted);border:1px solid var(--line);border-radius:4px}
+}
+@media(hover:none){.forKeys{display:none!important}}
+@media(max-width:800px),(max-height:620px){
+ .move[data-key]::before{min-width:13px;font-size:9px;line-height:12px}
+ .keys div{grid-template-columns:1fr;font-size:13px}
+}
 dialog{background:linear-gradient(153deg,#153a50dd,#081c2b 45%),url(/chart.svg) center/cover,#0c2535;border:1px solid #d5b78590}
 dialog h2{font-size:32px}
 dialog button:not(.card):not(.gold){font-size:14px}
@@ -176,9 +231,16 @@ progress{accent-color:var(--mint);height:8px;flex:1;min-width:0}
 .sheet .save{flex:none}
 #listText{flex:1 1 320px;min-height:64px;font:14px/1.45 var(--mono);resize:none;width:100%;background:var(--field);color:var(--frost);border:1px solid var(--control-edge);border-radius:var(--radius);padding:10px}
 #listText:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
-#listReport{flex:none;font-size:13px;color:#ffd291;max-height:22dvh;overflow:auto}
-#listReport:empty{display:none}
-#listReport ul{margin:0;padding-left:18px}
+#listReport{flex:none;font-size:13px;color:#ffd291;max-height:30dvh;overflow:auto}
+#listReport:has(#listNews:empty){display:none}
+#listReport p{font-size:inherit;margin:0 0 4px}
+#listReport ul{margin:0 0 6px;padding-left:18px}
+#listReport #listChoices{list-style:none;padding:0;margin:0}
+#listChoices li+li{margin-top:6px}
+#listChoices label{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;color:var(--frost)}
+#listChoices span{flex:1 1 180px;min-width:0;overflow-wrap:anywhere}
+#listChoices select{flex:1 1 220px;min-width:0;max-width:100%}
+#listChoices select:focus-visible{outline-offset:-3px}
 #listReport.valid{color:var(--mint)}
 #lineup{overflow:auto;flex:1;min-height:0;overscroll-behavior:contain;scrollbar-width:thin}
 .row{gap:6px;border-top:1px solid var(--line);padding:6px 0}
@@ -207,7 +269,7 @@ progress{accent-color:var(--mint);height:8px;flex:1;min-width:0}
  #collection{grid-template-columns:repeat(auto-fill,minmax(108px,1fr))}
 }
 @media(max-width:850px),(orientation:landscape) and (max-height:620px){
- nav #decks,nav #help,nav #new,nav #preferences,nav #mute,nav #concede{padding:6px;font-size:0;gap:0;width:34px;height:34px}
+ nav #decks,nav #help,nav #new,nav #preferences,nav #mute,nav #takeback,nav #concede{padding:6px;font-size:0;gap:0;width:34px;height:34px}
  nav svg{display:block}
  #don{font-size:15px;padding:3px 6px;margin-bottom:6px}
  .worktop{gap:6px;padding:7px 50px 7px 10px}
@@ -267,7 +329,7 @@ progress{accent-color:var(--mint);height:8px;flex:1;min-width:0}
  .sheet h2{font-size:21px}
  .sheet p{font-size:12px}
  #listText{font-size:12px;padding:6px}
- #listReport{font-size:11px}
+ #listReport{font-size:11px;max-height:26dvh}
  .guideTabs{gap:3px}
  .guideTabs button{padding:5px 8px}
 }
@@ -329,7 +391,6 @@ aside{grid-template-columns:minmax(0,1fr)}
 .cardBack:before,.cardBack:after{content:"";position:absolute;inset:14% 18%;border:1px solid #c59a62aa;border-radius:50%}
 .cardBack:after{inset:20% 12%}
 .cardBack svg{width:55%;height:auto}
-.trail{position:fixed;z-index:45;height:9px;pointer-events:none;transform-origin:0 50%;background:linear-gradient(90deg,transparent,#e6ad51,#fff8de);clip-path:polygon(0 50%,93% 0,100% 50%,93% 100%);box-shadow:0 0 15px #ffd283}
 .impact,.aimHint{position:fixed;z-index:55;white-space:nowrap;font:bold 16px var(--head);border-radius:6px;background:#061927ee;padding:7px 11px;color:var(--gold);border:1px solid #d7ab64;box-shadow:0 4px 18px #0008}
 .impact{pointer-events:none}
 .aimHint{top:49%;left:50%;transform:translate(-50%,-50%);font:600 13px var(--body)}
@@ -420,6 +481,44 @@ body[data-screen=home] #app{background:linear-gradient(180deg,#02182942,transpar
 .record img{width:52px;border-radius:4px}
 .record div{flex:1}
 .record strong{color:var(--gold)}
+/* Records: figures and tables of the matches in Match history */
+.pageTitle .crewTabs:has(+[data-open-report]){margin-left:auto}
+.behind{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin-bottom:12px}
+.behind strong{flex:1 1 200px;color:var(--gold);overflow-wrap:anywhere}
+.recordFilters{display:flex;gap:10px;margin:16px 0 20px}
+.recordFilters[hidden]{display:none}
+.recordFilters select{width:auto;min-width:0;padding:10px;background:var(--field)}
+.figures{display:grid;grid-template-columns:repeat(auto-fit,minmax(134px,1fr));gap:12px;margin-bottom:22px}
+#pageBody .figures>*{display:grid;align-content:start;justify-content:stretch;justify-items:start;gap:4px;padding:14px 16px;text-align:left;white-space:normal;border-radius:var(--panel-radius);background:var(--panel);border:1px solid var(--panel-edge);box-shadow:var(--panel-shadow)}
+#pageBody .figures>button:hover{background:var(--control-hover)}
+.figures b{font:600 27px/1.12 var(--body);color:var(--frost);font-variant-numeric:tabular-nums}
+.figures span{font:400 13px/1.4 var(--body);color:var(--muted)}
+.standings{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px}
+.standing{min-width:0;padding:20px 16px;border-radius:var(--panel-radius);background:var(--panel);border:1px solid var(--panel-edge);box-shadow:var(--panel-shadow)}
+#pageBody .standing h2{margin:0 0 12px;font-size:19px;font-weight:600;color:var(--gold)}
+.standing table{width:100%;border-collapse:collapse;font-size:15px}
+.standing thead th{padding:0 0 8px 12px;color:var(--muted);font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;text-align:right;vertical-align:bottom}
+.standing thead th:first-child{padding-left:0;text-align:left}
+.standing tbody tr{border-top:1px solid var(--line);cursor:pointer}
+.standing tbody tr:hover{background:var(--control-hover)}
+.standing tbody th{padding:0;text-align:left;font-weight:400}
+.standing td{padding:6px 0 6px 12px;text-align:right;font-variant-numeric:tabular-nums}
+#pageBody .standing tbody button{display:flex;align-items:center;justify-content:flex-start;gap:10px;width:100%;min-height:44px;padding:6px 0;border:0;background:none;box-shadow:none;color:var(--frost);font-weight:600;text-align:left;white-space:normal}
+.standing tbody button span{min-width:0;overflow-wrap:anywhere}
+.standing tbody button i{display:block;font-style:normal;font-weight:400}
+.standing tbody img{width:30px;border-radius:3px;flex:none}
+.standing .cardCode{font:400 12px var(--mono);letter-spacing:0;color:var(--muted);white-space:nowrap}
+.standing [data-whole]{margin-top:12px}
+.standing p{margin:12px 0 0;font-size:14px}
+@media(max-width:1000px){.standings{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:540px){
+ .recordFilters select{flex:1}
+ .standing{padding:16px 12px}
+ .standing thead th{padding-left:8px;font-size:10px;letter-spacing:.02em}
+ .standing td{padding-left:8px}
+ .standing .cardCode{display:block}
+ .standing tbody img:has(+img),.standing tbody img+img{display:none}
+}
 .quiet{text-align:center;max-width:630px;margin:6vh auto;padding:42px 22px}
 .quiet svg{width:50px;height:50px;color:var(--gold)}
 .quiet button{margin-top:22px}
@@ -437,6 +536,40 @@ body[data-screen=home] #app{background:linear-gradient(180deg,#02182942,transpar
 .preferences input:focus-visible+span{outline:2px solid var(--gold)}
 .preferences p{font-size:14px}
 #prefNote{grid-column:1/-1}
+.lessonStep{color:var(--gold);font-weight:600}
+/* The course: the next step, then every step of the way in four panels, one under the other */
+.courseNow,.courseStage{border-radius:var(--panel-radius);background:var(--panel);border:1px solid var(--panel-edge);box-shadow:var(--panel-shadow)}
+.courseNow{display:flex;align-items:center;gap:22px;padding:20px 24px;margin-bottom:22px}
+.courseNow>div{flex:1;min-width:0}
+.courseNow small{color:var(--gold)}
+#pageBody .courseNow h2{margin:4px 0 12px}
+.courseNow label{display:flex;align-items:center;gap:14px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.courseNow progress{max-width:420px}
+.courseStages{display:grid;gap:22px}
+.courseStage{min-width:0;padding:20px 16px}
+#pageBody .courseStage h2{margin:0 0 4px;font-size:19px;font-weight:600;color:var(--gold)}
+.courseStage h2 span{margin-left:8px;font:400 14px var(--body);color:var(--muted);font-variant-numeric:tabular-nums}
+.courseStage p{margin:0 0 14px;color:var(--muted)}
+.courseStage ol{display:grid;grid-template-columns:repeat(auto-fill,minmax(255px,1fr));gap:10px;margin:0;padding:0;list-style:none}
+.courseStage.stage2 ol{grid-template-columns:repeat(auto-fill,minmax(355px,1fr))}
+.courseStage.stage3 ol{grid-template-columns:repeat(3,minmax(0,1fr))}
+.courseStage li{display:grid;min-width:0}
+#pageBody .courseStage li button{display:flex;align-items:flex-start;justify-content:flex-start;gap:14px;padding:11px 14px;text-align:left;white-space:normal}
+.courseStage i{flex:none;display:grid;place-items:center;width:26px;height:26px;border:1px solid var(--control-edge);border-radius:50%;font:600 13px/1 var(--body);color:var(--muted)}
+.courseStage i svg{width:14px;height:14px}
+.courseStage .done i{border-color:var(--mint);color:var(--mint)}
+.courseStage li span{display:grid;gap:3px;min-width:0;font-weight:400;color:var(--muted)}
+.courseStage li b{font-weight:600;color:var(--frost)}
+#pageBody .courseStage [aria-current]{background:var(--selected);border-color:var(--gold)}
+.courseStage [aria-current] b{color:var(--gold)}
+.courseMenu{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin-top:18px}
+/* Its line on the main menu: quieter than any door above it */
+.coursePointer{display:flex;align-items:center;justify-content:center;gap:2px;max-width:100%;margin-top:1.4vh}
+.coursePointer button{min-width:36px;min-height:36px;padding:7px 10px;border-color:transparent;background:none;box-shadow:none;font:500 15px/1.3 var(--body);color:var(--frost);text-shadow:0 2px 3px #001924}
+.coursePointer button:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.coursePointer button:hover{color:var(--gold);background:none;border-color:transparent}
+.coursePointer small{margin-right:7px;color:var(--gold)}
+.coursePointer svg{width:14px;height:14px}
 .reader{display:flex;padding:3vw;gap:3vw}
 .reader>div{display:grid;align-content:start;gap:8px;min-width:150px}
 .reader section{display:flex;align-items:center;gap:4vw}
@@ -478,6 +611,14 @@ body[data-screen=home] #app{background:linear-gradient(180deg,#02182942,transpar
  .reader img{width:min(54vw,210px)}
  .reader section{padding:12px}
  .record{flex-wrap:wrap}
+ .courseNow{flex-wrap:wrap;padding:16px}
+ .courseNow .gold{width:100%}
+ .courseStages{gap:14px}
+ .courseStage{padding:16px 12px}
+ .courseStage ol,.courseStage.stage2 ol{grid-template-columns:minmax(0,1fr)}
+ .courseStage.stage3 ol{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+ #pageBody .courseStage.stage3 li button{display:grid;align-content:start;justify-items:start;gap:6px;padding:10px;font-size:14px}
+ #pageBody .courseStage li button{font-size:15px}
 }
 @media(orientation:portrait) and (max-width:900px){
  .landing{display:flex;flex-direction:column;justify-content:center;padding:68px 0 24px;gap:28px}
@@ -576,15 +717,12 @@ body[data-screen=home] #app{background:linear-gradient(180deg,#02182942,transpar
  .divide .duelScore,.divide .course{line-height:1;max-height:100%;overflow:visible}
  .duelScore .edge{text-decoration:none}
 }
-.lifeBreak,.abilityCue,.landfall,.abilityWave{pointer-events:none;position:absolute;font-style:normal;user-select:none}
+.lifeBreak,.abilityCue{pointer-events:none;position:absolute;font-style:normal;user-select:none}
 .lifeBreak{position:fixed;z-index:54;display:grid;place-items:center;width:40px;height:55px;margin:-27px -20px;
  color:#ffb0a3;border:1px solid currentColor;border-radius:4px;background:repeating-radial-gradient(circle at center,#081a2d 0 4px,#462936 5px 6px);
  box-shadow:0 0 20px #ff716280,inset 0 0 0 3px #081b30}
 .lifeBreak svg{width:26px;height:26px}
 .lifeBreak b{position:absolute;top:83%;width:max-content;font:700 15px var(--head);padding:3px 7px;background:#351822;border-radius:4px}
-.landfall,.abilityWave{display:block;inset:-5%;z-index:3;border-radius:7%;border:2px solid var(--gold);box-shadow:0 0 22px #ffc56b85}
-.abilityWave{color:var(--mint);border-color:currentColor;box-shadow:0 0 19px #69e5c977}
-.landfall:before,.abilityWave:before{content:"";position:absolute;inset:0;clip-path:polygon(50% 0,54% 44%,100% 50%,54% 55%,50% 100%,46% 55%,0 50%,46% 44%);background:#fff5cb}
 .abilityCue{z-index:16;left:50%;top:66%;transform:translate(-50%,-50%);display:flex;gap:.65em;align-items:center;
  max-width:85%;padding:6px 20px;color:var(--mint);background:linear-gradient(100deg,#04182bee,#0d3342,#04182bee);
  border-block:1px solid currentColor;box-shadow:0 8px 18px #0004}
@@ -604,15 +742,13 @@ body[data-screen=home] #app{background:linear-gradient(180deg,#02182942,transpar
  .abilityCue small{font-size:9px}
 }
 @keyframes breakLife{0%{opacity:0;translate:0 0;rotate:-18deg;scale:.5}32%{opacity:1;scale:1.1}70%{opacity:1}100%{opacity:0;translate:var(--drift) var(--rise);rotate:9deg;scale:.84}}
-@keyframes moor{0%{opacity:0;scale:.76}32%{opacity:1}100%{scale:1.32;opacity:0}}
 @keyframes signalEffect{0%{opacity:0;clip-path:inset(0 50%)}17%{opacity:1;clip-path:inset(0)}80%{opacity:1}100%{opacity:0}}
 @keyframes newPower{30%{scale:1.18;color:var(--gold);box-shadow:0 0 12px var(--gold)}}
 @media(prefers-reduced-motion:no-preference){
  body:not([data-motion=off]) .lifeBreak{animation:breakLife .72s ease-out both}
- body:not([data-motion=off]) :is(.abilityWave,.landfall){animation:moor .48s ease-out both}
  body:not([data-motion=off]) .abilityCue{animation:signalEffect 1.08s ease-in-out both}
  body:not([data-motion=off]) .powerSurge{animation:newPower .42s ease-out}
- body[data-motion=quick] :is(.lifeBreak,.abilityWave,.landfall,.powerSurge){animation-duration:.26s}
+ body[data-motion=quick] :is(.lifeBreak,.powerSurge){animation-duration:.26s}
  body[data-motion=quick] .abilityCue{animation-duration:.58s}
 }
 
@@ -744,8 +880,8 @@ body[data-screen=home] #app{background:linear-gradient(180deg,#02182942,transpar
 }
 @media(prefers-reduced-motion:reduce){.resolved{display:none}}
 body[data-motion=off] .resolved{display:none}
-@media(prefers-reduced-motion:reduce){.lifeBreak,.abilityWave,.landfall,.abilityCue{display:none}}
-body[data-motion=off] :is(.lifeBreak,.abilityWave,.landfall,.abilityCue){display:none}
+@media(prefers-reduced-motion:reduce){.lifeBreak,.abilityCue{display:none}}
+body[data-motion=off] :is(.lifeBreak,.abilityCue){display:none}
 @media(prefers-reduced-motion:reduce){
  body:not([data-motion=off]) .mat:has(.abilityCue) .divide>span{visibility:visible}
 }
@@ -921,7 +1057,7 @@ main .tray .pick>.card{height:auto;min-height:0;align-self:center;width:var(--fa
  .hand>div>:is(.card,.pick){width:max(165px,min(11vw,22.6dvh - 56px,(100% - (var(--cards) - 1)*var(--gap))/var(--cards)));height:auto;max-width:none}
 }
 /* Cards that fill their seventh of a wide row: given DON!! stands out less to the left, off the copy number beside it. */
-@media(min-width:1700px){.tucked .board .underlay{transform:translate(-2%,-7%) rotate(-8deg)}}
+@media(min-width:1700px){:is(.tucked,[data-view=night]) .board .underlay{transform:translate(-2%,-7%) rotate(-8deg)}}
 .dock{display:flex;flex-direction:column;gap:10px;min-width:0;min-height:0;overflow:hidden;padding:14px 18px 18px;background:var(--panel);border-top:1px solid var(--line);border-left:1px solid var(--line)}
 .dock header{all:unset;display:flex;align-items:center;justify-content:space-between;gap:10px}
 .dock h2{min-width:0;font-size:clamp(16px,1.5vw,23px);letter-spacing:-.02em}
@@ -1008,4 +1144,336 @@ dialog .motionTitle{margin-top:14px}
 @media(orientation:landscape) and (max-height:350px){
  .dock{padding-block:3px}
  .dock:has(.asked) .newest,.mat:has(.moreDon) .newest{display:none}
+}
+
+/* ---- A match watched again, and problem reports (watch.js; DESIGN.md, "Watching a match again"). The controls stand where the
+   answers of a match stand: in the dock, in the side panel, or under the opening hand. ---- */
+.watch{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;min-width:0;text-align:left}
+.watch header{all:unset;display:flex;align-items:center;gap:12px}
+.watch h2{padding:0;font-size:clamp(20px,1.7vw,26px)}
+#watchStep{flex:1;color:var(--muted);font-variant-numeric:tabular-nums}
+.watch header button{flex:none;min-height:0;padding:7px}
+.watch #watchLine{margin:0;min-height:2.8em;color:var(--frost);font-size:14px;line-height:1.4;overflow:hidden;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+.watch input[type=range]{min-width:0;height:22px;margin:0;padding:0;border:0;background:none;accent-color:var(--gold)}
+.tape,.watchFoot{display:flex;gap:6px}
+.tape button{flex:1 1 0;min-width:0;min-height:42px;padding:4px}
+.tape [data-tape=play]{flex-grow:1.7}
+.tape svg{width:20px;height:20px}
+.watch [aria-pressed=true]{background:var(--selected);border-color:var(--gold);color:var(--gold)}
+.watchFoot>*{flex:1 1 0;min-width:0;min-height:38px;padding:4px 10px;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rivalHand small{color:var(--gold)}
+.rivalHand div{display:flex;gap:5px;margin-top:5px;font-size:14px}
+.rivalHand button{flex:0 1 46px;min-width:0;min-height:0;padding:0;border:0;border-radius:4px;background:none}
+.rivalHand img{display:block;width:100%;border-radius:4px}
+.watch [data-tape=hand]>:last-child{display:none}
+.watch:has(.rivalHand:not([hidden])) #watchLine{min-height:0;-webkit-line-clamp:1}
+.opening .watchPlace{width:min(600px,92vw);margin:clamp(6px,2vh,30px) auto 0;padding:10px 16px 12px;border:1px solid var(--panel-edge);border-radius:var(--panel-radius);background:var(--panel)}
+.opening:has(.watchPlace) :is(.rivalLine,.hint,#watchLine){display:none}
+.dock>.watchPlace{margin-top:auto}
+[data-screen=watch]:has(.dock) #log:not([hidden]){display:inline-flex}
+.report textarea{width:100%;resize:vertical;font:15px/1.45 var(--body);color:var(--frost);background:var(--field);border:1px solid var(--control-edge);border-radius:var(--radius);padding:11px 12px}
+.report form p{margin:0}
+.report .savedAt{font:13px/1.5 var(--mono);color:var(--frost);overflow-wrap:anywhere;user-select:all}
+.report .told{color:var(--frost);font-size:16px;overflow-wrap:anywhere}
+.report details{margin-top:16px}
+.report .history{margin-top:10px;border:0;padding:0}
+.preferences>[data-report]{justify-self:start}
+.reportFoot{display:flex;justify-content:flex-end;gap:10px;margin-top:18px}
+/* Beside a hand or under the opening cards height is short: the turn and the hand stand beside the tape. */
+@media(orientation:landscape){
+ .opening .watch{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px 10px}
+ .opening .watch>:not(.tape,.watchFoot){grid-column:1/-1}
+}
+@media(orientation:landscape) and (max-height:620px){
+ .dock .watch{grid-template-columns:minmax(0,3fr) minmax(0,2fr)}
+ .dock .watch>:not(.tape,.watchFoot){grid-column:1/-1}
+}
+/* The cards of the hand stand beside their label, in place of the line above them. */
+@media(max-height:860px){
+ .watch:has(.rivalHand:not([hidden])) #watchLine{display:none}
+ .rivalHand:not([hidden]){display:flex;align-items:center;gap:8px}
+ .rivalHand small{flex:0 1 92px;font-size:9px;line-height:1.25;letter-spacing:.06em}
+ .rivalHand div{flex:1;min-width:0;gap:3px;margin:0}
+ .rivalHand button{flex-basis:30px}
+ .watchFoot>*{padding-inline:6px;font-size:13px}
+}
+@media(min-width:801px) and (min-height:621px){
+ [data-view=night] .tucked:has(.dock>.watchPlace){--dock:clamp(330px,27vw,430px)}
+}
+@media(orientation:landscape) and (max-height:620px){
+ .tucked:has(.dock>.watchPlace){--dock:clamp(290px,42vw,400px)}
+ .watch{gap:4px 6px}
+ .watch h2{font-size:16px}
+ .watch header button{width:26px;height:26px;padding:3px}
+ .watch header svg{width:16px;height:16px}
+ .watch #watchLine{min-height:1.3em;font-size:12px;line-height:1.3;-webkit-line-clamp:1}
+ .watch input[type=range]{height:16px}
+ .tape,.watchFoot{gap:4px}
+ .tape button,.watchFoot>*{min-height:32px;padding:2px 4px;font-size:12px}
+ .watch [data-tape=hand]>:first-child{display:none}
+ .watch [data-tape=hand]>:last-child{display:inline}
+ .dock .rivalHand:not([hidden])~input{display:none}
+ .dock .watch [data-tape=hand]{flex:0 0 auto}
+ .rivalHand button{flex-basis:25px}
+ .opening .watchPlace{margin-top:0;padding:3px 10px 5px}
+ .opening .watch:has(.rivalHand:not([hidden])) header{grid-column:1}
+ .opening .watch .rivalHand{grid-column:2;grid-row:1}
+ .opening .rivalHand small{flex-basis:124px}
+ .opening .rivalHand button{flex-basis:19px}
+ /* The turn list still reaches every turn. */
+ .opening .watch input[type=range]{display:none}
+}
+@media(max-width:800px) and (orientation:portrait){
+ .watch #watchLine{min-height:2.8em}
+ .tape button,.watchFoot>*{min-height:44px}
+}
+
+/* ---- The night sea (DESIGN.md): the table is the sea itself, seen from the rail. Cards stand on it and nothing has a box. The
+   rows are sized by the mat, not the window, so one composition serves with the side panel and without it. .atSea is set
+   only while the scene is drawn: without WebGL the same layout stands on the chart. ---- */
+.heapFace,.lifeTrack svg{display:none}
+/* The verdict and what it earned are two groups only where the result stands on the sea. */
+.finish :is(.verdict,.spoils){display:contents}
+.finish .practiceNote{margin:0;font-size:14px;color:var(--muted)}
+/* A finished lesson has its words, the way on and two more buttons: on a low screen the helm gives way to them. */
+@media(orientation:landscape) and (max-height:620px){
+ #game .finish:has(.lessonEnd){gap:8px}
+ #game .finish:has(.lessonEnd) .laurel{display:none}
+ #game .finish:has(.lessonEnd) h2{font-size:clamp(19px,6dvh,28px)}
+ #game .finish .lessonEnd{margin:0;font-size:13px;line-height:1.4}
+ #game .finish:has(.lessonEnd) button{padding:7px 10px;font-size:13px}
+}
+/* The light of a hit runs on behind the header, whose own edge is gone here. */
+.atSea .seaLight{top:-74px;height:calc(100% + 74px)}
+.atSea .veil{border-radius:0;box-shadow:none;background:radial-gradient(closest-side,#ff9392a8,#ff939240 55%,transparent)}
+.atSea .board:is(.aim,.over){outline:0!important;box-shadow:none!important;background:radial-gradient(closest-side,#69e5c930,transparent)}
+.atSea .board.over{background:radial-gradient(closest-side,#f3cc8652,transparent)}
+.atSea>header{background:linear-gradient(#03101cd9,#03101c66 60%,transparent);border-bottom:0;box-shadow:none}
+/* The buttons stand in front of the moon. */
+.atSea nav button{background:#0a1f30c4}
+.atSea nav button:hover{background:var(--control-hover)}
+body.atSea:before{background:linear-gradient(transparent 62%,#03111dcc)}
+/* The moon stands where the status was: the centre line and the dock say the same. */
+[data-view=night] #status{display:none}
+[data-view=night]{--shade:0 1px 4px #021627,0 0 10px #021627}
+[data-view=night] .mat{background:none}
+[data-view=night] .side.inTurn{background:none}
+[data-view=night] .hand{background:none;border:0}
+[data-view=night] .slot{position:relative;border:0;background:none;align-content:end;padding-bottom:8px;color:var(--frost);text-shadow:var(--shade)}
+[data-view=night] .slot:before{content:"";position:absolute;left:12%;right:12%;bottom:-5px;height:12px;border:1px solid #b5dbed55;border-radius:50%}
+/* The hem of a playmat runs under the word of the Stage's empty place. */
+.atSea .side.you .slot.stage{background:radial-gradient(closest-side,#03111dd9 35%,transparent) 50% 100%/100% 40px no-repeat}
+[data-view=night] .board .card{box-shadow:0 0 0 1px #0006,0 -6px 22px #0005}
+[data-view=night] .board .card.legal{box-shadow:0 0 0 2px var(--mint)}
+[data-view=night] .board .leader{outline-offset:1px}
+/* Its own radius, not the card's: an inherited one is worked out again on every frame a card rides. */
+[data-view=night] .board .card img{border-radius:6%}
+[data-view=night] :is(.divide,.stats,.resources){text-shadow:var(--shade)}
+[data-view=night] .divide:before,[data-view=night] .divide:after{content:none}
+/* The Leader in the middle, Characters from there outwards, the Stage at the right end. */
+[data-view=night] .board>:nth-child(1){order:4}[data-view=night] .board>:nth-child(2){order:3}[data-view=night] .board>:nth-child(3){order:5}
+[data-view=night] .board>:nth-child(4){order:2}[data-view=night] .board>:nth-child(5){order:6}[data-view=night] .board>:nth-child(6){order:1}[data-view=night] .board>:nth-child(7){order:7}
+/* Before the first turn the moon stands between the two captains, and VS is cut into it. */
+[data-view=night] .opening :is(.intro,.captain,.rivalLine,.hint){text-shadow:var(--shade)}
+.atSea .opening .duel i{color:var(--ink);text-shadow:none}
+@media(prefers-reduced-motion:no-preference){
+ /* Moored cards ride the swell, each at its own pace. translate leaves transform to the duel's own motion. */
+ body[data-view=night]:not([data-motion=off]):not(.calm):not(.moored) .board>:not(.slot){animation:ride 6.5s ease-in-out var(--swell,0s) infinite alternate}
+ body[data-view=night]:not([data-motion=off]):not(.calm):not(.moored) .board>:not(.slot):nth-child(2n){animation-duration:7.9s}
+ body[data-view=night]:not([data-motion=off]):not(.calm):not(.moored) .board>:not(.slot):nth-child(3n){animation-duration:5.7s}
+ @keyframes ride{from{translate:0 -1.5px;rotate:-.35deg}to{translate:0 2.5px;rotate:.4deg}}
+}
+@media(min-width:801px),(orientation:landscape) and (max-height:620px){
+ [data-view=night] .mat{container:mat/inline-size}
+ /* The row: numbers, seven places, numbers. The cards take what the numbers leave, up to a share of the height. */
+ [data-view=night] .side{--room:calc((100cqw - 2*(var(--flank) + var(--pad) + var(--space)) - 6*var(--between) - 10px)/(6 + var(--lead)));
+  grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:0 var(--space);padding:0 var(--pad)}
+ [data-view=night] .side .board{display:flex;align-items:flex-end;justify-content:center;gap:var(--between);min-width:0;min-height:0;width:auto;margin:0}
+ [data-view=night] .side .board>*{position:relative;flex:none;width:var(--w)}
+ [data-view=night] .side .board>:first-child{width:calc(var(--w)*var(--lead));margin-inline:5px}
+ [data-view=night] .side>.stats{width:var(--flank);justify-self:end}
+ [data-view=night] .side>.resources{width:var(--flank);justify-self:start}
+ [data-view=night] .side:has(.moreDon) .board{padding-bottom:0}
+ [data-view=night] .gifted:has(.leader) .moreDon{left:50%;transform:translateX(-50%)}
+ [data-view=night] .hand small{display:none}
+ [data-view=night] .hand .pick>.card{width:100%;height:100%}
+ [data-view=night] .tucked>.mat>.dock{z-index:3;background:none;border:0;text-shadow:var(--shade)}
+ /* The hand is centred under the Leader. Its place at the left shrinks before a full hand does. */
+ [data-view=night] .tucked .hand>div:before{content:"";flex:0 1 calc(var(--dock) - 24px);min-width:0;margin-right:calc(-1*var(--gap,0px))}
+ /* How the match ended stands where the dock was, and the table stays as it is. */
+ [data-view=night]:has(.dock>.finish) #log:not([hidden]){display:inline-flex}
+ .dock>.finish{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);align-items:end;gap:24px;margin-top:auto;text-align:left;background:none}
+ .dock>.finish:has(.victory){background:none}
+ .dock>.finish :is(.verdict,.spoils){display:grid;justify-items:start;gap:8px;min-width:0}
+ .dock>.finish .verdict{grid-template-columns:auto minmax(0,1fr);align-items:center;column-gap:12px}
+ .dock>.finish .verdict>p{grid-column:1/-1}
+ .dock .finish p{display:block;overflow:visible;margin:0}
+ .dock>.finish .spoils{display:flex;flex-wrap:wrap}
+ .dock .spoils>*{flex:1 1 100%}
+ .dock :is(.gold,.roomReturn){text-align:center;text-shadow:none}
+ .dock .spoils>button{flex:1 1 auto;padding-inline:8px;font-size:14px;white-space:nowrap}
+ .dock .finish .ladder{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;padding:0;border:0;background:none}
+ .dock .ladder small{flex:1 1 100%}
+ .dock .ladder h3{margin:0;font-size:19px}
+ .dock .ladder>div{gap:5px}
+ .dock .ladder i{width:18px;height:9px}
+}
+@media(min-width:801px) and (min-height:621px){
+ [data-view=night] .table{min-height:0}
+ [data-view=night] .mat{padding:0;grid-template-rows:27% 7.5% minmax(0,1fr) 27.5%}
+ [data-view=night] .side{--flank:clamp(84px,48px + 8cqw,190px);--pad:clamp(8px,1.6cqw,32px);--space:clamp(6px,1.7cqw,34px);--between:clamp(4px,1cqw,28px);--lead:1.17;align-items:end}
+ [data-view=night] .side.you{--w:min(var(--room),15.4dvh,calc((38*(100dvh - 74px)/100 - 9dvh)/1.65));padding-bottom:9dvh}
+ [data-view=night] .side.opponent{--w:min(.87*var(--room),13.2dvh)}
+ /* Your crew comes forward to meet theirs: the wings lead, the captain stands back. */
+ [data-view=night] .side.you .board>:is(:nth-child(2),:nth-child(3)){top:calc(var(--w)*-.07)}
+ [data-view=night] .side.you .board>:is(:nth-child(4),:nth-child(5)){top:calc(var(--w)*-.16)}
+ [data-view=night] .side.you .board>:is(:nth-child(6),:nth-child(7)){top:calc(var(--w)*-.28)}
+ [data-view=night] .side.opponent .board{padding-bottom:calc(var(--w)*.17)}
+ [data-view=night] .side.opponent .board>:is(:nth-child(2),:nth-child(3)){top:calc(var(--w)*.04)}
+ [data-view=night] .side.opponent .board>:is(:nth-child(4),:nth-child(5)){top:calc(var(--w)*.09)}
+ [data-view=night] .side.opponent .board>:is(:nth-child(6),:nth-child(7)){top:calc(var(--w)*.15)}
+
+ [data-view=night] .side>.stats{--heap:clamp(28px,calc((var(--flank) - 44px)/2.3),52px);grid-template-columns:auto auto auto;justify-content:end;align-items:end;gap:6px clamp(3px,calc(var(--flank)*.13 - 8px),14px);font-size:clamp(11px,calc(var(--flank)*.1),12.5px)}
+ [data-view=night] .stats strong{grid-column:1/-1;justify-self:end;max-width:100%;margin:0;font-size:clamp(17px,calc(var(--flank)*.18),30px);line-height:1.1}
+ [data-view=night] .stats .life{grid-column:1/-1;justify-self:end;display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:0 8px;font-size:15px;line-height:1.35;white-space:nowrap}
+ [data-view=night] .stats .life>svg{display:none}
+ [data-view=night] .stats .lifeTrack{display:flex;flex:none;flex-wrap:wrap;justify-content:flex-end;gap:2px;max-width:100%;margin:0}
+ [data-view=night] .lifeTrack i{flex:none;width:clamp(13px,calc((var(--flank) - 64px)/5),20px);max-width:none;height:23px;transform:none;color:#ffc9bd;background:radial-gradient(circle at 50% 56%,#ffd9b0 0,#ff9392 22%,#ff939200 62%);box-shadow:none}
+ [data-view=night] .lifeTrack i.spent{background:none;color:#7f9dac;opacity:.55}
+ [data-view=night] .lifeTrack i.shown{background:radial-gradient(circle at 50% 56%,#fff0c8 0,var(--gold) 24%,#f3cc8600 62%);color:var(--gold)}
+ [data-view=night] .lifeTrack svg{display:block;width:100%;height:100%;stroke-width:1.6}
+ [data-view=night] .stats .lifeFaces{grid-column:1/-1;justify-self:end;max-width:100%}
+ [data-view=night] .stats :is(.held,.deckHeap,[data-trash]){display:flex;flex-direction:column;align-items:center;gap:3px;padding:0;border:0;line-height:1.2;color:var(--frost);white-space:nowrap}
+ [data-view=night] .stats :is(.deckHeap,[data-trash]) b{font-size:15px}
+ [data-view=night] .stats .held{flex-direction:column-reverse;gap:2px}
+ [data-view=night] .stats .held b{font:600 clamp(19px,calc(var(--flank)*.16),26px)/1 var(--head)}
+ [data-view=night] .stats .heapFace{display:block;position:relative;pointer-events:none;flex:none;width:var(--heap);aspect-ratio:737/1000;border-radius:4px;box-shadow:2px 2px 0 -1px #31576a,4px 4px 0 -2px #21404f,5px 8px 14px #0008}
+ [data-view=night] .heapFace img{display:block;width:100%;height:100%;border-radius:4px;filter:saturate(.75) brightness(.82)}
+ [data-view=night] .heapFace .cardBack{transform:none;border-radius:4px;box-shadow:inset 0 0 0 1.5px #dfbd7c,inset 0 0 0 3px #082237}
+
+ [data-view=night] .resources{--pip:clamp(13px,calc((var(--flank) - 20px)/5.4),27px);justify-items:start;gap:3px;font-size:clamp(12px,calc(var(--flank)*.1),16px)}
+ [data-view=night] .resources strong{font:600 clamp(15px,calc(var(--flank)*.135),22px)/1.1 var(--body)}
+ [data-view=night] .pips{max-width:none;grid-template-columns:repeat(5,auto);justify-content:start;gap:clamp(2px,calc(var(--pip)*.18),5px);margin:6px 0 4px}
+ [data-view=night] .pips i{width:var(--pip);height:calc(var(--pip)*1.36);border:0;border-radius:3px;background:none;box-shadow:inset 0 0 0 1px #9db4c955}
+ [data-view=night] .pips .ready{background:url(/thumb/DON) center/cover;box-shadow:0 0 0 1.5px var(--mint),0 3px 8px #0009}
+ [data-view=night] .pips .used{background:linear-gradient(#0a2231a6,#0a2231a6),url(/thumb/DON) center/cover;rotate:90deg;scale:.76;box-shadow:0 0 0 1px #8fa9b9}
+ [data-view=night] .pips .attached{background:none;box-shadow:inset 0 0 0 1.5px var(--gold)}
+
+ [data-view=night] .divide{align-self:center;font-size:clamp(17px,1.7cqw,27px)}
+ [data-view=night] .divide>span{max-width:none;overflow:visible}
+ [data-view=night] .divide>span:has(.duelScore){background:none;box-shadow:none}
+ /* The two totals stay in the middle under the Leaders; the names give way first, and what is left to do hangs at the end. */
+ [data-view=night] .duelScore{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto auto auto minmax(0,1fr);gap:.6em;width:max-content;max-width:calc(100cqw - 300px);overflow:visible}
+ [data-view=night] .duelScore .fighter{font-size:.76em;padding:.1em .2em;border-radius:5px;background:#061522c4}
+ [data-view=night] .duelScore .fighter:first-child{justify-self:end;max-width:100%}
+ [data-view=night] .duelScore b{font:800 clamp(24px,3.1cqw,54px)/1 var(--body);letter-spacing:-.03em}
+ [data-view=night] .duelScore .edge{text-decoration-thickness:3px;text-underline-offset:.12em}
+ [data-view=night] .duelScore em{position:absolute;left:calc(100% + .7em);white-space:nowrap;font-size:clamp(14px,1.2cqw,18px);background:#061522cc}
+ /* The arrow of the attack runs through here. */
+ [data-view=night] .duelScore i{align-self:center;padding:.1em .3em;border-radius:5px;background:#061522e6}
+ [data-view=night] .picking .duelScore{display:inline-flex;width:auto;max-width:100%}
+ [data-view=night] .picking .duelScore em{position:static}
+
+ [data-view=night] .hand{padding:0;--deal:min(14cqw,calc((27.5*(100dvh - 74px)/100 - 30px)*.737))}
+ [data-view=night] .hand>div{--gap:clamp(8px,1.25cqw,26px);gap:var(--gap);height:100%;padding:10px 12px 16px}
+ [data-view=night] .hand:not(.expanded)>div{overflow:visible}
+ [data-view=night] .hand>div>:is(.card,.pick){width:max(min(118px,var(--deal)),min(var(--deal),calc((100% - (var(--cards) - 1)*var(--gap))/var(--cards))));height:auto;max-width:none}
+ [data-view=night] .hand .card{box-shadow:0 0 0 1px #0008,0 16px 30px #000b}
+ [data-view=night] .hand .card.legal{box-shadow:0 0 0 2px var(--mint),0 16px 30px #000b}
+ /* The dock has no box either, and reaches up over the still water beside your cards' reflections. */
+ [data-view=night] .tucked>.mat>.dock{margin-top:-7dvh;padding:0 clamp(8px,1.6cqw,32px) 20px 14px;pointer-events:none}
+ [data-view=night] .tucked>.mat:has(.tray)>.dock{margin-top:0;padding-top:8px}
+ [data-view=night] .dock>*{pointer-events:auto}
+ [data-view=night] .dock>header{margin-top:auto}
+ [data-view=night] .dock :is(.answers,.pickBar){margin-top:2px}
+ [data-view=night] .tucked:has(.dock>.finish){--dock:clamp(430px,42vw,640px)}
+ .dock .finish h2{font-size:clamp(32px,3.4cqw,56px);padding:0}
+ .dock .finish .laurel svg{display:block;width:clamp(40px,4cqw,62px);height:auto;aspect-ratio:1}
+}
+/* Life cards turned face up take the place of the pictures on the piles, except in tall windows. */
+@media(min-width:801px) and (min-height:621px) and (max-height:900px){[data-view=night] .stats:has(.lifeFaces) .heapFace{display:none}}
+@media(min-width:801px) and (min-height:621px) and (max-height:840px){
+ [data-view=night] .resources{--pip:clamp(13px,calc((var(--flank) - 20px)/5.4),20px);gap:1px}
+ [data-view=night] .pips{margin:3px 0 2px}
+}
+/* Low windows: the piles keep their names and numbers, and the cards of DON!! draw in. */
+@media(min-width:801px) and (min-height:621px) and (max-height:760px){
+ [data-view=night] .stats .heapFace{display:none}
+ [data-view=night] :is(.stats,.resources){row-gap:2px;line-height:1.2}
+ [data-view=night] .pips{margin:3px 0 2px}
+ [data-view=night] .lifeFaces{--face:22px}
+ [data-view=night] .stats :is(.held,.deckHeap,[data-trash]){grid-column:1/-1;flex-direction:row;justify-content:space-between;gap:12px}
+ [data-view=night] .stats :is(.held,.deckHeap,[data-trash]) b,[data-view=night] .stats .held b{font:700 13px/1.2 var(--body)}
+ [data-view=night] .resources{--pip:clamp(13px,calc((var(--flank) - 20px)/5.4),19px)}
+ [data-view=night] .resources:has(#don) small{display:none}
+}
+/* Small cards: the same closer labels and tags as on any small card (above). */
+@container mat (max-width:1250px){
+ [data-view=night] .board .choose>span{padding:0 6px;font-size:12px}
+ [data-view=night] .board .choose svg{display:none}
+}
+@container mat (max-width:1000px){@media(min-height:621px){
+ [data-view=night] .board .card:has(.cost) .identity{top:12%;right:0;padding-inline:2px;line-height:1.2}
+}}
+@container mat (max-width:900px){@media(min-height:621px){
+ /* The lanterns take a row of their own here: under the count, so their light does not fall on it. */
+ [data-view=night] .stats .life{flex-wrap:wrap-reverse}
+ [data-view=night] .board .card b{padding:1px 3px}
+ [data-view=night] .board .card .cost{min-width:1.5em;padding-inline:1px}
+ [data-view=night] .board .card:has(.cost) .identity{padding-inline:1px;letter-spacing:-.03em}
+ [data-view=night] .board .card .given{padding:1px 0;font-size:9px;line-height:1.1;letter-spacing:-.03em}
+}}
+@container mat (max-width:620px){
+ [data-view=night] .board .card .given{font-size:8px;letter-spacing:-.06em;word-spacing:-.1em}
+ [data-view=night] .board .card .rest{top:34%;padding:0 2px;font-size:8px;line-height:1.2}
+ @media(min-height:621px){
+  [data-view=night] .side{--flank:74px;--pad:6px;--space:5px}
+  /* The names have the whole line, and what is left to do stands under the totals. */
+  [data-view=night] .mat:not(.picking) .duelScore{max-width:calc(100cqw - 16px)}
+  [data-view=night] .mat:not(.picking) .duelScore em{left:50%;top:calc(100% + 4px);transform:translateX(-50%)}
+  [data-view=night] .stats strong{font-size:14px;letter-spacing:-.03em}
+  [data-view=night] .stats .heapFace{display:none}
+  [data-view=night] .stats :is(.held,.deckHeap,[data-trash]){grid-column:1/-1;flex-direction:row;justify-content:space-between;gap:12px}
+  [data-view=night] .stats :is(.held,.deckHeap,[data-trash]) b,[data-view=night] .stats .held b{font:700 13px/1.2 var(--body)}
+  [data-view=night] .board .card .cost{min-width:1.4em;font-size:9px}
+  [data-view=night] .board .card:has(.cost) .identity{font-size:9px;padding-inline:0;letter-spacing:-.05em}
+ }
+}
+@media(orientation:landscape) and (max-height:620px){
+ [data-view=night] .side{--flank:clamp(72px,11.5cqw,124px);--pad:clamp(6px,1.3cqw,14px);--space:clamp(5px,1cqw,14px);--between:clamp(4px,.8cqw,9px);--lead:1.07;
+  --row:calc(31.5*(100dvh - var(--bar))/100);--w:min(var(--room),calc((var(--row) - 10px)*.737/var(--lead)));align-items:center}
+ [data-view=night] .mat:has(.moreDon) .side.opponent{--row:calc(29.3*(100dvh - var(--bar))/100)}
+ [data-view=night] .mat:has(.moreDon) .side.you{--row:calc(38.7*(100dvh - var(--bar))/100 - 48px)}
+ [data-view=night] .side:has(.moreDon) .board{padding-bottom:48px}
+ [data-view=night] .side.you:has(.moreDon) .board>*{width:var(--w)}
+ [data-view=night] .side.you:has(.moreDon) .board>:first-child{width:calc(var(--w)*var(--lead))}
+ [data-view=night] .mat.picking .side{--row:calc(34*(100dvh - var(--bar))/100 - 25px)}
+ [data-view=night] .divide>span:has(.duelScore){background:#061522b8}
+ /* The heading of the hand keeps to the middle third, between the captains. */
+ [data-view=night] .opening:has(.fan) .intro{max-width:32vw}
+ .atSea .seaLight{top:calc(-1*var(--bar));height:calc(100% + var(--bar))}
+ [data-view=night] .tucked:has(.dock>.finish){--dock:clamp(300px,52vw,480px)}
+ .dock>.finish{grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:12px;height:auto}
+ .dock>.finish .laurel,.dock>.finish .rivalLine{display:none!important}
+ .dock>.finish :is(.verdict,.spoils){gap:3px}
+ .dock .finish h2{font-size:clamp(19px,6dvh,28px)}
+ .dock .finish :is(p,a,.rivalMedal){font-size:clamp(11px,3.1dvh,12px);line-height:1.2}
+ .dock .finish .rivalMedal svg{width:14px;height:14px}
+ .dock .finish button{min-height:clamp(26px,8dvh,34px);padding:2px 6px;font-size:12px}
+ .dock>.finish .spoils{gap:3px 12px}
+ .dock .spoils>:is(a,.rivalMedal){flex:0 1 auto}
+ .dock .ladder small{display:none}
+ .dock .ladder h3{font-size:14px}
+ .dock .ladder i{width:11px;height:7px}
+}
+@media(max-width:800px){
+ .atSea .seaLight{top:-58px;height:calc(100% + 58px)}
+ .atSea nav button{background:var(--control)}
+}
+@media(max-width:800px) and (orientation:portrait){
+ /* Level with the two portraits, clear of the names under them. */
+ [data-view=night] .opening .duel i{align-self:flex-start;margin-top:9px}
+ [data-view=night] .table aside{background:linear-gradient(#071825b0,#071825 14%)}
+ /* The arrow of an attack runs behind these numbers. */
+ [data-view=night] .mat:has(.battleArrow) :is(.stats>.life,.stats>.held,.resources>strong,.resources>span){border-radius:4px;background:#061522d9;box-shadow:0 0 0 3px #061522d9}
 }

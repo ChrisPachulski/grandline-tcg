@@ -51,7 +51,7 @@ Open it, press **Set sail** and choose your crew.
 | No pictures at all | `python3 browser/play.py` |
 
 <p align="center">
-  <img src="docs/images/table.jpg" alt="A solo match on the ocean table: both crews on the field, the legal moves listed on the right and the hand below">
+  <img src="docs/images/table.jpg" alt="A solo match on the night sea: the moon behind the rival's Leader, both crews mirrored in the water, the hand below and the phase with the Moves button at the right">
 </p>
 
 ## How it works
@@ -85,19 +85,21 @@ graph TD
 
 ## At the table
 
-Keep or redraw the opening hand. Point at a card to read it, or select it to enlarge it. The action list shows your legal moves. When a choice has too many combinations to list, **Choose a different set** or **Choose a different order** lets you build your own. On phones, rotate sideways for a move panel beside the board or use the controls under the hand in portrait.
+Keep or redraw the opening hand. Point at a card to read it, or select it to enlarge it; on your turn it also says why a card of yours cannot act, for example because it was played this turn. **Moves** opens the list of your legal moves, and the sliders icon can keep that list beside the table. **End your turn** asks first only when you have done nothing that turn and could. When a choice has too many combinations to list, **Choose a different set** or **Choose a different order** lets you build your own. On phones, rotate sideways for a move panel beside the board or use the controls under the hand in portrait.
 
 | Gesture | Result |
 | --- | --- |
 | Drag a playable hand card onto your field | Play it and pay its cost. |
 | Drag the gold DON!! stack to your Leader or Character | Attach one DON!!. You can also tap the stack and then the recipient. |
 | Drag an attacker onto a highlighted enemy | Attack. Alternatively select the attacker, choose **Choose attack target**, then pick the enemy. |
-| Drag a blocker to the attacker or a counter to a defender | Respond to an attack. The attacker wins ties. |
+| Drag a blocker to the attacker or a counter to a defender | Respond to an attack. The attacker wins ties. Only a counter on the card under attack changes this battle: those stand first in the list, and the others say that they do not help. |
 | Release outside the highlighted area or press Escape | Cancel a drag. |
 
-Use the sliders icon to change card animation speed or pause the water. The device's reduced motion setting takes priority. The chart remains visible if WebGL is unavailable.
+Use the sliders icon to change card animation speed, pause the water, or choose the **Table view**: **Night sea**, or **Flat** with rows of slots. **Off** also takes away the light that cards throw on the water when they act, and the meeting of the two Leaders before a new match. The device's reduced motion setting takes priority. The table lies on the chart, in one tint of your environment, if WebGL is unavailable.
 
-**New match** controls both decks, turn order, AI strength and the optional seed. A browser-only server holds one shared solo game alongside its private multiplayer rooms. The Mac app keeps one for each captain. Reload to resume. Starting another match replaces the solo game. **Concede** in the table's header gives up a solo match at any moment, also while the computer is thinking: it ends as a loss, stays in Match history and pays nothing: no XP, Berries or pack, and no progress toward bounties or achievements. The browser-only server keeps no save after shutdown.
+**New match** controls both decks, turn order, AI strength and the optional seed. A browser-only server holds one shared solo game alongside its private multiplayer rooms. The Mac app keeps one for each captain. Reload to resume. Starting another match replaces the solo game, unless it counts: a Draft, Sealed or ranked match stays the open one until it ends or you concede it, whatever way you leave the table, and **New match** leads back to it. **Concede** in the table's header gives up a solo match at any moment, also while the computer is thinking: it ends as a loss, stays in Match history and pays nothing: no XP, Berries or pack, and no progress toward bounties or achievements. The browser-only server keeps no save after shutdown; a Draft or Sealed match that was open then counts as a loss of the run, which the run's page says beforehand.
+
+**Take back** in the header (key **Z**) puts you before the last question you answered in a Bot Match, against Classic AI or a rival at any level, and again before the one before that, as far as your opening hand. The computer's moves up to there stay as they were; after it the computer thinks again. You see nothing you had not seen, but you can act on what you have seen since, so the first one asks and makes the match practice: it pays no XP, Berries or pack, earns no rival star and counts toward no bounty or achievement. The result and Match history say how many moves were taken back, and the recording shows the line that was finally played. It waits while the computer decides, ends with the match, and does not exist in ranked matches, Draft, Sealed, the guided games or a match between two people.
 
 ## The captain's manual
 
@@ -118,7 +120,8 @@ without it in Captain sync. At startup the app makes one copy a day in
 `host/backups/` when something changed and keeps the newest 14 of its own copies.
 An open game that no longer replays after an update is dropped, and the record of
 all open games at that moment is kept in `host/unfinished-<time>.json`; the other
-open games go on, and captains, friends and results stay.
+open games go on, and captains, friends and results stay. A run whose match was
+dropped this way goes on without a result for it.
 Settings → Maintenance lists the captains with **Reconnect a device**, which shows
 a one-use, two-minute code to type in Captain sync on the phone. The Wi-Fi
 share link uses the Mac's `.local` name, with the number address as a fallback;
@@ -154,13 +157,23 @@ This is the same client the [Mac app](app/README.md) opens, and it uses the same
 
 ### Main menu
 
-The app opens on the main menu. **Set sail** (**New match** while a game is open) opens match setup. **My decks** lists starter decks, drafts and playable decks. Browse **Card collection** to inspect, favorite or start a deck from any eligible card. **Store** sells packs, starter decks, sleeves and playmats for Berries earned by playing. **Settings** controls motion, water and new match defaults. **How to play** has seven illustrated lessons.
+The app opens on the main menu. **Set sail** (**New match** while a game is open) opens match setup. **My decks** lists starter decks, drafts and playable decks. Browse **Card collection** to inspect, favorite or start a deck from any eligible card. **Store** sells packs, starter decks, sleeves and playmats for Berries earned by playing. **Settings** controls motion, water and new match defaults. **How to play** has the course, seven short illustrated texts and the list of keys.
+
+**The course** (How to play → Course) leads from the first text to real matches, one step after another: the seven texts, seven guided games, the three rival captains at Rookie, Veteran and Captain, and a ranked match. A check marks what is done, and each step opens its own screen with the choices made. A guided game marks one move at a time and says why. The first is a whole match; the six after it are short, and most begin in the middle of one: what DON!! is for, how to defend, when a hit on your Life helps, cards that ask a question, who can be attacked, and planning the last hits over two turns. They pay nothing, count in nothing and can be played again. The main menu of a new captain names the next step in one line until the course is done or you take the line away; the Course page brings it back. What is done is kept with the captain, in the browser or on the Mac.
 
 **Bot Match → Choose rival** pairs a captain with whichever opponent deck you select. Rin races for Leader damage, Mako tries to remove rested Characters and Nori protects Life and keeps Blockers ready. You can also play Classic AI. The guided lesson and human matchmaking have their own opponents.
 
-Earn one star per rival per difficulty. Rookie considers the immediate move. Veteran plans combinations and attaches enough DON!! to meet a target’s power. Captain searches more lines and considers extra DON!! against possible counters. Winning offers the next uncleared challenge alongside a rematch. You can pick any level from the start. Stars come from completed Bot Match wins, without altering the XP, currency or ranked reward rules.
+Earn one star per rival per difficulty. Rookie considers the immediate move. Veteran plans combinations and attaches enough DON!! to meet a target’s power. Captain searches more lines and considers extra DON!! against possible counters. Winning offers the next uncleared challenge alongside a rematch. You can pick any level from the start. Stars come from completed Bot Match wins in which no move was taken back, without altering the XP, currency or ranked reward rules.
 
-Select the helm in a match to return to the menu. **Resume match** requests the server’s current table. In the primary desktop window a solo match is saved after each accepted decision. The rules engine replays the seed and decisions on demand after a restart. It verifies the board and legal choices before resuming. Unreadable saves are kept beside the original path. Standalone browser sessions and live multiplayer require the original server. **Match history** stores the most recent 100 completed results locally. **Replay setup** reuses the decks and seed, not the move sequence. It appears for solo results kept in the browser. Drafts, multiplayer games and captains kept on the Mac show the result only.
+Select the helm in a match to return to the menu. **Resume match** requests the server’s current table. In the primary desktop window a solo match is saved after each accepted decision. The rules engine replays the seed and decisions on demand after a restart. It verifies the board and legal choices before resuming. Unreadable saves are kept beside the original path. Standalone browser sessions and live multiplayer require the original server. **Match history** stores the most recent 100 completed results locally. **Replay setup** reuses the decks and seed, not the move sequence. It appears for solo results kept in the browser.
+
+**Match history → Records** shows how you are doing: won, lost and drawn, your longest winning run, the average turns of a win and of a loss, and tables by your Leader, by opposing Leader, for each pair of Leaders with at least three matches, by rival captain and level, by kind of match, and going first against going second. Every line says how many matches it rests on. A conceded match is a loss for the side that gave up and is also counted apart. Lessons and practice matches with a move taken back are left out. Choose a format, or the last 30 days or 20 matches (the last 20 of the chosen format). Select any figure or row to open its matches in Match history, and from there watch a recorded one. Lessons count in nothing. A captain kept on the Mac has every result counted, also those older than the 100 that Match history lists; one kept in a browser has the newest 100. Matches from before this page did not always write down who went first, or the level of Classic AI: those are shown as not recorded.
+
+**Watch the match**, on the result of a solo match and in Match history (**Watch**), plays a finished match again on your table, step by step: forward, back, to the start of each turn, by a slider or the list of turns, and by itself at normal or double speed. The battle log follows. You see what you saw then; **Show Rin's hand** (or the computer's) also lays out the cards the match kept from you, since it is over. Drafts and ranked matches against the computer are recorded too. Matches between two people are not.
+
+A recording is the match's settings and the decisions in order, about 1 KB. The Mac keeps the newest 100 for each captain in its database; a captain kept in a browser has them in that browser. The rules engine plays the decisions again and must end where the match did. A recording survives an update of the app, the cards or the season: it also holds a digest of how the match ended (the position, the result, the computer's hand and every event of the battle log), and one from another version is shown when it still comes out exactly so. If a rule or a card in it plays differently now, it is refused with "recorded with older rules", and so is a recording from another version made before recordings held that digest. Matches from before recordings existed have none.
+
+**Report a problem**, in the table's settings (the sliders) and in **Settings**, asks what went wrong and saves one file. The Mac app writes it to `~/Library/Application Support/dev.grandline.client/reports/` and can show it in Finder; a browser downloads it. It holds your words, the versions of the app and the card data, the window's size and settings, the battle log, the table as you saw it, and a solo match up to that point, so the exact position can be played again. It holds no captain, no names and nothing of other matches. Nothing is sent: you choose who gets the file. Two things stay out: a match between two people, which would show the other hand, and in a browser a solo match that is still going on, because its record holds the shuffle. **Match history → Open a report** reads such a file and replays its match. It need not come from the same version of Grandline, as long as the match still comes out the same.
 
 </details>
 
@@ -169,13 +182,13 @@ Select the helm in a match to return to the menu. **Resume match** requests the 
 
 ### Captain and collection
 
-Select the portrait to choose a name and avatar. In the Mac app your captain is kept on the Mac and follows every linked device. A browser-only server (`gui.py`) keeps one local captain for its address. Every 250 XP raises your level. A completed match grants 100 XP, with 50 extra XP for a win. In the Mac app it also pays 100 Berries, 150 for a win; with a browser-only server it grants a pack instead. A solo match you concede grants none of this. With a browser-only server the page keeps XP, packs and progress itself and applies these rules itself: the server tells it that a conceded match earned nothing, but holds no record that could enforce it. Returning to a completed result does not grant another reward. On first use, previous results in this browser count toward progress.
+Select the portrait to choose a name and avatar. In the Mac app your captain is kept on the Mac and follows every linked device. A browser-only server (`gui.py`) keeps one local captain for its address. Every 250 XP raises your level. A completed match grants 100 XP, with 50 extra XP for a win. In the Mac app it also pays 100 Berries, 150 for a win; with a browser-only server it grants a pack instead. A solo match you concede, or one in which you took a move back, grants none of this. With a browser-only server the page keeps XP, packs and progress itself and applies these rules itself: the server tells it that such a match earned nothing, but holds no record that could enforce it. Returning to a completed result does not grant another reward. On first use, previous results in this browser count toward progress.
 
 Both starter decks are included in your inventory. In the Mac app, **Store** (in the top bar and the main menu, beside your balance) sells for Berries, which are earned by playing. All prices and odds are in `browser/web/store.json`.
 
 - **Packs:** a 100-Berry pack for every set with enough cards, newest first, plus one Promo pack for cards no set pack or starter deck holds. A pack has 12 different cards: six Common, three Uncommon, one Leader or Common (half each), one Rare, and one Rare, Super Rare or Secret Rare (70, 25 and 5 percent). Rare and higher slots favour cards you lack, and a set without a rarity uses the next lower one. A copy beyond what a deck can hold (four, one for a Leader) turns into Berries as it is opened: C 2, UC 4, R, L and P 8, SR 25, SEC 80. Each pack saved before the store opens one pack of any set for free.
 - **Starter decks:** each one whole, once, for 300 Berries. A deck whose cards you already own shows as owned.
-- **Table:** three more sleeves and three more playmats at 300 each. The first three of each stay free.
+- **Table:** three more sleeves and three more playmats at 300 each, the playmats shown on the night table in your environment. The first three of each stay free.
 - **Wanted posters:** single cards are not sold. A set pack (free ones too) may hold a poster beside its 12 cards: Common 1 in 3, Uncommon 1 in 5, Rare 1 in 15, Super Rare 1 in 30, Secret Rare 1 in 60. Every six set packs you open also give an Uncommon and a Rare poster, a Super Rare instead of the Rare every fifth time. Promo packs and starter decks bring none. Open a card's close-up in **Card collection** and choose **Use a … poster** to turn one into a copy of that card; Leaders and promo cards take a Rare poster, and a card you hold as many copies of as a deck can use is refused. Posters are never sold.
 
 A bought pack lies face down: turn cards one at a time with a tap, click or Enter, or choose **Show all**. New cards are marked and extra copies show the Berries they paid. With reduced motion every card shows at once, and a reload keeps the pack on screen; **Your last pack** in the Store opens it again.
@@ -192,7 +205,7 @@ Pearls are the second currency: bought with money, never earned, and only once p
 
 Payments are off unless the person at the host turns them on with `python3 -B browser/host.py payments --state <state> --mode test` (`--provider practice`, the default, or `stripe` with a test key) or `--mode live`. The Mac app's state folder is `~/Library/Application Support/dev.grandline.client/host`. With payments on, the Store gains a **Pearls** tab selling Pearl bundles for money (500 for $4.99 up to 5,000 for $49.99, placeholder prices), every product shows a Pearls price beside its Berries one, the Store gains an **Orders** tab with every purchase and its state, and test mode says so on the page. The payment page opens in the Mac's browser from the Mac window and in the same tab on a phone; the host delivers once the provider reports the payment, even if the page was closed. Money buys only Pearls; packs are never sold for money directly. `docs/STORE.md` describes both currencies, posters, the orders, the ledger, the practice desk and Stripe.
 
-**Customize** changes the water, mat and sleeves. Select **Settings → Audio** to enable the original soundtrack and surf, adjust master, music, ambience and effects levels, or preview cues. Audio is off initially. The music note on the home screen toggles the mix.
+**Customize** changes the environment, playmat and sleeves, each shown as it looks on the night table. The six environments are free: **Tropical** (a warm night over a lagoon, with palms on the skyline), **Sunset**, **Moonlit**, **Storm** (lightning far off), **Northern lights** and **Before dawn**. Each changes the sky and the sea of the night table and the colour of the water everywhere else. Your playmat lies as light in the water under your cards, or covers the table in the Flat view. Against another person each of you sees your own. Select **Settings → Audio** to enable the original soundtrack and surf, adjust master, music, ambience and effects levels, or preview cues. Audio is off initially. The music note on the home screen toggles the mix.
 
 </details>
 
@@ -239,20 +252,27 @@ The engine checks the list as you edit. **Save draft** keeps incomplete lists. *
 
 Beside the list, **Breakdown** shows the cost curve (0 to 7 and 8+), the Character, Event and Stage counts and how many cards carry each printed counter. A card with no cost or counter is counted apart. **Test hand** draws five random cards from the list, or every card when there are fewer, and **Draw again** redraws. It never starts a game or saves anything.
 
-**Copy list** puts one `4xOP01-016` line per card on the clipboard, the Leader first as 1x. If the clipboard is refused, the list opens selected in a text box instead. **Paste list** reads `4xOP01-016`, `4 OP01-016` and `OP01-016 x4` lines, skips blank lines and names after the number, and reports unreadable lines, unknown numbers and a missing or extra Leader by line. Nothing changes until **Use this list**, which asks first when there are unsaved edits. The pasted list is a new unsaved deck, and the engine checks it as usual. **Delete**, in the builder and on each saved deck in **My decks**, asks for confirmation naming the deck. Starter decks and templates cannot be deleted. On a Mac-kept captain a deck saved since on another device is not deleted: reload and try again. An open match or draft keeps its own copy of the list. In the Mac app decks are kept with your captain on the Mac. With a browser-only server they are stored in this browser for the exact local address, including the port. Preferences always stay in the browser.
+**Copy list** puts one `4xOP01-016` line per card on the clipboard, the Leader first as 1x. If the clipboard is refused, the list opens selected in a text box instead. **Paste list** reads the plain lists other sites and chats use: `4xOP01-016`, `4 x OP01-016`, `OP01-016 x4`, `4 OP01-016 Nami`, `4 Nami (OP01-016)` or `4 Nami`, in any letter case, with the Leader on a line of its own (`Leader: OP01-001` works too). A number or name without a count is one copy. Blank lines, headings such as `Characters (30)` and comment lines starting with `#`, `//`, `;` or `--` are skipped. A name must be the card's whole name; when several cards of the Leader's colors carry it, they are listed beside that line and you pick one. Every line that was not understood is named with the reason and left out, and the rest can be used. Nothing changes until **Use this list**, which asks first when there are unsaved edits. The pasted list is a new unsaved deck, and the engine checks it as usual. **Delete**, in the builder and on each saved deck in **My decks**, asks for confirmation naming the deck. Starter decks and templates cannot be deleted. On a Mac-kept captain a deck saved since on another device is not deleted: reload and try again. An open match or draft keeps its own copy of the list. In the Mac app decks are kept with your captain on the Mac. With a browser-only server they are stored in this browser for the exact local address, including the port. Preferences always stay in the browser.
 
 </details>
 
 <details>
-<summary><strong>Play and formats</strong> · Standard, Extra, drafts, ranks and bounties</summary>
+<summary><strong>Play and formats</strong> · Standard, Extra, Draft, Sealed, ranks and bounties</summary>
 
 ### Play and formats
 
-Play opens Set sail as a full-window screen. Select a format, pick either Leader to browse the corresponding deck shelf, or swap the crews. Back and Escape return to the previous page. The interface lists the owner's 36 starter decks, 108 preconstructed decks and the ST37 and ST38 sample decks alongside saved decks. Each is evaluated against the engine and a dated restriction snapshot. Sixteen of the starters are Extra-only: ST-01 to ST-11, ST-15, ST-16, ST-17, ST-19 and ST-20.
+Play opens Set sail as a full-window screen. Select a format, pick either Leader to browse the corresponding deck shelf, or swap the crews. Back and Escape return to the previous page. The interface lists the owner's 36 starter decks, 108 preconstructed decks, the ST37 and ST38 sample decks and 18 tournament decks alongside saved decks. Each is evaluated against the engine and a dated restriction snapshot. Sixteen of the starters are Extra-only: ST-01 to ST-11, ST-15, ST-16, ST-17, ST-19 and ST-20.
 
 - Bot Match is open practice using constructed decks. Standard uses the 2026–27 rotation and includes eligible reprints. Extra allows every block. Each uses the dated restrictions in `browser/web/formats.json`. The standalone format policy calls the engine for deck composition and Leader restrictions, replacing the older individual ban flags with the November 27 snapshot and enforcing banned pairs. The engine protocol is unchanged.
-- Standard Ranked and Extra Ranked support human and AI opponents with a local Deck Rank. Friendly Battle matches humans under Extra rules. Guided First Game marks one legal move at a time through a fixed beginner match, without paying rewards.
+- **Tournament** above the deck list shows only the lists that placed at a recent official event, one for each Leader, with the event, the placing and its last day. Give one to the computer, under any rival and at every level, or take it yourself; **My decks → Tournament decks** has them to copy from. They are open to everyone like any other list, because every card in them is from a set that is open to everyone. A list with a card of a set still being collected would follow that set's rule: the computer may play it, a captain needs the copies.
+  - Every list comes from Bandai's own [tournament data](https://d.bandai-tcg-plus.com/open/tournament), and each names its page in `browser/web/tournaments.json`. Fifteen are from regionals of November and December 2026 played with the English cards, three from the Flame-Flame Fruit Coliseum in Japan, for Leaders none of the regionals had. All are legal in Standard.
+- Standard Ranked and Extra Ranked support human and AI opponents with a local Deck Rank. Friendly Battle matches humans under Extra rules. Guided games mark one legal move at a time without paying rewards: the Guided First Game through a fixed beginner match, and six short ones after it. Those six are recorded lines in `browser/web/course.json`, both sides' choices from a fixed seed with the two included starter decks and the words of each step. The computer's part is played from the line, so a change to the AI cannot break them; a change to the rules engine can, and `browser/test_course.py` then names the step.
 - Events offers a draft of 16 booster sets: every set in the Store with at least two two-color Leaders that can each play a 30-card deck of different cards from it. Each bot takes a two-color Leader nobody else has while one is free; in a set with only two, two bots share one. Six twelve-card packs pass around three bots and one player. The picks and draft results are saved locally. Choose a set Leader and 30 matching cards from your pool. The run ends at three wins or two losses. Only the bots can receive on-color filler if their pool falls short. Draft Rank and Deck Rank are separate.
+- Events also offers Sealed, in 19 sets: every set in the Store with at least two Leaders that can each fill a deck from it, which is every set of the draft, OP-07, OP-17 and EB-01. You open six packs of the set and build a 40-card deck from those 72 cards alone, in the deck builder, which keeps every change and has the engine check it. The run is played against four computer captains, one after another, and ends at three wins or two losses. Between matches you may rebuild the deck. A run survives a reload and a restart; its matches count toward Draft Rank and pay what a draft match pays. The cards opened stay in the event: they are not added to your collection.
+  - The rules follow Bandai's [Sealed Format Rules](https://en.onepiece-cardgame.com/pdf/tournament_rules_manual_op03.pdf): six packs each, a deck of 40 with 10 DON!!, cards of any color whatever the Leader's, no limit on copies, no banned or restricted cards, and cards left over may be swapped in between games. The [first edition of the sheet](https://en.onepiece-cardgame.com/pdf/tournament_rules_manual_op02.pdf) adds that every other card text holds, so a Leader's own deck rule does too.
+  - Bandai lends a special six-color Leader at its [Sealed Battle](https://en.onepiece-cardgame.com/events/2024/sealed_battle_vol2/) events (the first sheet let players bring any Leader). That Leader is not in the card data, so here the Leaders of the chosen set are lent and no pack holds one. Bandai suggests Swiss rounds and names no length for a run; three wins or two losses, and four captains, are this client's choice. So is keeping the cards in the event, where Bandai lets players keep them.
+  - Each captain opens six packs of the same set, takes the Leader its best cards serve most (none twice while one is free), and fills 40 places by a card's worth, whether the Leader meets what the card asks of its Leader, and what the curve still needs. They play at the level you choose on the run's page. Every number is in `browser/web/events.json`; the code calls a run a pool, because a sealed seat is something else (`HANDBOOK.md`).
+- Each match of a Draft or Sealed run is settled once. Leaving the table, reloading or quitting the Mac app keeps it as it stands, with **Resume match** in the menu and on the run's page, and no other solo match starts before it. Conceding it is a loss of the run, and so is **Concede solo game** in Captain sync, which stands there for **Discard solo game** while such a match is open. A ranked match against the computer is held the same way and costs its step of Deck Rank when conceded.
 - Voyage shows recent opponents, one-time achievements, rotating daily bounties, a weekly win chest and a monthly goal. One daily swap is allowed. Local calendar periods reset at midnight, with Monday beginning each week. Claim rewards before reset: in the Mac app a daily bounty or an achievement pays 100 Berries, the weekly chest 300 and the monthly goal 500; with a browser-only server each pays a pack. In the Mac app completed games and rank changes are kept with the captain on the Mac; with a browser-only server they are stored per browser origin. There is no online ladder.
 
 </details>
@@ -281,7 +301,7 @@ Use `--first you` or `--first ai` to set the starter directly. The default `full
 
 ### Terminal controls
 
-Choose whether to keep or redraw your opening hand. On your main turn, select from the numbered moves to play cards, give DON!!, use effects, attack, or end your turn. The attacker wins a tie. When defending, check the current power totals and the recipient of each counter. An unblocked winning attack on a Leader with no Life left ends the game.
+A new match opens with its two Leaders; any click or key goes straight to the cards. Choose whether to keep or redraw your opening hand. On your main turn, select from the numbered moves to play cards, give DON!!, use effects, attack, or end your turn. The attacker wins a tie. When defending, check the current power totals and the recipient of each counter. An unblocked winning attack on a Leader with no Life left ends the game.
 
 | Input | Action |
 | --- | --- |
@@ -292,6 +312,25 @@ Choose whether to keep or redraw your opening hand. On your main turn, select fr
 | `trash` | Inspect both public trash piles. |
 | `p` | End your main phase, decline blocking, or finish countering. Acts immediately. |
 | `q` | Quit without saving. |
+
+</details>
+
+<details>
+<summary><strong>Keys at the table</strong> · playing without the mouse</summary>
+
+### Keys at the table
+
+| Key | Action |
+| --- | --- |
+| **1** to **9** | Make the move with that number, while the move list or a card is open. |
+| **Enter** or **Space** | Press the gold button of this step. On a card or a button you reached with the keyboard, press that one. |
+| **E** | End your turn. A turn in which you did nothing asks first, as the button does. |
+| **Z** | Take back your last move, in a Bot Match. The first time in a match asks. |
+| **M** | Open or close the move list, where it is tucked away. |
+| Arrow keys | Go from card to card on your side. **Enter** opens the card with its moves. |
+| **Esc** | Close what is open, or leave the card. |
+
+In a replay **Left** and **Right** step back and on, and **Space** plays or pauses. Keys do nothing while you type, while a dialog with fields is open or behind a question, and a key held down counts once.
 
 </details>
 
@@ -347,6 +386,18 @@ Run `node browser/test_builder.cjs` with the same module path for the deck break
 
 Run `node browser/test_menus.cjs` with the same module path for menu navigation, saved settings, favorites, deck drafts, resume, history and replay.
 
+Run `node browser/test_records.cjs` with the same module path for Records: the figures against a history worked out by hand, then the page for a captain kept in a browser and one kept on the Mac.
+
+Run `node browser/test_tournaments.cjs` with the same module path for the tournament decks in Set sail and My decks; `browser/test_tournaments.py` checks every list and that the file is what its pages give.
+
+Run `browser/test_lists.py` for the shapes a pasted deck list may come in. `node browser/test_builder.cjs` covers the deck builder with the same module path.
+
+Run `node browser/test_keys.cjs` with the same module path for playing the table from the keyboard in both views.
+
+Run `node browser/test_takeback.cjs` with the same module path for taking moves back by button and key, at three sizes in both views, and what such a match shows and pays; `browser/test_takeback.py` proves that the position is exactly the one of that question (the engine's whole state, over seeded matches), that the page is sent nothing else, and that only a Bot Match allows it. `browser/test_leak_takebacks.py` tries the parts of the hidden-information check that take moves back.
+
+Run `node browser/test_watch.cjs` with the same module path for watching a match again and for problem reports; `browser/test_replays.py` proves that every step equals the one that was played, that a record from another version is shown only when it ends as it did, that changed ones are refused, and what a report leaves out.
+
 Run `node browser/test_crew.cjs` for profile persistence, preferences, pack acquisition, audio output and mobile layouts. Run `node browser/test_store_menu.cjs`, `test_store_buying.cjs`, `test_store_shelves.cjs`, `test_store_binder.cjs` and `test_store_payments.cjs` for the Store, pack opening at four window sizes, the binder, owned cards in the deck builder and a set invented in a temporary roster; `browser/test_store.py` proves the economy, every ownership door, a future set and a host database made by the previous build; `browser/test_payments.py` proves cash orders against the practice desk and a Stripe stand-in on this machine, with no account or key; `browser/test_pearls.py` and `node browser/test_pearls.cjs` prove the two currencies, refunds into a Pearl debt, test against live Pearls and Wanted posters. Run `node browser/test_multiplayer.cjs` for discovery, cancellation, reload and a complete automatic match. Append `--friends` to test the separate invitation path. Run `node browser/test_discovery.cjs` for live format markers and automatic ranked pairing. Use the same Node module path as above.
 
 </details>
@@ -356,7 +407,7 @@ Run `node browser/test_crew.cjs` for profile persistence, preferences, pack acqu
 
 ### Maintenance and MCP
 
-Settings → Maintenance shows the running engine, rooms and local roster. **Check all cards & restrictions** reads the [official English index](https://en.onepiece-cardgame.com/cardlist/), every listed series and the [active restrictions](https://en.onepiece-cardgame.com/news/restriction.html). An optional 12-hour check runs only while the desktop app is open. The check runs in the background, never installs data and never restarts an active game. The latest full report in `~/grandline-game/maintenance/full.json` takes precedence over a quick index comparison. Failed checks, missing reports, a different corpus or an age over 24 hours cannot certify freshness.
+Settings → Maintenance shows the running engine, rooms and local roster. **Check all cards & restrictions** reads the [official English index](https://en.onepiece-cardgame.com/cardlist/), every listed series, the [active restrictions](https://en.onepiece-cardgame.com/news/restriction.html), and the [errata page](https://en.onepiece-cardgame.com/rules/errata_card/) with the correction notices the rules page links. A corrected card whose new wording is not in the local cards is reported for review, also while the card list still prints the old one. An optional 12-hour check runs only while the desktop app is open. The check runs in the background, never installs data and never restarts an active game. The latest full report in `~/grandline-game/maintenance/full.json` takes precedence over a quick index comparison. Failed checks, missing reports, a different corpus or an age over 24 hours cannot certify freshness.
 
 ```sh
 python3 -B browser/operations.py roster_status
@@ -378,7 +429,19 @@ run="$HOME/grandline-game/maintenance/runs/$(date +%Y%m%d-%H%M%S)"
 .venv/bin/python -B browser/roster.py "$run-replay" --offline "$run/official" --verify
 ```
 
-Inspect `scan.json`, `conflicts.json`, `held.json` and `result.json`. The comparison retains existing image provenance. Existing edits, removals and changed restrictions stop preview creation for manual review. New numbers are compiled against the current engine. Property checks and the scenario suite run on the full trial, then again after excluding unsupported additions. Review tournament dates, printing conflicts, art rights, block exceptions, deck construction and gameplay before selecting a build. The checker cannot establish release dates or automatically author missing effects. Cached replays never publish freshness.
+Inspect `scan.json`, `conflicts.json`, `held.json` and `result.json`. The comparison retains existing image provenance. Existing edits, removals, missing corrections and changed restrictions stop preview creation for manual review. New numbers are compiled against the current engine. Property checks and the scenario suite run on the full trial, then again after excluding unsupported additions. Review tournament dates, printing conflicts, art rights, block exceptions, deck construction and gameplay before selecting a build. The checker cannot establish release dates or automatically author missing effects. Cached replays never publish freshness.
+
+#### Refreshing the tournament decks
+
+The shelf is refreshed by hand; no check fetches deck lists. Keep each event's page as `browser/test_pages/tournament-<place>.html` in the form of the ones there: the event, its last day, its region, Bandai's address, and for each deck the placing, the Leader and the card numbers with their copies. Leave out everything else, players' names first. A picture on Bandai's page without a printed count is one copy. Then rebuild the file, check it, and see how the computer plays the lists (a sixth of them at a time, one to three minutes each):
+
+```sh
+python3 browser/tournaments.py
+python3 -m unittest browser/test_tournaments.py
+python3 engine/eval_decks.py 1/6
+```
+
+Each Leader gets the best placed list, then the newest, that passes the deck check for Standard. The refused ones are named with the reason under `left` in `browser/web/tournaments.json`.
 
 #### Schedule an approved local release
 
@@ -406,7 +469,7 @@ Use the reviewed `version` from the verifier for `reviewed_version`. The optiona
 
 Selection under `~/grandline-game/maintenance/rosters` takes effect on the next launch of the browser, packaged desktop or browser/play.py terminal client. Finish games before relaunching. Already running processes keep their original data. Each process uses the bundled engine code with seven data files from its verified selection. An incompatible or damaged selection falls back to the bundled roster. No scheduled system job or global MCP configuration is required.
 
-Run `node browser/test_formats.cjs` with the same module path as above for full-screen Play, Standard, ranked results, a complete lesson, Friendly Battle navigation and a draft including reload and deck construction.
+Run `node browser/test_formats.cjs` with the same module path as above for full-screen Play, Standard, ranked results, a complete lesson, Friendly Battle navigation and a draft including reload and deck construction. Run `node browser/test_course.cjs` (or with `night` or `flat` for one view of the table) to walk every guided game of the course, and `node browser/test_course_page.cjs` for the Course page, its line on the main menu and its progress in a browser and in the Mac app. Run `node browser/test_pools.cjs` for Sealed from choosing the set to a finished match, in a browser and with a captain kept on the Mac (`GL_SHOTS_DIR=<folder>` saves a picture of each screen at three sizes); `browser/test_pools.py` proves its packs, deck check, captains' decks and records. Run `node browser/test_fair_runs.cjs` for every way out of a Draft or Sealed match, on a browser-only table and in the Mac app (`GL_SHOTS_DIR` works here too); `browser/test_fair_runs.py` proves that each leads back to the same match or counts as one loss.
 
 </details>
 

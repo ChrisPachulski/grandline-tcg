@@ -6,6 +6,7 @@ const {mkdtempSync,rmSync}=require('node:fs');
 const os=require('node:os');
 const path=require('node:path');
 const assert=require('node:assert/strict');
+const {kept}=require('./settle.cjs');
 async function run(){
   const root=mkdtempSync(path.join(os.tmpdir(),'grandline-host-'));
   const server=spawn('python3',['-Bu',path.join(__dirname,'host.py'),'run','--port','0','--state',root],
@@ -18,6 +19,8 @@ async function run(){
     const errors=[];
     async function page(width,height,name){
       const p=await browser.newPage({viewport:{width,height},reducedMotion:'reduce',hasTouch:height<500});
+      // These answers are pressed in the list, so it stands beside the table.
+      await kept(p,{moves:'beside'});
       p.setDefaultTimeout(7000);p.on('pageerror',e=>errors.push(e.message));
       // A native dialog shows nothing in the Mac app; the page must ask in its own question instead.
       p.on('dialog',d=>{errors.push('native '+d.type()+': '+d.message());d.dismiss().catch(()=>{});});

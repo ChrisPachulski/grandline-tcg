@@ -19,9 +19,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if __package__:
-    from . import ai_worker, play, rooms, formats, operations, illustrations
+    from . import ai_worker, play, rooms, formats, lists, operations, illustrations, pools, replays
 else:
-    import ai_worker, play, rooms, formats, operations, illustrations
+    import ai_worker, play, rooms, formats, lists, operations, illustrations, pools, replays
 if TYPE_CHECKING:
     import host_store
 
@@ -29,6 +29,7 @@ ROOT = Path(__file__).resolve().parent
 WEB = ROOT / 'web'
 ART = ROOT.parent / 'assets' / 'cards'
 NO_ANSWER = 'The Admiral did not answer. Your match is safe. Refresh the table to ask again.'
+UNSETTLED = 'This match counts, so it is finished or conceded before another one begins. Refresh to resume it.'
 # The captain behind each Bot Match style: the names the board shows, from rivals in web/play.js.
 RIVALS = {'pressure': 'Rin', 'control': 'Mako', 'guard': 'Nori'}
 # The abilities whose options had no words up to client 0.4.1: mode_texts was null and a choice read "Modes [0]".
@@ -60,6 +61,11 @@ def older_form(ask: dict[str, Any]) -> dict[str, Any] | None:
     return {**ask, 'mode_texts': None, 'choices': choices}
 
 
+def taught_view(view: dict[str, Any]) -> dict[str, Any]:
+    """The player's view once a guided game of the course has made its point. The engine's match is left where it stands."""
+    return dict(view, result=dict(winner=1, reason='lesson', draw=False), phase='game_over', battle=None)
+
+
 def conceded_view(view: dict[str, Any]) -> dict[str, Any]:
     """The player's view of a solo match they gave up. The engine's game stays where it was, so hidden cards stay hidden."""
     return dict(view, result=dict(winner=2, reason='concession', draw=False), decision=view['decision']+1,
@@ -72,6 +78,7 @@ class Table:
     def __init__(self: 'Table', process: subprocess.Popen, checkpoint: Path | None = None,
                  restart: Callable[[], subprocess.Popen] | None = None, friend_file: Path | None = None) -> None:
         self.host: host_store.Store | None = None
+        self.app = 'Grandline from a source checkout'  # what a problem report names; the Mac app puts its version here
         self.restart=restart
         self.restarts=0
         self.games: dict[str, dict[str, Any]] = {}
@@ -80,6 +87,7 @@ class Table:
         self.recovery = None
         self.finished = False
         self.conceded = False  # the player gave this match up; the engine's own game never hears of it
+        self.takebacks = 0     # how many moves the player took back in this match; one is enough to make it practice
         self.moves: list[Any] = []
         self.process = process
         self.ids = itertools.count()
@@ -102,8 +110,9 @@ class Table:
         # A private host sets this: (captain or None, deck) -> an 'unowned' problem or None. Without one every card is open.
         self.ownership: Callable[[str | None, Any], dict[str, Any] | None] | None = None
         self.shop = formats.shop(self.library, formats.RULES)
-        payload=dict(cards=self.library,held=self.held,starters=self.starters,formats=formats.library(self),
-                     shop=self.shop,store=formats.STORE)
+        payload=dict(cards=self.library,held=self.held,starters=self.starters,
+                     formats=dict(formats.library(self),pool=dict(pools.EVENT,sets=pools.editions(self))),
+                     shop=self.shop,store=formats.STORE,course=formats.course())
         self.catalog=json.dumps(payload).encode()
         self.guest_catalog=json.dumps(dict(payload,guest=True)).encode()
 
@@ -215,7 +224,7 @@ class Table:
         """Under the lock: the solo game this advance would move, when a worker can choose for it."""
         key = self.game
         if (self.conceded or self.workers() is None or not isinstance(key, str) or key not in self.games or data.get('op') != 'advance'
-                or data.get('token') != self.token):
+                or data.get('token') != self.token or 'lesson' in self.settings):
             return None
         game = self.games[key]
         ask = self.call('decision', game=key, seat=1)
@@ -285,20 +294,21 @@ class Table:
         raise ValueError('Choose a starter or a deck of up to 50 known cards.')
 
     def owned_verdict(self: 'Table', spec: Any, mode: str, owner: str | None) -> dict[str, Any]:
-        """The format verdict, plus the cards a captain must still collect on a private host. Draft and lessons are exempt."""
+        """The format verdict, plus the cards a captain must still collect on a private host. Events and lessons are exempt."""
         result = formats.verdict(self, spec, mode)
-        problem = self.ownership(owner, spec) if self.ownership and mode not in ('draft', 'guided') else None
+        problem = self.ownership(owner, spec) if self.ownership and mode != 'guided' and mode not in formats.RUNS else None
         if problem:
             result = dict(result, legal=False, problems=[*result['problems'], problem])
         return result
 
-    def start(self: 'Table', data: dict[str, Any], replay: bool = False) -> None:
-        """A new solo match. A replayed save was checked when it began, so only a new match is checked for ownership."""
+    def start(self: 'Table', data: dict[str, Any], replay: bool = False, judged: bool = True) -> None:
+        """A new solo match. A replayed save was checked when it began, so only a new match is checked for ownership.
+        judged is off for a recording from another season, whose decks today's restrictions say nothing about."""
         mode = data.get('mode','bot')
         if mode not in formats.MODES:
             raise ValueError('Unknown format.')
         if mode=='guided':
-            data=dict(deck='ST-01',opponent='ST-02',first='you',level='fast',seed=11)
+            data=formats.lesson_match(data.get('lesson'))
         deck = self.deck_spec(data.get('deck', 'ST-01'))
         first = data.get('first', 'you')
         level = data.get('level', 'fast')
@@ -321,9 +331,11 @@ class Table:
         opponent = self.deck_spec(data.get('opponent', 'ST-01' if deck == 'ST-02' else 'ST-02'))
         if mode=='draft':
             deck,opponent=formats.draft(self,data.get('draft'),launch=True)
+        elif mode==pools.MODE:
+            deck,opponent=pools.launch(self,data.get('pool'))
         else:
             # The computer's deck is never held to what the captain owns.
-            for seat,candidate in enumerate((deck,opponent)):
+            for seat,candidate in enumerate((deck,opponent) if judged else ()):
                 check=(self.owned_verdict(candidate,mode,data.get('_captain')) if seat==0 and not replay
                        else formats.verdict(self,candidate,mode))
                 if not check['legal']:
@@ -347,16 +359,70 @@ class Table:
             self.settings['style']=style
         if sealed:
             self.settings['sealed']=True
-        if mode=='draft':
-            self.settings['draft']=data['draft']
+        if mode in formats.RUNS:
+            self.settings[mode]=data[mode]
+        if mode=='guided' and data.get('lesson'):
+            self.settings['lesson']=data['lesson']
         self.moves=[]
         self.conceded=False
+        self.takebacks=0
         self.lesson_step=0
         self.ai_turns: dict[str, list[dict[str, Any]]] = {}
         self.history: list[str] = []
         self.names = {}
         self.board = None
         self.seq = 0
+        if 'lesson' in self.settings:
+            self.begin_lesson(formats.LESSONS[self.settings['lesson']]['line'])
+
+    def begin_lesson(self: 'Table', line: list[Any]) -> None:
+        """Play a guided game of the course up to its first step. The battle log then opens with the turn it begins in."""
+        for at,choice in enumerate(itertools.takewhile(lambda entry: type(entry) is int, line)):
+            waits = self.call('decision', game=self.game, seat=1)['kind']=='waiting'
+            self.call('act', game=self.game, seat=2 if waits else 1, decision=at, choice=choice)
+        if isinstance(line[0],dict):
+            return
+        seen = self.call('events', game=self.game, seat=1, since=0)['events']
+        self.seq = max(e['seq'] for e in seen if e['kind']=='turn_started')-1
+        self.board = play.board_of(self.call('view', game=self.game, seat=1))
+
+    def script(self: 'Table', decision: int) -> Any:
+        """What the line of this guided game of the course holds for a decision: a step, the computer's choice, or None at its end.
+        Every decision of a match has its place in the line, so the engine's own count finds it."""
+        line = formats.LESSONS[self.settings['lesson']]['line']
+        return line[decision] if decision<len(line) else None
+
+    def scripted(self: 'Table', decision: int) -> dict[str, Any]:
+        """The computer's choice at this decision of a guided game, as the trace of a computer move would name it."""
+        ask = self.call('decision', game=self.game, seat=2)
+        answer = {k: v for k, v in ask['choices'][self.script(decision)].items() if k != 'n'}
+        return dict(seat=2, decision=decision, answer=answer)
+
+    def taught(self: 'Table', view: dict[str, Any]) -> bool:
+        """Whether a guided game of the course has made its point before the match itself was won."""
+        return 'lesson' in self.settings and not view['result'] and self.script(view['decision']) is None
+
+    def seat_view(self: 'Table') -> dict[str, Any]:
+        """The player's view of the match, with the end a concession or a finished lesson gives it."""
+        view = self.call('view', game=self.game, seat=1)
+        return conceded_view(view) if self.conceded else taught_view(view) if self.taught(view) else view
+
+    def marked(self: 'Table', decision: int) -> int:
+        """The one choice a guided game marks at this decision."""
+        return self.script(decision)['n'] if 'lesson' in self.settings else formats.RULES['lesson'][self.lesson_step]
+
+    def told(self: 'Table', view: dict[str, Any]) -> dict[str, Any]:
+        """What the page shows of a guided game of the course: its name, how far it is, and the words of this step or of its end."""
+        key = self.settings['lesson']
+        game, entry = formats.LESSONS[key], self.script(view['decision'])
+        words = dict(end=game['end']) if view['result'] and not self.conceded else dict(say=entry['say']) if isinstance(entry,dict) else {}
+        return dict(id=key, title=game['title'], step=self.lesson_step+1, steps=len(formats.lesson_steps(key)), **words)
+
+    def binding(self: 'Table') -> bool:
+        """An event match and a ranked one are settled once: while such a match is open no other takes its place, or a losing one could be left
+        for a fresh one. A match at the level Admiral where that level is gone cannot be finished, so it holds nobody."""
+        mode = self.settings['mode']
+        return (mode in formats.RUNS or mode.endswith('_ranked')) and (self.ai_level() != play.ADMIRAL or self.admiral is not None)
 
     def shown_settings(self: 'Table', over: bool) -> dict[str, Any]:
         """The settings the browser gets. The seed and the computer's deck list go only once the match is over: the
@@ -380,6 +446,7 @@ class Table:
             raise ValueError('Invalid AI history')
         self.start(saved['settings'],replay=True)
         self.token=saved['token']
+        self.takebacks=int(saved.get('takebacks',0))
         state=self.step(dict(op='state'))
         # Replay each recorded computer decision in the step it was taken, then the player's next move.
         for index in range(len(saved['moves'])+1):
@@ -409,7 +476,7 @@ class Table:
     def update(self: 'Table', data: dict[str, Any]) -> dict[str, Any]:
         with self.lock:
             op=data.get('op')
-            if op in ('check','draft'):
+            if op in ('check','draft','pool'):
                 return self.step(data)
             if self.checkpoint and op=='state' and not self.game and self.checkpoint.exists():
                 try:
@@ -427,10 +494,10 @@ class Table:
             self.finished=bool(result['view']['result'])
             if op=='move':
                 self.moves.append(data.get('answer',data.get('choice')))
-            if self.checkpoint and op in ('move','new','advance','concede'):
+            if self.checkpoint and op in ('move','new','advance','concede','takeback'):
                 try:
                     operations.publish(dict(schema=2,token=self.token,settings=self.settings,
-                                       moves=self.moves,ai_turns=self.ai_turns,conceded=self.conceded,
+                                       moves=self.moves,ai_turns=self.ai_turns,conceded=self.conceded,takebacks=self.takebacks,
                                        fingerprint=self.fingerprint(result)),self.checkpoint)
                     self.recovery='saved'
                 except OSError:
@@ -441,32 +508,36 @@ class Table:
 
     def step(self: 'Table', data: dict[str, Any], recorded: dict[str, Any] | None = None) -> dict[str, Any]:
         """One table command. `advance` makes one computer decision, or replays `recorded` from a save. `concede` ends the
-        match as the player's loss, whoever is deciding."""
+        match as the player's loss, whoever is deciding. `takeback` puts the player before the last question they answered."""
         op = data.get('op')
         if op == 'check':
             return self.owned_verdict(self.deck_spec(data.get('deck')),data.get('mode','extra'),data.get('_captain'))
         if op=='draft':
             return formats.draft(self,data.get('draft'))
-        if op not in ('state', 'new', 'move', 'advance', 'concede'):
+        if op=='pool':
+            return pools.state(self,data.get('pool'),bool(data.get('build')))
+        if op not in ('state', 'new', 'move', 'advance', 'concede', 'takeback'):
             raise ValueError('Unknown table command.')
-        before = self.call('view', game=self.game, seat=1) if op != 'state' and self.game else None
-        if before and self.conceded:
-            before = conceded_view(before)
+        before = self.seat_view() if op != 'state' and self.game else None
         # A concession names the match, not a decision: the computer may have moved on since the page last heard.
         if op != 'state' and (not before or data.get('token') != self.token
                               or (op != 'concede' and data.get('decision') != before['decision'])):
             raise ValueError('The table changed in another tab. Refresh to resume.')
-        if self.conceded and op in ('move', 'advance'):
+        if op in ('move', 'advance', 'takeback') and before and (self.conceded or before['result'] and before['result']['reason']=='lesson'):
             raise ValueError('The match has ended.')
+        if op == 'new' and before and not before['result'] and self.binding():
+            raise ValueError(UNSETTLED)
         if before and self.seq and self.board is None:  # a host restored this match without its board
             self.board = play.board_of(before)
         if op == 'new' or not self.game:
             self.start(data if op == 'new' else {})
         if op == 'concede' and before and not before['result']:  # a match already over keeps the result it has
             self.conceded = True
+        if op == 'takeback':
+            replays.take_back(self)
         if op == 'move':
             move=play.move_args(data)
-            if self.settings['mode']=='guided' and move.get('choice')!=formats.RULES['lesson'][self.lesson_step]:
+            if self.settings['mode']=='guided' and move.get('choice')!=self.marked(data['decision']):
                 raise ValueError('Follow the marked lesson move.')
             self.call('act', game=self.game, seat=1, decision=data['decision'],**move)
             self.lesson_step+=1
@@ -474,7 +545,9 @@ class Table:
             if self.call('decision', game=self.game, seat=1)['kind'] != 'waiting':
                 raise ValueError('It is your turn. Refresh to resume.')
             fresh = recorded is None
-            if fresh:
+            if fresh and 'lesson' in self.settings:
+                recorded = self.scripted(data['decision'])
+            elif fresh:
                 recorded = data.get('_ai')  # chosen by a worker outside the lock; checked like a saved move
             learned = fresh and self.ai_level()==play.ADMIRAL
             if learned and recorded is None:
@@ -492,15 +565,21 @@ class Table:
                 made=[recorded]
             self.ai_turns.setdefault(str(self.lesson_step),[]).extend(made)
         ask = self.call('decision', game=self.game, seat=1)
-        if self.settings['mode']=='guided' and ask.get('choices'):
-            step = formats.RULES['lesson'][self.lesson_step]
+        view = self.seat_view()
+        # Given up, or a guided game that has made its point: the engine's match is left where it stands.
+        left = bool(view['result']) and ask['kind']!='game_over'
+        # The page asks once before a turn ends with nothing done in it. The Guided First Game marks its own moves.
+        idle = (self.settings['mode']!='guided' and ask['kind']=='main'
+                and play.untouched(ask, self.call('events', game=self.game, seat=1, since=0)['events']))
+        offered = dict(ask)  # every legal choice, also where the lesson marks one
+        if self.settings['mode']=='guided' and ask.get('choices') and not left:
+            step = self.marked(ask['decision'])
             ask['choices']=[c for c in ask['choices'] if c['n']==step]
             ask['lesson']=self.lesson_step+1
-        view = self.call('view', game=self.game, seat=1)
-        if self.conceded:
-            view = conceded_view(view)
+        if left:
             ask = dict(game=ask['game'], kind='game_over', decision=view['decision'], seq=ask['seq'], yours=False,
                        deciding_seat=0, result=view['result'])
+        unable = play.unable(view, offered, self.library)
         news = self.call('events', game=self.game, seat=1, since=self.seq)
         self.seq = news['seq']
         for n in play.numbers_in([view, ask, news['events']]):
@@ -515,10 +594,17 @@ class Table:
                                           self.board or play.opening_board(view, self.cards))
         self.board = play.board_of(view)
         self.history += [re.sub(r"^(Turn \d+ · .+)'s turn$", r'\1’s turn', line) for line in lines]
-        # A match given up pays nothing. A page that keeps its own captain is told so here and has no rule about it.
+        back = replays.offer(self, ask)
+        # A match given up, or finished after a move was taken back, pays nothing. A page that keeps its own captain is told
+        # so here and has no rule about it.
+        unpaid = self.conceded or bool(self.takebacks and view['result'])
         return dict(token=self.token, settings=self.shown_settings(bool(view['result'])), view=view, ask=ask,
                     history=self.history[-150:], cards=self.cards, events=news['events'] if op in ('move','advance') else [],
-                    **({'earned':0} if self.conceded else {}))
+                    **({'course':self.told(view)} if 'lesson' in self.settings else {}),
+                    **({'untouched':True} if idle and not left else {}),
+                    **({'unable':unable} if unable and not left else {}),
+                    **({} if back is None else {'takeback':back}), **({'takebacks':self.takebacks} if self.takebacks else {}),
+                    **({'binding':True} if not view['result'] and self.binding() else {}), **({'earned':0} if unpaid else {}))
 
 
 def offer_admiral(table: Table, workers: ExitStack, log: Any) -> bool:
@@ -653,6 +739,44 @@ class Handler(BaseHTTPRequestHandler):
         self.send(page.encode(),'text/html; charset=utf-8')
         return True
 
+    def replay(self: 'Handler', data: dict[str, Any]) -> dict[str, Any]:
+        """Recorded solo matches and problem reports. Records are read under the table's lock; a replay runs without it,
+        on an engine of its own, so nobody's match waits for it."""
+        table, host, op = self.server.table, self.server.table.host, data.get('op')
+        with table.lock:
+            owner = host.profiles.owner(data.get('profileDevice')) if host and data.get('profileDevice') else None
+            if self.guest and not owner and op != 'report':
+                raise ValueError('Solo play is available in the host app.')
+            solo = host.solos.get(owner) if host and owner else None if self.guest else table
+            mine = solo if solo and solo.game and solo.token == data.get('token') else None
+            if op == 'list':
+                return dict(rules=replays.rules(), kept=host.recordings(owner) if host and owner else {})
+            if op not in ('record', 'watch', 'report'):
+                raise ValueError('Unknown replay request.')
+            # The record holds the seed and both decks. A page gets one only when its match is over; a report of a match
+            # still going on holds it only where this Mac writes the file itself.
+            if mine and not mine.finished and not (op == 'report' and self.in_window()):
+                if op != 'report':
+                    raise ValueError('The match is still going on.')
+                mine = None
+            line = data.get('record')
+            if line is None and mine:
+                record = replays.record_of(mine)
+                line = replays.pack(record) if record else None
+            elif line is None and host and owner:
+                line = host.recording(owner, data.get('token'))
+        if op == 'report':
+            if line is not None:
+                replays.unpack(line)
+            return self.keep_report(replays.report_name(), replays.report(data, table.app, line))
+        if line is None:
+            raise ValueError('This match was not recorded.')
+        return dict(record=line, rules=replays.rules(), lasting=True) if op == 'record' else replays.watch(table, line)
+
+    def keep_report(self: 'Handler', name: str, report: dict[str, Any]) -> dict[str, Any]:
+        """A browser downloads its report. The Mac window's handler writes the file instead."""
+        return dict(name=name, whole=report['match'] is not None, report=report)
+
     def do_GET(self):
         if not self.trusted():
             return self.send_error(403)
@@ -673,7 +797,7 @@ class Handler(BaseHTTPRequestHandler):
                  '/table.js': ('table.js', 'text/javascript'), '/chart.svg': ('chart.svg', 'image/svg+xml')}
         for name in ('motion.js', 'library.js', 'menus.js', 'interface.css', 'crew.js', 'transfer.js', 'sound.js', 'lobby.js', 'crew.css'):
             files['/' + name] = (name, 'text/css' if name.endswith('.css') else 'text/javascript')
-        for file in ('harbor.js','play.js','play.css','voyage.js','draft.js','ops.js','store.js'):
+        for file in ('harbor.js','play.js','play.css','voyage.js','draft.js','pool.js','ops.js','store.js','effects.js','watch.js','records.js','keys.js','seas.js','course.js'):
             files['/'+file]=(file,'text/javascript' if file.endswith('.js') else 'text/css')
         if self.path == '/health':
             return self.send(json.dumps(operations.health(self.server.table,ART)).encode())
@@ -706,12 +830,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_error(403)
             if self.payment_page(post=True):
                 return None
-        if (self.path not in (('/table','/room','/profile') if host else ('/table','/room')) or self.headers.get('Content-Type') != 'application/json'
+        if (self.path not in (('/table','/list','/room','/replay','/profile') if host else ('/table','/list','/room','/replay')) or self.headers.get('Content-Type') != 'application/json'
                 or not self.trusted(post=True)):
             return self.send_error(403)
         try:
             size = int(self.headers.get('Content-Length', '0'))
-            if not 0 < size <= (1048576 if self.path=='/profile' else 4096):
+            if not 0 < size <= {'/profile':1048576,'/replay':262144,'/list':131072}.get(self.path,4096):
                 raise ValueError('Invalid request length.')
             data = json.loads(self.rfile.read(size))
             if not isinstance(data, dict):
@@ -728,7 +852,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(b'{"error":"Solo play is available in the host app."}',status=403)
             if self.path=='/table' and (move:=self.server.table.think(data, host if personal else None)):
                 data['_ai']=move
-            if personal or self.path in ('/room','/profile'):
+            if self.path=='/list':
+                result=lists.read(self.server.table.library,data)  # it reads the card list alone, so no match waits for it
+            elif self.path=='/replay':
+                result=self.replay(data)
+            elif personal or self.path in ('/room','/profile'):
                 with self.server.table.lock:
                     if host:
                         result=host.request(self.path,data)

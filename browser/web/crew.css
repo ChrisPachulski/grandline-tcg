@@ -46,16 +46,30 @@
 #variants button{justify-content:start;width:100%;padding:10px;font-size:15px;margin-top:9px;background:#071b2bc7}
 #variants button>svg{margin-left:auto}
 .sample{width:34%;height:66px;display:grid;place-items:center;border-radius:6px;box-shadow:inset 0 0 0 1px #fff3}
-.sky0,.sky1,.sky2{background:linear-gradient(140deg,#0c6585,#092335 65%,#17a5ad),url(/chart.svg) center/cover}
+/* Without WebGL a sample is a plain tint; otherwise the picture lies over it (hang() in seas.js). */
+.sky0{background:linear-gradient(140deg,#0c6585,#092335 65%,#17a5ad),url(/chart.svg) center/cover}
 .sky1{background:linear-gradient(140deg,#ffab56,#a74c46 44%,#2f1940)}
 .sky2{background:radial-gradient(circle at 74% 29%,#fffed7 6%,#526093 7%,#16285b 25%,#080d26)}
+.sky3{background:linear-gradient(#0b1319,#22333a 48%,#0d2027)}.sky4{background:linear-gradient(#061027,#12805a 42%,#071a2c 60%)}.sky5{background:linear-gradient(#1b2646,#7d5560 48%,#151f38)}
 .mat0{background:#0f354b url(/chart.svg) center/cover}
-body[data-mat="1"] .mat,.mat1{background:radial-gradient(ellipse,#165748bb,#051f22f2),repeating-linear-gradient(45deg,#193635 0 1px,#356556 1px 3px)}
-body[data-mat="3"] .mat,.mat3{background:radial-gradient(ellipse at 28% 22%,#2a8f8a5c,transparent 58%),radial-gradient(ellipse at 76% 78%,#1f607c6e,transparent 55%),radial-gradient(circle,#9fe6dc22 1px,transparent 2px) 0 0/22px 22px,linear-gradient(#0b3440,#05202b)}
-body[data-mat="4"] .mat,.mat4{background:repeating-radial-gradient(circle at 50% 50%,#c99c5a2e 0 1px,transparent 1px 44px),conic-gradient(from 45deg at 50% 50%,#c99c5a09 0 12.5%,transparent 0 25%,#c99c5a09 0 37.5%,transparent 0 50%,#c99c5a09 0 62.5%,transparent 0 75%,#c99c5a09 0 87.5%,transparent 0),linear-gradient(#112330,#09141c)}
-body[data-mat="5"] .mat,.mat5{background:radial-gradient(circle,#ffffff66 1px,transparent 1.6px) 0 0/36px 36px,radial-gradient(circle,#ffffff3a 1px,transparent 1.6px) 18px 18px/36px 36px,radial-gradient(ellipse at 50% 0,#28407a88,transparent 70%),linear-gradient(#0b1838,#050b1f)}
-body[data-mat="2"] .mat,.mat2{background:linear-gradient(#1b11188c,#130e1999),repeating-linear-gradient(94deg,#704536,#844f37 4px,#663a2d 14px,#844f37 34px,#1e151d 36px)}
+body[data-view=flat][data-mat="1"] .mat,.mat1{background:radial-gradient(ellipse,#165748bb,#051f22f2),repeating-linear-gradient(45deg,#193635 0 1px,#356556 1px 3px)}
+body[data-view=flat][data-mat="3"] .mat,.mat3{background:radial-gradient(ellipse at 28% 22%,#2a8f8a5c,transparent 58%),radial-gradient(ellipse at 76% 78%,#1f607c6e,transparent 55%),radial-gradient(circle,#9fe6dc22 1px,transparent 2px) 0 0/22px 22px,linear-gradient(#0b3440,#05202b)}
+body[data-view=flat][data-mat="4"] .mat,.mat4{background:repeating-radial-gradient(circle at 50% 50%,#c99c5a2e 0 1px,transparent 1px 44px),conic-gradient(from 45deg at 50% 50%,#c99c5a09 0 12.5%,transparent 0 25%,#c99c5a09 0 37.5%,transparent 0 50%,#c99c5a09 0 62.5%,transparent 0 75%,#c99c5a09 0 87.5%,transparent 0),linear-gradient(#112330,#09141c)}
+body[data-view=flat][data-mat="5"] .mat,.mat5{background:radial-gradient(circle,#ffffff66 1px,transparent 1.6px) 0 0/36px 36px,radial-gradient(circle,#ffffff3a 1px,transparent 1.6px) 18px 18px/36px 36px,radial-gradient(ellipse at 50% 0,#28407a88,transparent 70%),linear-gradient(#0b1838,#050b1f)}
+body[data-view=flat][data-mat="2"] .mat,.mat2{background:linear-gradient(#1b11188c,#130e1999),repeating-linear-gradient(94deg,#704536,#844f37 4px,#663a2d 14px,#844f37 34px,#1e151d 36px)}
+.seaView{display:block;width:100%;height:100%;border-radius:inherit}.seaView:not(.drawn){visibility:hidden}
+/* Environments and playmats are chosen by their picture: the night sea with that one on it. */
+#variants :is(.skyChoice,.matChoice){display:grid;grid-template-columns:1fr 1fr;gap:12px;align-content:start}
+#variants :is(.skyChoice,.matChoice) .styleHead{grid-column:1/-1}
+#variants :is(.skyChoice,.matChoice) button{display:grid;grid-template-columns:minmax(0,1fr) auto;align-content:start;gap:7px;margin:0;padding:6px 6px 9px}
+#variants :is(.skyChoice,.matChoice) .sample{grid-column:1/-1;width:100%;height:auto;aspect-ratio:16/9}
+#variants :is(.skyChoice,.matChoice) button>span{padding-left:4px}
+#variants button[aria-pressed=true]{background:var(--selected);border-color:var(--gold);color:var(--gold)}
 #variants .sample:has(svg){width:42px;height:58px;margin-inline:8%;border:2px solid var(--gold);color:var(--gold)}
+.matNote{font-size:14px;color:var(--muted)}.matNote a{color:var(--gold)}
+#variants .styleHead h3{margin:0}#variants .styleHead+button{margin-top:0}#variants .sleeveChoice .styleHead{margin-bottom:12px}
+#variants .matNote{grid-column:1/-1;margin:2px 0 0;font-size:13px;line-height:1.35}
+.matShop .matNote{margin:-6px 0 14px}.lookSheet .matNote{margin:10px 0}
 .sleeve0{background:#12344c}
 .sleeve1,body[data-sleeve="1"] .cardBack{background:repeating-linear-gradient(45deg,#71293a,#71293a 5px,#8c3447 5px,#8c3447 8px)}
 .sleeve2,body[data-sleeve="2"] .cardBack{background:radial-gradient(circle,#b7a0ff 1px,transparent 1px) 0 0/13px 13px,linear-gradient(135deg,#412974,#160d33)}
@@ -115,6 +129,14 @@ body[data-sleeve="2"] .hand .card img{box-shadow:0 0 0 2px #aa8fff}
  #variants h3{margin-bottom:8px}#variants .sample,#variants .sample:has(svg){height:38px}
  #variants .sample:has(svg){width:28px}
  #variants button{margin-top:5px}
+ /* Low screens: three pictures side by side with a small name, so that the page still fits without scrolling. */
+ #variants{grid-template-columns:1.35fr 1.35fr .8fr}
+ #variants :is(.skyChoice,.matChoice){grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+ #variants :is(.skyChoice,.matChoice) button{grid-template-columns:minmax(0,1fr);gap:2px;padding:3px 3px 4px;font-size:11px;line-height:1.1}
+ #variants :is(.skyChoice,.matChoice) button>svg{display:none}
+ #variants :is(.skyChoice,.matChoice) button>span{padding-left:1px}
+ #variants .matNote{font-size:12px;line-height:1.25}
+ #variants .sleeveChoice .styleHead{margin-bottom:5px}
  #packs{margin:7px auto}#packs button{padding:2px;font-size:12px;gap:4px}.foil{width:34dvh}
  .pulls img{max-height:48vh;width:auto;max-width:100%}.pulls small{font-size:9px}
  .packDialog h2{font-size:23px}.pulls{margin:9px auto}
@@ -209,7 +231,13 @@ body[data-sleeve="2"] .hand .card img{box-shadow:0 0 0 2px #aa8fff}
  .preferences fieldset{margin-bottom:7px}
  #pageBody .preferences h2{font-size:18px;margin-bottom:8px}
  .preferences p{font-size:11px;line-height:1.35}
- .preferences #prefNote{margin:0}
+ .preferences #prefNote{margin:0;grid-column:1;align-self:center}
+ /* Report a problem shares the note's row and reaches into the gaps around it, so Settings still fits a short screen. */
+ .preferences>button[data-report]{grid-column:2;justify-self:end;font-size:11px;padding:6px 10px;margin-block:-5px}
+ /* The table and the ocean share a row. */
+ .looks{display:grid;grid-template-columns:1fr 1fr;gap:0 8px;align-content:start}
+ .looks>*{min-width:0}.looks>:is(h2,p,fieldset:nth-of-type(2)){grid-column:1/-1}
+ .looks>fieldset:nth-of-type(2){order:1}.looks>p{order:2}
  .refine{display:grid;grid-template-columns:minmax(125px,2fr) repeat(5,minmax(0,1fr)) auto;gap:4px}
  .refine input,.refine select,.refine button{font-size:11px;padding:7px 4px;width:100%;min-width:0}
  .pager{margin:7px 0;font-size:12px}
@@ -453,8 +481,9 @@ body[data-sleeve="2"] .hand .card img{box-shadow:0 0 0 2px #aa8fff}
 #app .openTools .gold,.openTools .gold{color:var(--gold-ink);background:var(--gold-face);border-color:var(--gold-edge);box-shadow:var(--gold-shadow)}
 .pullGrid{flex:1;min-height:0;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr));gap:14px;place-items:center}
 .pullGrid.many{grid-template-columns:repeat(9,minmax(0,1fr))}
-.pullCell{height:100%;width:100%;min-height:0;display:grid;grid-template-rows:minmax(0,1fr) 22px;justify-items:center;gap:5px}
-.pull{position:relative;height:100%;max-width:100%;aspect-ratio:.716;padding:0;border:0;background:none;border-radius:6%;perspective:900px;display:block}
+/* A card is as large as its cell allows with its note under it, whichever of the two sides runs out first. */
+.pullCell{--note:27px;container-type:size;height:100%;width:100%;min-height:0;display:grid;grid-template-rows:auto 22px;align-content:center;justify-items:center;gap:5px}
+.pull{position:relative;width:min(100cqw,(100cqh - var(--note))*.716);aspect-ratio:.716;padding:0;border:0;background:none;border-radius:6%;perspective:900px;display:block}
 .pull>span{position:absolute;inset:0;border-radius:6%;backface-visibility:hidden;transition:transform .36s ease-out;overflow:hidden}
 .pull .back{display:grid;place-items:center;color:var(--gold);box-shadow:inset 0 0 0 3px #dfbd7c,inset 0 0 0 7px #082237,0 6px 14px #0007}
 .pull .back svg{width:46%;height:auto}
@@ -471,11 +500,12 @@ body[data-sleeve="2"] .hand .card img{box-shadow:0 0 0 2px #aa8fff}
 .still .pull>span{transition:none}
 @media(orientation:landscape) and (max-height:630px){
  .unpack{padding:8px 2vw 10px;gap:8px}.openHead h1{font-size:21px!important}
- .openTools button,.openTools a{height:36px;min-width:104px;padding:0 12px;font-size:14px}.pullGrid{gap:6px}.pullCell{grid-template-rows:minmax(0,1fr) 16px;gap:3px}.pullCell>b{font-size:10px;line-height:15px;padding:0 5px}
+ .openTools button,.openTools a{height:36px;min-width:104px;padding:0 12px;font-size:14px}.pullGrid{gap:6px}.pullCell{--note:19px;grid-template-rows:auto 16px;gap:3px}.pullCell>b{font-size:10px;line-height:15px;padding:0 5px}
 }
 @media(orientation:portrait) and (max-width:730px){
  .pullGrid{grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(4,minmax(0,1fr));gap:10px}
  .openHead{flex-wrap:wrap;gap:8px}.openHead p{order:3;width:100%}
+ .openTools{flex:1 1 100%}.openTools :is(button,a){flex:1 1 auto;min-width:0;padding-inline:8px}
  .starterList{grid-template-columns:1fr}
  .storeTabs button{padding:8px 10px;font-size:13px}
 }
@@ -647,7 +677,7 @@ dialog:has(.starterSheet){width:min(1000px,95vw)}
 #pageBody .styleShop h2{font-size:19px;color:var(--gold);margin:0 0 14px}
 .styleGrid{display:grid;gap:22px 18px}
 .sleeveShop .styleGrid{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
-.matShop .styleGrid{grid-template-columns:repeat(auto-fill,minmax(240px,1fr))}
+.matShop .styleGrid{grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr))}
 .styleItem{display:grid;justify-items:center;align-content:start;gap:8px;text-align:center;min-width:0}
 .styleItem>span{font-weight:600}
 .styleItem small{display:block;color:var(--muted);font-size:12px;font-weight:500}

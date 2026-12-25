@@ -57,8 +57,8 @@ LINES = {
                      "Opponent returns 2 DON!! to the DON!! deck."),
     "attack_declared": ({"attacker": 1, "target": 3}, *['Nami attacks Eustass"Captain"Kid.'] * 2),
     "block_declared": ({"blocker": 2, "attacker": 3}, "You block with Koby.", "Opponent blocks with Koby."),
-    "counter_used": ({"card": KOBY, "target": 1, "power": 1000}, "You counter with Koby (+1000).",
-                     "Opponent counters with Koby (+1000)."),
+    "counter_used": ({"card": KOBY, "target": 1, "power": 1000}, "You counter with Koby (+1000) on Nami.",
+                     "Opponent counters with Koby (+1000) on Nami."),
     "battle_step": ({"step": "block"}, None, None),
     "battle_result": ({"attacker": 1, "target": 3, "attacker_power": 6000, "target_power": 5000, "attacker_won": True},
                       *["6000 against 5000: the attack lands."] * 2),
@@ -159,6 +159,56 @@ class WordsTests(unittest.TestCase):
                          "You draw a card.")
         self.assertIsNone(said("card_moved", **{"from": "character_area", "to": "trash", "reason": "ko", "card": NAMI}))
         self.assertIsNone(said("counter_used", card=KOBY, target=1, power=0), "its Event line already said it")
+        self.assertEqual(said("counter_used", card=KOBY, target=88, power=1000), "You counter with Koby (+1000) on a Character.")
+
+    def test_a_counter_names_the_copy_it_helps(self):
+        cards = {"L": {"name": "Kid", "power": 5000}, "J": {"name": "Jinbe", "power": 5000}, "K": {"name": "Karoo"}}
+        copy = lambda i: {"id": i, "number": "J", "power": 5000, "don": []}
+        side = lambda seat, i, *more: {"seat": seat, "leader": {"id": i, "number": "L", "power": 5000, "don": []},
+                                       "character_area": list(more), "stage_area": []}
+        board = play.board_of({"active_seat": 2, "you": side(1, 113, copy(524), copy(773)), "opponent": side(2, 907)})
+        names = {113: "Kid #113", 907: "Kid #907", 524: "Jinbe #524", 773: "Jinbe #773"}
+        used = {"kind": "counter_used", "seat": 1, "card": {"id": 760, "number": "K"}, "target": 524, "power": 1000}
+        read = lambda seats: play.log_text([used], names, cards, seats, board)[0]
+        self.assertEqual(read({1: "You", 2: "Rin"}), ["You counter with Karoo (+1000) on Jinbe #524."])
+        self.assertEqual(read({1: "Rin", 2: "You"}), ["Rin counters with Karoo (+1000) on Jinbe #524."])
+
+    def test_a_turn_is_untouched_until_something_happens_in_its_main_phase(self):
+        end, gift = {"do": "end_turn"}, {"do": "give_don", "card": 1}
+        ask = {"kind": "main", "choices": [gift, end]}
+        phase = lambda name: {"kind": "phase_started", "phase": name, "seat": 1}
+        begun = [{"kind": "don_given", "seat": 1}, phase("end"), phase("draw"), {"kind": "card_moved"}, phase("main")]
+        self.assertTrue(play.untouched(ask, begun))
+        self.assertTrue(play.untouched(ask, [*begun, {"kind": "power_changed", "card": 1, "power": 6000}]))
+        self.assertFalse(play.untouched(ask, [*begun, {"kind": "don_given", "seat": 1}]))
+        self.assertFalse(play.untouched({**ask, "choices": [end]}, begun), "there is nothing else to do")
+        self.assertFalse(play.untouched({"kind": "waiting"}, begun))
+        self.assertFalse(play.untouched(ask, []))
+
+    def test_a_card_without_a_move_says_why_only_when_that_is_certain(self):
+        cards = {"L": {}, "C": {"effect": "[Blocker]"}, "M": {"effect": "[Main] Draw 1 card."}, "N": {"effect": "[Counter] +1000."},
+                 "R": {"effect": "[Rush: Character] (This card can attack Characters on the turn in which it is played.)"},
+                 "E": {"effect": "This Character can attack Characters on the turn in which it is played."}}
+        fighter = lambda i, played, rested=False, words=(), number="C": {
+            "id": i, "number": number, "rested": rested, "played_turn": played, "keywords": list(words)}
+        held = lambda i, category, cost, number="C": {"id": i, "number": number, "category": category, "cost": cost}
+        view = lambda *area, hand=(), trash=(): {"turn": 5, "you": {
+            "leader": {"id": 1, "number": "L", "rested": True, "keywords": []}, "character_area": list(area), "stage_area": [],
+            "hand": list(hand), "trash": list(trash), "don_active": 3}}
+        ask = lambda *choices: {"kind": "main", "choices": [*choices, {"do": "end_turn"}]}
+        rested, fresh = "Rested, so it cannot attack.", "Played this turn, so it cannot attack yet."
+        table = view(fighter(2, 5), fighter(3, 3), fighter(4, 5, True), fighter(5, 5, False, ["Rush"]))
+        self.assertEqual(play.unable(table, ask(), cards), {"1": rested, "2": fresh, "4": rested}, "3 and 5: the reason is not known")
+        self.assertEqual(play.unable(table, ask({"do": "give_don", "card": 2}, {"do": "activate_effect", "card": 1}), cards),
+                         {"2": fresh, "4": rested}, "a DON!! is no move of the card's own, an ability is")
+        hand = [held(11, "character", 5), held(12, "character", 3), held(13, "event", 4, "M"), held(14, "event", 4, "N")]
+        self.assertEqual(play.unable(view(hand=hand), ask(), cards),
+                         {"1": rested, "11": "Costs 5 DON!!. You have 3 active.", "13": "Costs 4 DON!!. You have 3 active."})
+        self.assertEqual(play.unable(view(fighter(2, 5), trash=[{"id": 9, "number": "E"}]), ask(), cards), {"1": rested})
+        rush = [held(15, "character", 3, "R")]
+        self.assertEqual(play.unable(view(fighter(2, 5), hand=rush), ask(), cards), {"1": rested, "2": fresh}, "its own keyword only")
+        self.assertEqual(play.unable(table, {"kind": "counter", "choices": []}, cards), {})
+        self.assertEqual(play.unable(table, {"kind": "waiting"}, cards), {})
 
     def test_a_whole_battle_reads_right_from_both_sides(self):
         battle = [("attack_declared", 1, {"attacker": 1, "target": 3}), ("block_declared", 2, {"blocker": 2, "attacker": 1}),
@@ -169,9 +219,9 @@ class WordsTests(unittest.TestCase):
         read = lambda seats: [play.event_text({"kind": k, **({"seat": s} if s else {}), **f}, NAMES, CARDS, seats)
                               for k, s, f in battle]
         shared = ['Nami attacks Eustass"Captain"Kid.', "5000 against 5000: the attack lands.", "Koby is K.O.'d."]
-        self.assertEqual(read(ROOM), [shared[0], "You block with Koby.", "You counter with Koby (+2000).", *shared[1:],
+        self.assertEqual(read(ROOM), [shared[0], "You block with Koby.", "You counter with Koby (+2000) on Koby.", *shared[1:],
                                       "You lose a Life card. 0 left.", "You use the Trigger on Nami."])
-        self.assertEqual(read(play.SEATS), [shared[0], "AI blocks with Koby.", "AI counters with Koby (+2000).",
+        self.assertEqual(read(play.SEATS), [shared[0], "AI blocks with Koby.", "AI counters with Koby (+2000) on Koby.",
                                             *shared[1:], "AI loses a Life card. 0 left.", "AI uses the Trigger on Nami."])
 
     def test_a_log_keeps_names_and_leaves_out_routine_moves(self):
@@ -209,7 +259,9 @@ class WordsTests(unittest.TestCase):
 
     def test_a_solo_log_names_the_opponent_as_the_board_does(self):
         script = (ROOT / "browser" / "web" / "play.js").read_text(encoding="utf-8")
-        shown = dict(re.findall(r"^    (\w+):\{name:'(\w+)'", script, re.MULTILINE))
+        # Only the rivals' own table: the events further down are written the same way.
+        profiles = script.split("const profiles={", 1)[1].split("\n  };", 1)[0]
+        shown = dict(re.findall(r"^    (\w+):\{name:'(\w+)'", profiles, re.MULTILINE))
         self.assertEqual(gui.RIVALS, shown, "the names of the rivals in web/play.js")
         table = self.table()
         state = table.update({"op": "state"})
