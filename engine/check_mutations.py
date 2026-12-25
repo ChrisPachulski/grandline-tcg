@@ -200,6 +200,11 @@ MUTANTS: tuple[tuple[str, str, str, str, tuple[str, ...], str], ...] = (
      ("            state=self.step(dict(op='concede',token=self.token))\n"
       "            state['rest']=[c['number'] for c in self.call('view',game=self.game,seat=2)['you']['hand']]\n"),
      ("check_leaks.py", "1", "1", "2", "solo"), "1"),
+    ("gui_take_back_shows_the_computers_hand", "../browser/gui.py",
+     "**({'takebacks':self.takebacks} if self.takebacks else {}),",
+     ("**({'takebacks':self.takebacks} if self.takebacks else {}), **({'rest': [c['number'] for c in "
+      "self.call('view', game=self.game, seat=2)['you']['hand']]} if op == 'takeback' else {}),"),
+     ("check_leaks.py", "1", "1", "2", "solo"), "1"),
 )
 
 
