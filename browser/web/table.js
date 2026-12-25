@@ -124,7 +124,7 @@ async function update(data, origin) {
     if(data.expected && data.expected!==result.token){
       clearTimeout(pending);
       notice.hidden=false;
-      notice.innerHTML='This session ended or the table changed. <button id="reload">Open current table</button>';
+      notice.innerHTML=(esc(window.hub?.lapse(result))||'This session ended or the table changed.')+' <button id="reload">Open current table</button>';
       $('#reload').onclick=()=>update({op:'state'});
       return;
     }
@@ -133,7 +133,7 @@ async function update(data, origin) {
     if (previous && (data.op==='move' || advance)) await window.motion?.combat(result.events || [],result.cards);
     if(harbor.device&&result.view.result)await harbor.refresh();
     match = result;
-    window.hub?.record(match);
+    const lost=window.hub?.record(match);
     // A new match opens with its two Leaders, and the deal is heard after them. Reopening the table never asks for a new one.
     const opens=data.op==='new';
     if(!opens)window.audioDeck?.events(match);
@@ -146,7 +146,8 @@ async function update(data, origin) {
     if(previous && (advance || data.op==='move'))duelFX.resolve(match.events);
     // An earlier question is simply there, like a step back in a replay.
     if(data.op!=='takeback')await window.motion?.settle(positions,previous,origin);
-    notice.hidden = !result.saveWarning;
+    notice.hidden = !result.saveWarning && !lost;
+    if(lost)notice.textContent=lost;
     if(result.saveWarning)notice.textContent=result.saveWarning==='incompatible'
       ?'The saved game could not be replayed. A backup was kept.':'Could not save this turn. Keep this window open.';
     next=computerTurn();
@@ -173,7 +174,8 @@ async function update(data, origin) {
 // Giving up a solo match, whoever is deciding. The server ends it; the page only asks.
 async function concede(){
   const {token}=match;
-  if(!await question('Concede this match? '+(rivals.profile(match.settings)?.name||'The computer')+' will win.','Concede'))return;
+  const cost=match.binding?' It counts as a loss for your '+(match.settings.mode.endsWith('_ranked')?'rank.':'run.'):'';
+  if(!await question('Concede this match? '+(rivals.profile(match.settings)?.name||'The computer')+' will win.'+cost,'Concede'))return;
   const open=()=>location.hash==='#table'&&match?.token===token&&!match.view.result;
   // The match can have ended, or another begun, behind the question.
   if(!open())return;

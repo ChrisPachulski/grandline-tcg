@@ -99,6 +99,22 @@ const hub = (() => {
   const thumb=n=>'<img loading="lazy" src="/thumb/'+n+'" alt="'+name(n)+'">';
   const full=n=>'<img src="/art/'+n+'" alt="'+name(n)+'">';
   const option=decks.option;
+  // The solo match left open, on this page or on the last visit. The page of its event leads back to it.
+  const underway=()=>harbor.profile?harbor.solo:!catalog.guest&&(match ? (!match.view.result && {turn:match.view.turn,you:match.view.you.leader.number,settings:match.settings}):read('current',null));
+  const resumes=(mode,edition)=>{const {settings}=underway()||{};return settings?.mode===mode&&settings[mode].edition===edition;};
+  const saves=()=>!!harbor.profile||!!catalog.desktop;
+  // What the page of a run says before its match is begun.
+  const terms=()=>'A match stays open until it ends or you concede it.'+(saves()?'':' This table keeps no save: if its server stops meanwhile, the match counts as a loss.');
+  const titled=mode=>selection.modes[mode]?.[0]||{draft:'Draft',pool:'Sealed'}[mode];
+  // An event match that went with a table without a save ends as terms() says it would. The words for the player, or nothing.
+  function lapse(now){
+    const left=harbor.profile||now.players?null:read('current',null);
+    if(!left||left.token===now.token||now.saveWarning==='incompatible'||!['draft','pool'].includes(left.settings.mode))return '';
+    const {token,settings,seat,turn,first}=left;
+    record({token,settings,earned:0,view:{seat,turn,...(first==null?{}:{first_seat:first?seat:3-seat}),you:{leader:{number:left.you}},opponent:{leader:{number:left.opponent}},
+      result:{winner:3-seat,reason:'concession',draw:false}}});
+    return 'The server stopped during your '+titled(settings.mode)+' match and kept no save of it, so it counts as a loss.';
+  }
   function record(state) {
     const {view,settings,token}=state;
     const item={token,settings,seat:view.seat,turn:view.turn,you:view.you.leader.number,opponent:view.opponent.leader.number,
@@ -130,7 +146,7 @@ const hub = (() => {
     button.disabled=true;
     try {
       // The live server checks both fields before it will replace an existing game.
-      if(harbor.solo&&!match){
+      if(harbor.solo&&!harbor.solo.binding&&!match){
         const replace=await question('Replace your synced solo game?','Replace');
         if(!replace||!button.isConnected||match)return;
       }
@@ -141,6 +157,15 @@ const hub = (() => {
         if(!response.ok) throw Error(result.error);
         if(!button.isConnected) return;
         match=result;
+        const lost=lapse(match);
+        if(lost)await question(lost,'Continue');
+      }
+      // The server lets no match take the place of one that counts.
+      if(match.binding){
+        const {mode}=match.settings;
+        if(await question('Your '+titled(mode)+' match is still open. It counts for your '+(mode.endsWith('_ranked')?'rank':'run')+
+          ', so finish it or concede it before you start another.','Resume match'))location.hash='table';
+        return;
       }
       if(location.hash!=='#table') history.pushState(null,'','#table');
       enter('table');
@@ -194,7 +219,7 @@ const hub = (() => {
       (kept?'The other open games go on. ':'')+'Captains, friends and results are safe. ';
   }
   function home(){
-    const current=harbor.profile?harbor.solo:!catalog.guest&&(match ? (!match.view.result && {turn:match.view.turn,you:match.view.you.leader.number}):read('current',null));
+    const current=underway();
     app.innerHTML='<div class="landing">'+crew.badge()+'<div class="utilities">'+crew.packLink()+audioDeck.button()+link('guide')+link('settings')+
       '</div><section class="titleMenu"><div class="crest">'+icon('helm')+'</div><h1>Grandline</h1>'+
       '<div class="destinations">'+(current?'<a href="#table" class="continue">'+icon('sail')+
@@ -595,6 +620,6 @@ const hub = (() => {
     dialog.addEventListener('click',action);
     navigate();
   }
-  return {init,start,record,defaults,lastPull,refreshDecks:()=>{if(route==='decks') deckPage();}};
+  return {init,start,record:state=>{const lost=lapse(state);record(state);return lost;},lapse,resumes,terms,defaults,lastPull,refreshDecks:()=>{if(route==='decks') deckPage();}};
 })();
 window.hub=hub;

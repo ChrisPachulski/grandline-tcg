@@ -119,14 +119,15 @@ const poolRun=(()=>{
     $('#eventBody').innerHTML='<div class="draftCards">'+order.map(n=>'<button data-inspect="'+n+'" class="'+(run.chosen.length&&!count(run.chosen,n)?'spare':'')+'">'+
         '<img src="/thumb/'+n+'" alt="'+esc(card(n).name)+'"><b>'+count(run.chosen,n)+' / '+count(held,n)+'</b></button>').join('')+'</div>'+
       '<section class="draftList">'+(run.leader?'<small>Leader</small>':'')+'<h3>'+(run.leader?esc(card(run.leader).name):'Your packs')+'</h3>'+
-      (ready?'':'<p>Build a deck of '+size+' cards from the '+held.length+' you opened, with any Leader of this set. Any color goes with any Leader.</p>')+
+      (ready?'<p>'+hub.terms()+'</p>':'<p>Build a deck of '+size+' cards from the '+held.length+' you opened, with any Leader of this set. Any color goes with any Leader.</p>')+
       '<div class="breakdown">'+decks.breakdown(rows(run.chosen.length?run.chosen:held))+'</div>'+
       '<h3>'+score(run)+'</h3><p>Each captain built a deck from six packs of their own. '+rules().wins+' wins or '+rules().losses+' losses end the run.</p>'+rivals()+
       '<label class="poolLevel">Captains play at<select id="poolLevel">'+Object.entries(levels).map(([id,name])=>
         '<option value="'+id+'" '+(id===run.level?'selected':'')+'>'+name+'</option>').join('')+'</select></label></section>';
     ['.draftCards','.draftList'].forEach((s,i)=>{$(s).scrollTop=places[i];});
     $('#poolLevel').onchange=e=>{run.level=e.target.value;keep();sync().catch(failed);};
-    $('#eventFoot').innerHTML='<b>'+run.chosen.length+' / '+size+'</b>'+(ready?'<button data-deck>Edit deck</button><button id="startDuel" class="setSail">Play captain '+next+'</button>':
+    $('#eventFoot').innerHTML='<b>'+run.chosen.length+' / '+size+'</b>'+(ready?'<button data-deck>Edit deck</button>'+(hub.resumes('pool',edition)?'<button data-resume class="setSail">Resume match</button>':
+      '<button id="startDuel" class="setSail">Play captain '+next+'</button>'):
       '<button data-fill>Build for me</button><button data-deck class="setSail">'+(run.chosen.length?'Finish deck':'Build deck')+'</button>');
   }
   function take(deck){
@@ -160,6 +161,7 @@ const poolRun=(()=>{
     if(!b||b.disabled)return;
     if(b.dataset.next!==undefined){run={...fresh(edition),version:run.version};keep();enter();}
     if(b.dataset.deck!==undefined)build();
+    if(b.dataset.resume!==undefined)location.hash='table';
     if(b.id==='startDuel')play();
     if(b.dataset.fill!==undefined){
       b.disabled=true;

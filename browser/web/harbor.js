@@ -174,7 +174,7 @@ const harbor=(()=>{
       (catalog?.permanent&&location.origin!==catalog.permanent?'<button id="permanentHost">Use the permanent address</button>':'')+
       '<output id="pairCode" aria-live="polite"></output>'+
       '<form id="pairDevice"><label>Switch captain<input id="pairInput" aria-label="Device code" required pattern="[a-fA-F0-9]{16}" maxlength="16" placeholder="16-character device code" autocomplete="off"></label><button>Switch</button></form>'+
-      '<details><summary>Manage devices &amp; data</summary>'+(solo?'<button id="endSolo">Discard solo game</button>':'')+'<button id="profileExport">Export synced data</button><button id="recoveryKey">Make recovery key</button><button id="revokeDevices">Disconnect other devices</button>'+
+      '<details><summary>Manage devices &amp; data</summary>'+(solo?'<button id="endSolo">'+(solo.binding?'Concede':'Discard')+' solo game</button>':'')+'<button id="profileExport">Export synced data</button><button id="recoveryKey">Make recovery key</button><button id="revokeDevices">Disconnect other devices</button>'+
       '<button id="deleteProfile">Delete host profile</button></details>':
       (catalog?.autoLink?'<p>Keep your captain, collection, decks, history, ranks and drafts on this Mac. The originals stay in this browser.</p>':
       '<p>Keep your captain, decks and collection on this private host. New multiplayer results and rewards follow you. Local history and rank stay here.</p>')+
@@ -239,8 +239,8 @@ const harbor=(()=>{
     if(live)$('#resumeHost').onclick=recoverSeat;
     if(solo)$('#endSolo').onclick=async()=>{
       // The token is the match the player was shown; the server refuses it if the match has moved on since.
-      const token=solo.token;
-      if(!await sure($('#endSolo'),'Discard the synced solo match for every linked device?','Discard'))return;
+      const {token,binding}=solo, way=binding?'Concede':'Discard';
+      if(!await sure($('#endSolo'),way+' the synced solo match for every linked device?'+(binding?' It counts as a loss.':''),way))return;
       const response=await fetch('/table',{method:'POST',headers:{'Content-Type':'application/json'},
         body:JSON.stringify({op:'discard',token,profileDevice:device})});
       if(response.ok)location.reload();else notice('The match changed. Refresh before discarding.');

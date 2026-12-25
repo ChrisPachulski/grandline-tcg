@@ -123,12 +123,13 @@ const draftRun=(()=>{
     $('#eventBody').innerHTML='<div class="draftCards">'+[...new Set(allowed)].sort(byCost).map(n=>
       '<button data-include="'+n+'" aria-pressed="'+run.chosen.includes(n)+'">'+picture(n)+'<b>'+count(run.chosen,n)+' / '+count(allowed,n)+'</b></button>').join('')+'</div>'+
       '<section class="draftList"><h3>Your Leader</h3><select id="captainDraft">'+leaders.map(l=>'<option value="'+l+'" '+(l===run.leader?'selected':'')+'>'+esc(card(l).name)+' · '+eligible(l).length+'</option>').join('')+
-      '</select><p>Choose 30 cards. Select a card to add a copy; past the last copy it starts again at none.</p>'+
+      '</select><p>'+(run.chosen.length===30?hub.terms():'Choose 30 cards. Select a card to add a copy; past the last copy it starts again at none.')+'</p>'+
       (allowed.length<30?'<p class="short">Choose a Leader with at least 30 cards.</p>':'')+
       '<h3>'+(run.chosen.length?'Your deck':'Cards you can use')+'</h3><div class="breakdown">'+decks.breakdown(rows(run.chosen.length?run.chosen:allowed))+'</div><p>'+title(run)+'</p></section>';
     ['.draftCards','.draftList'].forEach((s,i)=>{$(s).scrollTop=scrolled[i];});
     $('#captainDraft').onchange=e=>{run.leader=e.target.value;run.chosen=[];save(run);if(harbor.profile)refresh();else draw();};
-    $('#eventFoot').innerHTML='<b>'+run.chosen.length+' / 30</b><button data-fill>Build for me</button><button id="startDuel" class="setSail" '+(run.chosen.length!==30?'disabled':'')+'>Play next crew</button>';
+    $('#eventFoot').innerHTML='<b>'+run.chosen.length+' / 30</b><button data-fill>Build for me</button>'+(hub.resumes('draft',edition)?'<button data-resume class="setSail">Resume match</button>':
+      '<button id="startDuel" class="setSail" '+(run.chosen.length!==30?'disabled':'')+'>Play next crew</button>');
   }
   async function pick(idx){
     run.picks.push(idx);save(run);audioDeck.cue('play');await refresh();
@@ -154,6 +155,7 @@ const draftRun=(()=>{
       run.chosen=eligible(run.leader).slice().sort((a,b)=>Number(card(b).category==='character')-Number(card(a).category==='character')||Math.abs(card(a).cost-3)-Math.abs(card(b).cost-3)).slice(0,30);
       save(run);if(harbor.profile)refresh();else draw();
     }
+    if(d.resume!==undefined)location.hash='table';
     if(b.id==='startDuel'){
       run.opponent=Object.keys(run.results).length%3;save(run);
       hub.start({op:'new',mode:'draft',draft:run,level:'fast',first:'roll'});

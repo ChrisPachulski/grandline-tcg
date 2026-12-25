@@ -334,7 +334,7 @@ const selection=(()=>{
     if(canQueue())$('.matchform').classList.add('dualPlay');
     discovery();
     const form=$('.matchform');
-    if(match && !match.view.result && !match.players && match.view.turn){
+    if(match && !match.view.result && !match.binding && !match.players && match.view.turn){
       $('#startDuel').textContent='Replace match';
       $('#startDuel').title='Leave your current match on turn '+match.view.turn+' and deal a new hand';
     }
