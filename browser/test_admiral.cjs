@@ -83,6 +83,11 @@ async function run(){
     });
     p.on('response',async r=>{if(op(r,'advance')){asked++;await r.finished();longest=Math.max(longest,r.request().timing().responseEnd);}});
     const over=()=>p.locator('.finish').count();
+    // Ending a turn without a move asks once: the test means it.
+    const endTurn=async()=>{
+      await p.locator('main [data-move]',{hasText:'End'}).first().click();
+      await p.waitForSelector('#question .gold',{timeout:1500}).then(button=>button.click(),()=>{});
+    };
     for(let i=0;i<400;i++){
       await p.waitForSelector('.finish,main:not([inert]) [data-move="0"]',{timeout:40000});
       if(await over())break;
@@ -90,7 +95,7 @@ async function run(){
       if(!looked&&turn>=3&&main){
         // A slow answer: the table says who is thinking, and a card can be read meanwhile.
         slow=1;
-        await p.locator('main [data-move]',{hasText:'End'}).first().click();
+        await endTurn();
         await p.waitForFunction(()=>pondering);
         assert.match(await p.textContent('.actions h2'),/Admiral is thinking/);
         assert.match(await p.textContent('#status'),/Admiral is thinking/);
@@ -106,7 +111,7 @@ async function run(){
         // The Rust server dies and does not come back: a plain message, the match as it was, then on once it is back.
         fs.writeFileSync(down,'');
         const kids=spawn('pkill',['-9','-P',String(server.pid),'-f',path.basename(built)+' serve']);await once(kids,'exit');
-        await p.locator('main [data-move]',{hasText:'End'}).first().click();
+        await endTurn();
         await p.waitForSelector('#notice:has-text("The Admiral did not answer")',{timeout:20000});
         assert.match(await p.textContent('#notice'),/Your match is safe/);
         const before=await p.evaluate(()=>JSON.stringify(match.view));
