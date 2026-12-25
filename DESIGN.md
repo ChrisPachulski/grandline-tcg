@@ -373,8 +373,8 @@ Starboard (a star field on night blue).
 
 Legal: mint ring and glow, on a card with a move of its own: to be played, attack, activate, block, counter or be picked.
 Being able to receive a DON!! is not one, since DON!! comes from the stack: such a card has no ring and an ordinary pointer,
-its dialog still offers **+1 DON!!**, and pressing or dragging the stack marks every card that can take one. The guided game
-rings the card its step names even then, with the ordinary pointer.
+its dialog still offers **+1 DON!!**, and pressing or dragging the stack marks every card that can take one. A guided game
+rings the card its step names even then, with the ordinary pointer, and brings it into view where the hand is wider than the window.
 Preview: 3px gold outline. Picked in the draft: 3px gold outline. Attacking: coral outline (#ff897c); defending: sky outline (#85dcff). Rested: turned 7 degrees, desaturated. Power and counts sit on
 dark tags (#061522) with a thin grey edge.
 
@@ -446,7 +446,7 @@ opens once the table has settled and takes the focus once; Tab passes through it
 
 Table settings has **Move list**: "Beside the table" or "Tucked away", kept on the device with the motion setting. Until the player
 chooses, the night sea has it tucked away and the flat view beside the table; a choice then holds in both. Tucked away counts only where the panel stands beside the mat
-(from 801px wide, and landscape phones); an upright phone keeps the list under the hand. The guided game always shows the
+(from 801px wide, and landscape phones); an upright phone keeps the list under the hand. A guided game always shows the
 whole panel, because its instructions live in it.
 
 A finished match stays on the night sea: the result stands where the dock stood, the hand slides aside for it whole, the table keeps its rows, and **Battle log** is in the
@@ -518,6 +518,29 @@ in monospace, because many Leaders share a name. There is no chart, no colour fo
   **Show all matches**. The way back keeps the filters and puts the focus on the same row.
 - What an old match did not write down is a row of its own ("Not recorded"), never a guess.
 - A captain without a match gets the quiet panel with **Play solo**; a filter that fits nothing says which one and offers **Show all matches**.
+
+## The course
+
+The course (`#course`, `course.js`) is the first of two views of How to play, drawn as tabs like the captain tabs: **Course** and **Short texts**. The menu
+bar marks How to play for both.
+
+At the top stands the next step: its kind in small gold capitals, its name, "6 of 24 steps" with a mint bar, and the page's one gold button, which says what
+it opens. Under it the whole way in four panels, one under the other: Read, Guided games, Rival captains, Ranked. A step is a control-coloured button with its
+number in a ring; done, the ring and a check are mint; the next one has the selected fill, a gold edge and a gold name. The rivals are three beside each
+other and a level to a row, on a phone too. Every step can be opened at any time and none is locked.
+
+A step only opens the screen it is played on, with the choices made: the text, Set sail with the lesson or the rival and level, Ranked against the computer.
+Nothing starts by itself. On Set sail the right panel lists the guided games while that format is chosen; where the panel is not shown, the foot
+names the lesson and links to **All lessons**.
+
+**On the main menu** the course is one line under the doors, text on the water without a box: "Course" in gold capitals, "Next: …" and a small cross that
+takes it away for good. It is there for a captain who has begun the course or has finished fewer than three matches, and not while a match is
+open, because Resume match is then the next thing. It ends with the course.
+
+**A guided game** says "Step 3 of 14" in gold and then at most two sentences: what to do and why now. A number in them is one the player can see on the
+table. The opponent is "the computer"; Kid or Luffy is always the card. An order is laid out as the step wants it and only Confirm is left. Where a
+lesson has made its point it ends there, in the middle of its match: the centre line and the result read "Lesson complete" and one or two sentences sum it up,
+then **Next** with the next lesson in gold, Play again and Watch the match. On low screens the helm gives way to them.
 
 ## Reporting a problem
 
@@ -600,7 +623,7 @@ One idea for each moment, so that several in a row can still be told apart:
 comes in on water of its colour, you from the left and the rival from the right (below and above on an upright phone). Where the
 waters meet the helm turns once, with its own sound, and the cards leave for their portraits on the opening screen. Any click or
 key ends it at once. It is shown once for each match, never on a reload or when a match is resumed, and not at all with motion off or
-reduced. The guided first game has it too: it shows a new player who the two Leaders are.
+reduced. The guided games have it too: it shows a new player who the two Leaders are.
 
 ### Packs, results and rewards
 
@@ -649,7 +672,7 @@ together in `table.js` from the decision's `purpose`; the labels the server send
 
 **End your turn** ends the turn at once, except when nothing was done in it and another move is on offer: then the page's own
 question asks "End your turn? You have not made a move this turn." with Cancel and End turn. DON!! or attackers left over never
-ask, and the guided game never does. The server says when the turn is untouched (`play.untouched`), so a reload changes nothing.
+ask, and a guided game never does. The server says when the turn is untouched (`play.untouched`), so a reload changes nothing.
 
 In the battle log a card carries its copy tag while a namesake is on the table, Leaders included, and an effect that changes power has
 a line with the amount. Power from given DON!!, a Counter or an effect that runs out has none.
