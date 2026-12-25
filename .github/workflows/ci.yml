@@ -8,6 +8,12 @@ on:
 permissions:
   contents: read
 
+# A newer push to the same branch or pull request ends the run of the one before it. Each Mac runs one job at a time,
+# so a run nobody waits for any more would otherwise hold the newest one in the queue.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 env:
   UV_PYTHON_DOWNLOADS: never
   PYRIGHT_PYTHON_GLOBAL_NODE: "on"
