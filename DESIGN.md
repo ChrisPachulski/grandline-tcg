@@ -578,7 +578,7 @@ Buttons ease fill and edge in 150ms and sink 1px on press. Menu doors slide 5px 
 on the sea may outlast it, by up to 0.9s, because nobody waits for it: see "Light on the water". Motion off stops
 the duel motion and the setup entrances; `prefers-reduced-motion` stops everything.
 
-On the night sea the cards ride the swell, a few pixels each at its own pace. Motion off, Still water and reduced motion all hold the
+On the night sea the cards ride the swell, a few pixels each at its own pace; a card with a control under it (+1 DON!!) lies still, so the control does not drift under the pointer. Motion off, Still water and reduced motion all hold the
 scene as one still picture, the same one each time, and the cards lie still.
 
 Each turn opens with a gold Georgia banner on the centre line ("Your turn", "Rin’s turn", 1.1s, it never holds up play; a
