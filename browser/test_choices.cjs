@@ -185,6 +185,8 @@ run(async ({reach,ready,leave,sent,resize,tidy,count,confirm,same,url})=>{
     await leave(page);
   }
   // More DON!! for the card that just got one, first with the pointer's drag, then All, one reply at a time.
+  // Motion is on here, so on the night sea the board cards ride the swell: a press on one is made where it is (force),
+  // since it never comes to rest. The +1 DON!! control itself lies still and is pressed as any button.
   {
     const {page,view}=await reach('main',{reducedMotion:'no-preference'});
     const [first,second]=view.you.character_area, more=page.locator('.moreDon'), card=c=>page.locator('.you .board [data-card="'+c.id+'"]');
@@ -224,13 +226,13 @@ run(async ({reach,ready,leave,sent,resize,tidy,count,confirm,same,url})=>{
     await ready(page);
     assert(await page.evaluate(()=>document.activeElement.matches('[data-give=one]')),'the control keeps the focus');
     // Anything else ends the offer: here, opening another card.
-    await card(second).click({position:{x:20,y:40}});
+    await card(second).click({position:{x:20,y:40},force:true});
     await page.waitForSelector('dialog[open] .inspect');
     await page.keyboard.press('Escape');
     assert.equal(await more.count(),0);
     // Tap the stack, then the other card; All gives it the rest without two requests at once.
     await page.click('#don');
-    reply=await sent(page,()=>card(second).click({position:{x:20,y:40}}));
+    reply=await sent(page,()=>card(second).click({position:{x:20,y:40},force:true}));
     await ready(page);
     assert.deepEqual([attached(reply.body,second),reply.body.view.you.don_active],[1,2]);
     let flying=0,most=0,moves=0;
@@ -254,7 +256,7 @@ run(async ({reach,ready,leave,sent,resize,tidy,count,confirm,same,url})=>{
     const {page,view}=await reach('main');
     const leader=page.locator('.you .board .leader');
     await page.click('#don');
-    await sent(page,()=>leader.click({position:{x:20,y:40}}));
+    await sent(page,()=>leader.click({position:{x:20,y:40},force:true}));
     await ready(page);
     let moves=0;
     await page.route('**/table',async route=>{

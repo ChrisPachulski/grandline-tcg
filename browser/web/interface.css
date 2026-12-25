@@ -1281,6 +1281,8 @@ body.atSea:before{background:linear-gradient(transparent 62%,#03111dcc)}
  body[data-view=night]:not([data-motion=off]):not(.calm):not(.moored) .board>:not(.slot){animation:ride 6.5s ease-in-out var(--swell,0s) infinite alternate}
  body[data-view=night]:not([data-motion=off]):not(.calm):not(.moored) .board>:not(.slot):nth-child(2n){animation-duration:7.9s}
  body[data-view=night]:not([data-motion=off]):not(.calm):not(.moored) .board>:not(.slot):nth-child(3n){animation-duration:5.7s}
+ /* A card with a control under it lies still: what is to be pressed does not drift under the pointer. */
+ body[data-view=night]:not([data-motion=off]):not(.calm):not(.moored) .board>.gifted:not(.slot){animation:none}
  @keyframes ride{from{translate:0 -1.5px;rotate:-.35deg}to{translate:0 2.5px;rotate:.4deg}}
 }
 @media(min-width:801px),(orientation:landscape) and (max-height:620px){

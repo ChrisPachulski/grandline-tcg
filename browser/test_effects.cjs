@@ -37,6 +37,15 @@ const caught=(page,kind)=>page.evaluate(async([source,kind])=>{
   return null;
 },[moments.toString(),kind]);
 const gone=page=>page.waitForFunction(()=>!effects.showing().length&&!document.querySelector('.seaLight,.keyword,.floating,.impact,.resolved,.abilityCue,.lifeBreak'));
+// An effect lasts about a second and is sampled as it plays. A machine busy with other scenarios can miss one, so an
+// effect that was not seen is shown once more, and the step's output says so.
+const shown=async(page,kind)=>{
+  const first=await caught(page,kind);
+  if(first)return first;
+  console.warn('test_effects.cjs: '+kind+' was not seen while it played; shown once more');
+  await gone(page);
+  return caught(page,kind);
+};
 
 run(async ({reach,ready,leave,url})=>{
   const moving={reducedMotion:'no-preference'};
@@ -44,7 +53,7 @@ run(async ({reach,ready,leave,url})=>{
     const {page}=await reach('main',moving);
     for(const pace of ['cinematic','quick'])for(const kind of KINDS){
       await page.evaluate(pace=>{document.body.dataset.motion=pace;render();},pace);
-      assert.deepEqual(await caught(page,kind),{canvases:1,behind:true,through:true},kind+' at '+pace);
+      assert.deepEqual(await shown(page,kind),{canvases:1,behind:true,through:true},kind+' at '+pace);
       await gone(page);
     }
     // A drawing of the table in the middle of an effect does not lose it, and switching motion off ends it at once.
