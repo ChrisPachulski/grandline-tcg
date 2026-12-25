@@ -19,7 +19,7 @@ async function run(){
  try{
   const [ready]=await once(server.stdout,'data');
   const url=String(ready).match(/http:\/\/\S+/)[0];
-  browser=await chromium.launch();
+  browser=await chromium.launch({args:require('./settle.cjs').GPU});
   const p=await browser.newPage({viewport:{width:1512,height:982},reducedMotion:'reduce'});
   // These answers are pressed in the list, so it stands beside the table.
   await kept(p,{moves:'beside'});
@@ -246,7 +246,7 @@ async function onTheMac(){
   if(server.exitCode===null&&server.signalCode===null)await once(server,'exit');
  };
  try{
-  browser=await chromium.launch();
+  browser=await chromium.launch({args:require('./settle.cjs').GPU});
   const p=await browser.newPage({viewport:{width:1280,height:800},reducedMotion:'reduce'});
   await kept(p,{moves:'beside'});
   const errors=[];

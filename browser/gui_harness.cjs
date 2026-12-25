@@ -25,7 +25,7 @@ async function run(matches, opening, summary) {
   try {
     const [ready] = await once(server.stdout, 'data');
     const url = String(ready).match(/http:\/\/\S+/)[0];
-    browser = await chromium.launch();
+    browser = await chromium.launch({args:require('./settle.cjs').GPU});
     const page = await browser.newPage();
     // These answers are pressed in the list, so it stands beside the table.
     await kept(page,{moves:'beside'});

@@ -155,7 +155,7 @@ async function run(){
   let browser;
   try{
     const url='http://127.0.0.1:'+String((await once(server.stdout,'data'))[0]).trim()+'/';
-    browser=await chromium.launch();
+    browser=await chromium.launch({args:require('./settle.cjs').GPU});
     const context=await browser.newContext({viewport:{width:1280,height:800},reducedMotion:'reduce'});
     await context.clock.setFixedTime(OLD.time);
     await context.addInitScript(storage=>{

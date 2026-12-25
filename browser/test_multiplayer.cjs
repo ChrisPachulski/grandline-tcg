@@ -12,7 +12,7 @@ async function run(){
   try {
     const [ready]=await once(server.stdout,'data');
     const url=String(ready).match(/http:\/\/\S+/)[0];
-    browser=await chromium.launch();
+    browser=await chromium.launch({args:require('./settle.cjs').GPU});
     const players=[],states=[],errors=[];
     const privateMatch=process.argv.includes('--friends');
     async function snap(page,file){

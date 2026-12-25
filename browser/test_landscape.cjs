@@ -31,7 +31,7 @@ async function visible(page,selector){
   let browser;
   try{
     const url=String((await once(server.stdout,'data'))[0]).match(/http:\/\/127\.0\.0\.1:\d+/)[0];
-    browser=await chromium.launch();
+    browser=await chromium.launch({args:require('./settle.cjs').GPU});
     const page=await browser.newPage({hasTouch:true});
     const errors=[];
     page.on('pageerror',e=>errors.push(e.message));

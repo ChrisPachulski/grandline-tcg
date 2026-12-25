@@ -145,7 +145,7 @@ async function runIn(view,cases,summary){
   try{
     const url=String((await once(server.stdout,'data'))[0]).match(/http:\/\/\S+/)[0];
     const {starters}=await (await fetch(url+'catalog')).json();
-    browser=await chromium.launch();
+    browser=await chromium.launch({args:require('./settle.cjs').GPU});
     const errors=[];
     const post=async data=>{
       const reply=await fetch(url+'table',{method:'POST',headers:{'Content-Type':'application/json',Origin:url.slice(0,-1)},body:JSON.stringify(data)});

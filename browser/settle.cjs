@@ -40,4 +40,8 @@ const kept=(target,prefs)=>target.addInitScript(p=>{
   try{if(!localStorage.getItem('grandline.preferences'))localStorage.setItem('grandline.preferences',JSON.stringify(p));}catch{}
 },prefs);
 
-module.exports={resized,settled,steady,kept};
+// The graphics card, for every browser a scenario starts. Without these a headless browser on a Mac draws WebGL on the
+// processor, which the night sea makes many times slower, on an Intel Mac past the scenarios' own time limits.
+const GPU=process.platform==='darwin'?['--enable-gpu','--use-angle=metal','--ignore-gpu-blocklist']:[];
+
+module.exports={resized,settled,steady,kept,GPU};

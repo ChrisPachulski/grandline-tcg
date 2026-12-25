@@ -10,7 +10,7 @@ async function run(){
   let b;
   try{
     const url=String((await once(child.stdout,'data'))[0]).match(/http:\/\/\S+/)[0];
-    b=await chromium.launch();
+    b=await chromium.launch({args:require('./settle.cjs').GPU});
     const pages=[],errors=[];
     for(const name of ['Reef','Sundown']){
       const p=await b.newPage({viewport:{width:844,height:390},reducedMotion:'reduce',hasTouch:true});

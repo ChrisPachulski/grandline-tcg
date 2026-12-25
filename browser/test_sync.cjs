@@ -28,7 +28,7 @@ async function desktop(){
 }
 
 async function run(){
-  const browser=await chromium.launch();
+  const browser=await chromium.launch({args:require('./settle.cjs').GPU});
   const errors=[];
   const stops=[];
   try{

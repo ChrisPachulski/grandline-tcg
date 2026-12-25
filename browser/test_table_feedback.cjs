@@ -12,7 +12,7 @@ async function run(){
   let browser;
   try{
     const url=String((await once(server.stdout,'data'))[0]).match(/http:\/\/\S+/)[0];
-    browser=await chromium.launch();
+    browser=await chromium.launch({args:require('./settle.cjs').GPU});
     const page=await browser.newPage({viewport:{width:1440,height:900}});
     const errors=[];
     page.on('pageerror',e=>errors.push(e.message));

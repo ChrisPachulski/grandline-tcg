@@ -14,7 +14,7 @@ const {winningLine}=require('./gui_harness.cjs');
 const {resized}=require('./settle.cjs');
 
 // The Mac's own graphics draw a sea several times faster than the browser's software does.
-const GPU=process.platform==='darwin'?['--enable-gpu','--use-angle=metal','--ignore-gpu-blocklist']:[];
+const {GPU}=require('./settle.cjs');
 const FONTS=new Set(['Georgia, serif','system-ui, sans-serif','monospace']);
 const SIZES=[[1440,900],[750,292],[390,844]];
 const {sky:SKIES,mat:MATS}=require('./web/store.json').styles;
