@@ -420,6 +420,7 @@ declare namespace Wire {
     unable?: Record<string, string>;        // in your main phase: card id -> why that card of yours has no move, where it is certain
     takeback?: boolean;                     // whether a move can be taken back now; left out of a match that never allows it and once it is over
     takebacks?: number;                     // how many moves were taken back in this match: from the first one on it is practice
+    binding?: true;                         // an open event or ranked match: no new one takes its place before it ends or is conceded (gui.Table.binding)
     earned?: 0;                             // sent once the match was conceded, or ended as practice: it pays nothing and counts toward no reward
     replay?: true;                          // never sent: the page marks a step of a recorded match with it (watch.js)
   }

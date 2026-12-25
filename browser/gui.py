@@ -29,6 +29,7 @@ ROOT = Path(__file__).resolve().parent
 WEB = ROOT / 'web'
 ART = ROOT.parent / 'assets' / 'cards'
 NO_ANSWER = 'The Admiral did not answer. Your match is safe. Refresh the table to ask again.'
+UNSETTLED = 'This match counts, so it is finished or conceded before another one begins. Refresh to resume it.'
 # The captain behind each Bot Match style: the names the board shows, from rivals in web/play.js.
 RIVALS = {'pressure': 'Rin', 'control': 'Mako', 'guard': 'Nori'}
 # The abilities whose options had no words up to client 0.4.1: mode_texts was null and a choice read "Modes [0]".
@@ -365,6 +366,12 @@ class Table:
         self.board = None
         self.seq = 0
 
+    def binding(self: 'Table') -> bool:
+        """An event match and a ranked one are settled once: while such a match is open no other takes its place, or a losing one could be left
+        for a fresh one. A match at the level Admiral where that level is gone cannot be finished, so it holds nobody."""
+        mode = self.settings['mode']
+        return (mode in formats.RUNS or mode.endswith('_ranked')) and (self.ai_level() != play.ADMIRAL or self.admiral is not None)
+
     def shown_settings(self: 'Table', over: bool) -> dict[str, Any]:
         """The settings the browser gets. The seed and the computer's deck list go only once the match is over: the
         history's Seed line and Replay button, Rematch and Next rival read them then. Before that, whoever holds the
@@ -468,6 +475,8 @@ class Table:
             raise ValueError('The table changed in another tab. Refresh to resume.')
         if self.conceded and op in ('move', 'advance', 'takeback'):
             raise ValueError('The match has ended.')
+        if op == 'new' and before and not before['result'] and self.binding():
+            raise ValueError(UNSETTLED)
         if before and self.seq and self.board is None:  # a host restored this match without its board
             self.board = play.board_of(before)
         if op == 'new' or not self.game:
@@ -541,7 +550,7 @@ class Table:
                     **({'untouched':True} if idle and not self.conceded else {}),
                     **({'unable':unable} if unable and not self.conceded else {}),
                     **({} if back is None else {'takeback':back}), **({'takebacks':self.takebacks} if self.takebacks else {}),
-                    **({'earned':0} if unpaid else {}))
+                    **({'binding':True} if not view['result'] and self.binding() else {}), **({'earned':0} if unpaid else {}))
 
 
 def offer_admiral(table: Table, workers: ExitStack, log: Any) -> bool:

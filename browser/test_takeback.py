@@ -82,8 +82,11 @@ def asks(table: gui.Table, command: dict[str, Any]) -> dict[str, Any]:
 
 
 def begin(table: gui.Table, **settings: Any) -> dict[str, Any]:
-    """A new match."""
-    return asks(table, dict(op='new', **at(asks(table, dict(op='state'))), **settings))
+    """A new match. One that counts is given up for it."""
+    now = asks(table, dict(op='state'))
+    if now.get('binding'):
+        now = asks(table, dict(op='concede', **at(now)))
+    return asks(table, dict(op='new', **at(now), **settings))
 
 
 def to_player(table: gui.Table, state: dict[str, Any]) -> dict[str, Any]:

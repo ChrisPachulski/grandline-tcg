@@ -82,6 +82,8 @@ class Formats(unittest.TestCase):
 
     def start(self,**params):
         s=self.table.update({'op':'state'})
+        if s.get('binding'):  # a match that counts is given up before the next one
+            s=self.table.update(dict(op='concede',token=s['token']))
         return self.table.update(dict(op='new',token=s['token'],decision=s['ask']['decision'],**params))
 
     def test_rotation_bans_and_reprints(self):

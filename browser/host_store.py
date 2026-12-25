@@ -883,8 +883,13 @@ class Store:
         return solo.ai_snapshot(data) if solo else None
 
     def solo_summary(self,owner):
+        """The captain's open solo match as the menu shows it, whether it has to be settled, and the event it belongs to."""
         game=self.solos.get(owner)
-        return game.summary if game and not game.finished else None
+        if not game or not game.summary or game.finished:
+            return None
+        mode=game.settings['mode']
+        run={mode:dict(edition=game.settings[mode]['edition'])} if mode in formats.RUNS else {}
+        return dict(game.summary,binding=game.binding(),settings=dict(mode=mode,**run))
 
     def solo(self: 'Store', data: dict[str, Any]) -> dict[str, Any]:
         owner=data.get('_captain')
@@ -904,6 +909,8 @@ class Store:
             self.profiles.draft(owner,data,launch=True)
         if op=='new' and data.get('mode')=='pool':
             self.profiles.sealed_run(owner,data,launch=True)
+        if op=='discard' and solo.game and not solo.finished and solo.binding():
+            op,data='concede',dict(data,op='concede')  # one that has to be settled is given up, not lost sight of
         if op=='discard':
             if not solo.game or data.get('token')!=solo.token:
                 raise ValueError('The game has changed.')
