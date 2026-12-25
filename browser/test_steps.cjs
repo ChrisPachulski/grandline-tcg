@@ -19,7 +19,7 @@ async function run(){
   let browser;
   try{
     const url=String((await once(server.stdout,'data'))[0]).match(/http:\/\/\S+/)[0];
-    browser=await chromium.launch();
+    browser=await chromium.launch({args:require('./settle.cjs').GPU});
     const errors=[];
     // A fresh browser profile on a new match against the computer, which moves first.
     async function open(deck,seed){

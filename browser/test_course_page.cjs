@@ -124,7 +124,7 @@ async function voyage(page,url,where){
 }
 
 async function run(){
-  const browser=await chromium.launch(), errors=[], open=[];
+  const browser=await chromium.launch({args:require('./settle.cjs').GPU}), errors=[], open=[];
   const visit=async(options={},storage=null)=>{
     const context=await browser.newContext({viewport:{width:1512,height:982},reducedMotion:'reduce',...options});
     if(storage)await context.addInitScript(all=>{

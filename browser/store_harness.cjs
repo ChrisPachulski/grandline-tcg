@@ -586,7 +586,7 @@ async function browserOnly(browser,errors){
 
 // One browser for the given scenarios, no page error or native dialog in any of them, then the file's summary line.
 async function suite(steps,summary){
-  const browser=await chromium.launch();
+  const browser=await chromium.launch({args:require('./settle.cjs').GPU});
   const errors=[];
   try{
     for(const step of steps) await step(browser,errors);

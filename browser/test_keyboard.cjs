@@ -10,7 +10,7 @@ async function run(){
   let browser;
   try{
     const base=String((await once(server.stdout,'data'))[0]).match(/http:\/\/\S+/)[0];
-    browser=await chromium.launch();
+    browser=await chromium.launch({args:require('./settle.cjs').GPU});
     const p=await browser.newPage({viewport:{width:750,height:292},reducedMotion:'reduce'});
     p.setDefaultTimeout(6000);
     await p.goto(base+'#friends');

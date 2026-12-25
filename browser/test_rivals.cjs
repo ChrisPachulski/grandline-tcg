@@ -12,7 +12,7 @@ async function run(){
   let browser;
   try{
     const url=String((await once(server.stdout,'data'))[0]).match(/http:\/\/127\.0\.0\.1:\d+/)[0];
-    browser=await chromium.launch();
+    browser=await chromium.launch({args:require('./settle.cjs').GPU});
     const p=await browser.newPage({viewport:{width:1280,height:800}});
     // These answers are pressed in the list, so it stands beside the table.
     await kept(p,{moves:'beside'});

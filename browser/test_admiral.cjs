@@ -29,7 +29,7 @@ async function run(){
   let server=start(engine),browser;
   try{
     const url=await address(server);
-    browser=await chromium.launch();
+    browser=await chromium.launch({args:require('./settle.cjs').GPU});
     const p=await browser.newPage({viewport:{width:1280,height:800}});
     // The header's status and the list say who is thinking: both are read here, as the flat view draws them.
     await kept(p,{view:'flat',moves:'beside'});

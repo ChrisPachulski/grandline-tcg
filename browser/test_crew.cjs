@@ -11,7 +11,7 @@ async function run(){
  try {
   const [ready]=await once(server.stdout,'data');
   const url=String(ready).match(/http:\/\/\S+/)[0];
-  browser=await chromium.launch();
+  browser=await chromium.launch({args:require('./settle.cjs').GPU});
   const p=await browser.newPage({viewport:{width:844,height:390},reducedMotion:'reduce'});
   const errors=[];
   p.on('pageerror',err=>errors.push(err.message));

@@ -11,7 +11,7 @@ async function run(){
   let browser;
   try{
     const url=String((await once(server.stdout,'data'))[0]).match(/http:\/\/\S+/)[0];
-    browser=await chromium.launch();
+    browser=await chromium.launch({args:require('./settle.cjs').GPU});
     const pages=[],errors=[];
     const shot=async(p,name)=>{
       if(!process.env.GRANDLINE_CAPTURE)return;

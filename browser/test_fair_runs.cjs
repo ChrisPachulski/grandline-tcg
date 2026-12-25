@@ -267,7 +267,7 @@ async function onTheMac(browser,errors){
 }
 
 (async()=>{
-  const browser=await chromium.launch(), errors=[];
+  const browser=await chromium.launch({args:require('./settle.cjs').GPU}), errors=[];
   try{
     await alone(browser,errors);
     console.log('An event match on a browser-only table: resumed from everywhere, conceded as a loss, and lost with its server.');

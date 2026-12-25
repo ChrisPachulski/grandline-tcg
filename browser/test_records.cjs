@@ -275,7 +275,7 @@ async function onTheMac(browser){
 async function run(){
   figures();
   if(shots)fs.mkdirSync(shots,{recursive:true});
-  const browser=await chromium.launch();
+  const browser=await chromium.launch({args:require('./settle.cjs').GPU});
   try{
     await inBrowser(browser);
     await onTheMac(browser);

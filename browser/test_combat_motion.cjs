@@ -4,7 +4,7 @@ const path=require('node:path');
 const assert=require('node:assert/strict');
 
 async function run(){
-  const browser=await chromium.launch();
+  const browser=await chromium.launch({args:require('./settle.cjs').GPU});
   try{
     const page=await browser.newPage({viewport:{width:844,height:390}});
     const errors=[];

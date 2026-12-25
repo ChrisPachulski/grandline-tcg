@@ -52,7 +52,7 @@ function lines(){
 }
 
 async function run(){
-  const browser=await chromium.launch();
+  const browser=await chromium.launch({args:require('./settle.cjs').GPU});
   const mac=await desktop();
   const errors=[];
   try{
