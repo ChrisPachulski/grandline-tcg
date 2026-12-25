@@ -51,6 +51,14 @@ const crew=(()=>{
     state.packs++;
     save();
   }
+  // A step of the course (course.js). The record has the field only once something of it is done.
+  function learn(step,on){
+    const {[step]:was,...rest}=state.course||{};
+    const marks=on?{...rest,[step]:true}:rest;
+    if(Object.keys(marks).length)state.course=marks;
+    else delete state.course;
+    save();
+  }
   function finish(match){
     // The server says when a match pays nothing.
     if(match.earned===0)return;
@@ -192,7 +200,7 @@ const crew=(()=>{
     if(animate) window.audioDeck?.cue('pack');
   }
   window.addEventListener('storage',e=>{if(e.key===key&&!harbor.profile){state=read();apply();}});
-  return {matNote,init,badge,packLink,last:()=>state.last,claim,claimed:key=>!!state.claimed?.[key],finish,page,count,packs:()=>state.packs,
+  return {matNote,init,badge,packLink,last:()=>state.last,claim,claimed:key=>!!state.claimed?.[key],course:()=>state.course||{},learn,finish,page,count,packs:()=>state.packs,
     identity:()=>({name:state.name,face:state.face}),sky:()=>state.sky,back:()=>['helm','sail','star','wave','lamp','rose'][state.sleeve]};
 })();
 window.crew=crew;

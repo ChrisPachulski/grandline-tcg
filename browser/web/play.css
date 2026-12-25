@@ -82,6 +82,16 @@
 #app .setSail,.eventPage .setSail{display:inline-flex;align-items:center;justify-content:center;gap:14px;padding:14px 32px;background:var(--gold-face);color:var(--gold-ink);border:2px solid var(--gold-edge);box-shadow:var(--gold-shadow);font:600 24px var(--head);border-radius:var(--radius)}
 #app .setSail:enabled:hover,#app a.setSail:hover{background:var(--gold-hover);border-color:#fff6db;color:var(--gold-ink)}
 #playFoot>.setSail{margin:auto}
+/* The guided games to choose from, a check on those that are done */
+#lessonList{display:grid;align-content:start;gap:8px;min-height:0;overflow:auto;scrollbar-width:thin;scrollbar-color:#536f80 transparent}
+#lessonList button{display:flex;align-items:center;gap:12px;padding:10px 12px;text-align:left}
+#lessonList button[aria-pressed=true]{background:var(--selected);border-color:var(--gold);color:var(--gold)}
+#lessonList span{display:grid;gap:3px;flex:1;min-width:0;white-space:normal}
+#lessonList b{font-weight:600}
+#lessonList small{font:400 14px/1.2 var(--body);letter-spacing:0;text-transform:none;color:var(--muted)}
+#lessonList i{color:var(--mint)}#lessonList svg{width:18px;height:18px}
+#choicesPanel>a,.matchform>a{color:var(--gold)}
+.lessonName b{color:var(--gold);margin-right:8px}
 /* Voyage's title link keeps the page's text face and size. */
 #app .pageTitle .setSail{font:600 15px/1.45 var(--body)}
 .recentPlays{display:flex;justify-content:center;gap:18px;text-align:center;width:100%}

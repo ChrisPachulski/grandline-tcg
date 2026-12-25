@@ -64,7 +64,7 @@ const rivals=(()=>{
       hint();
     };
   }
-  return {challenge,profile,levels,offer,learned,description,nextLevel,wins};
+  return {challenge,profile,levels,captains:()=>Object.entries(profiles),offer,learned,description,nextLevel,wins};
 })();
 
 const selection=(()=>{
@@ -86,6 +86,9 @@ const selection=(()=>{
   const pool=()=>mode==='friendly'?'extra':mode;
   const canQueue=()=>!['guided','bot'].includes(mode);
   let available=null, computer=false;
+  // The guided game chosen: the id of one of the course, null for the first.
+  let lesson=/** @type {string|null} */(null);
+  const taught=()=>course.game(lesson);
   // The events, each with what it asks of the player. The last one looked at opens first.
   const eventKinds={
     draft:{name:'Draft',art:'OP01-120',asks:'72 picks · 30-card deck',about:'Six packs. Four seats. Build a 30-card deck from your picks.',run:()=>draftRun,
@@ -123,7 +126,7 @@ const selection=(()=>{
   const deck=id=>items.find(d=>d.id===id);
   function begin(draft){
     pending=draft;
-    back=location.hash||'#home';
+    back=location.hash==='#table'&&draft?.course?'#course':location.hash||'#home';
     dialog.close();
     location.hash='play';
   }
@@ -140,7 +143,9 @@ const selection=(()=>{
   async function render(data,friendly=false,restore=null){
     catalog=data;
     rivals.offer(data);
-    const draft=pending;
+    course.init(data);
+    // A step of the course brings its choices with it and leaves the decks as they were.
+    const plan=pending?.course, draft=plan?null:pending;
     pending=null;
     const records=decks.saved();
     items=data.formats.decks.map(d=>({...d,spec:d.id==='ST-01'||d.id==='ST-02'?d.id:{leader:d.leader,cards:d.cards}}));
@@ -179,6 +184,11 @@ const selection=(()=>{
       mode=restore.mode;tab=ranked()?'ranked':'play';
       if(deck(restore.deck))selected.you=restore.deck;
     }
+    lesson=null;
+    if(plan&&!catalog.guest){
+      mode=plan.mode;tab=ranked()?'ranked':'play';computer=!!plan.computer;lesson=plan.lesson||null;
+      if(plan.style)settings={...settings,style:plan.style,level:plan.level};
+    }
     root().innerHTML='<main class="sailPage"><div class="playHead"><button id="backPlay">‹ Back</button><strong>Play</strong>'+
       '<div id="playTabs"></div><a class="playRank" href="#voyage">'+icon('helm')+' '+voyage.rank('deck')+'</a></div>'+
       '<div class="playStage"><section id="courses"></section><section id="versusStage"></section>'+
@@ -206,6 +216,9 @@ const selection=(()=>{
       paint();
     }else if(d.mode){
       computer=false;mode=d.mode;tab=ranked()?'ranked':'play';paint();
+    }else if(d.game){
+      lesson=d.game==='first'?null:d.game;paint();
+      /** @type {HTMLElement} */($('[data-game="'+d.game+'"]')).focus();
     }else if(d.side && !active()){
       focus=d.side;picker();
       $('.sailPage').classList.add('choosing');
@@ -251,10 +264,10 @@ const selection=(()=>{
     }
     const visible=Object.keys(modes).filter(id=>id.endsWith('_ranked')===ranked()&&(!catalog.guest||!['bot','guided'].includes(id)));
     $('#courses').innerHTML='<h3>'+(ranked()?'Ranked play':'Choose a format')+'</h3>'+
-      visible.map(id=>'<button data-mode="'+id+'" aria-pressed="'+(mode===id)+'"><img src="/thumb/'+modes[id][2]+'" alt=""><span>'+modes[id][0]+(!['bot','guided'].includes(id)?'<small class="poolBadge" data-pool="'+(id==='friendly'?'extra':id)+'"></small>':'')+'</span></button>').join('')+
-      '<p>'+modes[mode][1]+'</p>';
+      visible.map(id=>'<button data-mode="'+id+'" aria-pressed="'+(mode===id)+'"><img src="/thumb/'+modes[id][2]+'" alt=""><span>'+(id==='guided'?'Guided games':modes[id][0])+(!['bot','guided'].includes(id)?'<small class="poolBadge" data-pool="'+(id==='friendly'?'extra':id)+'"></small>':'')+'</span></button>').join('')+
+      '<p>'+(mode==='guided'?esc(taught().about):modes[mode][1])+'</p>';
     for(const side of ['you','ai']){
-      if(mode==='guided')selected[side]=side==='you'?'ST-01':'ST-02';
+      if(mode==='guided')selected[side]=side==='you'?taught().deck:taught().opponent;
       if(problems(deck(selected[side])))selected[side]=side==='you'?(standard()?'ST-21':'ST-01'):(standard()?'ST-22':'ST-02');
     }
     versus();picker();footer();
@@ -283,7 +296,11 @@ const selection=(()=>{
   function picker(){
     const box=$('#choicesPanel');
     if(active()){
-      box.innerHTML='<h3>Captain’s log</h3><p>'+modes[mode][1]+'</p><p>Play as Luffy. The guide marks a move and explains it before you commit.</p>';return;
+      const scroll=$('#lessonList')?.scrollTop||0;
+      box.innerHTML='<h3>Guided games</h3><p>One move is marked at a time, with the reason for it. No rank or rewards.</p><div id="lessonList">'+course.games().map(g=>
+        '<button data-game="'+g.id+'" aria-pressed="'+(g===taught())+'"><span><b>'+esc(g.title)+'</b><small>'+esc(g.topic)+'</small></span>'+(course.learned(g.id)?'<i role="img" aria-label="Done">'+icon('check')+'</i>':'')+'</button>').join('')+
+        '</div><a href="#course">The whole course →</a>';
+      $('#lessonList').scrollTop=scroll;return;
     }
     const previous=$('#pickFilter')?.value||'';
     const scroll=$('#pickList')?.scrollTop||0;
@@ -326,7 +343,7 @@ const selection=(()=>{
     }
     const switches=(field,title,values)=>'<fieldset><legend>'+title+'</legend>'+Object.entries(values).map(([k,text])=>
       '<label><input type="radio" name="'+field+'" value="'+k+'" '+(settings[field]===k?'checked':'')+'><span>'+text+'</span></label>').join('')+'</fieldset>';
-    $('#playFoot').innerHTML='<form class="matchform">'+(mode==='guided'?'<p>Follow the marked moves · No rewards</p>':
+    $('#playFoot').innerHTML='<form class="matchform">'+(mode==='guided'?'<p class="lessonName"><b>'+esc(taught().title)+'</b> <span>Follow the marked moves · No rewards</span></p><a href="#course">All lessons</a>':
       switches('first','First turn',{you:'You',ai:'Computer',roll:'Roll'})+switches('level','AI',skills)+
       '<label class="seedField">Seed<input type="number" name="seed" placeholder="Random" min="0" max="9007199254740991" value="'+esc(settings.seed)+'"></label>')+
       (canQueue()?'<button type="button" data-opponent="human">Find a player</button>':'')+
@@ -346,7 +363,7 @@ const selection=(()=>{
       if(mode!=='guided')try{localStorage.setItem('grandline.matchup',JSON.stringify(selected));}catch{}
       const style=mode==='bot'?settings.style:'';
       if(style)try{localStorage.setItem('grandline.rival',JSON.stringify({mode,style,level:settings.level}));}catch{}
-      hub.start({op:'new',mode,style,deck:a.spec,opponent:b.spec,level:settings.level,first:settings.first,seed:settings.seed===''?null:Number(settings.seed)});
+      hub.start({op:'new',mode,...(mode==='guided'&&lesson?{lesson}:{}),style,deck:a.spec,opponent:b.spec,level:settings.level,first:settings.first,seed:settings.seed===''?null:Number(settings.seed)});
     };
   }
   window.addEventListener('keydown',e=>{

@@ -314,7 +314,7 @@ const motion = (() => {
     // The match ends once: on the reply that brings the result. A match that earned XP already has its sound from audioDeck.events.
     const {result}=match.view, ended=previous?.view && !previous.view.result && result, won=ended && !result.draw && result.winner===match.view.seat;
     if(ended && !match.earned) window.audioDeck?.cue(won?'victory':'defeat');
-    if(ended) banner(result.draw?'Draw':won?'Victory':'Defeat',1600,won?'':'fallen');
+    if(ended) banner(outcomeWord(result,match.view.seat),1600,won?'':'fallen');
     try{await arrive(positions,previous,origin);}finally{hurry=false;}
   }
   async function arrive(positions,previous,origin) {

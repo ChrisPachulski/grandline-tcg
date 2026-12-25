@@ -149,7 +149,7 @@ const voyage=(()=>{
     const earned=promoted?'earned promotion':'earned';
     if(r.kind==='draft')return '<a class="'+earned+'" href="#'+(r.mode==='pool'?'pool':'events')+'">'+(promoted?'Rank up · ':'')+(r.mode==='pool'?'Return to Sealed →':'Return to draft →')+'</a>'+progress('draft');
     if(r.kind)return '<a class="'+earned+'" href="#voyage">'+(promoted?'Rank up · ':'')+tier(r.after)+' · '+(r.after===96?'Max rank':(r.after%6)+' / 6')+' →</a>';
-    return r.mode==='guided'?'<a class="earned" href="#play">Choose your next match →</a>':'<a class="earned" href="#voyage">View voyage →</a>';
+    return r.mode==='guided'?'<a class="earned" href="#course">See the whole course →</a>':'<a class="earned" href="#voyage">View voyage →</a>';
   }
   return {rank,record,recent,page,receipt,badge};
 })();

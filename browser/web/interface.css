@@ -536,6 +536,40 @@ body[data-screen=home] #app{background:linear-gradient(180deg,#02182942,transpar
 .preferences input:focus-visible+span{outline:2px solid var(--gold)}
 .preferences p{font-size:14px}
 #prefNote{grid-column:1/-1}
+.lessonStep{color:var(--gold);font-weight:600}
+/* The course: the next step, then every step of the way in four panels, one under the other */
+.courseNow,.courseStage{border-radius:var(--panel-radius);background:var(--panel);border:1px solid var(--panel-edge);box-shadow:var(--panel-shadow)}
+.courseNow{display:flex;align-items:center;gap:22px;padding:20px 24px;margin-bottom:22px}
+.courseNow>div{flex:1;min-width:0}
+.courseNow small{color:var(--gold)}
+#pageBody .courseNow h2{margin:4px 0 12px}
+.courseNow label{display:flex;align-items:center;gap:14px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.courseNow progress{max-width:420px}
+.courseStages{display:grid;gap:22px}
+.courseStage{min-width:0;padding:20px 16px}
+#pageBody .courseStage h2{margin:0 0 4px;font-size:19px;font-weight:600;color:var(--gold)}
+.courseStage h2 span{margin-left:8px;font:400 14px var(--body);color:var(--muted);font-variant-numeric:tabular-nums}
+.courseStage p{margin:0 0 14px;color:var(--muted)}
+.courseStage ol{display:grid;grid-template-columns:repeat(auto-fill,minmax(255px,1fr));gap:10px;margin:0;padding:0;list-style:none}
+.courseStage.stage2 ol{grid-template-columns:repeat(auto-fill,minmax(355px,1fr))}
+.courseStage.stage3 ol{grid-template-columns:repeat(3,minmax(0,1fr))}
+.courseStage li{display:grid;min-width:0}
+#pageBody .courseStage li button{display:flex;align-items:flex-start;justify-content:flex-start;gap:14px;padding:11px 14px;text-align:left;white-space:normal}
+.courseStage i{flex:none;display:grid;place-items:center;width:26px;height:26px;border:1px solid var(--control-edge);border-radius:50%;font:600 13px/1 var(--body);color:var(--muted)}
+.courseStage i svg{width:14px;height:14px}
+.courseStage .done i{border-color:var(--mint);color:var(--mint)}
+.courseStage li span{display:grid;gap:3px;min-width:0;font-weight:400;color:var(--muted)}
+.courseStage li b{font-weight:600;color:var(--frost)}
+#pageBody .courseStage [aria-current]{background:var(--selected);border-color:var(--gold)}
+.courseStage [aria-current] b{color:var(--gold)}
+.courseMenu{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin-top:18px}
+/* Its line on the main menu: quieter than any door above it */
+.coursePointer{display:flex;align-items:center;justify-content:center;gap:2px;max-width:100%;margin-top:1.4vh}
+.coursePointer button{min-width:36px;min-height:36px;padding:7px 10px;border-color:transparent;background:none;box-shadow:none;font:500 15px/1.3 var(--body);color:var(--frost);text-shadow:0 2px 3px #001924}
+.coursePointer button:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.coursePointer button:hover{color:var(--gold);background:none;border-color:transparent}
+.coursePointer small{margin-right:7px;color:var(--gold)}
+.coursePointer svg{width:14px;height:14px}
 .reader{display:flex;padding:3vw;gap:3vw}
 .reader>div{display:grid;align-content:start;gap:8px;min-width:150px}
 .reader section{display:flex;align-items:center;gap:4vw}
@@ -577,6 +611,14 @@ body[data-screen=home] #app{background:linear-gradient(180deg,#02182942,transpar
  .reader img{width:min(54vw,210px)}
  .reader section{padding:12px}
  .record{flex-wrap:wrap}
+ .courseNow{flex-wrap:wrap;padding:16px}
+ .courseNow .gold{width:100%}
+ .courseStages{gap:14px}
+ .courseStage{padding:16px 12px}
+ .courseStage ol,.courseStage.stage2 ol{grid-template-columns:minmax(0,1fr)}
+ .courseStage.stage3 ol{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+ #pageBody .courseStage.stage3 li button{display:grid;align-content:start;justify-items:start;gap:6px;padding:10px;font-size:14px}
+ #pageBody .courseStage li button{font-size:15px}
 }
 @media(orientation:portrait) and (max-width:900px){
  .landing{display:flex;flex-direction:column;justify-content:center;padding:68px 0 24px;gap:28px}
@@ -1193,6 +1235,14 @@ dialog .motionTitle{margin-top:14px}
 /* The verdict and what it earned are two groups only where the result stands on the sea. */
 .finish :is(.verdict,.spoils){display:contents}
 .finish .practiceNote{margin:0;font-size:14px;color:var(--muted)}
+/* A finished lesson has its words, the way on and two more buttons: on a low screen the helm gives way to them. */
+@media(orientation:landscape) and (max-height:620px){
+ #game .finish:has(.lessonEnd){gap:8px}
+ #game .finish:has(.lessonEnd) .laurel{display:none}
+ #game .finish:has(.lessonEnd) h2{font-size:clamp(19px,6dvh,28px)}
+ #game .finish .lessonEnd{margin:0;font-size:13px;line-height:1.4}
+ #game .finish:has(.lessonEnd) button{padding:7px 10px;font-size:13px}
+}
 /* The light of a hit runs on behind the header, whose own edge is gone here. */
 .atSea .seaLight{top:-74px;height:calc(100% + 74px)}
 .atSea .veil{border-radius:0;box-shadow:none;background:radial-gradient(closest-side,#ff9392a8,#ff939240 55%,transparent)}

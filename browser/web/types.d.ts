@@ -386,8 +386,8 @@ declare namespace Wire {
   type LibraryCard = ListedCard & { standard: boolean };
   // A choice with its words (play.choice_text).
   type Labelled<C> = C & { label: string };
-  // A decision as the page receives it: every choice labelled; lesson is the step number (from 1) of the guided
-  // first game, whose decisions list only the marked choice.
+  // A decision as the page receives it: every choice labelled; lesson is the step number (from 1) of a guided
+  // game, whose decisions list only the marked choice.
   type TableAsk<D = WireDecision> = D extends { choices: (infer C)[] }
     ? Omit<D, "choices"> & { choices: Labelled<C>[]; lesson?: number }
     : D;
@@ -406,7 +406,13 @@ declare namespace Wire {
     mode: OpenString;      // a key of formats.MODES
     draft?: unknown;       // the draft record a draft match started from
     pool?: unknown;        // the Sealed run a match of it started from
+    lesson?: string;       // mode guided: the game of the course; absent for the Guided First Game
   }
+  // How far a guided game of the course is: the words of the step it marks, or of its end once its point is made. The match can
+  // still be open then; the result says winner 1 and reason "lesson" (gui.Table.told).
+  interface CourseStep { id: string; title: string; step: number; steps: number; say?: string; end?: string }
+  // A game of the course as the catalog lists it (formats.course). Its line stays on the server.
+  interface CourseGame { id: string; title: string; topic: string; about: string; deck: string; opponent: string; steps?: number }
   interface TableState {
     token: string;                          // sent back with the next new, move, advance, concede or takeback
     settings: SoloSettings;
@@ -421,6 +427,7 @@ declare namespace Wire {
     takeback?: boolean;                     // whether a move can be taken back now; left out of a match that never allows it and once it is over
     takebacks?: number;                     // how many moves were taken back in this match: from the first one on it is practice
     binding?: true;                         // an open event or ranked match: no new one takes its place before it ends or is conceded (gui.Table.binding)
+    course?: CourseStep;                    // only in a guided game of the course
     earned?: 0;                             // sent once the match was conceded, or ended as practice: it pays nothing and counts toward no reward
     replay?: true;                          // never sent: the page marks a step of a recorded match with it (watch.js)
   }
@@ -518,6 +525,7 @@ declare namespace Wire {
     permanent?: string;
     shop: Shop;                       // what the store sells, worked out from the catalog (formats.shop)
     store: StoreRules;                // browser/web/store.json
+    course: { texts: string[]; games: CourseGame[] };   // the short texts by name, in the order of guides in menus.js, and the guided games
     collect?: Record<string, string>; // a private host's collectible sets: set -> the day it opens to everyone
   }
   interface Shop { packs: string[]; starters: string[]; promo: CardNumber[]; names: Record<string, string> }
@@ -562,6 +570,7 @@ declare namespace Wire {
       last?: Opened; berries?: number; paid?: Record<string, number>; bought?: Record<string, true>; styles?: string[];
       pearls?: number;                // below 0 while a refunded Pearl purchase is owed
       posters?: Record<string, number>; packsOpened?: number;
+      course?: Record<string, true>;  // the course: "text:play", "game:don", and "hidden" for its line on the main menu; absent until something is
       arrived?: CardNumber[] };          // the cards it arrived with beyond the starter collection, written once by the host
     decks: Record<string, { id: string; name: string; deck: DeckSpec; legal: boolean; version: number }>;
     rank: number; draftRank?: number; swap?: string; results: ProfileResult[];

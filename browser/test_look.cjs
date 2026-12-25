@@ -292,6 +292,7 @@ async function run(sizes,skies){
         ['friends','friends','#roomDeck'],
         ['settings','settings','.preferences'],
         ['guide','guide','[data-lesson]'],
+        ['course','course','.courseStage'],
         ['audio','audio','#enableAudio'],
         ['health','health','#health button'],
       ];

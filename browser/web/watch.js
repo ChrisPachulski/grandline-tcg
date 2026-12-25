@@ -117,7 +117,7 @@ const watcher=(()=>{
     if(!open || !frames.length)return;
     const {did,view}=frames[at], line=lines[ends[at]-1], r=view.result;
     part('#watchStep').textContent=(at+1)+' / '+frames.length;
-    part('#watchLine').textContent=r?(r.draw?'Draw':r.winner===view.seat?'Victory':'Defeat')+' · '+resultWords(r,view.seat,playerName(false)):
+    part('#watchLine').textContent=r?outcomeWord(r,view.seat)+' · '+resultWords(r,view.seat,playerName(false)):
       did?'You chose: '+did:line||'The match begins.';
     const slide=part('#watchSlide');
     slide.max=String(last());

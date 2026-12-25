@@ -75,7 +75,7 @@ $('#preferences').onclick=()=>{
 const hub = (() => {
   const app=$('#app');
   const screens={home:'Main menu',decks:'My decks',collection:'Card collection',history:'Match history',records:'Records',
-    play:'Play',events:'Draft',pool:'Sealed',voyage:'Voyage',health:'Maintenance',audio:'Audio',duel:'Multiplayer table',profile:'Captain profile',style:'Customize',packs:'Packs',store:'Store',orders:'Orders',opening:'Pack opening',lobby:'Multiplayer',friends:'Play a friend',settings:'Settings',guide:'How to play',table:'Table',watch:'Replay'};
+    play:'Play',events:'Draft',pool:'Sealed',voyage:'Voyage',health:'Maintenance',audio:'Audio',duel:'Multiplayer table',profile:'Captain profile',style:'Customize',course:'Course',packs:'Packs',store:'Store',orders:'Orders',opening:'Pack opening',lobby:'Multiplayer',friends:'Play a friend',settings:'Settings',guide:'How to play',table:'Table',watch:'Replay'};
   const routes={voyage:'sail',lobby:'people',decks:'stack',collection:'tiles',store:'chest',history:'time',guide:'book',settings:'gear'};
   // The Store link carries the balance of a captain kept on the Mac.
   const purse=()=>harbor.profile?'<b class="purse">'+shop.balance().toLocaleString()+'</b>':'';
@@ -91,7 +91,7 @@ const hub = (() => {
   }
   const favorites=new Set(read('favorites',[]));
   const defaults=()=>read('defaults',{first:'you',level:'fast'});
-  const link=(id,extra='')=>'<a href="#'+id+'" '+(route===id||id==='history'&&route==='records'?'aria-current="page"':'')+
+  const link=(id,extra='')=>'<a href="#'+id+'" '+(route===id||id==='history'&&route==='records'||id==='guide'&&route==='course'?'aria-current="page"':'')+
     ' aria-label="'+screens[id]+'" title="'+screens[id]+'">'+icon(routes[id])+'<span>'+screens[id]+'</span>'+extra+'</a>';
   const entry=n=>catalog.cards[n]||catalog.held?.[n];
   const archive=()=>[...Object.values(catalog.cards),...Object.values(catalog.held||{})];
@@ -119,6 +119,7 @@ const hub = (() => {
     const {view,settings,token}=state;
     const item={token,settings,seat:view.seat,turn:view.turn,you:view.you.leader.number,opponent:view.opponent.leader.number,
       ...(view.first_seat?{first:view.first_seat===view.seat}:{})};
+    if(view.result&&settings.mode==='guided')course.played(state);
     if(harbor.profile&&!view.result)return;
     if(!view.result){
       if(!state.players)write('current',item);
@@ -129,6 +130,12 @@ const hub = (() => {
       const award=harbor.profile.captain.awards[token];
       if(award)state.earned=award;
       state.receipt=harbor.voyage().receipts[token];
+      return;
+    }
+    // A game of the course is a lesson and no match: it leaves its step done, and no line in the history.
+    if(settings.lesson){
+      write('current',null);
+      state.receipt={mode:'guided'};
       return;
     }
     if(settings.mode!=='guided')crew.finish(state);
@@ -225,7 +232,7 @@ const hub = (() => {
       '<div class="destinations">'+(current?'<a href="#table" class="continue">'+icon('sail')+
       '<span>Resume match<small>'+name(current.you)+' · '+(current.turn?'Turn '+current.turn:'Opening hand')+'</small></a>':'')+
       '<button class="'+(current?'':'gold')+'" data-solo>'+icon(current?'plus':'sail')+(current?'New match':'Set sail')+'</button>'+
-      (lobby.active()?'<a href="#lobby">'+icon('people')+'Resume battle</a>':link('lobby'))+link('decks')+link('collection')+link('store',purse())+link('voyage',voyage.badge())+link('history')+'</div></section><section id="showcase"></section></div>';
+      (lobby.active()?'<a href="#lobby">'+icon('people')+'Resume battle</a>':link('lobby'))+link('decks')+link('collection')+link('store',purse())+link('voyage',voyage.badge())+link('history')+'</div>'+(current?'':course.pointer())+'</section><section id="showcase"></section></div>';
     carousel();
     if(catalog.desktop){
       if(catalog.temporaryProfile&&!temporaryWarningShown){
@@ -462,14 +469,28 @@ const hub = (() => {
   const watching=r=>recorded.get(r.token)?'<button class="gold" data-watch="'+esc(r.token)+'">Watch the match</button>':
     recorded.has(r.token)?'<p>This match was recorded with older rules, so it cannot be watched.</p>':
     r.settings.level==='human'?'<p>A match between two people is not recorded.</p>':'';
+  // The course and its short texts are two views of How to play. A guest has the texts alone.
+  const manual=()=>heading('How to play',course.offered()?'<div class="crewTabs">'+[['course','Course'],['guide','Short texts']].map(([id,label])=>
+    '<a href="#'+id+'"'+(route===id?' aria-current="page"':'')+'>'+label+'</a>').join('')+'</div>':'');
+  function voyagePlan(){
+    if(!course.offered()){location.replace('#guide');return;}
+    $('#pageBody').innerHTML=manual();
+    course.page();
+  }
+  // Opens a text of the course by its place, also from the page of texts itself.
+  function openText(i){
+    lesson=i;
+    if(route==='guide')guide();else location.hash='guide';
+  }
   function guide(){
     const [,art,headingText,text]=guides[Number(lesson)]||[];
-    $('#pageBody').innerHTML=heading('How to play')+'<div class="reader"><div>'+guides.map(([name],i)=>
+    if(lesson!=='keys'&&course.offered())course.mark('text:'+catalog.course.texts[lesson]);
+    $('#pageBody').innerHTML=manual()+'<div class="reader"><div>'+guides.map(([name],i)=>
       '<button data-lesson="'+i+'" aria-pressed="'+(i===lesson)+'">'+name+'</button>').join('')+
       '<button data-lesson="keys" class="forKeys" aria-pressed="'+(lesson==='keys')+'">Keys</button></div>'+
       (lesson==='keys'?'<section><div><small>At the table</small><h2>Keys</h2>'+shortcuts.help()+'</div></section></div>':
       '<section>'+full(art)+'<div><small>Lesson '+(lesson+1)+' of '+guides.length+'</small><h2>'+headingText+'</h2><p>'+text+'</p>'+
-      (lesson<guides.length-1?'<button class="gold" data-lesson="'+(lesson+1)+'">Next lesson</button>':'<a href="#decks">Open my decks →</a>')+'</div></section></div>');
+      (lesson<guides.length-1?'<button class="gold" data-lesson="'+(lesson+1)+'">Next lesson</button>':course.offered()?'<a class="setSail" href="#course">Continue the course</a>':'<a href="#decks">Open my decks →</a>')+'</div></section></div>');
   }
   function settings(){
     const pref=defaults();
@@ -515,6 +536,7 @@ const hub = (() => {
       if(!busy){
         const data=await decks.load();
         await harbor.boot(data);
+        course.init(data);
         if(route!==id)return;
         if(data.guest){location.hash='lobby';return;}
         await update({op:'state',expected:harbor.profile?harbor.solo?.token:read('current',null)?.token});
@@ -528,6 +550,7 @@ const hub = (() => {
       await harbor.boot(catalog);
       if(route!==id) return;
       crew.init(catalog);
+      course.init(catalog);
       shop.init(catalog);
       if(id==='packs'){location.replace('#store');return;}
       if(id==='orders'){shop.show('orders');location.replace('#store');return;}
@@ -545,7 +568,7 @@ const hub = (() => {
       if(id==='health')return maintenance.page(catalog);
       if(id==='audio')return audioDeck.screen();
       if(id==='lobby'||id==='friends')return lobby.open(catalog);
-      ({decks:deckPage,collection,history:logbook,records:standings,settings,guide})[id]();
+      ({decks:deckPage,collection,history:logbook,records:standings,settings,guide,course:voyagePlan})[id]();
     }catch(e){
       if(route===id) app.innerHTML='<div class="quiet"><p>'+esc(e.message)+'</p><button data-retry>Try again</button></div>';
     }
@@ -620,6 +643,6 @@ const hub = (() => {
     dialog.addEventListener('click',action);
     navigate();
   }
-  return {init,start,record:state=>{const lost=lapse(state);record(state);return lost;},lapse,resumes,terms,defaults,lastPull,refreshDecks:()=>{if(route==='decks') deckPage();}};
+  return {init,start,read:openText,reread:voyagePlan,record:state=>{const lost=lapse(state);record(state);return lost;},lapse,resumes,terms,defaults,lastPull,refreshDecks:()=>{if(route==='decks') deckPage();}};
 })();
 window.hub=hub;

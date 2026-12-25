@@ -347,6 +347,9 @@ const prompts = {waiting:'Waiting',main:'Main phase', block:'Block attack', coun
   order:'Choose order', top_or_bottom:'Arrange cards', pick_number:'Choose a number', pick_modes:'Choose an effect',
   yes_no:'Use effect?',trigger:'Life trigger'};
 function lessonHint(ask){
+  // A game of the course brings its own words for every step.
+  const {course:told}=match;
+  if(told?.say)return '<b class="lessonStep">Step '+told.step+' of '+told.steps+'</b> · '+esc(told.say);
   const instruction={
     keep_hand:'Keep these five cards. Your Leader starts with five Life.',
     redraw_hand:'Take a fresh opening hand. You may redraw only once.',
@@ -451,9 +454,17 @@ const chooser=(()=>{
   // The picks belong to one decision. Drawing the same one again keeps them.
   function current(){
     const now=match.token+' '+match.ask.decision;
-    if(now!==decision){decision=now;picked=[];low=[];shut=false;}
+    if(now!==decision){
+      decision=now;picked=[];low=[];shut=false;
+      // A guided game lays an order out as it marks it: only Confirm is left to press.
+      if(fixed(match.ask)){
+        const [c]=match.ask.choices;
+        picked=[...c.order||c.top||[]];low=[...c.bottom||[]];
+      }
+    }
     return match.ask;
   }
+  const fixed=ask=>!!ask.lesson && sorting(ask) && ask.choices?.length===1;
   const several=ask=>ask.kind==='pick_cards' && ask.max>1;
   const split=ask=>ask.kind==='top_or_bottom';
   const sorting=ask=>split(ask) || ask.kind==='order';
@@ -514,7 +525,7 @@ const chooser=(()=>{
     const pass=ask.choices.filter(cardless)
       .map(c=>'<button type="button" data-answer="'+c.n+'">'+(c.cards?'Choose none':esc(said(c,ask)))+'</button>').join('')+
       (none(ask)?'<button type="button" data-picks="none">Choose none</button>':'');
-    return (confirms(ask)?'<span class="count" role="status"></span>':'')+pass+(sorting(ask)?'<button type="button" data-picks="reset">Reset</button>':'')+
+    return (confirms(ask)?'<span class="count" role="status"></span>':'')+pass+(sorting(ask)&&!fixed(ask)?'<button type="button" data-picks="reset">Reset</button>':'')+
       (confirms(ask)?'<button type="button" class="gold" data-picks="confirm">Confirm</button>':'');
   }
   // DON!! cards all look alike: what tells them apart is where they are.
@@ -542,7 +553,7 @@ const chooser=(()=>{
     const how=split(ask)?(ask.one_end_for_all?'All the cards go to one end, the top or the bottom.':'Send each card to the top or the bottom.')+' 1 is nearest the top.':
       ask.effects?'Choose them in order: 1 happens first.':sorting(ask)?'Choose them in order: 1 ends up nearest the top.':'';
     return '<section class="tray" tabindex="-1" aria-labelledby="trayTitle"><header><div><h2 id="trayTitle">'+heading(ask)+'</h2><p>'+
-      (ask.lesson?lessonHint(ask)+' ':'')+brief(ask)+(how?' <b>'+how+'</b>':'')+'</p></div><button type="button" data-tray="hide">Show table</button></header>'+
+      (match.course?.say?lessonHint(ask):(ask.lesson?lessonHint(ask)+' ':'')+brief(ask))+(how&&!fixed(ask)?' <b>'+how+'</b>':'')+'</p></div><button type="button" data-tray="hide">Show table</button></header>'+
       '<div class="trayCards">'+offers(ask).map((c,i)=>laid(ask,c,i)).join('')+'</div>'+
       (split(ask)?'<div class="lanes">'+['Top','Bottom'].map(end=>'<div><h3>'+end+'</h3><ol data-lane="'+end.toLowerCase()+'"></ol></div>').join('')+'</div>':'')+
       '<footer>'+controls(ask)+'</footer></section>';
@@ -691,7 +702,7 @@ const chooser=(()=>{
       return;
     }
     const off=(end==='bottom'?low:picked).includes(id);
-    if(!off && !open(ask,id,end))return;
+    if(fixed(ask) || !off && !open(ask,id,end))return;
     picked=picked.filter(i=>i!==id);
     low=low.filter(i=>i!==id);
     if(!off)(end==='bottom'?low:picked).push(id);
@@ -774,14 +785,16 @@ function actions() {
       (next?rivals.levels[match.settings.level]+' cleared':'All three stars')+'</div>':'';
     const practice=match.takebacks?'<p class="practiceNote">Practice · '+takenBack(match.takebacks)+' · no rewards</p>':'';
     const verdict=rival&&!r.draw?'<p class="rivalLine"><b>'+rival.name+'</b> “'+(r.winner===view.seat?rival.won:rival.lost)+'”</p>':'';
-    return '<div class="verdict"><div class="laurel">'+icon('helm')+'</div><h2'+(!r.draw&&r.winner===view.seat?' class="victory"':'')+'>'+(r.draw?'Draw':r.winner===view.seat?'Victory':'Defeat')+'</h2><p>Turn '+view.turn+' · '+
-      esc(resultWords(r,view.seat,playerName(false)))+'</p>'+verdict+'</div><div class="spoils">'+medal+practice+(match.earned?'<a class="earned" href="#store">+'+match.earned+' XP · '+(harbor.profile?(harbor.profile.captain.paid?.[match.token]||0).toLocaleString()+' Berries':'1 pack')+' →</a>':'')+voyage.receipt()+(match.players?'<a class="roomReturn" href="#lobby">'+(match.settings.mode?'Play again':'Back to friends')+'</a>':['draft','pool'].includes(match.settings.mode)?'':(medal&&next?'<button class="gold" id="nextRival">Play '+rivals.levels[next]+'</button><button id="rematch">Rematch</button>':'<button class="gold" id="rematch">Play again</button>'))+(match.players?'':'<button data-watch="'+esc(match.token)+'">Watch the match</button>')+'</div>';
+    // A guided game leads on to the next step of the course; one of the course ends with what it was about.
+    const taught=match.settings.mode==='guided'&&r.winner===view.seat;
+    return '<div class="verdict"><div class="laurel">'+icon('helm')+'</div><h2'+(!r.draw&&r.winner===view.seat?' class="victory"':'')+'>'+outcomeWord(r,view.seat)+'</h2><p'+(match.course?.end?' class="lessonEnd">'+esc(match.course.end):'>Turn '+view.turn+' · '+
+      esc(resultWords(r,view.seat,playerName(false))))+'</p>'+verdict+'</div><div class="spoils">'+medal+practice+(match.earned?'<a class="earned" href="#store">+'+match.earned+' XP · '+(harbor.profile?(harbor.profile.captain.paid?.[match.token]||0).toLocaleString()+' Berries':'1 pack')+' →</a>':'')+voyage.receipt()+(match.players?'<a class="roomReturn" href="#lobby">'+(match.settings.mode?'Play again':'Back to friends')+'</a>':['draft','pool'].includes(match.settings.mode)?'':taught?course.onward():(medal&&next?'<button class="gold" id="nextRival">Play '+rivals.levels[next]+'</button><button id="rematch">Rematch</button>':'<button class="gold" id="rematch">Play again</button>'))+(match.players?'':'<button data-watch="'+esc(match.token)+'">Watch the match</button>')+'</div>';
   }
   if(ask.kind==='waiting') return '<h2>'+heading(ask)+'</h2><p role="status">'+latest()+'</p>';
   const source = ask.source?.number && info(ask.source) ? chooser.seat(ask.source,card(ask.source,'source'),'source') : '';
   let detail = brief(ask);
   for(const e of ask.effects||[]) detail += '<br>Effect '+e.effect+' · '+esc(e.text);
-  if(ask.lesson) detail=lessonHint(ask)+' '+(ask.text?esc(ask.text):'');
+  if(ask.lesson) detail=lessonHint(ask)+(ask.text&&!match.course?' '+esc(ask.text):'');
   // The Confirm beside the cards is the gold button when there is one.
   const custom=cutShort(ask)?
     '<button id="composeAnswer"'+(chooser.confirms(ask)?'':' class="gold"')+'>'+(ask.kind==='pick_cards'?'Choose a different set':'Choose a different order')+'</button>':'';
@@ -1073,7 +1086,14 @@ function handPaging(){
 }
 // A new window size reaches the strip and its cards a frame later, so their own sizes are what is watched. The arrows change
 // the strip's padding, which its border box leaves out.
-const paged=new ResizeObserver(handPaging);
+const paged=new ResizeObserver(()=>{handPaging();showMarked();});
+// A guided game brings the card it marks into view where the hand is wider than the window.
+function showMarked(){
+  const strip=$('.hand>div'), meant=match.ask.lesson&&strip?.querySelector('.card.legal');
+  if(!meant)return;
+  const m=meant.getBoundingClientRect(), s=strip.getBoundingClientRect();
+  if(m.left<s.left||m.right>s.right)strip.scrollLeft+=m.left+m.width/2-s.left-s.width/2;
+}
 
 // The list fades at its foot while more rows lie below.
 function listFoot(){
@@ -1095,7 +1115,7 @@ function render() {
   const scroll=$('.hand>div')?.scrollLeft||0;
   const setup = ['first_player','mulligan'].includes(ask.kind);
   $('#log').hidden = setup;
-  $('#status').textContent = setup ? 'Match setup' : 'Turn '+view.turn+'  /  '+(heading(ask) || 'Game over');
+  $('#status').textContent = setup ? 'Match setup' : 'Turn '+view.turn+'  /  '+(heading(ask) || (view.result?.reason==='lesson'?'Lesson complete':'Game over'));
   const waiting=ask.kind==='waiting' && !view.turn;
   $('#log').hidden=setup||waiting;
   const away=tucked.on(), over=view.result||match.replay;
@@ -1105,7 +1125,7 @@ function render() {
   $('#game').style.setProperty('--swell',-(performance.now()/1000).toFixed(2)+'s');
   $('#game').innerHTML = waiting?'<section class="opening waiting"><div class="duel">'+portrait('you')+'<i>VS</i>'+portrait('opponent')+'</div><div class="intro"><h1>Waiting for '+playerLabel(false)+'</h1><p>'+(match.players?'Waiting for the other player.':latest())+'</p></div>'+(match.replay?'<div class="watchPlace"></div>':'')+'</section>':setup ? opening() :
     '<div class="table'+(away?' tucked':'')+'"><div class="mat">'+side('opponent')+'<div class="divide" role="status"><span>'+
-    (view.result?'Match complete':battleText())+'</span></div>'+side('you')+
+    (view.result?view.result.reason==='lesson'?'Lesson complete':'Match complete':battleText())+'</span></div>'+side('you')+
     '<section class="hand"><button class="scrollHand back" aria-label="Previous cards" hidden>‹</button>'+
     '<button class="scrollHand forward" aria-label="Next cards" hidden>›</button><small>Your hand · '+view.you.hand_count+'</small><div style="--cards:'+view.you.hand.length+'">'+
     (view.you.hand.map(c=>chooser.seat(c,card(c))).join('')||'No cards in hand')+'</div></section>'+(!away?'':over?tucked.outcome():tucked.dock())+'</div>'+
@@ -1118,6 +1138,7 @@ function render() {
   paged.disconnect();
   for(const node of document.querySelectorAll('.hand>div,.hand>div>:first-child'))paged.observe(node,{box:'border-box'});
   if($('.hand>div')) $('.hand>div').scrollLeft=scroll;
+  showMarked();
   gifts.place();
   shortcuts.mount();
   lobby.controls();
@@ -1135,12 +1156,15 @@ const statsOf=(card,record)=>(printed[record.category]||['cost','power','counter
 
 const takenBack=n=>n+(n===1?' move':' moves')+' taken back';
 
+// How the match ended, in a word. A guided game can end before the match it is played in does.
+const outcomeWord=(r,you)=>r.draw?'Draw':r.reason==='lesson'?'Lesson complete':r.winner===you?'Victory':'Defeat';
+
 // How the match ended, in a sentence.
 function resultWords(r,you,opponent){
   const own=r.winner===you, loser=own?opponent+'’s':'your', lost=own?opponent:'You';
   const words={life:loser+' Leader was hit with no Life left', deck_out:loser+' deck ran out of cards',
     deck_out_win:(own?'your':opponent+'’s')+' deck ran out, which wins with this Leader', effect:'a card’s effect ended the match',
-    concession:lost+' conceded', draw:'both captains lost at the same moment', loop:'neither captain could stop a loop'}[r.reason]||
+    concession:lost+' conceded', draw:'both captains lost at the same moment', loop:'neither captain could stop a loop', lesson:'the lesson ends here'}[r.reason]||
     r.reason.replaceAll('_',' ');
   return words[0].toUpperCase()+words.slice(1);
 }
