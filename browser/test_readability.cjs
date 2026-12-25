@@ -232,6 +232,9 @@ async function run(){
     assert.equal(await read(904,'.keywords').textContent(),'Somethi');
     assert.equal(await read(905,'.keywords').count(),0);
     // A three-figure copy tag already met the stamp on small cards; every pair with a new tag counts.
+    // Measured with the cards moored, as the table moors them itself when frames run late: a card riding the swell is
+    // tilted by a fraction of a degree, which widens the boxes of its tags by a fraction of a pixel.
+    await page.evaluate(()=>document.body.classList.add('moored'));
     for(const [width,height] of [...SIZES,[667,320],[1512,982]]){
       await resize(width,height);
       assert.deepEqual((await page.evaluate(crowded)).filter(p=>!/identity touches (power|rest)|rest touches/.test(p)),[],'edited view at '+width+'x'+height);
