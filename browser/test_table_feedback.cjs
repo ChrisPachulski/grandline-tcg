@@ -3,6 +3,7 @@ const {chromium}=require('playwright');
 const {spawn}=require('node:child_process');
 const {once}=require('node:events');
 const assert=require('node:assert/strict');
+const {resized}=require('./settle.cjs');
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 
 async function run(){
@@ -48,7 +49,7 @@ async function run(){
       render();
     });
     for(const [width,height] of [[1440,900],[844,390],[667,320],[390,844]]){
-      await page.setViewportSize({width,height});
+      await resized(page,width,height);
       const result=await page.evaluate(()=>{
         const a=$('.attackValue').getBoundingClientRect(),b=$('.defenseValue').getBoundingClientRect();
         const line=$('.divide').getBoundingClientRect();
@@ -68,9 +69,10 @@ async function run(){
       duelFX.life(false,$('.opponent .life'),$('.opponent .board'));
       duelFX.arrival($('.you .leader'));
       if(effects.showing().join()!=='rose,splash')throw Error('one rose for the ability and one splash: '+effects.showing());
+      // Read in the same step that draws it: the cue leaves by itself, and a busy machine can be later than that.
+      if(document.querySelectorAll('.abilityCue.fromRival').length!==1)throw Error('one cue from the rival: '+document.querySelectorAll('.abilityCue').length);
+      if($('.abilityCue small').textContent!=='When Attacking')throw Error('the cue names its timing: '+$('.abilityCue small').textContent);
     });
-    assert.equal(await page.locator('.abilityCue.fromRival').count(),1);
-    assert.equal(await page.textContent('.abilityCue small'),'When Attacking');
     assert.equal(await page.locator('.lifeBreak img').count(),0);
     assert.equal(await page.locator('.opponent .powerSurge').count(),1);
     await page.waitForTimeout(230);
