@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Unified tiered verification gate for Grandline.
-# Usage: ./check [client-python|client-browser|client|fast|properties|mutations|eval|rust|full]
+# Usage: ./check [client-python|client-browser|client|fast|properties|mutations|eval|rust|full|ci]
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -410,6 +410,8 @@ run_rust_engine() {
   par env "$serve" "$PY" engine/selfplay.py 3 fast random
 }
 
+# run_full: every tier. run_full ci: what the workflow runs on both Macs, which is the same without the paired-game
+# leak check. Either way it is one pool, so no tier waits for the last step of the tier before it.
 run_full() {
   run_fast
   run_properties
@@ -429,10 +431,12 @@ run_full() {
   step "Random legal-deck self-play (3 games)"
   par "$PY" engine/selfplay.py 3 fast random
 
-  # Each game twice, the second time under another seed with every card the viewer has not seen somewhere else: no
-  # line it gets may differ.
-  step "Hidden-information leak check (paired games through serve.py, the room host and the solo table)"
-  par "$PY" -B engine/check_leaks.py 1 12 4 all
+  if [[ "${1:-}" != ci ]]; then
+    # Each game twice, the second time under another seed with every card the viewer has not seen somewhere else: no
+    # line it gets may differ.
+    step "Hidden-information leak check (paired games through serve.py, the room host and the solo table)"
+    par "$PY" -B engine/check_leaks.py 1 12 4 all
+  fi
 
   run_client all
 }
@@ -471,8 +475,9 @@ case "$MODE" in
   eval) time_eval; run_eval ;;
   rust) run_rust_engine ;;
   full) time_fast; time_eval; run_full ;;
+  ci) time_fast; time_eval; run_full ci ;;
   *)
-    echo "usage: $0 [client-python|client-browser|client|fast|properties|mutations|eval|rust|full]" >&2
+    echo "usage: $0 [client-python|client-browser|client|fast|properties|mutations|eval|rust|full|ci]" >&2
     exit 2
     ;;
 esac

@@ -79,22 +79,12 @@ jobs:
             ready || { echo "::error::tsc-rs or biome still cannot start after a second npm ci; its platform package is missing."; exit 1; }
           fi
 
-      - name: Run fast gate, properties, and mutation checks
-        run: |
-          ./check fast
-          ./check properties
-          ./check mutations
-
       - name: Install the Playwright Chromium the browser scenarios use
         working-directory: app
         run: npx playwright install chromium
 
-      - name: Check the browser client (Python tests and every browser scenario)
-        run: ./check client
-
-      - name: Run suite.py, eval_ai.py, and random-deck selfplay
-        run: |
-          .venv/bin/python -P engine/engine2/suite.py
-          .venv/bin/python -P engine/engine2/check.py
-          .venv/bin/python engine/eval_ai.py
-          .venv/bin/python engine/selfplay.py 3 fast random
+      # One pool for every tier: the fast gate, properties, mutations, the engine suite, the 24 AI games in 8 steps,
+      # the AI evals, random-deck self-play, the Python client tests and every browser scenario. Run one after
+      # another, each tier waited for its own last step, and the 24 games ran in a single process.
+      - name: Run every check in one pool
+        run: ./check ci
