@@ -282,17 +282,21 @@ run_rust_checks() {
   fi
 }
 
+# The import is timed in processor seconds, which a busy Mac does not stretch: 0.55 s with the self-checks skipped
+# and 4.06 s with them, on the Apple Silicon Mac. On the clock the same skipped import took 1.6 to 6.4 s at load 30 to
+# 60, and the 2 s limit then refused two pushes of three.
 silent_import() {
   local out
-  out="$(GRANDLINE_SKIP_CHECKS=1 "$PY" -c 'import sys, time; t0=time.perf_counter(); sys.path.insert(0, "engine"); import engine2; dt=time.perf_counter()-t0; assert dt < 2.0, f"slow import {dt:.2f}s"')" || return 1
+  out="$(GRANDLINE_SKIP_CHECKS=1 "$PY" -c 'import sys, time; t0=time.process_time(); sys.path.insert(0, "engine"); import engine2; dt=time.process_time()-t0; assert dt < 2.0, f"slow import: {dt:.2f}s of processor time"')" || return 1
   if [[ -n "$out" ]]; then
     echo "error: GRANDLINE_SKIP_CHECKS=1 import emitted stdout: $out" >&2
     return 1
   fi
-  echo "import engine2: silent and <2s"
+  echo "import engine2: silent and <2s of processor time"
 }
 
-# The timing gates: each asserts a time on the clock, so they run first and alone, before any step is queued.
+# The timing gates: each asserts a time (the import gate in processor seconds, see silent_import), so they run first
+# and alone, before any step is queued.
 time_fast() {
   step "Silent fast engine2 import (GRANDLINE_SKIP_CHECKS=1)"
   alone silent_import
