@@ -364,7 +364,7 @@ environment when available and otherwise require Python 3.11 or newer on PATH. T
 `full` gates still require the development environment. The full gate includes the browser
 scenarios. `./check fast` also lints and type-checks the browser client: Ruff and Pyright on `browser/*.py`,
 `tsc-rs` and `tsc` on `browser/web/*.js` with `browser/web/types.d.ts`, and Biome on the same scripts. CI installs
-Playwright's Chromium and runs `./check ci` on each Mac whose runner is on: every tier but the paired-game leak check, in one pool.
+Playwright's Chromium and runs `./check ci` on one of GitHub's Macs, when someone starts it (`gh workflow run CI`): every tier but the paired-game leak check, in one pool.
 
 ```sh
 python3 -m unittest discover -s browser -v

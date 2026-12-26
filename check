@@ -414,7 +414,7 @@ run_rust_engine() {
   par env "$serve" "$PY" engine/selfplay.py 3 fast random
 }
 
-# run_full: every tier. run_full ci: what the workflow runs on both Macs, which is the same without the paired-game
+# run_full: every tier. run_full ci: what the workflow runs, which is the same without the paired-game
 # leak check. Either way it is one pool, so no tier waits for the last step of the tier before it.
 run_full() {
   run_fast
