@@ -22,20 +22,20 @@ env:
   # answered too slowly and 14 of them timed out; with 14 the Apple Silicon Mac lost 2.
   GRANDLINE_CHECK_JOBS: "4"
 
-# Runs on the owner's own Macs, one job per processor type. Each Mac supplies uv, Node and Rust with Clippy.
+# Runs on the owner's own Macs, one job per Mac. Each Mac supplies uv, Node and Rust with Clippy.
 # Remove these runners before making the repository public: a pull request could then run code on them.
 jobs:
   checks:
     name: All checks (${{ matrix.mac }})
     strategy:
       fail-fast: false
+      # The runner on the Apple Silicon Mac is off: the checks slowed the Mac its owner works on. A job for it would
+      # sit queued and no run could pass, so that job exists only while a repository variable says its runner is on:
+      #   gh variable set APPLE_SILICON_RUNNER --body on    (the job runs again from the next push)
+      #   gh variable delete APPLE_SILICON_RUNNER           (the Intel Mac alone again)
       matrix:
-        include:
-          - mac: Apple Silicon
-            arch: ARM64
-          - mac: Intel
-            arch: X64
-    runs-on: [self-hosted, macOS, grandline, "${{ matrix.arch }}"]
+        mac: ${{ fromJSON(vars.APPLE_SILICON_RUNNER == 'on' && '["Apple Silicon", "Intel"]' || '["Intel"]') }}
+    runs-on: [self-hosted, macOS, grandline, "${{ matrix.mac == 'Intel' && 'X64' || 'ARM64' }}"]
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
