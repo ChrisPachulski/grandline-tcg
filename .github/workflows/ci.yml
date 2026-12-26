@@ -35,6 +35,27 @@ jobs:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0  # the migration tests build old commits
+          clean: false  # the next step cleans instead, and keeps what Rust built
+
+      # checkout would delete every untracked file, the two Rust build folders included, and each run then compiled
+      # 341 crates again: 66 s for the Admiral server, alone before any client test, and 68 s (512 processor seconds)
+      # for the app shell in the fast gate. Everything else untracked still goes. Cargo rebuilds what a commit changed;
+      # a folder built by another Rust version or from another Cargo.lock is deleted, so neither grows without end.
+      - name: Clean the checkout, keeping the Rust build folders
+        run: |
+          git reset --hard HEAD
+          for crate in app/src-tauri engine-rs; do
+            key="$(rustc -Vv | cat - "$crate/Cargo.lock" | shasum -a 256 | cut -c1-16)"
+            if [[ -f "$crate/target/.ci-key" && "$(cat "$crate/target/.ci-key")" != "$key" ]]; then
+              echo "$crate/target was built by another Rust version or from another Cargo.lock: deleting it"
+              rm -rf "$crate/target"
+            fi
+            mkdir -p "$crate/target"
+            echo "$key" > "$crate/target/.ci-key"
+            du -sh "$crate/target"
+          done
+          git clean -ffdx -e /app/src-tauri/target/ -e /engine-rs/target/
+          git status --short --ignored
 
       - name: Show tool versions
         run: |
