@@ -33,10 +33,13 @@ async function run(matches, opening, summary) {
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
     const click = selector => page.locator(selector).first().click();
-    // The computer answers one decision per request: wait for the reply that hands the turn back.
+    // The computer answers one decision per request: wait for the reply that hands the turn back. At full strength a
+    // turn is up to ten answers, each a second or more of thinking on a busy Mac, so this wait is 20 s, as in the other
+    // files that wait for the computer. 9 s ran out on the Intel Mac at load 11; the longest wait seen is 17.7 s, at
+    // load 180 on the Apple Silicon Mac.
     const settled = async r => r.url()===url+'table' && r.request().postDataJSON()?.op!=='check' && (await r.json().catch(()=>({}))).ask?.kind!=='waiting';
     const table = async action => {
-      const [reply] = await Promise.all([page.waitForResponse(settled), action()]);
+      const [reply] = await Promise.all([page.waitForResponse(settled,{timeout:20000}), action()]);
       const data = await reply.json();
       assert(reply.ok(), data.error);
       assert.equal(data.view.opponent.hand, null);
