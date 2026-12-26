@@ -50,6 +50,6 @@ challenge.
 Record the revision, tool versions and both exit results. The workflow checks
 fast (which lints and type-checks the browser client), properties, mutations, `./check client`
 (the Python tests and every browser scenario, after installing Playwright's Chromium), the engine
-suite and AI games, on each Mac whose runner is on, as one pool (`./check ci`). Run the native window by hand. Check Actions for the exact pushed SHA
+suite and AI games, on one of GitHub's Macs when someone starts it, as one pool (`./check ci`). Run the native window by hand. Check Actions for the exact pushed SHA
 before reporting a hosted result. Keep running hosts pinned until a separate rollout with
 a verified roster, drained matches and backups.

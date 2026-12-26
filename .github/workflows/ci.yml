@@ -1,67 +1,53 @@
 name: CI
 
+# Runs on one of GitHub's own Macs, and only when someone starts it: the Actions tab, or `gh workflow run CI`.
+# The owner's Macs are not runners for it. On them the checks took the processors from everything else, and the same
+# checks then failed on their own time limits. No push starts it, because the repository is private: GitHub counts
+# each minute on one of its Macs ten times against the 2,000 free minutes a month that all of the owner's private
+# repositories share, and one run of every check is most of a month's share.
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
-# A newer push to the same branch or pull request ends the run of the one before it. Each Mac runs one job at a time,
-# so a run nobody waits for any more would otherwise hold the newest one in the queue.
+# A newer run for the same branch ends the one before it.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 env:
   UV_PYTHON_DOWNLOADS: never
   PYRIGHT_PYTHON_GLOBAL_NODE: "on"
   PYRIGHT_PYTHON_FORCE_VERSION: "1.1.414"
-  # ./check runs one step per processor unless told otherwise. With 20 browser scenarios side by side the Intel Mac
-  # answered too slowly and 14 of them timed out; with 14 the Apple Silicon Mac lost 2.
-  GRANDLINE_CHECK_JOBS: "4"
+  # ./check runs one step per processor unless told otherwise; GitHub's Mac has 3. Side by side the browser scenarios
+  # answer more slowly, and with 20 of them on a 20-processor Mac 14 timed out.
+  GRANDLINE_CHECK_JOBS: "3"
 
-# Runs on the owner's own Macs, one job per Mac. Each Mac supplies uv, Node and Rust with Clippy.
-# Remove these runners before making the repository public: a pull request could then run code on them.
 jobs:
   checks:
-    name: All checks (${{ matrix.mac }})
-    strategy:
-      fail-fast: false
-      # The runner on the Apple Silicon Mac is off: the checks slowed the Mac its owner works on. A job for it would
-      # sit queued and no run could pass, so that job exists only while a repository variable says its runner is on:
-      #   gh variable set APPLE_SILICON_RUNNER --body on    (the job runs again from the next push)
-      #   gh variable delete APPLE_SILICON_RUNNER           (the Intel Mac alone again)
-      matrix:
-        mac: ${{ fromJSON(vars.APPLE_SILICON_RUNNER == 'on' && '["Apple Silicon", "Intel"]' || '["Intel"]') }}
-    runs-on: [self-hosted, macOS, grandline, "${{ matrix.mac == 'Intel' && 'X64' || 'ARM64' }}"]
-    timeout-minutes: 45
+    name: All checks (GitHub's Mac)
+    runs-on: macos-latest
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0  # the migration tests build old commits
-          clean: false  # the next step cleans instead, and keeps what Rust built
 
-      # checkout would delete every untracked file, the two Rust build folders included, and each run then compiled
-      # 341 crates again: 66 s for the Admiral server, alone before any client test, and 68 s (512 processor seconds)
-      # for the app shell in the fast gate. Everything else untracked still goes. Cargo rebuilds what a commit changed;
-      # a folder built by another Rust version or from another Cargo.lock is deleted, so neither grows without end.
-      - name: Clean the checkout, keeping the Rust build folders
-        run: |
-          git reset --hard HEAD
-          for crate in app/src-tauri engine-rs; do
-            key="$(rustc -Vv | cat - "$crate/Cargo.lock" | shasum -a 256 | cut -c1-16)"
-            if [[ -f "$crate/target/.ci-key" && "$(cat "$crate/target/.ci-key")" != "$key" ]]; then
-              echo "$crate/target was built by another Rust version or from another Cargo.lock: deleting it"
-              rm -rf "$crate/target"
-            fi
-            mkdir -p "$crate/target"
-            echo "$key" > "$crate/target/.ci-key"
-            du -sh "$crate/target"
-          done
-          git clean -ffdx -e /app/src-tauri/target/ -e /engine-rs/target/
-          git status --short --ignored
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: false
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
 
       - name: Show tool versions
         run: |
