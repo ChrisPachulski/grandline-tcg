@@ -17,7 +17,7 @@ const guides=[
   ['Multiplayer','EB03-062','Invite another player','Choose a format and deck, then Find match. Two players on the same server pair automatically. Use Play a friend for a private invitation code.']
 ];
 $('#help').onclick=()=>{
-  show('<h2 id="title">How to play</h2><div class="guideTabs">'+guides.slice(0,trial.on()?4:5).map(([name],i)=>
+  show('<h2 id="title">How to play</h2><div class="guideTabs">'+guides.slice(0,trial.early()?4:5).map(([name],i)=>
     '<button data-guide="'+i+'">'+name+'</button>').join('')+'<button data-guide="keys" class="forKeys">Keys</button></div><div id="lesson"></div>'+
     '<p>Every legal move also appears in the move list. Release outside the highlighted area or press Escape to cancel a drag.</p>');
   const select=i=>{
@@ -164,14 +164,14 @@ const hub = (() => {
     const button=$('#startDuel') || $('#replayMatch') || $('#practicePlay') || $('[data-meet]');
     button.disabled=true;
     try {
-      if(trial.on())await trial.aboard();
+      if(trial.early())await trial.aboard();
       // The live server checks both fields before it will replace an existing game.
       if(harbor.solo&&!harbor.solo.binding&&!match){
         const replace=await question('Replace your synced solo game?','Replace');
         if(!replace||!button.isConnected||match)return;
       }
       // The test's server opens a match without being asked for the one before it.
-      if(trial.on()&&!harbor.solo)match=null;
+      if(trial.early()&&!harbor.solo)match=null;
       else if(!match || match.players){
         const response=await fetch('/table',{method:'POST',headers:{'Content-Type':'application/json'},
           body:JSON.stringify({op:'state',profileDevice:harbor.device})});
@@ -245,8 +245,8 @@ const hub = (() => {
   }
   function home(){
     const current=underway();
-    if(trial.on())return trial.home(app,current,current?name(current.you)+' · '+(current.turn?'Turn '+current.turn:'Opening hand'):'');
-    app.innerHTML='<div class="landing harborMenu">'+crew.badge()+'<div class="utilities">'+crew.packLink()+audioDeck.button()+link('guide')+link('settings')+
+    if(trial.on())trial.home(app,current,current?name(current.you)+' · '+(current.turn?'Turn '+current.turn:'Opening hand'):'');
+    else app.innerHTML='<div class="landing harborMenu">'+crew.badge()+'<div class="utilities">'+crew.packLink()+audioDeck.button()+link('guide')+link('settings')+
       '</div><section class="titleMenu"><div class="crest">'+icon('helm')+'</div><h1>Grandline</h1>'+
       '<div class="destinations"><div class="sailActions">'+(current?'<a href="#table" class="continue">'+icon('sail')+
       '<span>Resume match<small>'+name(current.you)+' · '+(current.turn?'Turn '+current.turn:'Opening hand')+'</small></span></a>':'')+
@@ -255,7 +255,8 @@ const hub = (() => {
       (catalog.guest?'':'<a id="homeTraining" href="#training">'+icon('book')+'<span>Training</span></a>')+
       '</div><div role="navigation" aria-label="Destinations" class="quayLinks">'+
       (lobby.active()?'<a href="#lobby">'+icon('people')+'Resume battle</a>':link('lobby'))+link('decks')+link('collection')+link('store',purse())+link('voyage',voyage.badge())+link('history')+'</div></div>'+(current?'':course.pointer())+'</section><section id="showcase"></section></div>';
-    carousel();
+    if(trial.early())return;
+    if(!trial.on())carousel();
     islands.welcome($('.landing'));
     if(catalog.desktop){
       if(catalog.temporaryProfile&&!temporaryWarningShown){
@@ -570,7 +571,7 @@ const hub = (() => {
         await harbor.boot(data);
         course.init(data);
         if(route!==id)return;
-        if(trial.on()&&!harbor.solo&&!match){location.replace('#home');return;}
+        if(trial.early()&&!harbor.solo&&!match){location.replace('#home');return;}
         if(data.guest){location.hash='lobby';return;}
         await update({op:'state',expected:harbor.profile?harbor.solo?.token:read('current',null)?.token});
       }
@@ -586,9 +587,9 @@ const hub = (() => {
       course.init(catalog);
       trial.init(catalog);
       shop.init(catalog);
-      if(trial.on()&&!trial.screens.has(id)){location.replace('#home');return;}
+      if(trial.early()&&!trial.screens.has(id)){location.replace('#home');return;}
       // Every other screen shows what a captain has, so a new visitor gets one here; over the limit the screens stay as for a guest.
-      if(trial.on()&&!harbor.profile&&!['home','guide','settings','audio'].includes(id)){
+      if(trial.early()&&!harbor.profile&&!['home','guide','settings','audio'].includes(id)){
         try{await trial.aboard();}catch{}
         if(route!==id)return;
       }

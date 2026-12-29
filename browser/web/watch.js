@@ -263,7 +263,7 @@ const watcher=(()=>{
     const on=match?.view&&!match.practice?match:null, mac=await desktop();
     const about=!on?{}:{log:on.history.map(unnamed),view:on.view,step:on.view.decision,
       ...(on.replay?{token:source?.token,record:source?.record}:on.players?{}:{token:on.token})};
-    const sent=trial.on(), place=lobby.place();
+    const sent=trial.early(), place=lobby.place();
     const adds=sent?(on?'We also get this match, the battle log and what you see on the table, so we can play it back.':'No match is open, so tell us what you were doing.'):!on?'No match is open, so the report holds your words, the versions and the window’s size.':
       on.players?'It also holds the battle log and the table as you see it, but not the match itself: that would show your opponent’s cards.':
       !mac&&!on.view.result&&!on.replay?'It also holds the battle log and the table as you see it. The match itself can go in once it is over.':

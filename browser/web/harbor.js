@@ -133,7 +133,7 @@ const harbor=(()=>{
   }
   async function boot(data){
     catalog=data;
-    if(catalog.trial){document.body.dataset.trial='on';if(catalog.trial.drawn)document.body.dataset.drawn='on';$('#problem').hidden=false;$('#rival span').textContent='Report player';}
+    if(catalog.trial){document.body.dataset.trial='on';if(catalog.trial.drawn)document.body.dataset.drawn='on';if(catalog.trial.early){document.body.dataset.early='on';$('#problem').hidden=false;$('#rival span').textContent='Report player';}}
     enabled=!!catalog.privateHost;
     if(!enabled)return;
     try{
@@ -379,7 +379,7 @@ const harbor=(()=>{
   const orders=()=>request('orders');
   // True when online play first needs a captain; the panel that makes one is then open.
   function needed(state){
-    if(catalog?.trial)return trial.asks();
+    if(catalog?.trial?.early)return trial.asks();
     if(!catalog?.publicHost||current)return false;
     welcome(state);
     return true;

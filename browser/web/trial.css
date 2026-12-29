@@ -1,5 +1,5 @@
 /* The early test (trial.js): a main menu and a match setup for people who come for the first time. */
-body[data-trial] :is(#playTabs [data-group=ranked],.sailPage:has(#playTabs [data-group=play][aria-pressed=true]) #courses,#friendChallenge,.seedField,.toggle:has(#followCoach),.friendTabs){display:none!important}
+body[data-early] :is(#playTabs [data-group=ranked],.sailPage:has(#playTabs [data-group=play][aria-pressed=true]) #courses,#friendChallenge,.seedField,.toggle:has(#followCoach),.friendTabs){display:none!important}
 /* A round portrait shows the emblem, not the words above it. */
 body[data-drawn] :is(.avatar,.headshot,.versus) img{object-position:50% 21.5%;transform:scale(2.15)}
 /* A wide crop shows the picture band of the face and leaves out the words around it. */
@@ -15,7 +15,7 @@ body[data-trial] .board .card .rest{top:0;transform:translate(-50%,-42%) rotate(
 .strays summary{padding:9px 2px;cursor:pointer}
 .strays[open]{display:grid;gap:8px}
 body[data-trial] .recruitCrew button img,body[data-trial] .recruitOffer button img{object-position:50% 0}
-body[data-trial] .sailPage:has(#playTabs [data-group=play][aria-pressed=true]) .playStage{grid-template-columns:minmax(0,1fr) clamp(275px,28vw,460px)}
+body[data-early] .sailPage:has(#playTabs [data-group=play][aria-pressed=true]) .playStage{grid-template-columns:minmax(0,1fr) clamp(275px,28vw,460px)}
 #app .trialMenu{padding-bottom:7dvh;align-items:center}
 #app .trialMenu .harborActions button{flex:1;min-width:0;font:600 clamp(15px,1.3vw,21px) var(--body)}
 .trialNote{display:grid;gap:14px;justify-self:center;max-width:500px;padding:26px 28px;background:var(--panel);
@@ -43,7 +43,7 @@ body[data-trial] .sailPage:has(#playTabs [data-group=play][aria-pressed=true]) .
 @media(max-width:1180px){body[data-trial] header :is(#problem,#rival) span{display:none}}
 @media(orientation:portrait) and (max-width:900px){
  .trialNote div button{padding:11px 8px;font-size:14px}
- body[data-trial] .playStage{grid-template-columns:none}
+ body[data-early] .playStage{grid-template-columns:none}
  #app .trialMenu{padding-bottom:3dvh}
  .trialNote{padding:16px;gap:9px;font-size:15px}
  .trialNote h2{font-size:22px}
@@ -388,3 +388,11 @@ body[data-trial] .stake{display:block;overflow:visible;-webkit-line-clamp:unset;
 .ways em{color:var(--gold);font:600 13px var(--body)}
 .stakes>button+button{margin-top:8px}
 @media(max-width:480px){.ways{grid-template-columns:1fr}}
+/* Your own cards say that they can be picked up, also the ones without a move: those go back and say why. */
+@media(hover:hover) and (pointer:fine){.hand .card{cursor:grab}}
+.floating{cursor:grabbing}
+.floating.shown{pointer-events:none;outline:2px solid var(--gold);outline-offset:3px;border-radius:9px}
+.aimHint.refused{margin:0;pointer-events:none;font-size:15px;white-space:normal;max-width:min(520px,88vw);text-align:center}
+/* The Mac app has more places to go: two even rows of five. */
+#app .trialMenu .trialLinks.whole{grid-template-columns:repeat(5,minmax(0,1fr))}
+#app .trialMenu .harborActions button::after{content:none}

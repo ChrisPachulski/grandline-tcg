@@ -320,6 +320,8 @@ const motion = (() => {
     if(ended && !match.earned) window.audioDeck?.cue(won?'victory':'defeat');
     if(ended) banner(outcomeWord(result,match.view.seat),1600,won?'':'fallen');
     try{await arrive(positions,previous,origin);}finally{hurry=false;}
+    const way=trial.demonstrate();
+    if(way) show(...way);  // not awaited: the table is the player's already
   }
   async function arrive(positions,previous,origin) {
     reset();
@@ -433,6 +435,7 @@ const motion = (() => {
     drag=null;
     if(!ghost) return;
     reset();
+    if(commit && !legal.size) refuse(stuck(node));
     const box=rect(ghost);
     if(commit && over){
       const move=legal.get(over);
@@ -444,13 +447,42 @@ const motion = (() => {
         .then(()=>ghost.remove());
     }
   }
+  // Every card of yours can be picked up. One without a move goes back where it was and says why.
+  function stuck(node){
+    const {ask}=match, why=match.unable?.[node.dataset.card];
+    return why || (node.id==='don'?'No active DON!! to give now.':ask.lesson?'This lesson waits for the marked move.':ask.kind==='counter'?'This card cannot counter here.':
+      ask.kind==='block'?'Choose a Blocker, or let the attack through.':ask.kind==='main'?'This card has no move right now.':'Answer the question on the right first.');
+  }
+  function refuse(words){
+    $('.refused')?.remove();
+    const line=document.createElement('p');
+    line.className='aimHint refused';
+    line.setAttribute('role','status');
+    line.textContent=words;
+    document.body.append(line);
+    setTimeout(()=>line.remove(),3200);
+  }
+  // Shows a move once: a copy of the card glides from where it is to where it goes. It plays nothing.
+  async function show(id,target){
+    const from=element(id), to=target==null?$('.you .board'):element(target);
+    if(!from || !to || !speed() || drag || dialog.open) return;
+    const start=rect(from), [x,y]=distance(rect(to),start), copy=floating(from,start);
+    copy.classList.add('shown');
+    const gone=()=>copy.remove();
+    document.addEventListener('pointerdown',gone,{once:true,capture:true});
+    await animate(copy,[{transform:'none',opacity:0},{transform:'translateY(-10px) scale(1.06)',opacity:.95,offset:.2},
+      {transform:translate(x*.92,y*.92)+' scale(1)',opacity:.95,offset:.75},{transform:translate(x*.92,y*.92)+' scale(.96)',opacity:0}],1700,250,'ease-in-out');
+    document.removeEventListener('pointerdown',gone,{capture:true});
+    gone();
+  }
   document.addEventListener('pointerdown',e=>{
     if(busy || !match || !e.isPrimary || e.button!==0 || dialog.open) return;
     swallow=false;
     const node=/** @type {Element} */(e.target).closest('.hand .card,.you .board .card,#don');
     if(!node || selected || (armed && node.id!=='don')) return;
     const legal=targets(node);
-    if(legal.size) drag={node,legal,r:rect(node),x:e.clientX,y:e.clientY,pointer:e.pointerId};
+    // A finger on a card without a move scrolls the hand instead.
+    if(legal.size || e.pointerType!=='touch' && match.ask && !match.view.result && !match.replay) drag={node,legal,r:rect(node),x:e.clientX,y:e.clientY,pointer:e.pointerId};
   });
   document.addEventListener('pointermove',e=>{
     if(!drag || drag.pointer!==e.pointerId) return;

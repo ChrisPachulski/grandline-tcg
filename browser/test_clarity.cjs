@@ -221,6 +221,17 @@ async function run(){
     await page.locator('.hand .card[data-card="'+spent.id+'"]').hover();
     await page.waitForSelector('#closeup:not([hidden]) .unable');
     await shot('unable-cost');
+    // It can be picked up all the same: it goes back, says why, and plays nothing.
+    const [from,sea]=await Promise.all(['.hand .card[data-card="'+spent.id+'"]','.you .board'].map(at=>page.locator(at).boundingBox()));
+    const unmoved=await page.evaluate(()=>match.view.decision);
+    await page.mouse.move(from.x+from.width/2,from.y+from.height/2);
+    await page.mouse.down();
+    await page.mouse.move(sea.x+sea.width/2,sea.y+sea.height/2,{steps:6});
+    assert.equal(await page.locator('.floating').count(),1,'a card without a move is lifted too');
+    await page.mouse.up();
+    assert.equal(await page.locator('.refused').textContent(),'Costs '+spent.cost+' DON!!. You have '+s.view.you.don_active+' active.');
+    assert.equal(await page.evaluate(()=>match.view.decision),unmoved);
+    assert.equal(await page.locator('dialog[open]').count(),0,'a drag is no click');
     // The opponent's cards never carry a reason.
     assert.deepEqual(await line(s.view.opponent.leader.id,'.opponent'),[]);
     await page.click('#closeDialog');

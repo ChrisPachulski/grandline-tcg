@@ -296,12 +296,17 @@ class Store:
         self.open_to_public()
         with self.db:
             trial.setup(self.db)
-        decks=json.loads(self.table.guest_catalog)['formats']['decks']
         self.trial=True
+        self.table.guest_catalog=trial.catalog(self.table.guest_catalog)
+        self.open_crossing()
+
+    def open_crossing(self: 'Store') -> None:
+        """The rivals, recruits, crates, cups and contracts (trial.py), for the test and for the Mac app."""
+        decks=json.loads(self.table.catalog)['formats']['decks']
+        self.crossing=True
         self.crews={deck['leader']:dict(deck['cards']) for deck in decks if deck['id'] in trial.DECKS}
         waiting={deck for deck,*_ in trial.MEETINGS.values()}
         self.meetings={deck['id']:dict(leader=deck['leader'],cards=deck['cards']) for deck in decks if deck['id'] in waiting or deck['id'] in trial.DECKS}
-        self.table.guest_catalog=trial.catalog(self.table.guest_catalog)
         with self.db:
             self.profiles.board()
 
@@ -319,6 +324,7 @@ class Store:
             self.table=table
             self.solos={}
             self.trial = False                             # the early test (trial.py)
+            self.crossing = False                          # its rivals, recruits, crates and cups, which the Mac app has too
             self.crews: dict[str, dict[str, int]] = {}     # the cards in each of its ready-made decks, by Leader
             self.meetings: dict[str, dict[str, Any]] = {}  # the decks that wait on the crossing, by their id
             self.touched: dict[str, float] = {}            # when each captain last played the computer, by the monotonic clock
@@ -963,13 +969,13 @@ class Store:
         solo=self.personal_table(owner)
         if self.draining and (op=='new' or not solo.game) and op!='discard':
             raise ValueError('The host is draining. Finish existing games first.')
-        cup=self.trial and op=='new' and data.get('cup') is True
+        cup=self.crossing and op=='new' and data.get('cup') is True
+        if cup:
+            data=self.profiles.cup_round(owner,data)
+        if self.crossing and op=='takeback' and self.profiles.in_cup(owner,solo.token):
+            raise ValueError('A cup match is played without taking moves back.')
         if self.trial:
             self.touched[owner]=time.monotonic()
-            if cup:
-                data=self.profiles.cup_round(owner,data)
-            if op=='takeback' and self.profiles.in_cup(owner,solo.token):
-                raise ValueError('A cup match is played without taking moves back.')
             if not solo.game and op!='new':
                 raise ValueError('That match was closed because nobody was playing it. Start a new one from the main menu.')
             if not solo.game and sum(bool(s.game) for s in self.solos.values())>=trial.MOST_SOLO:

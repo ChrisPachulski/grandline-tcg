@@ -53,6 +53,7 @@ class DesktopTests(unittest.TestCase):
                     self.assertEqual(port, free)
                     self.assertFalse(catalog['temporaryProfile'])
                     self.assertTrue(catalog['privateHost'])
+                    self.assertFalse(catalog['trial']['early'])  # the crossing, without the limits of the website's test
                     self.assertGreater(len(catalog['cards']),2900)
                     def schedule(toggle=None):
                         path='/desktop/scan' if toggle is None else '/desktop/automatic/'+toggle

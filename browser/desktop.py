@@ -20,13 +20,14 @@ if __name__=='__main__':
     roster_store.desktop_release()
 
 if __package__:
-    from . import friends, gui, host_store, play, roster
+    from . import friends, gui, host_store, play, roster, trial
 else:
     import friends
     import gui
     import host_store
     import play
     import roster
+    import trial
 import sqlite3
 import time
 
@@ -99,6 +100,7 @@ def open_store(table: gui.Table, guard: IO[str]) -> 'tuple[host_store.Store | No
     try:
         fresh = not db.exists() or host_store.verify(db) is None
         store = host_store.Store(HOST, table, guard, strict=False)
+        store.open_crossing()
     except (sqlite3.Error, ValueError, OSError, RuntimeError, KeyError, TypeError, IndexError, AttributeError) as error:
         # No saved state may stop the app from starting: the window plays from browser storage instead.
         print('Grandline.app: captains database unavailable:', error, file=sys.stderr, flush=True)
@@ -408,7 +410,8 @@ def serve_window():
                     extra.update(privateHost=True, autoLink=True, unfinished=store.unfinished)
                     if key:
                         extra['windowKey'] = key
-                return json.dumps({**json.loads(table.catalog), **extra}).encode()
+                page = trial.catalog(table.catalog, early=False) if store else table.catalog
+                return json.dumps({**json.loads(page), **extra}).encode()
             server.catalog = catalog
 
             def parent_closed():

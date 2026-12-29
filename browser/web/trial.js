@@ -1,10 +1,12 @@
 'use strict';
-// The early test: a host started with --trial lets a stranger play at once, without an account. This file has its main menu, its
-// hints and the crossing: rivals beaten with cards the captain owns, the recruits they bring, and the cup. The server keeps and checks
+// The crossing, on the website and in the Mac app, and the early test: a host started with --trial lets a stranger play at once,
+// without an account. This file has the main menu, the hints and the crossing: rivals beaten with cards the captain owns, the recruits they bring, and the cup. The server keeps and checks
 // all of it (trial.py).
 const trial=(()=>{
   const screens=new Set(['home','crossing','practice','friends','play','lobby','duel','table','decks','collection','store','opening','voyage','history','records','watch','guide','course','events','pool','training','settings','audio','profile','style']);
   const on=()=>document.body.dataset.trial==='on';
+  // The website's test for strangers, which leaves out what the Mac app has beside the crossing.
+  const early=()=>document.body.dataset.early==='on';
   const asked='grandline.trial.named';
   let named=false;
   try{named=!!localStorage.getItem(asked);}catch{}
@@ -132,19 +134,19 @@ const trial=(()=>{
   function home(app,current,words){
     again=()=>home(app,current,words);
     const next=upcoming(), known=order.some(style=>rivals.wins(style).size), foe=rivals.profile({mode:'bot',...next});
-    app.innerHTML='<div class="landing harborMenu trialMenu"><div class="utilities">'+audioDeck.button()+'</div><section class="titleMenu"><div class="crest">'+icon('helm')+'</div><h1>Grandline</h1>'+
+    app.innerHTML='<div class="landing harborMenu trialMenu">'+(early()?'':crew.badge())+'<div class="utilities">'+(early()?'':crew.packLink())+audioDeck.button()+(early()?'':'<a href="#guide">'+icon('book')+'How to play</a><a href="#settings">'+icon('gear')+'Settings</a>')+'</div><section class="titleMenu"><div class="crest">'+icon('helm')+'</div><h1>Grandline</h1>'+
       '<div class="destinations"><div class="sailActions">'+(current?'<a href="#table" class="continue">'+icon('sail')+'<span>Resume match<small>'+words+'</small></span></a>':
-      '<button class="gold" data-solo>'+icon('sail')+(known?'<span>Play '+foe.name+'<small>'+rivals.levels[next.level]+' · '+foe.role+'</small></span>':'<span>Play your first match<small>Against Rin · No sign-up</small></span>')+'</button>'+(known?'':'<button type="button" data-lesson-first>'+icon('book')+'<span>Learn it move by move</span></button>'))+'</div><div class="harborActions">'+
-      (lobby.active()?'<a href="#lobby">'+icon('people')+'<span>Resume battle</span></a>':'<a href="#lobby" id="meetPlayer">'+icon('people')+'<span>Find a player</span></a><a href="#friends">'+icon('plus')+'<span>Play a friend</span></a>')+'<a href="#practice">'+icon('lamp')+'<span>Practice</span></a>'+
-      (current?'<button type="button" data-solo>'+icon('plus')+'New match</button>':'')+'</div><div role="navigation" aria-label="Destinations" class="trialLinks">'+
-      [['decks','stack','My decks'],['collection','tiles','Cards'],['store','chest','Store'],['events','cards','Draft'],['voyage','sail','Bounties'],['course','book','Lessons']].map(([id,mark,label])=>'<a href="#'+id+'">'+icon(mark)+'<span>'+label+'</span>'+(id==='store'&&harbor.profile?'<b class="purse">'+berries().toLocaleString()+'</b>':'')+'</a>').join('')+'</div></div></section>'+
-      '<section class="trialNote">'+voyageNow()+'<h2>Early test</h2>'+
+      '<button class="gold" data-solo>'+icon('sail')+(known?'<span>Play '+foe.name+'<small>'+rivals.levels[next.level]+' · '+foe.role+'</small></span>':'<span>Play your first match<small>Against Rin'+(early()?' · No sign-up':'')+'</small></span>')+'</button>'+(known?'':'<button type="button" data-lesson-first>'+icon('book')+'<span>Learn it move by move</span></button>'))+'</div><div class="harborActions">'+
+      (lobby.active()?'<a href="#lobby">'+icon('people')+'<span>Resume battle</span></a>':'<a href="#lobby" id="meetPlayer">'+icon('people')+'<span>Find a player</span></a><a href="#friends">'+icon('plus')+'<span>Play a friend</span></a>')+(current&&!early()?'':'<a href="#practice">'+icon('lamp')+'<span>Practice</span></a>')+
+      (current?'<button type="button" data-solo>'+icon('plus')+'New match</button>':'')+'</div><div role="navigation" aria-label="Destinations" class="trialLinks'+(early()?'':' whole')+'">'+
+      [...(early()?[]:[['crossing','wave','Crossing']]),['decks','stack','My decks'],['collection','tiles','Cards'],['store','chest','Store'],['events','cards','Draft'],['voyage','sail','Bounties'],['course','book','Lessons'],...(early()?[]:[['arenas','rose','Arenas'],['training','lamp','Training'],['history','time','History']])].map(([id,mark,label])=>'<a href="#'+id+'">'+icon(mark)+'<span>'+label+'</span>'+(id==='store'&&harbor.profile?'<b class="purse">'+berries().toLocaleString()+'</b>':'')+'</a>').join('')+'</div></div></section>'+
+      '<section class="trialNote">'+voyageNow()+(!early()?'</section></div>':'<h2>Early test</h2>'+
       '<p>Something broken, or a ruling that looks wrong? Tell us from the match and we get the whole game with it.</p>'+
       '<div><button type="button" id="trialRules">'+icon('book')+'How to play</button><button type="button" data-report>'+icon('lamp')+'Report a problem</button></div>'+
-      '<small>Unofficial fan project. Not made or endorsed by the owners of the One Piece Card Game.</small></section></div>';
+      '<small>Unofficial fan project. Not made or endorsed by the owners of the One Piece Card Game.</small></section></div>');
     const lesson=/** @type {HTMLElement|null} */($('[data-lesson-first]'));
     if(lesson)lesson.onclick=()=>selection.begin({course:{mode:'guided',lesson:null}});
-    $('#trialRules').onclick=()=>$('#help').click();
+    if(early())$('#trialRules').onclick=()=>$('#help').click();
   }
   // The first match against the computer needs no question at all.
   async function aboard(){
@@ -227,8 +229,18 @@ const trial=(()=>{
     const left=[...costs], met=turns.filter(d=>{const i=left.findIndex(c=>c<=d&&c>=d-1);if(i<0)return false;left.splice(i,1);return true;}).length;
     return 'You have '+turns.join(', ')+' DON!! on your first three turns. '+(met>1?'This hand has a Character for '+met+' of them: keep it.':'This hand has a Character for '+(met||'none')+' of them: a redraw is worth it.');
   }
+  // The drag a hint has just asked for, shown on the table once a match for each kind of move, until the player has done it.
+  let way=/** @type {[number,number|null,string]|null} */(null);
+  const shown=new Set();
+  function demonstrate(){
+    const next=way, key=match?.token+' '+next?.[2];
+    if(!next||shown.has(key)||matchMedia('(pointer:coarse)').matches||match.ask?.kind!=='main'||!learning(next[2]))return null;
+    shown.add(key);
+    return /** @type {[number,number|null]} */([next[0],next[1]]);
+  }
   // One good next move, in words, from the moves the engine offers. Empty when there is nothing sure to say.
   function tip(ask){
+    way=null;
     if(!on()||ask.lesson||match.players||match.replay)return '';
     if(['block','counter'].includes(ask.kind))return defence(ask);
     if(ask.kind==='main'&&hunted){
@@ -244,12 +256,14 @@ const trial=(()=>{
     // Attacks come before new cards: a Trigger can only take what is on the table, and unused DON!! keeps the other side guessing.
     const power=id=>lookup(id)?.power||0, swings=ask.choices.filter(m=>m.do==='attack'&&power(m.card)>=power(m.target)).sort((a,b)=>power(a.card)-power(b.card));
     const prey=swings.filter(m=>m.target!==foe.id).sort((a,b)=>power(b.target)-power(a.target)||power(a.card)-power(b.card))[0];
-    if(prey&&foe&&opponent.life_count>1&&learning('hunt'))return (touch?'Tap '+named(prey.card)+' and attack ':'Drag '+named(prey.card)+' onto ')+named(prey.target)+'. It is rested, so it can be hit, and it will not attack you again. A lost Life card would go to their hand.';
-    if(crew&&you.character_area.length<5&&learning('play')&&!(swings.length&&learning('attack')))
+    if(prey&&foe&&opponent.life_count>1&&learning('hunt')){way=[prey.card,prey.target,'hunt'];return (touch?'Tap '+named(prey.card)+' and attack ':'Drag '+named(prey.card)+' onto ')+named(prey.target)+'. It is rested, so it can be hit, and it will not attack you again. A lost Life card would go to their hand.';}
+    if(crew&&you.character_area.length<5&&learning('play')&&!(swings.length&&learning('attack'))){
+      way=[crew.card,null,'play'];
       return (early?'No attacks on the first turn. ':'')+(touch?'Tap '+named(crew.card)+', then Play':'Drag '+named(crew.card)+' onto the sea')+'. It costs '+crew.cost+' DON!!.';
+    }
     const leaders=swings.filter(m=>m.target===foe.id), hit=leaders[0];
-    if(hit&&learning('attack'))return (touch?'Tap '+named(hit.card)+' and attack ':'Attack: drag '+named(hit.card)+' onto ')+named(foe.id)+'. '+
-      (power(hit.card)===foe.power?'A tie hits.':power(hit.card)+' beats '+foe.power+'.')+(leaders.length>1?' Weakest first: each hit gives them a card to defend with.':'');
+    if(hit&&learning('attack')){way=[hit.card,foe.id,'attack'];return (touch?'Tap '+named(hit.card)+' and attack ':'Attack: drag '+named(hit.card)+' onto ')+named(foe.id)+'. '+
+      (power(hit.card)===foe.power?'A tie hits.':power(hit.card)+' beats '+foe.power+'.')+(leaders.length>1?' Weakest first: each hit gives them a card to defend with.':'');}
     // A card that falls just short: DON!! makes up the difference.
     const lacks=c=>Math.max(1,(foe.power-c.power)/1000), ready=[you.leader,...you.character_area].filter(c=>ask.choices.some(m=>m.do==='attack'&&m.card===c.id&&m.target===foe.id));
     const short=!hit&&ready.filter(c=>lacks(c)<=you.don_active).sort((a,b)=>lacks(a)-lacks(b))[0];
@@ -357,5 +371,5 @@ const trial=(()=>{
     try{localStorage.setItem('grandline.rival',JSON.stringify({mode:'bot',...next}));}catch{}
     update({op:'new',...match.settings,opponent:crossing.specFor(next.style,next.level)||match.settings.opponent,seed:null,...next});
   });
-  return {on,screens,home,aboard,asks,upcoming,recruits,owns,redraw,init,answers,answered,tip,noted,theme,onward,facts,hopeless};
+  return {on,early,demonstrate,screens,home,aboard,asks,upcoming,recruits,owns,redraw,init,answers,answered,tip,noted,theme,onward,facts,hopeless};
 })();

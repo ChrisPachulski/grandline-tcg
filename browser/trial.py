@@ -100,10 +100,11 @@ def refused(path: str, data: dict[str, Any]) -> str | None:
     return None
 
 
-def catalog(page: bytes) -> bytes:
-    """The catalog of the test: everything, with the six decks a newcomer chooses from named first."""
+def catalog(page: bytes, early: bool = True) -> bytes:
+    """The catalog with the crossing in it, and the six decks a newcomer chooses from named first. early: the page is the test for
+    strangers, which leaves out Ranked and asks for a name; the Mac app has the crossing and everything else."""
     return json.dumps(dict(json.loads(page), trial=dict(
-        drawn=not os.environ.get('GRANDLINE_CARDS'), decks=DECKS, looks=LOOKS, cup=CUP, copies=COPIES, crate=CRATE['price'], stakes=STAKES, pays=PAYS, refit=REFIT, again=AGAIN, mastery=MASTERY, stages=STAGES, losses=LOSSES, per=PER, proud=PROUD, rules=RULES, engrave=ENGRAVE,
+        early=early, drawn=not os.environ.get('GRANDLINE_CARDS'), decks=DECKS, looks=LOOKS, cup=CUP, copies=COPIES, crate=CRATE['price'], stakes=STAKES, pays=PAYS, refit=REFIT, again=AGAIN, mastery=MASTERY, stages=STAGES, losses=LOSSES, per=PER, proud=PROUD, rules=RULES, engrave=ENGRAVE,
         first={lead: [numbers[0] for numbers in jobs] for lead, jobs in RECRUITS.items()},
         meetings={key: dict(deck=deck, title=title, problem=problem, counsel=counsel, bring=bring)
                   for key, (deck, title, problem, counsel, bring) in MEETINGS.items()}))).encode()

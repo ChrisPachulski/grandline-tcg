@@ -394,6 +394,35 @@ class EarlyTest(unittest.TestCase):
             trial.keep(self.store.db, owner, dict(replays.report(dict(text='Wrong ruling'), 'test', None), **found))
         self.assertEqual([(p['text'], p['match']) for p in trial.waiting(self.store.db)], [('Wrong ruling', True)])
 
+    def test_the_mac_app_has_the_crossing_without_the_limits_for_strangers(self: 'EarlyTest') -> None:
+        """A captain from before the crossing keeps every card and win; crates, contracts and cups are open, and so is all the rest."""
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        log = self.enterContext(tempfile.TemporaryFile())
+        table = gui.Table(self.enterContext(gui.play.open_server(log)))
+        store = host_store.Store(folder/'state', table, strict=False)
+        self.addCleanup(store.close)
+        old = secrets.token_hex(32)
+        owner = store.request('/profile', dict(op='enable', device=old, captain=dict(name='Before', face='ST01-001', owned={'OP01-025': 3})))['owner']
+        with self.assertRaisesRegex(ValueError, 'Unknown profile'):
+            store.request('/profile', dict(op='cup', device=old, nonce=secrets.token_hex(16), level='deckhand', deck='ST-01'))
+        before = store.profiles.read(owner)
+        store.open_crossing()
+        after = store.profiles.read(owner)
+        self.assertFalse(store.trial or store.public)
+        self.assertTrue(all(after['captain']['owned'][number] >= copies for number, copies in before['captain']['owned'].items()))
+        self.assertEqual({k: v for k, v in after['captain'].items() if k not in ('owned', 'beaten')}, {k: v for k, v in before['captain'].items() if k != 'owned'})
+        fresh = secrets.token_hex(32)
+        newcomer = store.request('/profile', dict(op='enable', device=fresh, captain=dict(name='New', face='ST01-001')))['owner']
+        for captain, device in ((owner, old), (newcomer, fresh)):
+            self.assertFalse(trial.short(store.profiles.read(captain)['captain']['owned'], self.decks['ST-04']))
+            with store.db:
+                store.profiles.credit(captain, 'test:'+captain, 1000)
+            store.request('/profile', dict(op='buy', device=device, nonce=secrets.token_hex(16), item='crate:ST01-001'))
+            store.request('/profile', dict(op='cup', device=device, nonce=secrets.token_hex(16), level='deckhand', deck=self.decks['ST-01']))
+        page = json.loads(trial.catalog(table.catalog, early=False))
+        self.assertFalse(page['trial']['early'])
+        self.assertTrue(json.loads(self.table.guest_catalog)['trial']['early'])
+
     def test_a_phone_network_is_not_locked_out(self: 'EarlyTest') -> None:
         spend = conduct.limiter(lambda: 0.0, {**conduct.LIMITS, 'captain': trial.CAPTAINS})
         self.assertEqual([spend('192.0.2.1', ['captain']) for _ in range(60)], [0]*60)

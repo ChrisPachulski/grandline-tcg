@@ -24,7 +24,7 @@ const rivals=(()=>{
   const profile=s=>s?.mode==='bot'&&Object.hasOwn(profiles,s.style)?profiles[s.style]:null;
   function description(s){
     const p=profile(s);
-    return p?p.name+' · '+levels[s.level]:'';
+    return p?p.name+' · '+(levels[s.level]||ordinary[s.level]):'';
   }
   // A win can outlive the 100-row history page. Read the original settlement records.
   function wins(style){

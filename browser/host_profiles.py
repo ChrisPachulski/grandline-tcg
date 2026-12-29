@@ -402,7 +402,7 @@ class Profiles:
         rows=self.db.execute("SELECT source,amount FROM ledger WHERE captain=? AND source LIKE 'match:%'",(owner,)).fetchall()
         paid={source.split(':')[1]:amount for source,amount in rows}
         week: dict[str, Any] = {}
-        if self.host.trial:
+        if self.host.crossing:
             name,offers=trial.contracts(date.today())
             monday=datetime.combine(date.today()-timedelta(days=date.today().weekday()),datetime.min.time())
             week=dict(chest=self.chest(data['results'],monday.timestamp()),week=offers,sweptNow=data.get('swept',{}).get(name,[]))
@@ -851,38 +851,41 @@ class Profiles:
                 turn=state['view']['turn'],finished=stamp,you=player['leader'],opponent=other['leader'],
                 name=other['name'],face=other['face'],before=before,after=entry[track],human='players' in state,
                 **({'brought':True} if unpaid else {}),**self.conditions(state,seat)))  # brought: history only, no bounty
-            if self.host.trial:
+            if self.host.crossing:
                 self.crossing(owner,entry,state,win)
             self.save(owner,entry)
 
     def board(self: 'Profiles') -> None:
-        """Bring captains of the test's first weeks along: the ready-made crews are theirs, rivals already beaten stay beaten, and
-        recruits taken then are owned now."""
+        """Bring the captains made before the crossing along."""
         for (owner,) in self.db.execute('SELECT id FROM captains').fetchall():
             entry=self.read(owner)
-            c=entry['captain']
-            if 'beaten' in c:
-                continue
-            for lead,cards in self.host.crews.items():
-                for number,copies in {lead:1,**cards}.items():
-                    c['owned'][number]=max(c['owned'].get(number,0),copies)
-            c['beaten']={f'{r["style"]} {r["level"]}':True for r in entry['results']
-                         if r.get('style') and not r.get('brought') and r['result']['winner']==r['seat']}
-            crews: dict[str, dict[str, Any]] = {}
-            for lead,offers in entry.get('crews',{}).items():
-                for key,offer in offers.items():
-                    crews.setdefault(lead,{})[key if ' ' in key else f'{key} {trial.LEVELS[0]}']={k:v for k,v in offer.items() if k!='out'}
-                    if 'card' in offer and ' ' not in key:
-                        c['owned'][offer['card']]=min(4,c['owned'].get(offer['card'],0)+trial.COPIES)
-            if crews:
-                entry['crews']=crews
-            self.save(owner,entry)
+            if 'beaten' not in entry['captain']:
+                self.save(owner,self.aboard(entry))
+
+    def aboard(self: 'Profiles', entry: dict[str, Any]) -> dict[str, Any]:
+        """A captain made before the crossing, ready for it: the ready-made crews are theirs, rivals already beaten stay beaten, and
+        recruits taken in the test's first weeks are owned now. Nothing they had is taken away."""
+        c=entry['captain']
+        for lead,cards in self.host.crews.items():
+            for number,copies in {lead:1,**cards}.items():
+                c['owned'][number]=max(c['owned'].get(number,0),copies)
+        c['beaten']={f'{r["style"]} {r["level"]}':True for r in entry['results']
+                     if r.get('style') and not r.get('brought') and r['result']['winner']==r['seat']}
+        crews: dict[str, dict[str, Any]] = {}
+        for lead,offers in entry.get('crews',{}).items():
+            for key,offer in offers.items():
+                crews.setdefault(lead,{})[key if ' ' in key else f'{key} {trial.LEVELS[0]}']={k:v for k,v in offer.items() if k!='out'}
+                if 'card' in offer and ' ' not in key:
+                    c['owned'][offer['card']]=min(4,c['owned'].get(offer['card'],0)+trial.COPIES)
+        if crews:
+            entry['crews']=crews
+        return entry
 
     def share(self: 'Profiles', owner: str, entry: dict[str, Any], state: dict[str, Any]) -> int:
         """How much of a match's Berries it pays, in halves. On the test a match with a stake pays its own prize and nothing else. A loss and
         a rival beaten before pay half, so that the way on is worth more than the way back."""
         settings=state['settings']
-        if not self.host.trial or settings.get('mode')!='bot':
+        if not self.host.crossing or settings.get('mode')!='bot':
             return 2
         if self.in_cup(owner,state['token']):
             return 0
@@ -944,7 +947,7 @@ class Profiles:
         """Wins that fill the weekly chest: online, Draft and Sealed, and on the test a rival met with the captain's own cards."""
         modes=('standard','extra','standard_ranked','extra_ranked',*formats.RUNS)
         return sum(g['finished']/1000>=since and g['result']['winner']==g['seat'] and g['result']['reason']!='concession' and not g.get('brought')
-                   and (g['mode'] in modes or self.host.trial and g['mode']=='bot' and bool(g.get('style')) and not g.get('open')) for g in results)
+                   and (g['mode'] in modes or self.host.crossing and g['mode']=='bot' and bool(g.get('style')) and not g.get('open')) for g in results)
 
     def staked(self: 'Profiles', data: dict[str, Any], body: dict[str, Any]) -> tuple[str, Any]:
         """The level and the deck of a cup or a contract, if this captain may start one with them."""
@@ -1300,7 +1303,7 @@ class Profiles:
             if free and c['packs']<1:
                 raise ValueError('No free packs left.')
             each=STORE['promo' if key=='promo' else 'pack']['price'] if currency=='berries' else pearl_price(kind,key)
-        elif kind=='crate' and self.host.trial and currency=='berries':
+        elif kind=='crate' and self.host.crossing and currency=='berries':
             each=trial.CRATE['price']
         elif kind=='starter':
             need=self.needs(key)
@@ -1401,6 +1404,8 @@ class Profiles:
                 if self.db.execute('SELECT 1 FROM captains WHERE id=?',(owner,)).fetchone():
                     raise ValueError('This device was disconnected. Pair it again to resume.')
                 data=self.library(body) if 'library' in body and not self.host.public else self.initial(body)
+                if self.host.crossing and not self.host.public:
+                    data=self.aboard(data)
                 self.db.execute('INSERT INTO captains VALUES(?,?)',(owner,json.dumps(data)))
                 self.db.execute('INSERT INTO devices VALUES(?,?)',(proof,owner))
                 if self.host.public and body.get('_proof'):
@@ -1532,7 +1537,7 @@ class Profiles:
             return {}
         if op=='buy':
             return self.buy(owner,data['captain'],body)
-        if op in ('recruit','look','cup','expedition','route','refit','contract','engrave') and not self.host.trial:
+        if op in ('recruit','look','cup','expedition','route','refit','contract','engrave') and not self.host.crossing:
             raise ValueError('Unknown profile operation.')
         if op=='recruit':
             return self.recruit(owner,data,body)
