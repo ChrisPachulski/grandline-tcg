@@ -192,13 +192,12 @@ const trial=(()=>{
   const practiced=()=>localRecords.read('grandline.trial.practiced',{}), OFTEN=3;
   const learning=skill=>(practiced()[skill]||0)<OFTEN;
   // The very first match has one small goal, and says so when it is met.
-  let praise='', praised='';
+  let praise='', praised='', hunted=null;
   const rookie=()=>on()&&match&&!match.players&&!match.replay&&match.settings.mode==='bot'&&!(harbor.profile?.results||[]).some(r=>r.token!==match.token);
   function noted(choice){
-    if(choice&&['block','counter'].includes(choice.do)&&praised!==match?.token&&rookie()){
-      const battle=match.view.battle, a=battle&&lookup(battle.attacker), t=battle&&lookup(battle.target), c=lookup(choice.card);
-      if(a&&t&&c&&(choice.do==='block'||t.power+(choice.counter||0)>a.power)){praised=match.token;praise='Goal met: '+info(c)?.name+(choice.do==='block'?' took the hit for you.':' stopped '+a.power+' with +'+choice.counter+'.')+' A Blocker among your recruits does this every turn. ';}
-    }
+    if(choice?.do==='attack'&&praised!==match?.token&&rookie()&&choice.target!==match.view.opponent.leader.id)hunted={id:choice.target,name:info(lookup(choice.target))?.name};
+    if(on()&&choice?.do==='attack'&&match&&!match.players&&choice.target!==match.view.opponent.leader.id&&learning('hunt'))
+      try{localRecords.write('grandline.trial.practiced',{...practiced(),hunt:(practiced().hunt||0)+1});}catch{}
     const skill={play_card:'play',attack:'attack',give_don:'don',block:'block',counter:'counter'}[choice?.do];
     if(!on()||!skill||!match||match.players||!learning(skill))return;
     try{localRecords.write('grandline.trial.practiced',{...practiced(),[skill]:(practiced()[skill]||0)+1});}catch{}
@@ -221,32 +220,48 @@ const trial=(()=>{
     if(enough)return 'Trash '+name(lookup(enough.card))+' for +'+enough.counter+': '+(t.power+enough.counter)+' beats '+a.power+'.';
     return rally(ask,a,t).reaches?'Counters add up: play them one after another.':'';
   }
+  // Whether five cards make a start: a Character for two of the first three turns' DON!!.
+  function opening(){
+    if(!learning('play'))return '';
+    const you=match.view.you, first=match.view.first_seat===match.view.seat, turns=first?[1,3,5]:[2,4,6], costs=you.hand.map(c=>info(c)).filter(c=>c?.category==='character').map(c=>c.cost);
+    const left=[...costs], met=turns.filter(d=>{const i=left.findIndex(c=>c<=d&&c>=d-1);if(i<0)return false;left.splice(i,1);return true;}).length;
+    return 'You have '+turns.join(', ')+' DON!! on your first three turns. '+(met>1?'This hand has a Character for '+met+' of them: keep it.':'This hand has a Character for '+(met||'none')+' of them: a redraw is worth it.');
+  }
   // One good next move, in words, from the moves the engine offers. Empty when there is nothing sure to say.
   function tip(ask){
     if(!on()||ask.lesson||match.players||match.replay)return '';
     if(['block','counter'].includes(ask.kind))return defence(ask);
+    if(ask.kind==='main'&&hunted){
+      if(!match.view.opponent.character_area.some(c=>c.id===hunted.id)){praised=match.token;praise='Goal met: '+hunted.name+' is off the table and cannot attack you. The side with more Characters has more attacks.';}
+      hunted=null;
+    }
     if(ask.kind==='main'&&praise&&praised===match.token){const words=praise;if(match.view.active===match.view.seat||ask.choices.length)setTimeout(()=>{praise='';},4000);return words;}
-    if(ask.kind!=='main'||!['play','attack','don'].some(learning))return '';
+    if(ask.kind==='mulligan')return opening();
+    if(ask.kind!=='main'||!['play','attack','don','hunt'].some(learning))return '';
     const touch=matchMedia('(pointer:coarse)').matches, named=id=>info(lookup(id))?.name;
     const early=match.view.turn<=2, {you,opponent}=match.view, foe=opponent.leader;
     const crew=ask.choices.filter(m=>m.do==='play_card'&&m.category==='character').sort((a,b)=>b.cost-a.cost)[0];
-    if(crew&&you.character_area.length<5&&learning('play'))
+    // Attacks come before new cards: a Trigger can only take what is on the table, and unused DON!! keeps the other side guessing.
+    const power=id=>lookup(id)?.power||0, swings=ask.choices.filter(m=>m.do==='attack'&&power(m.card)>=power(m.target)).sort((a,b)=>power(a.card)-power(b.card));
+    const prey=swings.filter(m=>m.target!==foe.id).sort((a,b)=>power(b.target)-power(a.target)||power(a.card)-power(b.card))[0];
+    if(prey&&foe&&opponent.life_count>1&&learning('hunt'))return (touch?'Tap '+named(prey.card)+' and attack ':'Drag '+named(prey.card)+' onto ')+named(prey.target)+'. It is rested, so it can be hit, and it will not attack you again. A lost Life card would go to their hand.';
+    if(crew&&you.character_area.length<5&&learning('play')&&!(swings.length&&learning('attack')))
       return (early?'No attacks on the first turn. ':'')+(touch?'Tap '+named(crew.card)+', then Play':'Drag '+named(crew.card)+' onto the sea')+'. It costs '+crew.cost+' DON!!.';
-    const power=id=>lookup(id)?.power||0;
-    const hit=ask.choices.filter(m=>m.do==='attack'&&m.target===foe.id&&power(m.card)>=foe.power).sort((a,b)=>power(b.card)-power(a.card))[0];
+    const leaders=swings.filter(m=>m.target===foe.id), hit=leaders[0];
     if(hit&&learning('attack'))return (touch?'Tap '+named(hit.card)+' and attack ':'Attack: drag '+named(hit.card)+' onto ')+named(foe.id)+'. '+
-      (power(hit.card)===foe.power?'A tie hits.':power(hit.card)+' beats '+foe.power+'.');
+      (power(hit.card)===foe.power?'A tie hits.':power(hit.card)+' beats '+foe.power+'.')+(leaders.length>1?' Weakest first: each hit gives them a card to defend with.':'');
     // A card that falls just short: DON!! makes up the difference.
     const lacks=c=>Math.max(1,(foe.power-c.power)/1000), ready=[you.leader,...you.character_area].filter(c=>ask.choices.some(m=>m.do==='attack'&&m.card===c.id&&m.target===foe.id));
     const short=!hit&&ready.filter(c=>lacks(c)<=you.don_active).sort((a,b)=>lacks(a)-lacks(b))[0];
     if(short&&learning('don'))return 'Give '+named(short.id)+' '+lacks(short)+' DON!! first: '+(short.power+1000*lacks(short))+(lacks(short)*1000+short.power===foe.power?' ties ':' beats ')+foe.power+(short.power+1000*lacks(short)===foe.power?', and a tie hits.':'.');
     if(hit||short)return '';
+    if(!['play','attack','don'].some(learning))return '';
     if(early)return 'No good play yet. End your turn: more DON!! comes next time.';
     return ask.choices.some(m=>m.do==='attack')?'':'No attacks left. End your turn.';
   }
   // What each rival is good practice for, said before the first cards of the easier levels.
   const practice={pressure:'Practice attacking: equal or higher power hits.',control:'Practice protecting your crew: a rested Character can be attacked.',guard:'Practice getting past Blockers: attack twice, or with more power than they can stop.'};
-  const theme=()=>rookie()?'Your first goal: stop one attack, with a Blocker or a Counter card from your hand.':on()&&!match.players&&['deckhand','sailor'].includes(match.settings.level)&&practice[match.settings.style]||'';
+  const theme=()=>rookie()?'Your first goal: K.O. one of their Characters. Only a rested one can be attacked, and a Character rests when it attacks.':on()&&!match.players&&['deckhand','sailor'].includes(match.settings.level)&&practice[match.settings.style]||'';
   // How a finished match against the computer goes on: who is next after a win, the same rival again after a loss.
   function onward(won){
     const run=cupOf(), last=harbor.profile?.lastCup, mine=harbor.profile?.results.find(r=>r.token===match.token), paid=harbor.profile?.captain.paid?.[match.token]||0;
