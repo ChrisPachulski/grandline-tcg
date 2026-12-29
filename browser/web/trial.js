@@ -1,69 +1,121 @@
 'use strict';
-// The early test: a host started with --trial offers a few ready decks, the computer and one queue, and nothing else. The server
-// refuses the rest (trial.py); this file has its main menu and asks for a name instead of an account.
+// The early test: a host started with --trial lets a stranger play at once, without an account. This file has its main menu, its
+// hints and the crossing: rivals beaten with cards the captain owns, the recruits they bring, and the cup. The server keeps and checks
+// all of it (trial.py).
 const trial=(()=>{
-  const screens=new Set(['home','play','lobby','duel','table']);
+  const screens=new Set(['home','play','lobby','duel','table','decks','collection','store','opening','voyage','history','records','watch','guide','course','settings','audio','profile','style']);
   const on=()=>document.body.dataset.trial==='on';
   const asked='grandline.trial.named';
   let named=false;
   try{named=!!localStorage.getItem(asked);}catch{}
-  // Recruits: the first win of a crew over a rival offers one of three cards. The host draws them and keeps the deck (trial.py).
+  // Recruits: a crew's first win over a rival at a level offers one of three cards. The host draws them; the card joins what the
+  // captain owns, and the deck that won takes it in for a card that leaves.
   const COPIES=2;
-  const offers=(lead,open=true)=>Object.entries(harbor.profile?.crews?.[lead]||{}).filter(([,o])=>open!==!!o.card);
-  function pending(){
-    for(const lead of Object.keys(harbor.profile?.crews||{}))
-      for(const [rival] of offers(lead))return {lead,rival};
-    return null;
-  }
-  const recruits=lead=>offers(lead,false).length;
-  function own(deck){
-    const cards=new Map(deck.cards);
-    for(const [,o] of offers(deck.leader,false)){
-      cards.set(o.card,(cards.get(o.card)||0)+COPIES);
-      cards.set(o.out,cards.get(o.out)-COPIES);
-    }
-    return [...cards].filter(([,n])=>n>0);
-  }
+  const crews=()=>harbor.profile?.crews||{};
+  const open=()=>Object.entries(crews()).flatMap(([lead,offers])=>Object.entries(offers).filter(([,o])=>!o.card).map(([offer,o])=>({lead,offer,...o})));
+  const pending=()=>open()[0]||null;
+  const recruits=lead=>Object.values(crews()[lead]||{}).filter(o=>o.card).length;
+  const owned=n=>harbor.profile?.captain.owned[n]||0;
+  const berries=()=>harbor.profile?.captain.berries||0;
+  // Whether every card of a deck is the captain's own. Any deck plays; only such a deck takes a rival or enters the cup.
+  const owns=spec=>typeof spec==='string'||!!spec&&owned(spec.leader)>0&&spec.cards.every(([n,q])=>owned(n)>=q);
   const recruitButton=(gold,words='Choose a recruit')=>'<button type="button" class="'+(gold?'gold':'')+'" data-recruit>'+icon('people')+words+'</button>';
+  const plain=c=>[c.effect,c.trigger].filter(Boolean).join(' ').replace(/ ?\([^)]*\)/g,'').trim()||'No effect';
+  const stat=c=>(c.category==='event'?'Event · ':c.category==='stage'?'Stage · ':'')+'Cost '+c.cost+(c.power?' · '+c.power:'');
+  const jobs=c=>c.category==='event'?'Event':/^\[Blocker\]|\[Blocker\] \(After|gains \[Blocker\]/.test(c.effect||'')?'Blocker':'Attacker';
+  // The deck the recruit goes into: the one just played, else the captain's newest deck with that Leader, else the ready-made one.
+  function baseDeck(lead,data){
+    const last=match?.settings?.deck, saved=decks.saved().filter(d=>d.deck.leader===lead&&d.legal!==false);
+    const same=spec=>last&&typeof last!=='string'&&JSON.stringify([...spec.cards].sort())===JSON.stringify([...last.cards].sort());
+    const mine=saved.find(d=>same(d.deck))||saved.at(-1);
+    if(mine)return {id:mine.id,name:mine.name,version:mine.version,cards:mine.deck.cards};
+    const ready=data.formats.decks.find(d=>d.leader===lead);
+    return ready?{id:null,name:ready.name,cards:ready.cards}:null;
+  }
   async function enlistCard(){
     const next=pending();
     if(!next)return;
-    const {lead,rival}=next, data=await decks.load(), deck=data.formats.decks.find(d=>d.leader===lead);
-    const card=n=>data.cards[n], short=n=>([card(n).effect,card(n).trigger].filter(Boolean).join(' ')||'No effect').replace(/ ?\([^)]*\)/g,'').trim();
-    const job=c=>c.category==='event'?'Event':/^\[Blocker\]|gains \[Blocker\]/.test(c.effect||'')?'Blocker':'Attacker';
-    const {cards}=harbor.profile.crews[lead][rival];
+    const {lead,offer,cards,looks=0}=next, data=await decks.load(), card=n=>data.cards[n], base=baseDeck(lead,data), [style,level]=offer.split(' ');
+    const price=data.trial.looks[Math.min(looks,data.trial.looks.length-1)];
     let joins='', leaves='';
-    show('<section class="recruitSheet"><h2 id="title">Choose a recruit</h2><p>You beat '+rivals.profile({mode:'bot',style:rival}).name+' with '+esc(deck.name)+'. Two copies join this crew and two of another card leave. Recruits play against the computer only.</p>'+
-      '<div class="recruitOffer" role="group" aria-label="Who joins">'+cards.map(n=>'<button type="button" data-joins="'+n+'" aria-pressed="false"><img src="/art/'+n+'" alt=""><span><small>'+job(card(n))+' · Cost '+card(n).cost+(card(n).power?' · '+card(n).power:'')+
-        '</small><b>'+esc(card(n).name)+'</b><i>'+esc(short(n))+'</i></span></button>').join('')+'</div>'+
-      '<h3>Who leaves?</h3><div class="recruitCrew" role="group" aria-label="Who leaves">'+own(deck).filter(([,n])=>n>=COPIES).sort((a,b)=>card(a[0]).cost-card(b[0]).cost).map(([n,count])=>
-        '<button type="button" data-leaves="'+n+'" aria-pressed="false" title="'+esc(short(n))+'"><img src="/thumb/'+n+'" alt=""><span><b>'+esc(card(n).name)+'</b><small>'+(card(n).category==='event'?'Event · ':'')+'Cost '+card(n).cost+(card(n).power?' · '+card(n).power:'')+' · '+count+' in the crew</small></span></button>').join('')+'</div>'+
+    show('<section class="recruitSheet"><h2 id="title">Choose a recruit</h2><p>You beat '+rivals.profile({mode:'bot',style}).name+' at '+rivals.levels[level]+' with '+esc(base?.name||card(lead).name)+
+      '. One of these joins your collection, two copies of it.</p>'+
+      '<div class="recruitOffer" role="group" aria-label="Who joins">'+cards.map(n=>'<button type="button" data-joins="'+n+'" aria-pressed="false"><img src="/art/'+n+'" alt=""><span><small>'+jobs(card(n))+' · '+stat(card(n)).replace('Event · ','')+
+        '</small><b>'+esc(card(n).name)+'</b><i>'+esc(plain(card(n)))+'</i></span></button>').join('')+'</div>'+
+      '<button type="button" id="recruitLook"'+(berries()<price?' disabled':'')+'>'+icon('again')+'Meet three others · '+price+' of your '+berries().toLocaleString()+' Berries</button>'+
+      (base?'<h3>Who leaves '+esc(base.name)+'?</h3><div class="recruitCrew" role="group" aria-label="Who leaves">'+base.cards.filter(([,n])=>n>=COPIES).sort((a,b)=>card(a[0]).cost-card(b[0]).cost).map(([n,count])=>
+        '<button type="button" data-leaves="'+n+'" aria-pressed="false"><img src="/thumb/'+n+'" alt=""><span><b>'+esc(card(n).name)+'</b><small>'+stat(card(n))+' · '+count+' in the crew</small><i>'+esc(plain(card(n)))+'</i></span></button>').join('')+'</div>':'')+
       '<p class="recruitWords" role="status"></p><footer><button type="button" id="recruitLater">Later</button><button type="button" class="gold" id="recruitDone" disabled>Recruit</button></footer></section>');
     const words=()=>{
-      $('.recruitWords').textContent=leaves?card(leaves).name+': '+short(leaves):'';
       const done=/** @type {HTMLButtonElement} */($('#recruitDone'));
-      done.disabled=!joins||!leaves;
-      done.textContent=joins&&leaves?'Swap 2 '+card(leaves).name+' for 2 '+card(joins).name:joins?'Choose who leaves':'Choose who joins';
+      done.disabled=!joins;
+      done.textContent=!joins?'Choose who joins':leaves?'Swap 2 '+card(leaves).name+' for 2 '+card(joins).name:'Keep '+card(joins).name+' for later';
     };
     words();
     $('.recruitSheet').onclick=async e=>{
       const button=e.target.closest('button');
       if(!button)return;
       if(button.dataset.joins)joins=button.dataset.joins;
-      if(button.dataset.leaves)leaves=button.dataset.leaves;
+      if(button.dataset.leaves)leaves=leaves===button.dataset.leaves?'':button.dataset.leaves;
       for(const el of document.querySelectorAll('[data-joins],[data-leaves]'))el.setAttribute('aria-pressed',String([joins,leaves].includes(el.getAttribute('data-joins')||el.getAttribute('data-leaves'))));
       if(button.id==='recruitLater'){dialog.close();return;}
-      if(button.id!=='recruitDone'){words();return;}
+      if(!['recruitDone','recruitLook'].includes(button.id)){words();return;}
       button.disabled=true;
       try{
-        await harbor.change('recruit',{leader:lead,rival,card:joins,out:leaves});
+        if(button.id==='recruitLook'){await harbor.change('look',{leader:lead,offer});await enlistCard();return;}
+        await harbor.change('recruit',{leader:lead,offer,card:joins});
+        if(leaves&&base){
+          const count=new Map(base.cards);
+          count.set(leaves,count.get(leaves)-COPIES);count.set(joins,Math.min(4,(count.get(joins)||0)+COPIES));
+          const spec={leader:lead,cards:[...count].filter(([,n])=>n)}, id=base.id||Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
+          await harbor.change('deck',{entry:{id,name:base.id?base.name:'My '+base.name,deck:spec},version:base.version||0});
+          if(match?.settings?.deck)match.settings.deck=spec;
+          try{const last=JSON.parse(localStorage.getItem('grandline.matchup'))||{};localStorage.setItem('grandline.matchup',JSON.stringify({ai:'ST-02',...last,you:id}));}catch{}
+        }
         dialog.close();
-        if(document.querySelector('.trialMenu'))again();
-        else if(match?.view?.result&&location.hash==='#table')render();
+        if(pending())await enlistCard();
+        redraw();
       }catch(error){$('.recruitWords').textContent=error.message;button.disabled=false;}
     };
   }
-  let again=()=>{};
+  function redraw(){
+    if(document.querySelector('.trialMenu'))again();
+    else if(match?.view?.result&&location.hash==='#table')render();
+  }
+  // The cup: three rivals in a row with one deck of your own cards. Entering costs Berries, and only wins bring them back.
+  const cupOf=()=>harbor.profile?.cup||null;
+  async function cupSheet(){
+    const data=await decks.load(), {price,prizes}=data.trial.cup, run=cupOf(), last=harbor.profile?.lastCup;
+    const marks=played=>'<ol class="cupRun">'+order.map((style,i)=>'<li class="'+(played[i]===true?'beaten':played[i]===false?'lost':played.length===i?'next':'')+'">'+icon(played[i]===true?'check':played[i]===false?'close':rivals.profile({mode:'bot',style}).icon)+rivals.profile({mode:'bot',style}).name+'</li>').join('')+'</ol>';
+    if(run){
+      show('<section class="rivalCup"><h2 id="title">Rivals’ Cup · '+rivals.levels[run.level]+'</h2>'+marks(run.played)+'<p>'+(run.token?'Your cup match is still open. Leaving it counts as a loss.':'Match '+(run.played.length+1)+' of 3. The same deck all the way.')+'</p><footer><button type="button" data-close>Later</button><button type="button" class="gold" data-cup-play>'+(run.token&&harbor.solo?'Resume match':'Play '+rivals.profile({mode:'bot',style:order[run.played.length]}).name)+'</button></footer></section>');
+      return;
+    }
+    const all=[...decks.saved().filter(d=>d.legal!==false).map(d=>({name:d.name,spec:d.deck})),...data.trial.decks.map(id=>data.formats.decks.find(d=>d.id===id)).map(d=>({name:d.name,spec:{leader:d.leader,cards:d.cards}}))].filter(d=>owns(d.spec));
+    const now=upcoming().level;
+    show('<section class="rivalCup"><h2 id="title">Rivals’ Cup</h2><p>Rin, Mako and Nori in a row, with one deck of cards you own and no changes between matches.</p>'+(last?'<p class="cupLast">Last time: '+last.played.filter(Boolean).length+' of 3 at '+rivals.levels[last.level]+(last.prize?', '+last.prize+' Berries':'')+(last.poster?' and a '+words[last.poster]+' poster':'')+'.</p>':'')+
+      '<ul class="cupPrizes"><li><b>1 win</b>'+prizes[1]+' Berries</li><li><b>2 wins</b>'+prizes[2]+' Berries</li><li><b>3 wins</b>'+prizes[3]+' Berries and a poster</li></ul>'+
+      '<label>Deck<select id="cupDeck">'+all.map((d,i)=>'<option value="'+i+'">'+esc(d.name)+' · '+esc(data.cards[d.spec.leader].name)+'</option>').join('')+'</select></label>'+
+      '<label>Level<select id="cupLevel">'+Object.entries(rivals.levels).map(([k,name])=>'<option value="'+k+'"'+(k===now?' selected':'')+'>'+name+'</option>').join('')+'</select></label><p role="status" class="cupStatus">'+(berries()<price?'You need '+(price-berries())+' more Berries.':'You have '+berries().toLocaleString()+' Berries.')+'</p>'+
+      '<footer><button type="button" data-close>Not now</button><button type="button" class="gold" id="cupEnter"'+(berries()<price?' disabled':'')+'>Enter · '+price+' Berries</button></footer></section>');
+    $('#cupEnter').onclick=async()=>{
+      const pick=id=>/** @type {HTMLSelectElement} */($(id)).value;
+      try{await harbor.change('cup',{level:pick('#cupLevel'),deck:all[Number(pick('#cupDeck'))].spec});await cupSheet();redraw();}
+      catch(error){$('.cupStatus').textContent=error.message;}
+    };
+  }
+  async function cupPlay(){
+    const run=cupOf();
+    dialog.close();
+    if(!run)return;
+    if(run.token&&harbor.solo){location.hash='table';return;}
+    match=null;
+    if(location.hash!=='#table')location.hash='table';
+    await update({op:'new',cup:true,mode:'bot',level:run.level});
+  }
+  const words={C:'Common',UC:'Uncommon',R:'Rare',SR:'Super Rare',SEC:'Secret Rare'};
+  let again=()=>{}, cupToken='';
+  document.addEventListener('captainsync',()=>{cupToken=cupOf()?.token||cupToken;});
   // Where a captain stands among the three rivals, from the wins the host keeps: beaten ones ticked, the next one named.
   function crossing(){
     const next=upcoming(), done=style=>rivals.wins(style).has(next.level);
@@ -71,7 +123,8 @@ const trial=(()=>{
     return '<section class="crossingNow"><h2>'+(all?'Every rival beaten':rivals.levels[next.level]+' rivals')+'</h2><ol>'+rivals.captains().map(([style,p])=>{
       const beaten=done(style), now=!all&&style===next.style;
       return '<li class="'+(beaten?'beaten':now?'next':'')+'">'+icon(beaten?'check':p.icon)+'<b>'+p.name+'</b><small>'+(beaten?'Beaten':now?'Next':p.role)+'</small></li>';
-    }).join('')+'</ol>'+(pending()?recruitButton(false,'A recruit is waiting'):'')+'</section>';
+    }).join('')+'</ol>'+'<div class="crossingActs">'+(pending()?recruitButton(false,open().length>1?open().length+' recruits are waiting':'A recruit is waiting'):'')+
+      (harbor.profile?'<button type="button" data-cup>'+icon('coin')+(cupOf()?'Go on with the cup':'Rivals’ Cup')+'</button>':'')+'</div></section>';
   }
   function home(app,current,words){
     again=()=>home(app,current,words);
@@ -80,9 +133,10 @@ const trial=(()=>{
       '<div class="destinations"><div class="sailActions">'+(current?'<a href="#table" class="continue">'+icon('sail')+'<span>Resume match<small>'+words+'</small></span></a>':
       '<button class="gold" data-solo>'+icon('sail')+(known?'<span>Play '+foe.name+'<small>'+rivals.levels[next.level]+' · '+foe.role+'</small></span>':'Play the computer')+'</button>')+'</div><div class="harborActions">'+
       (lobby.active()?'<a href="#lobby">'+icon('people')+'<span>Resume battle</span></a>':'<a href="#lobby" id="meetPlayer">'+icon('people')+'<span>Find a player</span></a>')+
-      (current?'<button type="button" data-solo>'+icon('plus')+'New match</button>':'')+'</div></div></section>'+
-      '<section class="trialNote">'+crossing()+'<h2>Early test</h2><p>Six ready-made decks, one for each color. Beat the three rivals at five levels, or meet another player.</p>'+
-      '<p>The first win over each rival brings your crew a new card. Building whole decks is not here yet.</p><p>Did something break, or does a ruling look wrong? Tell us from the match and we get the whole game with it.</p>'+
+      (current?'<button type="button" data-solo>'+icon('plus')+'New match</button>':'')+'</div><div role="navigation" aria-label="Destinations" class="trialLinks">'+
+      [['decks','stack','My decks'],['collection','tiles','Cards'],['store','chest','Store'],['voyage','sail','Bounties'],['course','book','Lessons']].map(([id,mark,label])=>'<a href="#'+id+'">'+icon(mark)+'<span>'+label+'</span>'+(id==='store'&&harbor.profile?'<b class="purse">'+berries().toLocaleString()+'</b>':'')+'</a>').join('')+'</div></div></section>'+
+      '<section class="trialNote">'+crossing()+'<h2>Early test</h2><p>Beat rivals with your own cards to win recruits, Berries and wanted posters. Any deck is open against other players.</p>'+
+      '<p>Something broken, or a ruling that looks wrong? Tell us from the match and we get the whole game with it.</p>'+
       '<div><button type="button" id="trialRules">'+icon('book')+'How to play</button><button type="button" data-report>'+icon('lamp')+'Report a problem</button></div>'+
       '<small>Unofficial fan project. Not made or endorsed by the owners of the One Piece Card Game.</small></section></div>';
     $('#trialRules').onclick=()=>$('#help').click();
@@ -183,19 +237,27 @@ const trial=(()=>{
   const theme=()=>on()&&!match.players&&['deckhand','sailor'].includes(match.settings.level)&&practice[match.settings.style]||'';
   // How a finished match against the computer goes on: who is next after a win, the same rival again after a loss.
   function onward(won){
+    const run=cupOf(), last=harbor.profile?.lastCup, mine=harbor.profile?.results.find(r=>r.token===match.token);
+    const gains='<p class="gains">'+[mine?.bounty&&icon('coin')+'+'+mine.bounty+' Berries for beating '+rivals.profile(match.settings)?.name,mine?.poster&&icon('poster')+words[mine.poster]+' poster: every rival at '+rivals.levels[match.settings.level]+' is beaten',
+      mine?.open&&'Practice deck: it holds cards you do not own, so no rival counts.'].filter(Boolean).map(s=>'<span>'+s+'</span>').join('')+'</p>';
+    if(run?.played.length||last&&cupToken===match.token)return gains+(run?'<button class="gold" data-cup>Cup: match '+(run.played.length+1)+' of 3</button>':'<p class="ahead"><b>Cup over: '+last.played.filter(Boolean).length+' of 3.</b> '+(last.prize?last.prize+' Berries'+(last.poster?' and a '+words[last.poster]+' poster.':'.'):'No prize this time.')+'</p>'+(pending()?recruitButton(true):'')+'<a href="#home" class="changeCrew">Main menu</a>');
     const next=ahead(), now=rivals.profile(match.settings), waiting=won&&pending(), gold=waiting?'':'gold', change='<a href="#play" class="changeCrew">Change crew</a>';
     if(won&&next){
       const p=rivals.profile({mode:'bot',...next});
-      return '<p class="ahead"><b>Next: '+p.name+' · '+rivals.levels[next.level]+'</b> '+p.plan+'</p>'+(waiting?recruitButton(true):'')+'<button class="'+gold+'" data-ahead>Play '+p.name+'</button>'+change;
+      return gains+'<p class="ahead"><b>Next: '+p.name+' · '+rivals.levels[next.level]+'</b> '+p.plan+'</p>'+(waiting?recruitButton(true):'')+'<button class="'+gold+'" data-ahead>Play '+p.name+'</button>'+change;
     }
-    return (waiting?recruitButton(true):'')+'<button class="'+gold+'" id="rematch">'+(now?'Play '+now.name+' again':'Play again')+'</button>'+change;
+    return gains+(waiting?recruitButton(true):'')+'<button class="'+gold+'" id="rematch">'+(now?'Play '+now.name+' again':'Play again')+'</button>'+change;
   }
   document.addEventListener('click',e=>{
-    if(/** @type {Element} */(e.target).closest('[data-recruit]')){enlistCard();return;}
+    const at=/** @type {Element} */(e.target);
+    if(at.closest('[data-recruit]')){enlistCard();return;}
+    if(at.closest('[data-cup-play]')){cupPlay();return;}
+    if(at.closest('[data-cup]')){cupSheet();return;}
+    if(at.closest('.rivalCup [data-close]')){dialog.close();return;}
     const next=/** @type {Element} */(e.target).closest('[data-ahead]')&&ahead();
     if(!next)return;
     try{localStorage.setItem('grandline.rival',JSON.stringify({mode:'bot',...next}));}catch{}
     update({op:'new',...match.settings,seed:null,...next});
   });
-  return {on,screens,home,aboard,asks,upcoming,recruits,tip,noted,theme,onward};
+  return {on,screens,home,aboard,asks,upcoming,recruits,owns,redraw,tip,noted,theme,onward};
 })();

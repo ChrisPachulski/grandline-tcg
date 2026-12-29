@@ -29,7 +29,7 @@ const rivals=(()=>{
   // A win can outlive the 100-row history page. Read the original settlement records.
   function wins(style){
     const rows=harbor.profile?harbor.profile.results:Object.values(localRecords.read('grandline.voyage.v1',{}).receipts||{});
-    const won=new Set(rows.filter(r=>r.mode==='bot'&&r.style===style&&!r.brought&&r.earned!==0&&
+    const won=new Set(rows.filter(r=>r.mode==='bot'&&r.style===style&&!r.brought&&!r.open&&r.earned!==0&&
       (r.result?!r.result.draw&&r.result.winner===r.seat:r.won&&!r.draw)).map(r=>r.level));
     // Whoever beat a harder level has no need of the ones below it.
     const all=['deckhand','sailor','mate',...Object.keys(ordinary)], top=Math.max(...[...won].map(k=>all.indexOf(k)));
@@ -160,7 +160,7 @@ const selection=(()=>{
     // A step of the course brings its choices with it and leaves the decks as they were.
     const plan=pending?.course, draft=plan?null:pending;
     pending=null;
-    const records=catalog.trial?[]:decks.saved();
+    const records=decks.saved();
     items=data.formats.decks.map(d=>({...d,spec:d.id==='ST-01'||d.id==='ST-02'?d.id:{leader:d.leader,cards:d.cards}}));
     if(draft && typeof draft.deck!=='string')records.unshift({...draft,id:'working'});
     const saved=await Promise.all(records.map(async d=>{
@@ -169,6 +169,7 @@ const selection=(()=>{
       return makeItem(d.id,d.name,d.deck,response.ok?check:{problems:[{message:check.error,cards:[]}]});
     }));
     if(location.hash!==(friendly?'#lobby':'#play'))return;
+    if(catalog.trial)items.sort((a,b)=>Number(catalog.trial.decks.includes(b.id))-Number(catalog.trial.decks.includes(a.id)));
     items=[...saved,...items];
     selected={you:'ST-01',ai:'ST-02'};
     try{
@@ -332,7 +333,7 @@ const selection=(()=>{
         const why=problems(d),c=catalog.cards[d.leader];
         return '<button data-pick="'+esc(d.id)+'" aria-pressed="'+(d.id===selected[focus])+'" '+(why?'disabled':'')+'>'+
           (c?'<img loading="lazy" src="/thumb/'+d.leader+'" alt="">':icon('stack'))+'<span><b>'+esc(d.name)+'</b>'+
-          '<small>'+(c?decks.colors(c)+esc(c.name):'No leader')+'</small><em>'+esc(why||(d.event?decks.placing(d):/^(ST-|deck_)/.test(d.id)?d.id.replace('deck_','List '):'Saved deck')+' · Legal')+'</em></span></button>';
+          '<small>'+(c?decks.colors(c)+esc(c.name):'No leader')+'</small><em>'+esc(why||(d.event?decks.placing(d):/^(ST-|deck_)/.test(d.id)?d.id.replace('deck_','List '):'Saved deck')+(catalog.trial&&mode==='bot'&&focus==='you'&&!trial.owns(d.spec)?' · Practice only: cards you do not own':' · Legal'))+'</em></span></button>';
       };
       $('#pickList').innerHTML=sorted.filter(d=>!problems(d)).map(row).join('')+sorted.filter(d=>problems(d)).map(row).join('')||'<p>No matching decks.</p>';
     }

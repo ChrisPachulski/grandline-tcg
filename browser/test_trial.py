@@ -183,6 +183,23 @@ class EarlyTest(unittest.TestCase):
             self.store.request('/table', start)
         self.assertEqual(self.store.profiles.read(owner)['lastCup']['played'], [False]*3)
 
+    def test_a_captain_of_the_first_weeks_keeps_wins_and_recruits(self: 'EarlyTest') -> None:
+        _, owner = self.captain()
+        self.end(owner)
+        old = self.store.profiles.read(owner)
+        old['captain'].pop('beaten')
+        old['captain']['owned'] = {'ST01-001': 1}
+        old['crews'] = {'ST01-001': dict(pressure=dict(cards=['OP05-013', 'OP01-025', 'OP01-029'], card='OP01-025', out='ST01-006'), control=dict(cards=['OP01-019', 'OP04-010', 'OP01-026']))}
+        with self.store.db:
+            self.store.profiles.save(owner, old)
+            self.store.profiles.board()
+            once = self.store.profiles.read(owner)
+            self.store.profiles.board()
+        now = self.store.profiles.read(owner)
+        self.assertEqual(once, now)
+        self.assertEqual((now['captain']['beaten'], now['captain']['owned']['OP01-025'], now['captain']['owned']['ST07-002']), ({'pressure deckhand': True}, 2, 4))
+        self.assertEqual(set(now['crews']['ST01-001']), {'pressure deckhand', 'control deckhand'})
+
     def test_a_face_prints_a_counter_only_on_a_character(self: 'EarlyTest') -> None:
         page = json.loads(self.table.guest_catalog)['cards']
         for make in (illustrations.reading, illustrations.face):

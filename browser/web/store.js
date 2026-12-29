@@ -4,7 +4,7 @@
 // or the captain holds some. A captain who lives in one browser has no store: every card is open, as before.
 const shop=(()=>{
   let catalog=/** @type {any} */(null), section='packs', recent=/** @type {any} */(null);
-  let newlyBought=false;
+  let newlyBought=false, cratesSeen=false;
   let history=/** @type {any[]|null} */(null), watching=0;
   const rules=()=>catalog.store;
   const captain=()=>harbor.profile?.captain;
@@ -267,6 +267,12 @@ const shop=(()=>{
     if(harbor.profile) follow();
     render();
   }
+  // A crate holds six cards of one crew's colour that work with its Leader (trial.py). Only the early test sells them.
+  function crates(){
+    const leads=[...new Set([...decks.saved().map(d=>d.deck.leader),...catalog.trial.decks.map(id=>catalog.formats.decks.find(d=>d.id===id).leader)])];
+    return '<p class="cratesNote">Six cards that suit one Leader, the last one Rare or better, new ones first. A set pack is cheaper and wider: every colour, and posters now and then.</p><div class="crates">'+leads.map(n=>
+      '<article class="box">'+thumb(n)+'<div><h3>'+esc(catalog.cards[n].name)+'</h3><small>'+decks.colors(catalog.cards[n])+esc(catalog.cards[n].colors.join(' / '))+'</small>'+berryButton('crate:'+n,catalog.trial.crate)+'</div></article>').join('')+'</div>';
+  }
   function render(){
     const root=$('#pageBody');
     if(!harbor.profile){
@@ -280,11 +286,12 @@ const shop=(()=>{
       return;
     }
     if(section==='pearls'&&!paying()) section='packs';
+    if(catalog.trial&&!cratesSeen){cratesSeen=true;section='crates';}
     root.innerHTML=heading()+'<div class="crewTabs storeTabs" role="group" aria-label="Store sections">'+
-      [['packs','Packs'],['starters','Starter decks'],['table','Table'],...(paying()?[['pearls',pearlName()]]:[]),...(paying()||history?.length?[['orders','Orders']]:[])].map(([id,label])=>
+      [...(catalog.trial?[['crates','Crew crates']]:[]),['packs','Packs'],['starters','Starter decks'],['table','Table'],...(paying()?[['pearls',pearlName()]]:[]),...(paying()||history?.length?[['orders','Orders']]:[])].map(([id,label])=>
         '<button data-section="'+id+'" aria-pressed="'+(section===id)+'">'+label+'</button>').join('')+'</div>'+
       '<div id="storeBody">'+(section==='packs'?shopWindow(chosen())+'<div class="packShelf" role="group" aria-label="Packs">'+packs().map(tile).join('')+'</div>':
-        section==='starters'?starters():section==='orders'?orders():section==='pearls'&&paying()?bundles():table())+'</div><p class="storeStatus" role="status"></p>';
+        section==='crates'?crates():section==='starters'?starters():section==='orders'?orders():section==='pearls'&&paying()?bundles():table())+'</div><p class="storeStatus" role="status"></p>';
     root.onclick=act;
     seas.hang(root);
     // The tab bar scrolls inside itself on a narrow screen; the chosen tab stays in view.
@@ -307,10 +314,10 @@ const shop=(()=>{
   async function buy(item,free,button,count,currency){
     const [kind,key]=item.split(':');
     const packName=key==='promo'?'promo':key;
-    const label=kind==='pack'?(count>1?count+' '+packName+' packs':key==='promo'?'a promo pack':'one '+key+' pack'):kind==='starter'?'the '+key+' starter deck':
+    const label=kind==='crate'?'a crate for '+catalog.cards[key].name:kind==='pack'?(count>1?count+' '+packName+' packs':key==='promo'?'a promo pack':'one '+key+' pack'):kind==='starter'?'the '+key+' starter deck':
       'the '+rules().styles[kind][Number(key)]+(kind==='sleeve'?' sleeve':' playmat');
     const pearl=currency==='pearls';
-    const each=pearl?pearlPrice(kind,key):kind==='pack'?packPrice(key):kind==='starter'?rules().starter.price:rules().styles.price;
+    const each=pearl?pearlPrice(kind,key):kind==='crate'?catalog.trial.crate:kind==='pack'?packPrice(key):kind==='starter'?rules().starter.price:rules().styles.price;
     const price=free?0:each*(kind==='pack'?count:1);
     // A Pearl price is always said with what it is worth in money.
     const cost=pearl?inPearls(price)+', about '+worth(price):amount(price);
@@ -379,6 +386,7 @@ const shop=(()=>{
   function title(pack,several){
     // A pack opened before the store has a name and no set.
     const named=pack.set&&setName(pack.set)?' · '+setName(pack.set):'';
+    if(pack.name==='Crew crate') return 'Crew crate · '+(catalog.cards[pack.set]?.name||pack.set);
     if(pack.kind==='starter') return pack.set+' starter deck'+named;
     if(pack.set==='promo') return several?several+' promo packs':'Promo pack';
     return (several?several+' '+pack.set+' packs':(pack.set||pack.name||'Last')+' pack')+named;

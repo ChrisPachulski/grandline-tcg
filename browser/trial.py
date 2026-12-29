@@ -23,7 +23,7 @@ CAPTAINS = (60.0, 1/30)  # new captains by one address: a phone network can put 
 MODES = ('bot', 'guided')
 OPS = {'/table': ('state', 'new', 'move', 'advance', 'concede', 'discard', 'takeback', 'check'),
        '/room': ('available', 'find', 'poll', 'cancel', 'move', 'leave', 'report', 'block'),
-       '/profile': ('enable', 'read', 'style', 'blocked', 'unblock', 'recruit', 'look', 'cup', 'deck', 'remove-deck', 'buy', 'claim', 'swap',
+       '/profile': ('enable', 'read', 'style', 'blocked', 'unblock', 'recruit', 'look', 'cup', 'deck', 'remove-deck', 'buy', 'claim', 'swap', 'orders',
                     'poster', 'course', 'sign-in', 'set-login', 'sign-out', 'recovery-key', 'recover'),
        '/replay': ('report', 'list', 'record', 'watch'), '/list': (None,)}
 # What each crew can recruit, by its Leader: three cards for each of three jobs. One of each job is offered after the first win over a rival.
@@ -88,7 +88,7 @@ def job(card: dict[str, Any]) -> int:
     if card['category'] != 'character':
         return 3
     text = card.get('effect') or ''
-    return 0 if text.startswith('[Blocker]') or 'this Character gains [Blocker]' in text else 1
+    return 0 if '[Blocker] (After' in text or 'this Character gains [Blocker]' in text else 1
 
 
 def suited(library: dict[str, dict[str, Any]], lead: str, around: Iterable[str] = ()) -> list[str]:

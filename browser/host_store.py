@@ -300,6 +300,8 @@ class Store:
         self.trial=True
         self.crews={deck['leader']:dict(deck['cards']) for deck in decks if deck['id'] in trial.DECKS}
         self.table.guest_catalog=trial.catalog(self.table.guest_catalog)
+        with self.db:
+            self.profiles.board()
 
     def __init__(self,folder,table,guard=None,strict: bool = True) -> None:
         if __package__:

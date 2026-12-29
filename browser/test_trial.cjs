@@ -76,7 +76,7 @@ async function run(){
     await picture(first,'home');
     const standing=page=>page.evaluate(()=>[document.querySelector('.crossingNow h2').textContent,...[...document.querySelectorAll('.crossingNow li')].map(li=>li.innerText.replace(/\s+/g,' ').trim()),document.querySelector('.sailActions [data-solo]')?.innerText.replace(/\s+/g,' ').trim()]);
     assert.deepEqual(await standing(first),['Deckhand rivals','Rin Next','Mako Hunter','Nori Guardian','Play the computer']);
-    for(const closed of ['store','decks','training','events','profile','watch','settings']){
+    for(const closed of ['training','events','pool','arenas','cup']){
       await first.evaluate(hash=>{location.hash=hash;},closed);
       await first.waitForFunction(()=>location.hash==='#home');
       await first.waitForSelector('.trialMenu');
@@ -87,7 +87,8 @@ async function run(){
     await first.click('#closeDialog');
     await first.click('[data-solo]');
     await first.waitForSelector('#startDuel');
-    assert.equal(await first.locator('#pickList [data-pick]').count(),6);
+    assert.deepEqual(await first.locator('#pickList [data-pick]').evaluateAll(all=>all.slice(0,6).map(b=>b.getAttribute('data-pick'))),['ST-01','ST-02','ST-03','ST-04','ST-06','ST-07']);
+    assert(await first.locator('#pickList [data-pick]').count()>100,'every ready deck can be played');
     await picture(first,'setup');
     for(const [width,height] of [[320,640],[390,844],[844,390],[1440,900]]){
       await first.setViewportSize({width,height});

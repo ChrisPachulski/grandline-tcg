@@ -849,6 +849,29 @@ class Profiles:
                 self.crossing(owner,entry,state,win)
             self.save(owner,entry)
 
+    def board(self: 'Profiles') -> None:
+        """Bring captains of the test's first weeks along: the ready-made crews are theirs, rivals already beaten stay beaten, and
+        recruits taken then are owned now."""
+        for (owner,) in self.db.execute('SELECT id FROM captains').fetchall():
+            entry=self.read(owner)
+            c=entry['captain']
+            if 'beaten' in c:
+                continue
+            for lead,cards in self.host.crews.items():
+                for number,copies in {lead:1,**cards}.items():
+                    c['owned'][number]=max(c['owned'].get(number,0),copies)
+            c['beaten']={f'{r["style"]} {r["level"]}':True for r in entry['results']
+                         if r.get('style') and not r.get('brought') and r['result']['winner']==r['seat']}
+            crews: dict[str, dict[str, Any]] = {}
+            for lead,offers in entry.get('crews',{}).items():
+                for key,offer in offers.items():
+                    crews.setdefault(lead,{})[key if ' ' in key else f'{key} {trial.LEVELS[0]}']={k:v for k,v in offer.items() if k!='out'}
+                    if 'card' in offer and ' ' not in key:
+                        c['owned'][offer['card']]=min(4,c['owned'].get(offer['card'],0)+trial.COPIES)
+            if crews:
+                entry['crews']=crews
+            self.save(owner,entry)
+
     def crossing(self: 'Profiles', owner: str, entry: dict[str, Any], state: dict[str, Any], win: bool) -> None:
         """What a finished Bot Match means on the crossing: a rival beaten with cards the captain owns brings Berries once, an offer
         for this crew, and a poster when it was the last rival of its level."""
