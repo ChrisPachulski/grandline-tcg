@@ -962,6 +962,24 @@ class Profiles:
             raise ValueError('This takes a whole deck of cards you own.')
         return deck
 
+    def expedition(self: 'Profiles', owner: str, data: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
+        """Pay for an expedition. Its ways are drawn now and shown from the start, so that a deck can be planned for them."""
+        level,deck=self.staked(data,body)
+        if level==trial.LEVELS[-1]:
+            raise ValueError('An expedition starts at Veteran or below.')
+        self.credit(owner,f'cup:{owner}:{body["nonce"]}',-trial.CUP[level][0])
+        data['cup']=dict(id=body['nonce'],level=level,deck=deck,played=[],token=None,against=[],route=trial.ways(level,secrets.SystemRandom()))
+        return {}
+
+    def route(self: 'Profiles', data: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
+        """Choose the way at this stage. It can be changed until the match begins."""
+        cup,way=data.get('cup'),body.get('way')
+        if not cup or not cup.get('route') or cup['token'] or type(way) is not int or way not in (0,1):
+            raise ValueError('There is no way to choose here.')
+        stage=len(cup['played'])
+        cup['against']=[*cup['against'][:stage],dict(cup['route'][stage][way],marks=way+1)]
+        return {}
+
     def refit(self: 'Profiles', owner: str, data: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
         """Change cards between two matches of a cup. Each new card costs Berries, and the Leader stays."""
         cup=data.get('cup')
@@ -1025,10 +1043,12 @@ class Profiles:
             cup=entry.get('cup')
             if not cup:
                 raise ValueError('The match you left was the last one.')
+        if len(cup['played'])>=len(cup['against']):
+            raise ValueError('Choose a way first.')
         rival=cup['against'][len(cup['played'])]
         waiting=self.host.meetings.get(rival['deck'])
         opponent=waiting or dict(leader=rival['deck'],cards=[list(row) for row in self.host.crews[rival['deck']].items()])
-        return dict(data,mode='bot',deck=cup['deck'],opponent=opponent,style=rival['style'],level=cup['level'],first='roll',seed=None)
+        return dict(data,mode='bot',deck=cup['deck'],opponent=opponent,style=rival['style'],level=rival.get('level',cup['level']),first='roll',seed=None)
 
     def cup_started(self: 'Profiles', owner: str, token: str) -> None:
         """Remember which match is the cup's."""
@@ -1048,10 +1068,11 @@ class Profiles:
             return
         cup['played'].append(win)
         cup['token']=None
-        if len(cup['played'])<len(cup['against']):
+        route=cup.get('route')
+        if len(cup['played'])<len(route or cup['against']) and not (route and cup['played'].count(False)>=trial.LOSSES):
             return
         del entry['cup']
-        level,task,wins,again=cup['level'],cup.get('contract'),sum(cup['played']),False
+        level,task,wins,again,proud,marks=cup['level'],cup.get('contract'),sum(cup['played']),False,False,0
         if task:
             done=bool(win and view and trial.kept(task['rule'],view))
             prize=trial.STAKES[level]*trial.PAYS if done else 0
@@ -1062,20 +1083,23 @@ class Profiles:
                 seen={number for offer in crews.get(lead,{}).values() for number in offer['cards']}
                 trial.won(entry,lead,task['id'],level,trial.three(self.host.table.library,lead,self.host.crews.get(lead,{}),entry['captain']['owned'],level,seen))
         else:
-            prize=trial.CUP[level][1][wins]
+            marks=sum(rival.get('marks',0) for rival,won in zip(cup['against'],cup['played']) if won)
+            prize=trial.CUP[level][0]*marks//trial.PER if route else trial.CUP[level][1][wins]
             week=trial.contracts(date.today())[0]
             swept=entry.get('swept',{}).get(week,[])
-            again=level in swept
+            name=f'expedition {level}' if route else level
+            proud=marks>=trial.PROUD if route else wins==len(trial.RIVALS)
+            again=name in swept
             if again:
                 prize//=trial.AGAIN
-            elif wins==len(trial.RIVALS):
-                entry['swept']={week:[*swept,level]}
+            elif proud:
+                entry['swept']={week:[*swept,name]}
         self.credit(owner,f'prize:{owner}:{cup["id"]}',prize)
-        poster=trial.CLEARED[level] if not task and not again and wins==len(trial.RIVALS) else None
+        poster=trial.CLEARED[level] if proud and not again else None
         if poster:
             posters=entry['captain'].setdefault('posters',{})
             posters[poster]=posters.get(poster,0)+1
-        entry['lastCup']=dict(id=cup['id'],token=token,level=level,played=cup['played'],prize=prize,poster=poster,**({'contract':task} if task else {}))
+        entry['lastCup']=dict(id=cup['id'],token=token,level=level,played=cup['played'],prize=prize,poster=poster,**({'contract':task} if task else {}),**({'marks':marks} if route else {}))
 
     def look_again(self: 'Profiles', owner: str, data: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
         """Three other recruits for one offer, for Berries; each further look at the same offer costs more."""
@@ -1453,7 +1477,7 @@ class Profiles:
                     return dict(deleted=True)
                 self.db.execute('DELETE FROM devices WHERE captain=? AND proof!=?',(owner,proof))
                 self.db.execute('DELETE FROM recovery WHERE captain=?',(owner,))
-            elif op in ('deck','remove-deck','style','buy','claim','swap','order','poster','course','recruit','look','cup','refit','contract','engrave'):
+            elif op in ('deck','remove-deck','style','buy','claim','swap','order','poster','course','recruit','look','cup','expedition','route','refit','contract','engrave'):
                 nonce=body.get('nonce')
                 if not isinstance(nonce,str) or not re.fullmatch('[0-9a-f]{32}',nonce):
                     raise ValueError('Missing change identifier.')
@@ -1508,7 +1532,7 @@ class Profiles:
             return {}
         if op=='buy':
             return self.buy(owner,data['captain'],body)
-        if op in ('recruit','look','cup','refit','contract','engrave') and not self.host.trial:
+        if op in ('recruit','look','cup','expedition','route','refit','contract','engrave') and not self.host.trial:
             raise ValueError('Unknown profile operation.')
         if op=='recruit':
             return self.recruit(owner,data,body)
@@ -1516,6 +1540,10 @@ class Profiles:
             return self.look_again(owner,data,body)
         if op=='cup':
             return self.cup_enter(owner,data,body)
+        if op=='expedition':
+            return self.expedition(owner,data,body)
+        if op=='route':
+            return self.route(data,body)
         if op=='refit':
             return self.refit(owner,data,body)
         if op=='contract':

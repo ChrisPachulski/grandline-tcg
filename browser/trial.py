@@ -24,7 +24,7 @@ CAPTAINS = (60.0, 1/30)  # new captains by one address: a phone network can put 
 MODES = ('bot', 'guided', 'draft', 'pool', 'standard_ranked', 'extra_ranked', 'standard', 'extra')
 OPS = {'/table': ('state', 'new', 'move', 'advance', 'concede', 'discard', 'takeback', 'check', 'draft', 'pool'),
        '/room': ('available', 'find', 'poll', 'cancel', 'move', 'leave', 'report', 'block', 'create', 'join', 'start', 'rematch', 'friends'),
-       '/profile': ('enable', 'read', 'style', 'blocked', 'unblock', 'recruit', 'look', 'cup', 'refit', 'contract', 'engrave', 'deck', 'remove-deck', 'buy', 'claim', 'swap', 'orders',
+       '/profile': ('enable', 'read', 'style', 'blocked', 'unblock', 'recruit', 'look', 'cup', 'expedition', 'route', 'refit', 'contract', 'engrave', 'deck', 'remove-deck', 'buy', 'claim', 'swap', 'orders',
                     'poster', 'course', 'sign-in', 'set-login', 'sign-out', 'recovery-key', 'recover'),
        '/replay': ('report', 'list', 'record', 'watch', 'hint', 'coach', 'explore', 'practice', 'example'), '/list': (None,)}
 # What each crew can recruit, by its Leader: three cards for each of three jobs. One of each job is offered after the first win over a rival.
@@ -45,7 +45,11 @@ CUP: dict[str, Any] = {'deckhand': (50, (0, 25, 60, 150)), 'sailor': (100, (0, 5
 # Posters for a Leader who has beaten this many of the fifteen meetings. Beating them again with another Leader is what comes after the last one.
 MASTERY = {5: 'R', 10: 'SR', 15: 'SEC'}
 DRAFTED = 'R'            # the poster for a Draft or Sealed run with three wins
-AGAIN = 2                # a cup level swept before in the same week pays its prize divided by this, and no second poster
+AGAIN = 3                # a cup level swept before in the same week pays its prize divided by this, a sweep just the entry, and no second poster
+# The expedition: this many stages with two ways at each, over after so many losses. The safe way is a rival of the level and worth one mark, the hard
+# way one of the next level and worth two. It pays the cup's entry of its level times the marks, over PER.
+STAGES, LOSSES, PER = 4, 2, 2
+PROUD = 6                # marks that also bring the poster of the level, once a week
 REFIT = 10               # a card changed between two matches of a cup costs the entry divided by this
 STAKES = {'deckhand': 50, 'sailor': 75, 'mate': 100, 'fast': 150, 'full': 200}
 PAYS = 3                 # times the stake, for a contract kept
@@ -98,7 +102,7 @@ def refused(path: str, data: dict[str, Any]) -> str | None:
 def catalog(page: bytes) -> bytes:
     """The catalog of the test: everything, with the six decks a newcomer chooses from named first."""
     return json.dumps(dict(json.loads(page), trial=dict(
-        decks=DECKS, looks=LOOKS, cup=CUP, copies=COPIES, crate=CRATE['price'], stakes=STAKES, pays=PAYS, refit=REFIT, again=AGAIN, mastery=MASTERY, rules=RULES, engrave=ENGRAVE,
+        decks=DECKS, looks=LOOKS, cup=CUP, copies=COPIES, crate=CRATE['price'], stakes=STAKES, pays=PAYS, refit=REFIT, again=AGAIN, mastery=MASTERY, stages=STAGES, losses=LOSSES, per=PER, proud=PROUD, rules=RULES, engrave=ENGRAVE,
         first={lead: [numbers[0] for numbers in jobs] for lead, jobs in RECRUITS.items()},
         meetings={key: dict(deck=deck, title=title, problem=problem, counsel=counsel, bring=bring)
                   for key, (deck, title, problem, counsel, bring) in MEETINGS.items()}))).encode()
@@ -170,6 +174,16 @@ def contracts(day: date) -> tuple[str, list[dict[str, str]]]:
     name = f'{year}w{week:02}'
     dice = random.Random('contracts '+name)
     return name, [dict(id=f'{name}-{rule}', rule=rule, style=style) for rule, style in zip(dice.sample(sorted(RULES), 3), dice.sample(RIVALS, 3))]
+
+
+def ways(level: str, dice: random.Random) -> list[list[dict[str, str]]]:
+    """The two ways at every stage of an expedition: one rival of this level, another of the next."""
+    above = LEVELS[LEVELS.index(level)+1]
+    stages = []
+    for _ in range(STAGES):
+        safe, hard = dice.sample(RIVALS, 2)
+        stages.append([dict(style=style, level=step, deck=MEETINGS[f'{style} {step}'][0]) for style, step in ((safe, level), (hard, above))])
+    return stages
 
 
 def allowed(library: dict[str, dict[str, Any]], rule: str, spec: dict[str, Any]) -> bool:

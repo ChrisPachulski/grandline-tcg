@@ -233,6 +233,8 @@ const keywordTags=c=>c.keywords?.length?'<b class="keywords">'+c.keywords.map(wo
   return '<i role="img" title="'+esc(word)+'" aria-label="'+esc(word)+'">'+(mark?icon('kw-'+mark):esc(word.slice(0,7)))+(partial?'C':'')+'</i>';
 }).join('')+'</b>':'';
 
+// On the test two alike cards on one side are the first and the second of them, by the order they came.
+const copyOf=c=>{const row=[match.view.you,match.view.opponent].map(field).find(cards=>cards.some(x=>x.id===c.id))||[];return row.filter(x=>x.number===c.number).map(x=>x.id).sort((a,b)=>a-b).indexOf(c.id)+1||'';};
 function card(c, zone='') {
   const {ask,view} = match;
   // DON!! comes to a card from the stack, so being able to receive it is no move of the card's own. A lesson offers only
@@ -245,7 +247,7 @@ function card(c, zone='') {
   // On the test only two of the same card on one side of the table need telling apart: in a hand they are alike.
   const duplicate = view.turn && (trial.on()?[view.you,view.opponent].some(s=>{const row=field(s);return row.some(x=>x.id===c.id) && row.some(x=>x.id!==c.id && x.number===c.number);}):
     [...field(view.you),...field(view.opponent),...view.you.hand].some(other=>other.id!==c.id && info(other)?.name===info(c)?.name));
-  let badges = view.turn && zone !== 'source' ? '<b class="identity'+(duplicate?'':' uniqueCopy')+'">#'+c.id+'</b>' : '';
+  let badges = view.turn && zone !== 'source' ? '<b class="identity'+(duplicate?'':' uniqueCopy')+'">'+(trial.on()?copyOf(c):'#'+c.id)+'</b>' : '';
   const printed = info(c);
   if (c.power != null) {
     const shift = printed?.power == null ? 0 : c.power-printed.power;
@@ -292,7 +294,7 @@ const ranked=moves=>match.ask.kind==='counter'?[...moves].sort((a,b)=>{
 }):[...moves];
 
 // The number of a copy, where another copy on the same side of the table makes it worth reading.
-const tag=c=>!trial.on() || [match.view.you,match.view.opponent].some(s=>{const row=field(s);return row.some(x=>x.id===c.id) && row.some(x=>x.id!==c.id && x.number===c.number);})?' #'+c.id:'';
+const tag=c=>!trial.on() || [match.view.you,match.view.opponent].some(s=>{const row=field(s);return row.some(x=>x.id===c.id) && row.some(x=>x.id!==c.id && x.number===c.number);})?(trial.on()?' '+copyOf(c):' #'+c.id):'';
 function move(m, label, style='') {
   if(m.do==='counter' && match.ask.kind==='counter' && m.target!=null)style+=astray(m)?' astray':' helps';
   // Short labels on small screens keep the target and copy IDs visible.
@@ -857,8 +859,8 @@ function actions() {
   return '<h2>'+heading(ask)+'</h2><div class="moves">'+source+
     (planned?study.attackButton(planned):detail?'<p>'+detail+'</p>':'')+(trial.on()?trial.answers(ask):'')+
     (ask.kind!=='main'&&study.reminder()?'<p>'+esc(study.reminder())+'</p>':'')+
-    custom+choiceGallery(ask)+moves.filter(m=>!closing(m)&&!(trial.on()&&(astray(m)||trial.answered(ask,m)))).map(m=>move(m)).join('')+
-    (trial.on()&&moves.some(astray)?'<details class="strays"><summary>'+moves.filter(astray).length+' more that do not help in this battle</summary>'+moves.filter(astray).map(m=>move(m)).join('')+'</details>':'')+
+    custom+choiceGallery(ask)+moves.filter(m=>!closing(m)&&!(trial.on()&&(astray(m)||trial.hopeless(ask,m)||trial.answered(ask,m)))).map(m=>move(m)).join('')+
+    (trial.on()&&moves.some(m=>astray(m)||trial.hopeless(ask,m))?'<details class="strays"><summary>'+moves.filter(m=>astray(m)||trial.hopeless(ask,m)).length+' that do not help in this battle</summary>'+moves.filter(m=>astray(m)||trial.hopeless(ask,m)).map(m=>move(m)).join('')+'</details>':'')+
     '</div>'+ask.choices.filter(closing).map(m=>move(m,null,'gold')).join('');
 }
 

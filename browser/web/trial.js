@@ -191,7 +191,14 @@ const trial=(()=>{
   // What the player has done alone so far. A hint for one thing stays until it was done three times, however many matches that takes.
   const practiced=()=>localRecords.read('grandline.trial.practiced',{}), OFTEN=3;
   const learning=skill=>(practiced()[skill]||0)<OFTEN;
+  // The very first match has one small goal, and says so when it is met.
+  let praise='', praised='';
+  const rookie=()=>on()&&match&&!match.players&&!match.replay&&match.settings.mode==='bot'&&!(harbor.profile?.results||[]).some(r=>r.token!==match.token);
   function noted(choice){
+    if(choice&&['block','counter'].includes(choice.do)&&praised!==match?.token&&rookie()){
+      const battle=match.view.battle, a=battle&&lookup(battle.attacker), t=battle&&lookup(battle.target), c=lookup(choice.card);
+      if(a&&t&&c&&(choice.do==='block'||t.power+(choice.counter||0)>a.power)){praised=match.token;praise='Goal met: '+info(c)?.name+(choice.do==='block'?' took the hit for you.':' stopped '+a.power+' with +'+choice.counter+'.')+' A Blocker among your recruits does this every turn. ';}
+    }
     const skill={play_card:'play',attack:'attack',give_don:'don',block:'block',counter:'counter'}[choice?.do];
     if(!on()||!skill||!match||match.players||!learning(skill))return;
     try{localRecords.write('grandline.trial.practiced',{...practiced(),[skill]:(practiced()[skill]||0)+1});}catch{}
@@ -202,23 +209,23 @@ const trial=(()=>{
     if(!a||!t)return '';
     const name=c=>info(c)?.name, {you}=match.view, leader=t.id===you.leader.id, lives=you.life_count;
     if(a.power<t.power)return 'This attack fails: '+a.power+' against '+t.power+'. You can let it.';
-    const stake=!leader?name(t)+' is K.O.’d if it hits. ':lives?'':'At 0 Life this hit loses the match. ';
     if(ask.kind==='block'){
       if(!learning('block'))return '';
       const [m]=ask.choices.filter(c=>c.do==='block').sort((x,y)=>lookup(x.card).power-lookup(y.card).power), b=m&&lookup(m.card);
       if(!b)return '';
-      return stake+name(b)+' can take the hit instead'+(b.power>a.power?' and survives it.':', but is K.O.’d.')+(leader&&lives>3?' With '+lives+' Life you can also let it through.':'');
+      return name(b)+' can take the hit instead'+(b.power>a.power?' and survives it.':', but is K.O.’d.')+(leader&&lives>3?' With '+lives+' Life you can also let it through.':'');
     }
     if(!learning('counter'))return '';
     const need=a.power-t.power+1000, enough=ask.choices.filter(c=>c.do==='counter'&&c.target===t.id&&c.counter>=need).sort((x,y)=>x.counter-y.counter)[0];
     if(leader&&lives>3)return 'You can take this one: the Life card goes to your hand. '+(enough?'Or trash '+name(lookup(enough.card))+' for +'+enough.counter+' to stop it.':'');
-    if(enough)return stake+'Trash '+name(lookup(enough.card))+' for +'+enough.counter+': '+(t.power+enough.counter)+' beats '+a.power+'.';
-    return stake+(ask.choices.some(c=>c.do==='counter')?'You need +'+need+', so it takes more than one card.':'');
+    if(enough)return 'Trash '+name(lookup(enough.card))+' for +'+enough.counter+': '+(t.power+enough.counter)+' beats '+a.power+'.';
+    return rally(ask,a,t).reaches?'Counters add up: play them one after another.':'';
   }
   // One good next move, in words, from the moves the engine offers. Empty when there is nothing sure to say.
   function tip(ask){
     if(!on()||ask.lesson||match.players||match.replay)return '';
     if(['block','counter'].includes(ask.kind))return defence(ask);
+    if(ask.kind==='main'&&praise&&praised===match.token){const words=praise;if(match.view.active===match.view.seat||ask.choices.length)setTimeout(()=>{praise='';},4000);return words;}
     if(ask.kind!=='main'||!['play','attack','don'].some(learning))return '';
     const touch=matchMedia('(pointer:coarse)').matches, named=id=>info(lookup(id))?.name;
     const early=match.view.turn<=2, {you,opponent}=match.view, foe=opponent.leader;
@@ -239,7 +246,7 @@ const trial=(()=>{
   }
   // What each rival is good practice for, said before the first cards of the easier levels.
   const practice={pressure:'Practice attacking: equal or higher power hits.',control:'Practice protecting your crew: a rested Character can be attacked.',guard:'Practice getting past Blockers: attack twice, or with more power than they can stop.'};
-  const theme=()=>on()&&!match.players&&['deckhand','sailor'].includes(match.settings.level)&&practice[match.settings.style]||'';
+  const theme=()=>rookie()?'Your first goal: stop one attack, with a Blocker or a Counter card from your hand.':on()&&!match.players&&['deckhand','sailor'].includes(match.settings.level)&&practice[match.settings.style]||'';
   // How a finished match against the computer goes on: who is next after a win, the same rival again after a loss.
   function onward(won){
     const run=cupOf(), last=harbor.profile?.lastCup, mine=harbor.profile?.results.find(r=>r.token===match.token), paid=harbor.profile?.captain.paid?.[match.token]||0;
@@ -247,7 +254,7 @@ const trial=(()=>{
     const gains='<p class="gains">'+[paid&&icon('coin')+'+'+paid+' Berries'+(mine?.bounty?' and '+mine.bounty+' for beating '+rivals.profile(match.settings)?.name:''),...(mine?.posters||[]).map(r=>icon('poster')+words[r]+' poster: choose any '+words[r]+' card'),
       mine?.open&&rivals.profile(match.settings)&&!staked&&'Practice: a rival counts with your own cards, against the deck that waits there.'].filter(Boolean).map(s=>'<span>'+s+'</span>').join('')+'</p>';
     const offer=pending(), prize=offer&&won?'<div class="wonCards"><p>Choose who joins your crew</p><div>'+offer.cards.map(n=>'<button type="button" data-recruit="'+n+'"><img src="/art/'+n+'" alt="'+esc(crossing.nameOf(n))+'"></button>').join('')+'</div></div>':'';
-    if(staked)return gains+(run?'<button class="gold" data-cup>Cup: match '+(run.played.length+1)+' of 3</button>':'<p class="ahead"><b>'+crossing.outcome(last)+'</b></p>'+prize+'<a href="#crossing" class="button '+(prize?'':'gold')+'">The crossing</a>');
+    if(staked)return gains+(run?'<button class="gold" data-cup>'+(run.route?'Expedition: stage '+(run.played.length+1)+' of '+run.route.length:'Cup: match '+(run.played.length+1)+' of 3')+'</button>':'<p class="ahead"><b>'+crossing.outcome(last)+'</b></p>'+prize+'<a href="#crossing" class="button '+(prize?'':'gold')+'">The crossing</a>');
     const next=ahead(), now=rivals.profile(match.settings), waiting=won&&offer, gold=waiting?'':'gold', change='<a href="#crossing" class="changeCrew">The crossing</a>';
     if(won&&next){
       const p=rivals.profile({mode:'bot',...next}), m=crossing.meeting(next.style,next.level);
@@ -288,6 +295,25 @@ const trial=(()=>{
   }
   // Every helpful answer stands in answers() already, unless there are more than it shows.
   const answered=(ask,m)=>['block','counter'].includes(ask.kind)&&m.do===ask.kind&&answers(ask).includes('data-move="'+m.n+'"');
+  // The fewest Characters whose counters save the target together, or how far all of them reach. It is sure of the rest only when no Event
+  // is among the answers, since what an Event does is not in its number.
+  function rally(ask,a,t){
+    if(ask.kind!=='counter')return null;
+    const mine=ask.choices.filter(m=>m.do==='counter'&&m.target===t.id), seen=new Set(), cards=[];
+    let power=t.power;
+    for(const m of mine.filter(m=>m.counter&&(m.category||info(lookup(m.card))?.category)==='character').sort((x,y)=>y.counter-x.counter)){
+      if(power>a.power||seen.has(m.card))continue;
+      seen.add(m.card);cards.push(m);power+=m.counter;
+    }
+    return {cards,power,reaches:power>a.power,sure:mine.every(m=>(m.category||info(lookup(m.card))?.category)==='character')};
+  }
+  // An answer to an attack that nothing in hand can stop.
+  function hopeless(ask,m){
+    const battle=match.view.battle, a=battle&&lookup(battle.attacker), t=battle&&lookup(battle.target);
+    if(!on()||ask.kind!=='counter'||m.do!=='counter'||!a||!t||a.power<t.power)return false;
+    const all=rally(ask,a,t);
+    return all.sure&&!all.reaches;
+  }
   // The answers to an attack, small enough to stand beside the hand: what each does, in numbers, and what letting it through costs.
   function answers(ask){
     if(!on()||!['block','counter'].includes(ask.kind)||match.replay)return '';
@@ -297,10 +323,9 @@ const trial=(()=>{
     // The cheapest answer that saves the target comes first; when none does, the strongest.
     const worth=m=>ask.kind==='block'?lookup(m.card).power:m.counter||0, saves=m=>(ask.kind==='block'?worth(m):t.power+worth(m))>a.power?1:0;
     const list=ask.choices.filter(m=>m.do===ask.kind&&(ask.kind==='block'||m.target===t.id)).sort((x,y)=>(saves(y)-saves(x))||(saves(x)?worth(x)-worth(y):worth(y)-worth(x))).filter(m=>{const k=info(lookup(m.card))?.name+m.counter;return !seen.has(k)&&seen.add(k);}).slice(0,3);
-    // No single counter is enough: name the smallest pair that is, since counters add up.
-    const spare=ask.kind==='counter'&&hits&&!list.some(saves)?ask.choices.filter(m=>m.do==='counter'&&m.target===t.id&&m.counter):[], pair=spare.flatMap((x,i)=>spare.slice(i+1).filter(y=>y.card!==x.card&&t.power+x.counter+y.counter>a.power).map(y=>[x,y])).sort((p,q)=>p[0].counter+p[1].counter-q[0].counter-q[1].counter)[0];
-    return '<p class="stake">'+(!hits?'It fails: '+a.power+' against '+t.power+'.':leader?lives?'If it hits: '+lives+' Life becomes '+(lives-1)+', and the card is yours.':'If it hits, the match is lost.':'If it hits: '+title(t)+' is K.O.’d.')+(pair?' Together '+pair.map(m=>title(lookup(m.card))).join(' and ')+' stop it: '+t.power+' → '+(t.power+pair[0].counter+pair[1].counter)+'.':'')+'</p>'+
-      (list.length?'<div class="quick">'+list.map(m=>{
+    const all=hits&&!list.some(saves)?rally(ask,a,t):null, lost=all&&!all.reaches&&all.sure;
+    return '<p class="stake">'+(!hits?'It fails: '+a.power+' against '+t.power+'.':leader?lives?'If it hits: '+lives+' Life becomes '+(lives-1)+', and the card is yours.':'If it hits, the match is lost.':'If it hits: '+title(t)+' is K.O.’d.')+(!all?'':all.reaches?' Together '+all.cards.map(m=>title(lookup(m.card))).join(', ').replace(/, ([^,]*)$/,' and $1')+' stop it: '+t.power+' → '+all.power+'.':lost?' Nothing in hand stops it'+(all.cards.length?' ('+all.power+' of '+(a.power+1000)+'). Keep your counters.':'.'):all.cards.length?' Your Characters’ counters reach '+all.power+' together. An Event may do more.':'')+'</p>'+
+      (list.length&&!lost?'<div class="quick">'+list.map(m=>{
         const c=lookup(m.card), now=ask.kind==='block'?c.power:t.power+m.counter, holds=now>a.power;
         return '<button type="button" data-move="'+m.n+'" data-refs="'+m.card+'" class="move'+(holds?' holds':'')+'"><b>'+title(c)+'</b><span>'+(ask.kind==='block'?holds?'Blocks and lives':'Blocks, is K.O.’d':(holds?t.power+' → '+now+' holds':t.power+' → '+now+', not enough'))+'</span></button>';
       }).join('')+'</div>':'');
@@ -317,5 +342,5 @@ const trial=(()=>{
     try{localStorage.setItem('grandline.rival',JSON.stringify({mode:'bot',...next}));}catch{}
     update({op:'new',...match.settings,opponent:crossing.specFor(next.style,next.level)||match.settings.opponent,seed:null,...next});
   });
-  return {on,screens,home,aboard,asks,upcoming,recruits,owns,redraw,init,answers,answered,tip,noted,theme,onward,facts};
+  return {on,screens,home,aboard,asks,upcoming,recruits,owns,redraw,init,answers,answered,tip,noted,theme,onward,facts,hopeless};
 })();

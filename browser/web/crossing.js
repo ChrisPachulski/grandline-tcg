@@ -46,8 +46,8 @@ const crossing=(()=>{
       '<div class="meetingActs"><button type="button" class="gold" data-meet="'+key+'">'+icon('sail')+(done?'Play again':'Meet '+p.name)+'</button><a class="button" href="#decks">Change my crew</a></div></div></section>';
   }
   // The card this captain owns and left ashore that a lost meeting asks for, and the one of the crew that does least against it.
-  function remedy(style,level){
-    const m=meeting(style,level), base=crewNow(), joins=m&&helpers(base.spec,m.bring)[0];
+  function remedy(style,level,base=crewNow()){
+    const m=meeting(style,level), joins=m&&helpers(base.spec,m.bring)[0];
     if(!joins)return null;
     const leaves=base.spec.cards.map(([n,q])=>({c:catalog.cards[n],q})).filter(({c,q})=>q>1&&c.category==='character'&&(!c.effect||kind(c)!==m.bring&&(c.power||0)<=(joins.power||9e4)))
       .sort((x,y)=>(x.c.effect?1:0)-(y.c.effect?1:0)||(x.c.power||0)-(y.c.power||0))[0]?.c;
@@ -127,8 +127,8 @@ const crossing=(()=>{
         const m=meeting(style,level), id=style+' '+level, done=beaten(style,level);
         return '<button type="button" data-rival="'+style+'" data-meeting="'+id+'" aria-pressed="'+(id===chosen)+'" class="'+(done?'beaten':id===key?'next':'')+'"><i>'+icon(done?'check':who(style).icon)+'</i><span><b>'+esc(m.title)+'</b><small>'+who(style).name+(done?' · Beaten':id===key?' · Next':'')+'</small></span></button>';
       }).join('')+'</div></li>').join('')+'</ol><div class="chartSide"><div id="meetingBox">'+detail(chosen)+'</div>'+
-      '<section class="stakes"><h2>Contracts this week</h2>'+(run?'<p>'+(run.contract?'Your contract':'Your cup')+' is still open.</p><button type="button" class="gold" data-cup>Go on</button>':
-        '<p>One match under a rule. Stake Berries, get three times as many back and a choice of recruits.</p><ul>'+(harbor.profile?.week||[]).map(contractRow).join('')+'</ul><button type="button" data-cup>'+icon('coin')+'Rivals’ Cup: all three in a row</button>')+(last?'<p class="cupLast">'+outcome(last)+'</p>':'')+'</section>'+mastery()+habits()+
+      '<section class="stakes"><h2>Contracts this week</h2>'+(run?'<p>'+(run.contract?'Your contract':run.route?'Your expedition':'Your cup')+' is still open.</p><button type="button" class="gold" data-cup>Go on</button>':
+        '<p>One match under a rule. Stake Berries, get three times as many back and a choice of recruits.</p><ul>'+(harbor.profile?.week||[]).map(contractRow).join('')+'</ul><button type="button" data-cup>'+icon('coin')+'Rivals’ Cup: all three in a row</button><button type="button" data-far>'+icon('wave')+'Expedition: four stages, your way</button>')+(last?'<p class="cupLast">'+outcome(last)+'</p>':'')+'</section>'+mastery()+habits()+
       '<section class="spar"><h2>Sparring</h2><p>Any deck against any tournament list, without a clock. The computer plays from its own seat: it never sees your hand, your Life or the order of a deck.</p>'+
       '<table><caption>What a careless beginner wins in simulated matches</caption><tbody><tr><th>Deckhand</th><td>85%</td></tr><tr><th>Sailor</th><td>73%</td></tr><tr><th>Mate</th><td>45%</td></tr><tr><th>Veteran</th><td>0%</td></tr></tbody></table><a class="button" href="#practice">Practice for a tournament</a></section></div></div>';
     root.onclick=e=>{
@@ -148,18 +148,35 @@ const crossing=(()=>{
     hub.start({op:'new',mode:'bot',style,level,deck:crewNow().spec,opponent:specOf(deckOf(meeting(style,level).deck)),first:'you',seed:null});
   }
   const outcome=last=>last.contract?(last.prize?'Contract kept: +'+last.prize+' Berries and a recruit.':'Contract broken: '+rules().rules[last.contract.rule].toLowerCase()+'.'):
-    'Last cup: '+last.played.filter(Boolean).length+' of 3 at '+rivals.levels[last.level]+(last.prize?', '+last.prize.toLocaleString()+' Berries':'')+(last.poster?' and a '+words[last.poster]+' poster':'')+'.';
+    (last.marks!==undefined?'Last expedition: '+last.marks+(last.marks===1?' mark':' marks'):'Last cup: '+last.played.filter(Boolean).length+' of 3')+' at '+rivals.levels[last.level]+(last.prize?', '+last.prize.toLocaleString()+' Berries':'')+(last.poster?' and a '+words[last.poster]+' poster':'')+'.';
   // Between two matches of a cup cards can change, for Berries: the captain's other decks with this Leader, and what each costs.
   function refits(run){
-    if(run.contract||run.token||!run.played.length)return '';
+    if(run.contract||run.token||!run.played.length||run.against.length<=run.played.length)return '';
     const full=s=>typeof s==='string'?{leader:deckOf(s).leader,cards:deckOf(s).cards}:s, now=full(run.deck), have=new Map(now.cards), each=Math.floor(rules().cup[run.level][0]/rules().refit);
     const rows=decksOwned().filter(d=>d.spec.leader===now.leader).map(d=>({...d,fresh:d.spec.cards.reduce((n,[c,q])=>n+Math.max(0,q-(have.get(c)||0)),0)})).filter(d=>d.fresh);
     const foe=run.against[run.played.length];
+    // One swap made for this rival needs no second deck.
+    const fix=remedy(foe.style,foe.level||run.level,{id:'',name:'',spec:now});
+    if(fix){
+      const count=new Map(now.cards);
+      count.set(fix.leaves.number,count.get(fix.leaves.number)-2);count.set(fix.joins.number,2);
+      rows.unshift({name:'2 '+fix.joins.name+' for 2 '+fix.leaves.name,spec:{leader:now.leader,cards:[...count].filter(([,n])=>n)},fresh:2});
+    }
     return '<div class="refits"><b>Change cards before '+who(foe.style).name+'? '+each+' Berries for each new card.</b>'+(rows.length?rows.slice(0,4).map(d=>'<button type="button" data-refit="'+esc(JSON.stringify(d.spec))+'"'+(berries()<d.fresh*each?' disabled':'')+'>'+esc(d.name)+'<span>'+d.fresh+' new · '+d.fresh*each+' Berries</span></button>').join(''):'<p>Save a second deck with this Leader and it can be chosen here.</p>')+'</div>';
   }
+  // An expedition: the stages behind and ahead, the two ways here, and what the hard one is worth.
+  function expedition(run){
+    const T=rules(), stage=run.played.length, picked=run.against[stage], marks=run.against.reduce((n,a,i)=>n+(run.played[i]?a.marks:0),0), fee=T.cup[run.level][0];
+    show('<section class="rivalCup"><h2 id="title">Expedition · '+rivals.levels[run.level]+'</h2><ol class="wayStages">'+run.route.map((two,i)=>'<li class="'+(run.played[i]===true?'beaten':i===stage?'next':'')+'">'+icon(run.played[i]===true?'check':run.played[i]===false?'close':'wave')+(i<stage?who(run.against[i].style).name:i===stage?'Now':two.map(w=>who(w.style).name).join(' or '))+'</li>').join('')+'</ol>'+
+      '<p>'+marks+(marks===1?' mark':' marks')+' so far, worth '+Math.floor(fee*marks/T.per)+' Berries. '+(run.played.includes(false)?'One more loss ends it.':'Two losses end it.')+'</p>'+
+      (run.token?'<p>Your match is still open. Leaving it counts as a loss.</p>':'<div class="ways" role="group" aria-label="Choose a way">'+run.route[stage].map((w,i)=>{const m=meeting(w.style,w.level);return '<button type="button" data-way="'+i+'" data-rival="'+w.style+'" aria-pressed="'+(picked?.marks===i+1)+'"><em>'+(i?'Two marks':'One mark')+'</em><b>'+esc(m.title)+'</b><small>'+who(w.style).name+' · '+rivals.levels[w.level]+'</small><small>'+esc(m.problem)+'</small></button>';}).join('')+'</div><p role="status" class="cupStatus"></p>')+
+      (picked?refits(run):'')+'<footer><button type="button" data-close>Later</button><button type="button" class="gold" data-cup-play'+(picked?'':' disabled')+'>'+(run.token&&harbor.solo?'Resume match':picked?'Play '+who(picked.style).name:'Choose a way')+'</button></footer></section>');
+  }
   // One sheet for both: a level, a deck of the captain's own cards, the price on the button.
-  function sheet(taskId=''){
-    const run=harbor.profile?.cup, task=(run?.contract)||(harbor.profile?.week||[]).find(t=>t.id===taskId), T=rules();
+  function sheet(taskId='',far=false){
+    const run=harbor.profile?.cup;
+    if(run?.route){expedition(run);return;}
+    const task=(run?.contract)||(harbor.profile?.week||[]).find(t=>t.id===taskId), T=rules();
     if(run){
       const steps=run.against.map((a,i)=>'<li class="'+(run.played[i]===true?'beaten':run.played[i]===false?'lost':run.played.length===i?'next':'')+'">'+icon(run.played[i]===true?'check':run.played[i]===false?'close':who(a.style).icon)+who(a.style).name+'</li>').join('');
       show('<section class="rivalCup"><h2 id="title">'+(task?'Contract':'Rivals’ Cup')+' · '+rivals.levels[run.level]+'</h2>'+(task?'<p><b>'+esc(T.rules[task.rule])+'</b></p>':'')+'<ol class="cupRun">'+steps+'</ol><p>'+(run.token?'Your match is still open. Leaving it counts as a loss.':task?'One match, with the deck you chose.':'Match '+(run.played.length+1)+' of 3.')+
@@ -167,24 +184,24 @@ const crossing=(()=>{
       return;
     }
     const all=decksOwned(), now=trial.upcoming().level;
-    show('<section class="rivalCup"><h2 id="title">'+(task?esc(T.rules[task.rule]):'Rivals’ Cup')+'</h2><p>'+(task?'A contract against '+who(task.style).name+', with one deck of cards you own. Keep the rule and win.':'Rin, Mako and Nori in a row, with one deck of cards you own. Between matches a changed card costs Berries.')+'</p>'+
-      '<label>Level<select id="cupLevel">'+Object.entries(rivals.levels).map(([k,name])=>'<option value="'+k+'"'+(k===now?' selected':'')+'>'+name+'</option>').join('')+'</select></label><ul class="cupPrizes"></ul>'+
+    show('<section class="rivalCup"><h2 id="title">'+(task?esc(T.rules[task.rule]):far?'Expedition':'Rivals’ Cup')+'</h2><p>'+(far?'Four stages, two ways at each: a rival of this level for one mark, or one of the next level for two. You see every way from the start and change cards between stages.':task?'A contract against '+who(task.style).name+', with one deck of cards you own. Keep the rule and win.':'Rin, Mako and Nori in a row, with one deck of cards you own. Between matches a changed card costs Berries.')+'</p>'+
+      '<label>Level<select id="cupLevel">'+Object.entries(rivals.levels).filter(([k])=>!far||k!=='full').map(([k,name])=>'<option value="'+k+'"'+(k===now?' selected':'')+'>'+name+'</option>').join('')+'</select></label><ul class="cupPrizes"></ul>'+
       '<label>Deck<select id="cupDeck">'+all.map((d,i)=>'<option value="'+i+'">'+esc(d.name)+' · '+esc(catalog.cards[d.spec.leader].name)+'</option>').join('')+'</select></label><p role="status" class="cupStatus"></p>'+
       '<footer><button type="button" data-close>Not now</button><button type="button" class="gold" id="cupEnter"></button></footer></section>');
     const value=id=>/** @type {HTMLSelectElement} */($(id)).value, enter=/** @type {HTMLButtonElement} */($('#cupEnter'));
     const paint=()=>{
       const level=value('#cupLevel'), [price,prizes]=task?[stake(level),[0,stake(level)*T.pays]]:T.cup[level];
-      $('.cupPrizes').innerHTML=task?'<li><b>Kept</b>'+prizes[1]+' Berries and one of three recruits</li><li><b>Broken</b>The stake is gone</li>':
+      $('.cupPrizes').innerHTML=far?[2,4,8].map(n=>'<li><b>'+n+' marks</b>'+Math.floor(price*n/T.per).toLocaleString()+(n>=T.proud?' and a poster':'')+'</li>').join(''):task?'<li><b>Kept</b>'+prizes[1]+' Berries and one of three recruits</li><li><b>Broken</b>The stake is gone</li>':
         [1,2,3].map(n=>'<li><b>'+n+(n===1?' win':' wins')+'</b>'+prizes[n].toLocaleString()+(n===3?' and a poster':'')+'</li>').join('');
-      const again=!task&&(harbor.profile?.sweptNow||[]).includes(level);
-      if(again)$('.cupPrizes').innerHTML=[1,2,3].map(n=>'<li><b>'+n+(n===1?' win':' wins')+'</b>'+Math.floor(prizes[n]/T.again).toLocaleString()+'</li>').join('');
-      $('.cupStatus').textContent=(again?'You swept this level this week, so it pays half until Monday. ':'')+(berries()<price?'You need '+(price-berries())+' more Berries.':'You have '+berries().toLocaleString()+' Berries. These matches pay nothing else.');
+      const again=!task&&(harbor.profile?.sweptNow||[]).includes(far?'expedition '+level:level);
+      if(again&&!far)$('.cupPrizes').innerHTML=[1,2,3].map(n=>'<li><b>'+n+(n===1?' win':' wins')+'</b>'+Math.floor(prizes[n]/T.again).toLocaleString()+'</li>').join('');
+      $('.cupStatus').textContent=(again?'You did this well at this level this week, so it pays a third until Monday. ':'')+(berries()<price?'You need '+(price-berries())+' more Berries.':'You have '+berries().toLocaleString()+' Berries. These matches pay nothing else.');
       enter.disabled=berries()<price;enter.textContent=(task?'Stake ':'Enter · ')+price+' Berries';
     };
     paint();
     $('#cupLevel').onchange=paint;
     enter.onclick=async()=>{
-      try{await harbor.change(task?'contract':'cup',{level:value('#cupLevel'),deck:all[Number(value('#cupDeck'))].spec,...(task?{contract:task.id}:{})});sheet();trial.redraw();if(location.hash==='#crossing')page();}
+      try{await harbor.change(task?'contract':far?'expedition':'cup',{level:value('#cupLevel'),deck:all[Number(value('#cupDeck'))].spec,...(task?{contract:task.id}:{})});sheet();trial.redraw();if(location.hash==='#crossing')page();}
       catch(error){$('.cupStatus').textContent=error.message;}
     };
   }
@@ -211,6 +228,12 @@ const crossing=(()=>{
       return;
     }
     if(at.closest('[data-cup-play]')){play();return;}
+    const way=/** @type {HTMLElement|null} */(at.closest('[data-way]'));
+    if(way){
+      try{await harbor.change('route',{way:Number(way.dataset.way)});sheet();}catch(error){$('.cupStatus').textContent=error.message;}
+      return;
+    }
+    if(at.closest('[data-far]')){sheet('',true);return;}
     if(at.closest('[data-cup]')){sheet();return;}
     if(at.closest('.rivalCup [data-close]')){dialog.close();return;}
     if(!gild)return;

@@ -176,7 +176,7 @@ class EarlyTest(unittest.TestCase):
         self.assertTrue(all(row['staked'] for row in after['results'][-3:]))
         self.assertEqual(self.berries(owner)-before, 125, 'a cup pays its prize and nothing else')
 
-    def test_a_second_sweep_in_a_week_pays_half_and_cards_change_for_berries(self: 'EarlyTest') -> None:
+    def test_a_second_sweep_in_a_week_only_pays_the_entry_and_cards_change_for_berries(self: 'EarlyTest') -> None:
         device, owner = self.captain()
         self.fund(owner)
         other = dict(leader='ST01-001', cards=[list(row) for row in self.store.meetings['ST-01']['cards']])
@@ -205,7 +205,31 @@ class EarlyTest(unittest.TestCase):
             last = self.store.profiles.read(owner)['lastCup']
             prizes.append(last['prize'])
             posters.append(last['poster'])
-        self.assertEqual((prizes, posters), ([150, 75], ['UC', None]))
+        self.assertEqual((prizes, posters), ([150, 50], ['UC', None]))
+
+    def test_an_expedition_pays_for_the_ways_taken_and_ends_after_two_losses(self: 'EarlyTest') -> None:
+        device, owner = self.captain()
+        self.fund(owner)
+        with self.assertRaisesRegex(ValueError, 'Veteran or below'):
+            self.act(device, 'expedition', level='full', deck='ST-01')
+        start = dict(op='new', profileDevice=device, cup=True, mode='bot', level='deckhand')
+        for ways, winners, prize, poster in (((1, 1, 0, 1), (1, 1, 1, 1), 350, 'R'), ((1, 1, 0, 1), (1, 1, 1, 1), 116, None), ((1, 0), (2, 2), 0, None)):
+            self.act(device, 'expedition', level='sailor', deck='ST-01')
+            route = self.store.profiles.read(owner)['cup']['route']
+            self.assertEqual([[way['level'] for way in stage] for stage in route], [['sailor', 'mate']]*trial.STAGES)
+            before = self.berries(owner)
+            for stage, (way, winner) in enumerate(zip(ways, winners)):
+                with self.assertRaisesRegex(ValueError, 'Choose a way'):
+                    self.store.request('/table', start)
+                self.act(device, 'route', way=1-way)
+                self.act(device, 'route', way=way)
+                state = self.store.request('/table', start)
+                self.assertEqual((state['settings']['style'], state['settings']['level']), (route[stage][way]['style'], route[stage][way]['level']))
+                self.assertRaises(ValueError, self.act, device, 'route', way=0)
+                self.end(owner, winner=winner, token=state['token'], style=state['settings']['style'], level=state['settings']['level'])
+                self.store.request('/table', dict(op='discard', profileDevice=device, token=state['token']))
+            after = self.store.profiles.read(owner)
+            self.assertEqual((after['lastCup']['prize'], after['lastCup']['poster'], 'cup' in after, self.berries(owner)-before), (prize, poster, False, prize))
 
     def test_a_leader_is_mastered_and_the_chest_counts_rivals(self: 'EarlyTest') -> None:
         _, owner = self.captain()

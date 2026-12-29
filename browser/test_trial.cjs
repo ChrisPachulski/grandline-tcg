@@ -144,13 +144,13 @@ async function run(){
         return trial.tip(match.ask);
       };
       const card={do:'counter',card:hand.id,number:hand.number,category:'character',counter:2000,target:own.id}, name=info(lookup(hand.id)).name;
-      const said=[say(5,'counter',[card]),say(2,'counter',[card]),say(0,'counter',[card],8000),say(3,'counter',[card],4000)].map(s=>s.replaceAll(name,'CARD'));
+      const said=[say(5,'counter',[card]),say(2,'counter',[card]),say(0,'counter',[card],8000)+trial.answers(match.ask).replace(/<[^>]*>/g,''),say(3,'counter',[card],4000)].map(s=>s.replaceAll(name,'CARD'));
       for(let i=0;i<3;i++)trial.noted({do:'counter'});
       said.push(say(2,'counter',[card]));
       localStorage.removeItem('grandline.trial.practiced');match=kept;
       return said;
     }),['You can take this one: the Life card goes to your hand. Or trash CARD for +2000 to stop it.','Trash CARD for +2000: 7000 beats 5000.',
-      'At 0 Life this hit loses the match. You need +4000, so it takes more than one card.','This attack fails: 4000 against 5000. You can let it.','']);
+      'If it hits, the match is lost. Nothing in hand stops it (7000 of 9000). Keep your counters.','This attack fails: 4000 against 5000. You can let it.','']);
     for(let i=0;i<12;i++){await act(first);await first.waitForTimeout(60);}
     await report(first,'The blocker did not block.');
     await first.reload();
