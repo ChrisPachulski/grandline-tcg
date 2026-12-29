@@ -71,6 +71,7 @@ const lobby=(()=>{
     const label=solo||room?.queue?'Concede':'End table';
     button.querySelector('span').textContent=button.title=label;
     button.setAttribute('aria-label',label);
+    $('#rival').hidden=!(seat&&room?.conduct&&location.hash==='#duel');
     // The server says where moves can be taken back, and when: never in a match for a prize or against a person.
     const back=$('#takeback');
     back.hidden=!solo||match.takeback===undefined;
@@ -199,6 +200,7 @@ const lobby=(()=>{
     }
     $('#enableBook').onclick=async()=>{
       try{
+        if(harbor.needed(crew.identity()))return;
         if(!device){
           const id=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('');
           localStorage.setItem(deviceKey,id);device=id;
@@ -221,7 +223,7 @@ const lobby=(()=>{
       }
       sync(social,peer);
     };
-    if(device)sync();
+    if(device&&!(library.publicHost&&!harbor.profile))sync();
   }
   function form(){
     const invited=invitation();
@@ -249,9 +251,10 @@ const lobby=(()=>{
     if(remembered && [...$('#roomDeck').options].some(o=>o.value===remembered))$('#roomDeck').value=remembered;
     $('#roomDeck').onchange();
     friendBook(deck);
-    $('#hostRoom').onclick=()=>change('create',{...crew.identity(),deck:deck(),first:$('#roomFirst').value});
+    $('#hostRoom').onclick=()=>harbor.needed(crew.identity())||change('create',{...crew.identity(),deck:deck(),first:$('#roomFirst').value});
     $('.roomActions').onsubmit=e=>{
       e.preventDefault();
+      if(harbor.needed(crew.identity()))return;
       change('join',{...crew.identity(),deck:deck(),code:$('#roomCode').value.trim().toUpperCase()});
     };
     if(invited)$('#roomCode').focus();
@@ -271,7 +274,7 @@ const lobby=(()=>{
       else location.hash='lobby';
       return;
     }
-    if(changing)return;
+    if(changing||harbor.needed(crew.identity()))return;
     library=catalog;
     const button=$('#findMatch');
     const current=version;
@@ -312,7 +315,9 @@ const lobby=(()=>{
     $('#app').innerHTML='<main class="searchSea"><div class="seats searchCrew"><div class="stackFace"><img src="/art/'+who.leader+'" alt=""></div>'+
       '<div><small>'+esc(title)+' · Best of one</small><h1>Finding a player</h1><p>'+esc(library.cards[who.leader].name)+'</p>'+
       '<div class="tideLine"></div><p id="roomStatus" role="status">Waiting for another player in this format.</p>'+host+
-      '<button id="cancelSearch">Cancel</button></div></div></main>';
+      '<button id="cancelSearch">Cancel</button>'+(trial.on()?'<button id="soloInstead">Play the computer instead</button>':'')+'</div></div></main>';
+    // Leaving this page gives the place in the queue up.
+    if(trial.on())$('#soloInstead').onclick=()=>{location.hash='play';};
     $('#cancelSearch').onclick=()=>change('cancel');
   }
   function reset(previous){
@@ -331,6 +336,30 @@ const lobby=(()=>{
   }
   $('#concede').onclick=()=>location.hash==='#table'?concede():resign();
   $('#takeback').onclick=()=>takeBack();
+  // Only a host open to everyone offers this, and it needs no words from the player: there is no chat to quote.
+  $('#rival').onclick=()=>{
+    const {code,key}=seat, name=match?.players?playerName(false):'Opponent';
+    const reasons=[['name','Offensive name'],['stalling','Stalling on purpose'],['cheating','Cheating'],['other','Something else']];
+    show('<form class="conduct"><h2 id="title">Report or block '+esc(name)+'</h2><fieldset><legend>What happened?</legend>'+
+      reasons.map(([id,label])=>'<label><input type="radio" name="reason" value="'+id+'">'+label+'</label>').join('')+'</fieldset>'+
+      '<label><input type="checkbox" name="block">Never match me with this player again</label>'+
+      '<p role="status">The match goes on. They are not told.</p><button class="gold" disabled>Send</button></form>');
+    const form=/** @type {HTMLFormElement} */($('.conduct')), sending=form.querySelector('button'), status=form.querySelector('p');
+    const chosen=()=>{const data=new FormData(form);return {reason:data.get('reason'),block:data.has('block')};};
+    form.onchange=()=>{const {reason,block}=chosen();sending.disabled=!reason&&!block;};
+    form.onsubmit=async event=>{
+      event.preventDefault();
+      const {reason,block}=chosen();
+      sending.disabled=true;
+      try{
+        await send(reason?'report':'block',{code,key,...(reason?{reason,block}:{})});
+        form.querySelector('fieldset').disabled=true;
+        /** @type {HTMLInputElement} */(form.querySelector('[name=block]')).disabled=true;
+        sending.hidden=true;
+        status.textContent=(reason?'Report sent. ':'')+(block?'You will not be matched again.':'');
+      }catch(error){status.textContent=error.message;sending.disabled=false;}
+    };
+  };
   function waiting(){
     if(room.queue){
       if(!room.started)return showSearch(room);
@@ -440,9 +469,13 @@ const lobby=(()=>{
         try{await present(state);}finally{changing=false;$('#game').inert=false;}
       }
       const notice=$('#notice');
-      if(!room.finished&&room.players.some(p=>!p.online)){
-        notice.hidden=false;notice.textContent=(match?.players?playerName(false):'Opponent')+' disconnected. Waiting for them to return…';
-      }else notice.hidden=true;
+      const rival=match?.players?playerName(false):'Opponent', left=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
+      // A matched game does not wait for ever: the host counts, and the last minute of a decision is shown.
+      const words=room.finished?'':room.away!==undefined?rival+' disconnected. You win in '+left(room.away)+' if they stay away.':
+        room.players.some(p=>!p.online)?rival+' disconnected. Waiting for them to return…':
+        room.clock?.left<=60?(room.clock.seat===room.seat?'Choose within '+left(room.clock.left)+' or you lose this match.':rival+' has '+left(room.clock.left)+' left to choose.'):'';
+      notice.hidden=!words;
+      if(words)notice.textContent=words;
     }else if(started&&!room.finished){location.hash='duel';}
     else if(changed||!$('.seats'))waiting();
   }
@@ -522,5 +555,7 @@ const lobby=(()=>{
       await change('move',{...selection,decision:match.ask.decision,token:match.token,since:match.view.seq},origin);
     }finally{busy=false;$('#game').inert=false;}
   }
-  return {remember:id=>{remembered=id;},open,stop,controls,depart,resume,move,find,available:async()=> (await send('available')).waiting,active:()=>!!seat};
+  return {remember:id=>{remembered=id;},open,stop,controls,depart,resume,move,find,available:async()=> (await send('available')).waiting,active:()=>!!seat,
+    // For a problem report: which match, and that this player sits in it.
+    place:()=>seat?{code:seat.code,key:seat.key}:{}};
 })();

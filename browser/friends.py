@@ -64,6 +64,8 @@ class Book:
         self.seen={p:t for p,t in self.seen.items() if now-t<15}
         self.seen[me]=now
         self.pending={k:v for k,v in self.pending.items() if now-v['time']<90}
+        if task not in ('list','remove','cancel') and self.rooms.apart(me,other):
+            raise ValueError('This captain cannot be added.')
         if task in ('request','accept','remove'):
             updated=dict(self.links)
             if task=='request':

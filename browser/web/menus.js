@@ -17,7 +17,7 @@ const guides=[
   ['Multiplayer','EB03-062','Invite another player','Choose a format and deck, then Find match. Two players on the same server pair automatically. Use Play a friend for a private invitation code.']
 ];
 $('#help').onclick=()=>{
-  show('<h2 id="title">How to play</h2><div class="guideTabs">'+guides.slice(0,5).map(([name],i)=>
+  show('<h2 id="title">How to play</h2><div class="guideTabs">'+guides.slice(0,trial.on()?4:5).map(([name],i)=>
     '<button data-guide="'+i+'">'+name+'</button>').join('')+'<button data-guide="keys" class="forKeys">Keys</button></div><div id="lesson"></div>'+
     '<p>Every legal move also appears in the move list. Release outside the highlighted area or press Escape to cancel a drag.</p>');
   const select=i=>{
@@ -33,12 +33,14 @@ $('#help').onclick=()=>{
 let chosenPrefs={};
 function applyPrefs(prefs){
   chosenPrefs=prefs;
-  const {dataset}=document.body, before=dataset.view+' '+dataset.moves;
+  const {dataset}=document.body, before=dataset.view+' '+dataset.moves+' '+dataset.arena;
   dataset.motion=prefs.motion||'cinematic';
+  document.body.classList.toggle('allCopies',!!prefs.copyNumbers);
   document.body.classList.toggle('calm',!!prefs.still);
   dataset.view=prefs.view==='flat'?'flat':'night';
+  islands.assign(prefs);
   dataset.moves=['beside','tucked'].includes(prefs.moves)?prefs.moves:dataset.view==='flat'?'beside':'tucked';
-  if(before!==dataset.view+' '+dataset.moves)tucked.redraw();
+  if(before!==dataset.view+' '+dataset.moves+' '+dataset.arena)tucked.redraw();
   document.dispatchEvent(new Event('waterchange'));
 }
 try {applyPrefs(JSON.parse(localStorage.getItem('grandline.preferences'))||{});} catch {applyPrefs({});}
@@ -49,15 +51,22 @@ $('#preferences').onclick=()=>{
     '<label class="toggle"><input type="checkbox" id="still"> Still water</label>'+
     '<p>Reduced motion on your device pauses both effects.</p>'+
     '<div class="soundTitle layoutTitle"><h3>'+icon('tiles')+' Layout</h3></div><label>Table view<select id="tableView">'+
-    '<option value="night">Night sea</option><option value="flat">Flat</option></select></label>'+
+    '<option value="night">Night sea</option><option value="arena">3D arena</option><option value="flat">Flat</option></select></label>'+
+    '<div class="arenaSettings">'+islands.camera(chosenPrefs)+'</div>'+
+    '<label class="toggle"><input type="checkbox" id="followCoach"> Live coach in Bot Match and practice</label>'+
     '<label>Move list<select id="moveListPlace">'+
     '<option value="beside">Beside the table</option><option value="tucked">Tucked away</option></select></label>'+
     '<p>Tucked away gives its width to the cards. Moves opens the list. On an upright phone it stays under the hand.</p>'+
+    '<label class="toggle"><input type="checkbox" id="copyNumbers"> Always show card copy numbers</label>'+
     '<p id="stored" role="status"></p>'+audioDeck.mixer()+'<div class="soundTitle helpTitle"><button type="button" data-report>Report a problem</button></div>');
   audioDeck.wire();
   $('#pace').value=document.body.dataset.motion;
   $('#still').checked=document.body.classList.contains('calm');
-  const shown=()=>{$('#tableView').value=document.body.dataset.view;$('#moveListPlace').value=document.body.dataset.moves;};
+  $('#copyNumbers').checked=!!chosenPrefs.copyNumbers;
+  $('#followCoach').checked=liveCoach.enabled();
+  $('#followCoach').onchange=()=>liveCoach.enable($('#followCoach').checked);
+  const shown=()=>{$('#tableView').value=islands.selected();$('#moveListPlace').value=document.body.dataset.moves;
+    $('.arenaSettings').hidden=chosenPrefs.view!=='arena';};
   shown();
   const keep=(key,value)=>()=>{
     applyPrefs({...chosenPrefs,[key]:value()});
@@ -67,14 +76,17 @@ $('#preferences').onclick=()=>{
   };
   $('#pace').onchange=keep('motion',()=>$('#pace').value);
   $('#still').onchange=keep('still',()=>$('#still').checked);
+  $('#copyNumbers').onchange=keep('copyNumbers',()=>$('#copyNumbers').checked);
   $('#tableView').onchange=keep('view',()=>$('#tableView').value);
+  $('#arenaPort').onchange=keep('port',()=>$('#arenaPort').value);
+  $('#arenaLens').onchange=keep('lens',()=>$('#arenaLens').value);
   $('#moveListPlace').onchange=keep('moves',()=>$('#moveListPlace').value);
 };
 
 // Outside the table the browser only needs the public catalog and local data.
 const hub = (() => {
   const app=$('#app');
-  const screens={home:'Main menu',decks:'My decks',collection:'Card collection',history:'Match history',records:'Records',
+  const screens={home:'Main menu',arenas:'Arenas',training:'Training',cup:'Harbor Cup',decks:'My decks',collection:'Card collection',history:'Match history',records:'Records',
     play:'Play',events:'Draft',pool:'Sealed',voyage:'Voyage',health:'Maintenance',audio:'Audio',duel:'Multiplayer table',profile:'Captain profile',style:'Customize',course:'Course',packs:'Packs',store:'Store',orders:'Orders',opening:'Pack opening',lobby:'Multiplayer',friends:'Play a friend',settings:'Settings',guide:'How to play',table:'Table',watch:'Replay'};
   const routes={voyage:'sail',lobby:'people',decks:'stack',collection:'tiles',store:'chest',history:'time',guide:'book',settings:'gear'};
   // The Store link carries the balance of a captain kept on the Mac.
@@ -152,12 +164,15 @@ const hub = (() => {
     const button=$('#startDuel') || $('#replayMatch');
     button.disabled=true;
     try {
+      if(trial.on())await trial.aboard();
       // The live server checks both fields before it will replace an existing game.
       if(harbor.solo&&!harbor.solo.binding&&!match){
         const replace=await question('Replace your synced solo game?','Replace');
         if(!replace||!button.isConnected||match)return;
       }
-      if(!match || match.players){
+      // The test's server opens a match without being asked for the one before it.
+      if(trial.on()&&!harbor.solo)match=null;
+      else if(!match || match.players){
         const response=await fetch('/table',{method:'POST',headers:{'Content-Type':'application/json'},
           body:JSON.stringify({op:'state',profileDevice:harbor.device})});
         const result=await response.json();
@@ -168,7 +183,7 @@ const hub = (() => {
         if(lost)await question(lost,'Continue');
       }
       // The server lets no match take the place of one that counts.
-      if(match.binding){
+      if(match?.binding){
         const {mode}=match.settings;
         if(await question('Your '+titled(mode)+' match is still open. It counts for your '+(mode.endsWith('_ranked')?'rank':'run')+
           ', so finish it or concede it before you start another.','Resume match'))location.hash='table';
@@ -186,6 +201,9 @@ const hub = (() => {
     lobby.stop();
     dialog.close();
     watcher.shut();
+    liveCoach.hide();
+    harborCup.stop();
+    $('#moveGuide').hidden=true;
     if(match?.players && id!=='duel')match=null;
     route=id;
     document.body.dataset.screen=id;
@@ -227,13 +245,18 @@ const hub = (() => {
   }
   function home(){
     const current=underway();
-    app.innerHTML='<div class="landing">'+crew.badge()+'<div class="utilities">'+crew.packLink()+audioDeck.button()+link('guide')+link('settings')+
+    if(trial.on())return trial.home(app,current,current?name(current.you)+' · '+(current.turn?'Turn '+current.turn:'Opening hand'):'');
+    app.innerHTML='<div class="landing harborMenu">'+crew.badge()+'<div class="utilities">'+crew.packLink()+audioDeck.button()+link('guide')+link('settings')+
       '</div><section class="titleMenu"><div class="crest">'+icon('helm')+'</div><h1>Grandline</h1>'+
-      '<div class="destinations">'+(current?'<a href="#table" class="continue">'+icon('sail')+
-      '<span>Resume match<small>'+name(current.you)+' · '+(current.turn?'Turn '+current.turn:'Opening hand')+'</small></a>':'')+
+      '<div class="destinations"><div class="sailActions">'+(current?'<a href="#table" class="continue">'+icon('sail')+
+      '<span>Resume match<small>'+name(current.you)+' · '+(current.turn?'Turn '+current.turn:'Opening hand')+'</small></span></a>':'')+
       '<button class="'+(current?'':'gold')+'" data-solo>'+icon(current?'plus':'sail')+(current?'New match':'Set sail')+'</button>'+
-      (lobby.active()?'<a href="#lobby">'+icon('people')+'Resume battle</a>':link('lobby'))+link('decks')+link('collection')+link('store',purse())+link('voyage',voyage.badge())+link('history')+'</div>'+(current?'':course.pointer())+'</section><section id="showcase"></section></div>';
+      '</div><div class="harborActions"><a id="openArena" href="#arenas">'+icon('rose')+'<span>Arenas</span><small>3D</small></a>'+
+      (catalog.guest?'':'<a id="homeTraining" href="#training">'+icon('book')+'<span>Training</span></a>')+
+      '</div><div role="navigation" aria-label="Destinations" class="quayLinks">'+
+      (lobby.active()?'<a href="#lobby">'+icon('people')+'Resume battle</a>':link('lobby'))+link('decks')+link('collection')+link('store',purse())+link('voyage',voyage.badge())+link('history')+'</div></div>'+(current?'':course.pointer())+'</section><section id="showcase"></section></div>';
     carousel();
+    islands.welcome($('.landing'));
     if(catalog.desktop){
       if(catalog.temporaryProfile&&!temporaryWarningShown){
         temporaryWarningShown=true;
@@ -449,9 +472,16 @@ const hub = (() => {
   function logbook(){
     const entries=behind?finished(true).filter(r=>behind.tokens.has(r.token)):finished();
     const wins=entries.filter(r=>r.result.winner===(r.seat||1)).length;
-    $('#pageBody').innerHTML=heading('Match history',journal()+'<button data-open-report>Open a report</button>')+
+    const title=heading('Match history',journal()+'<button data-open-report>Open a report</button>');
+    const sample=!behind&&!catalog.guest;
+    if(sample&&!entries.length){
+      $('#pageBody').innerHTML=title+study.invite(true);
+      return;
+    }
+    $('#pageBody').innerHTML=title+
       (behind?'<div class="behind"><a href="#records">‹ Records</a><strong>'+behind.label+'</strong><button type="button" data-everything>Show all matches</button></div>':'')+
       '<p class="subtle">Completed matches · '+wins+(wins===1?' win':' wins')+' in '+entries.length+(entries.length===1?' match':' matches')+'</p>'+
+      (sample?study.invite(false):'')+
       (entries.length?entries.map(r=>'<article class="record">'+thumb(r.you)+'<div><small>'+new Date(r.finished).toLocaleDateString()+
         ' · '+r.turn+' turns · '+(r.settings.level==='human'?'Multiplayer':esc(rivals.description(r.settings)||selection.modes[r.settings.mode]?.[0]|| ({draft:'Draft',pool:'Sealed'}[r.settings.mode]||'Solo')))+(r.takebacks?' · '+takenBack(r.takebacks):'')+'</small><h3>'+name(r.you)+' vs '+name(r.opponent)+'</h3></div>'+
         '<strong>'+(r.result.draw?'Draw':r.result.winner===(r.seat||1)?'Victory':'Defeat')+'</strong><button data-revisit="'+esc(r.token)+'">Match details</button></article>').join(''):
@@ -498,19 +528,21 @@ const hub = (() => {
       Object.entries(values).map(([value,label])=>'<label><input type="radio" name="'+key+'" value="'+value+'" '+
         (value===active?'checked':'')+'><span>'+label+'</span></label>').join('')+'</div></fieldset>';
     $('#pageBody').innerHTML=heading('Settings','<div class="crewTabs"><a href="#health">Maintenance</a><a href="#style">Customize</a><a href="#audio">'+icon('music')+' Audio</a></div>')+'<form class="preferences">'+
-      '<section class="looks"><h2>'+icon('gear')+'Appearance</h2>'+
-      group('view','Table view',{night:'Night sea',flat:'Flat'},document.body.dataset.view)+
+      '<section class="looks"><h2>'+icon('gear')+'Appearance<a class="arenaSettingsLink" href="#arenas">'+icon('rose')+' Arenas</a></h2>'+
+      group('view','Table view',{night:'Night sea',arena:'3D arena',flat:'Flat'},islands.selected())+
       group('motion','Card movement',{cinematic:'Cinematic',quick:'Quick',off:'Off'},document.body.dataset.motion)+
       group('water','Ocean',{moving:'Animated',still:'Still'},document.body.classList.contains('calm')?'still':'moving')+
       '<p>Reduced motion on this device pauses both effects.</p></section>'+
       '<section><h2>'+icon('sail')+'New match defaults</h2>'+
       group('first','First turn',{you:'You',ai:'Computer',roll:'Roll for choice'},pref.first)+
       group('level','AI',{fast:'Fast',full:'Full search',...rivals.learned('')},pref.level==='admiral'&&!catalog.admiral?'full':pref.level)+
+      '<label class="toggle coachDefault"><input type="checkbox" name="coach" '+(liveCoach.enabled()?'checked':'')+'> Live coach in Bot Match and practice</label>'+
       '<p>Change these for an individual match in Play solo.</p></section>'+
       '<p role="status" id="prefNote">Changes are stored in this browser.</p><button type="button" data-report>Report a problem</button></form>';
     $('.preferences').onchange=e=>{
       const values=new FormData(e.currentTarget);
       const style={...chosenPrefs,motion:values.get('motion'),still:values.get('water')==='still',view:values.get('view')};
+      liveCoach.enable(values.has('coach'));
       applyPrefs(style);
       $('#prefNote').textContent=write('preferences',style)&&write('defaults',{first:values.get('first'),level:values.get('level')})?
         'Saved in this browser.':'Storage unavailable. Appearance applies to this visit.';
@@ -538,6 +570,7 @@ const hub = (() => {
         await harbor.boot(data);
         course.init(data);
         if(route!==id)return;
+        if(trial.on()&&!harbor.solo&&!match){location.replace('#home');return;}
         if(data.guest){location.hash='lobby';return;}
         await update({op:'state',expected:harbor.profile?harbor.solo?.token:read('current',null)?.token});
       }
@@ -552,9 +585,16 @@ const hub = (() => {
       crew.init(catalog);
       course.init(catalog);
       shop.init(catalog);
+      if(trial.on()&&!trial.screens.has(id)){location.replace('#home');return;}
       if(id==='packs'){location.replace('#store');return;}
       if(id==='orders'){shop.show('orders');location.replace('#store');return;}
       if(id==='home') return home();
+      if(id==='arenas')return islands.catalog(app,catalog.guest);
+      if(id==='cup'||id==='training'){
+        if(catalog.guest){location.replace('#lobby');return;}
+        if(id==='training')return await training.page(app,catalog,finished());
+        return await harborCup.page(app,catalog);
+      }
       if(id==='play'||(id==='lobby'&&!lobby.active()))return await selection.render(catalog,id==='lobby');
       if((id==='events'||id==='pool')&&catalog.guest){location.hash='lobby';return;}
       if(id==='events')return draftRun.render(catalog);

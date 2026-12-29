@@ -33,6 +33,8 @@ pub struct Limits {
     pub sub_total: f64,
     pub margin: i64,
     pub style: &'static str,
+    /// Deckhand, a first opponent: it lets every attack through
+    pub gentle: bool,
 }
 
 pub const LIMITS: Limits = Limits {
@@ -51,6 +53,7 @@ pub const LIMITS: Limits = Limits {
     sub_total: 0.15,
     margin: 2,
     style: "",
+    gentle: false,
 };
 
 pub fn fast() -> Limits {
@@ -63,6 +66,10 @@ pub fn no_rush(l: Limits) -> Limits {
 
 pub fn rookie() -> Limits {
     Limits { width: 1, depth: 1, children: 10, plans: 1, options: 3, counter_sets: 1, sim_options: 2, macros: false, ..no_rush(fast()) }
+}
+
+pub fn deckhand() -> Limits {
+    Limits { gentle: true, ..rookie() }
 }
 
 /// The limits of a level name as serve.py's AI_LEVELS maps it; None for an unknown name.
@@ -79,6 +86,7 @@ pub fn level(name: &str) -> Option<Limits> {
         _ => return None,
     };
     let lim = match (base, style) {
+        ("deckhand", _) => deckhand(),
         ("rookie", _) => rookie(),
         ("full", _) => LIMITS,
         ("fast", "") => no_rush(fast()),
@@ -89,7 +97,8 @@ pub fn level(name: &str) -> Option<Limits> {
     Some(Limits { style, ..lim })
 }
 
-pub const LEVEL_NAMES: [&str; 13] = [
+pub const LEVEL_NAMES: [&str; 17] = [
+    "deckhand", "deckhand:control", "deckhand:guard", "deckhand:pressure",
     "fast", "fast:control", "fast:guard", "fast:pressure", "full", "full:control", "full:guard", "full:pressure", "lesson", "rookie",
     "rookie:control", "rookie:guard", "rookie:pressure",
 ];
@@ -881,6 +890,9 @@ pub fn ai_choose(st: &mut State, seat: i64, lim: &Limits) -> Result<V, String> {
     }
     if acts.len() == 1 {
         return Ok(acts.swap_remove(0));
+    }
+    if lim.gentle && (kind == "block" || kind == "counter") {
+        return Ok(dict! {"kind" => if kind == "block" { "no_block" } else { "no_counter" }});
     }
     // the AI thinks in a game that skips the questions with one answer: sealing costs no search
     let mut unsealed;

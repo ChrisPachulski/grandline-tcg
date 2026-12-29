@@ -124,14 +124,46 @@ async function run(){
     s=await begin({seed:12});
     await page.click('#question [value=yes]');
     assert.deepEqual(await state(),s);
-    // One DON!! given is a move, with more moves left: the turn ends at once.
-    s=await until(s,'main');
+    // One DON!! given is a move, and the Leader's ability can still be used: that is asked about once in the turn, by name.
+    const able=s=>s.ask.choices.filter(m=>m.do==='activate_effect');
+    // Luffy gives a rested DON!!: while none is rested there is nothing to use, and nothing to ask.
+    s=await until(s,'main',s=>able(s).length>0&&!s.view.you.don_rested);
     s=await send(s,s.ask.choices.find(m=>m.do==='give_don'));
     s=await until(s,'main');
-    assert(s.ask.choices.length>1);
+    assert.equal(await page.evaluate(()=>leftBehind()),'');
+    s=await until(s,'main',s=>able(s).length>0&&s.view.you.don_rested>0&&s.ask.choices.some(m=>m.do==='give_don'));
+    s=await send(s,s.ask.choices.find(m=>m.do==='give_don'));
+    s=await until(s,'main');
+    assert.equal(await page.evaluate(()=>match.untouched),undefined);
+    assert.equal(able(s).length,1);
+    await page.click('main [data-action=end_turn]');
+    assert.equal(await page.textContent('#questionText'),'End your turn? You can still use Monkey.D.Luffy’s ability.');
+    await shot('end-turn-ability');
+    await page.click('#question [value=no]');
+    await page.evaluate(()=>update({op:'state'}));
+    assert.deepEqual(await state(),s,'Cancel leaves the turn open');
+    await page.click('main [data-action=end_turn]');
+    assert.equal(await asking(),0,'a turn asks once');
+    await ready(s);
+    // The ability used, with DON!! or attackers left over: the turn ends at once.
+    s=await until(await state(),'main',s=>able(s).length>0);
+    const turn=s.view.turn;
+    for(let i=0;i<12&&(s.ask.kind!=='main'||able(s).length);i++)s=await send(s,able(s)[0]||s.ask.choices[0]);
+    assert.equal(s.view.turn,turn);
+    assert(s.ask.choices.length>1&&!able(s).length);
     await page.click('main [data-action=end_turn]');
     assert.equal(await asking(),0);
     await ready(s);
+    // Cards seen on their way into the rival's hand: named beside its count, listed with their rules, absent when none is known.
+    assert.equal(await page.locator('[data-seen]').count(),0);
+    const seen=await page.evaluate(()=>{const two=Object.values(match.cards).filter(c=>c.category==='character').slice(0,2);
+      match.seen_hand=two.map(c=>c.number);render();return two.map(c=>c.name);});
+    assert.match(await page.getAttribute('[data-seen]','aria-label'),/^Hand \d+, 2 seen\. /);
+    assert.equal(await page.locator('.side.you [data-seen]').count(),0);
+    await page.click('[data-seen]');
+    assert.deepEqual(await page.locator('.seenList h3').allTextContents(),seen);
+    await page.click('#closeDialog');
+    await page.evaluate(()=>{delete match.seen_hand;render();});
     // The guided game marks its own moves and never asks.
     s=await begin({mode:'guided'});
     let ended=0;
@@ -142,7 +174,7 @@ async function run(){
       assert.equal(await asking(),0);
     }
     assert.equal(ended,2);
-    console.log('End your turn: asked while nothing was done, not after a move and not in the guided game.');
+    console.log('End your turn: asked while nothing was done or an ability is left, once, and not in the guided game.');
 
     // Why a card has no move: in the close-up and in the dialog, for the cards the server is sure of and no others.
     const line=async(id,where)=>{

@@ -190,6 +190,103 @@ class TableTests(unittest.TestCase):
         act(1,'leave')
         self.assertEqual(self.table.rooms.active_count(),0)
 
+    def matched(self, mode='extra_ranked', private=False):
+        """Two seats in one game, and a request made by one of them at a given second."""
+        from unittest.mock import patch
+        start = gui.rooms.time.monotonic()
+        def at(second, i, op='poll', **args):
+            with patch.object(gui.rooms.time, 'monotonic', return_value=start+second):
+                return self.table.rooms.update(dict(op=op, code=seats[i]['code'], key=seats[i]['key'], **args))
+        if private:
+            seats = [self.table.rooms.update(dict(op='create', first='host', deck='ST-01'))]
+            seats.append(self.table.rooms.update(dict(op='join', code=seats[0]['code'], deck='ST-02')))
+            at(0, 0, 'start')
+        else:
+            seats = [self.table.rooms.update(dict(op='find', mode=mode, deck=d)) for d in ('ST-01', 'ST-02')]
+        return at
+
+    def test_a_matched_rival_who_stays_away_loses(self):
+        at = self.matched()
+        at(1, 0)
+        at(1, 1)
+        self.assertEqual(at(20, 0)['away'], 120)
+        self.assertEqual(at(80, 0).get('away'), 120, 'this seat was away too, so its own wait begins again')
+        for second in range(90, 200, 10):
+            self.assertFalse(at(second, 0)['finished'])
+        won = at(200, 0)
+        self.assertEqual(won['state']['view']['result'], dict(draw=False, winner=1, reason='concession', cause='away'))
+        self.assertNotIn('away', won)
+        self.assertEqual(at(300, 1)['state']['view']['result']['winner'], 1, 'and is told so on coming back')
+
+    def test_a_matched_rival_who_returns_in_time_plays_on(self):
+        at = self.matched()
+        at(1, 0)
+        at(1, 1)
+        for second in range(10, 111, 10):
+            at(second, 0)
+        self.assertNotIn('away', at(111, 1))
+        self.assertNotIn('away', at(112, 0))
+        for second in range(120, 170, 10):
+            self.assertFalse(at(second, 1)['finished'] or at(second, 0)['finished'])
+
+    def test_a_matched_player_who_never_chooses_loses(self):
+        at = self.matched()
+        first = at(1, 0)
+        slow = first['clock']['seat']
+        self.assertEqual(at(1, 1)['clock'], dict(seat=slow, left=179))
+        for second in range(10, 180, 10):
+            for i in (0, 1):
+                self.assertFalse(at(second, i)['finished'])
+        self.assertEqual(at(175, 0)['clock'], dict(seat=slow, left=5))
+        at(180, 1)
+        lost = at(182, 0)
+        self.assertEqual(lost['state']['view']['result'], dict(draw=False, winner=3-slow, reason='concession', cause='clock'))
+
+    def test_a_choice_starts_the_clock_again(self):
+        at = self.matched()
+        state = at(1, 0)['state']
+        slow = at(1, 1)['clock']['seat']-1
+        state = at(2, slow)['state']
+        for second in range(10, 170, 10):
+            at(second, 0)
+            at(second, 1)
+        moved = at(170, slow, 'move', token=state['token'], decision=state['ask']['decision'], choice=0)
+        self.assertGreater(moved['clock']['left'], 170)
+        self.assertFalse(at(171, 1-slow)['finished'] or at(184, slow)['finished'])
+
+    def test_slow_choices_add_up_over_a_match(self):
+        from unittest.mock import patch
+        at = self.matched()
+        with patch.object(gui.rooms, 'THINKING', 400):
+            states = [at(0, i)['state'] for i in (0, 1)]
+            spent, second = [0, 0], 0  # the match starts at second 0
+            while True:
+                chooser = at(second, 0)['clock']['seat']
+                i = chooser-1
+                if spent[i]+150 >= 400:
+                    break
+                for later in range(second+10, second+150, 10):
+                    self.assertFalse(at(later, 0)['finished'] or at(later, 1)['finished'])
+                second, spent[i] = second+150, spent[i]+150
+                states[i] = at(second, i).get('state') or states[i]
+                ask = at(second, i, token=None)['state']['ask']
+                at(second, i, 'move', token=states[i]['token'], decision=ask['decision'], choice=0)
+            left = 400-spent[i]
+            self.assertEqual(at(second, 0)['clock'], dict(seat=chooser, left=left), 'less than one decision may take')
+            for later in range(second+10, second+left, 10):
+                self.assertFalse(at(later, 0)['finished'] or at(later, 1)['finished'])
+            at(second+left-1, 1)
+            lost = at(second+left+1, 0, token=None)
+        self.assertEqual(lost['state']['view']['result'], dict(draw=False, winner=3-chooser, reason='concession', cause='clock'))
+
+    def test_friends_tables_have_no_clock(self):
+        at = self.matched(private=True)
+        at(1, 0)
+        at(1, 1)
+        for second in range(10, 900, 10):
+            seen = at(second, 0)
+        self.assertFalse(seen['finished'] or 'away' in seen or 'clock' in seen)
+
     def test_only_host_can_release_offline_guest_before_play(self):
         room=self.table.rooms.update
         host=room(dict(op='create',deck='ST-01'))

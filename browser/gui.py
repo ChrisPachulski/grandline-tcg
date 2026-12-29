@@ -1,6 +1,9 @@
 """Local Grandline table. Run python3 browser/gui.py and open the printed URL."""
 from contextlib import ExitStack
 import argparse
+import contextlib
+import functools
+import gzip
 import hashlib
 import html
 import itertools
@@ -19,9 +22,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if __package__:
-    from . import ai_worker, play, rooms, formats, lists, operations, illustrations, pools, replays
+    from . import ai_worker, conduct, play, rooms, formats, lists, operations, illustrations, pools, replays, study, trial
 else:
-    import ai_worker, play, rooms, formats, lists, operations, illustrations, pools, replays
+    import ai_worker, conduct, play, rooms, formats, lists, operations, illustrations, pools, replays, study, trial
 if TYPE_CHECKING:
     import host_store
 
@@ -81,6 +84,7 @@ class Table:
         self.app = 'Grandline from a source checkout'  # what a problem report names; the Mac app puts its version here
         self.restart=restart
         self.restarts=0
+        self.studies = study.workspace()
         self.games: dict[str, dict[str, Any]] = {}
         self.next_game=itertools.count(1)
         self.checkpoint = checkpoint
@@ -313,7 +317,7 @@ class Table:
         first = data.get('first', 'you')
         level = data.get('level', 'fast')
         style = data.get('style', '')
-        if style not in ('', 'pressure', 'control', 'guard') or (style and mode!='bot') or (level=='rookie' and mode!='bot'):
+        if style not in ('', 'pressure', 'control', 'guard') or (style and mode!='bot') or (level in ('deckhand','rookie') and mode!='bot'):
             raise ValueError('Choose a valid Bot Match rival and difficulty.')
         if level==play.ADMIRAL:
             if style:
@@ -326,7 +330,7 @@ class Table:
             # shows the seed after the match, so it stays a number a browser holds exactly.
             seed = random.SystemRandom().randrange(1, 2**53)
         if (first not in ('you', 'ai', 'roll')
-                or level not in ('rookie', 'fast', 'full', play.ADMIRAL) or type(seed) is not int or not 0 <= seed < 2**53):
+                or level not in ('deckhand', 'rookie', 'fast', 'full', play.ADMIRAL) or type(seed) is not int or not 0 <= seed < 2**53):
             raise ValueError('Invalid match settings.')
         opponent = self.deck_spec(data.get('opponent', 'ST-01' if deck == 'ST-02' else 'ST-02'))
         if mode=='draft':
@@ -561,16 +565,24 @@ class Table:
                   or recorded['seat']!=2):
                 raise ValueError('Invalid AI seat')
             else:
-                self.call('act',game=self.game,**recorded)
-                made=[recorded]
+                try:
+                    self.call('act',game=self.game,**recorded)
+                    made=[recorded]
+                except RuntimeError:
+                    if not fresh or not self.ai or not self.game or self.process.poll() is not None:
+                        raise
+                    # A worker's move this table does not take must not stop the match: the table's own engine chooses.
+                    ai_worker.forget(self.ai,self.game)
+                    made=self.call('ai',game=self.game,repeat=False,level=self.ai_level(),capture=True)['trace']
             self.ai_turns.setdefault(str(self.lesson_step),[]).extend(made)
         ask = self.call('decision', game=self.game, seat=1)
         view = self.seat_view()
         # Given up, or a guided game that has made its point: the engine's match is left where it stands.
         left = bool(view['result']) and ask['kind']!='game_over'
         # The page asks once before a turn ends with nothing done in it. The Guided First Game marks its own moves.
-        idle = (self.settings['mode']!='guided' and ask['kind']=='main'
-                and play.untouched(ask, self.call('events', game=self.game, seat=1, since=0)['events']))
+        told = self.call('events', game=self.game, seat=1, since=0)['events']
+        idle = self.settings['mode']!='guided' and ask['kind']=='main' and play.untouched(ask, told)
+        seen_hand = play.seen_hand(told, 1)
         offered = dict(ask)  # every legal choice, also where the lesson marks one
         if self.settings['mode']=='guided' and ask.get('choices') and not left:
             step = self.marked(ask['decision'])
@@ -580,9 +592,10 @@ class Table:
             ask = dict(game=ask['game'], kind='game_over', decision=view['decision'], seq=ask['seq'], yours=False,
                        deciding_seat=0, result=view['result'])
         unable = play.unable(view, offered, self.library)
+        looked = play.looked_at(ask, told, 1) if ask.get('kind')=='pick_cards' else []
         news = self.call('events', game=self.game, seat=1, since=self.seq)
         self.seq = news['seq']
-        for n in play.numbers_in([view, ask, news['events']]):
+        for n in play.numbers_in([view, ask, news['events']]) | set(seen_hand):
             if n in self.library and n not in self.cards:
                 self.cards[n] = self.library[n]
         names = {i: f"{play.name(self.cards, n)} #{i}" for i, n in play.visible_numbers(view, ask).items()}
@@ -601,7 +614,8 @@ class Table:
         return dict(token=self.token, settings=self.shown_settings(bool(view['result'])), view=view, ask=ask,
                     history=self.history[-150:], cards=self.cards, events=news['events'] if op in ('move','advance') else [],
                     **({'course':self.told(view)} if 'lesson' in self.settings else {}),
-                    **({'untouched':True} if idle and not left else {}),
+                    **({'untouched':True} if idle and not left else {}), **({'looked':looked} if looked else {}),
+                    **({'seen_hand':seen_hand} if seen_hand else {}),
                     **({'unable':unable} if unable and not left else {}),
                     **({} if back is None else {'takeback':back}), **({'takebacks':self.takebacks} if self.takebacks else {}),
                     **({'binding':True} if not view['result'] and self.binding() else {}), **({'earned':0} if unpaid else {}))
@@ -628,11 +642,20 @@ def offer_admiral(table: Table, workers: ExitStack, log: Any) -> bool:
         return process
 
     table.offer_admiral(launch)
+    table.studies['launch'] = launch
     return True
 
 
-def card_image(root, size, number, record):
-    """Keep a source-only checkout playable without uploading private scans."""
+@functools.lru_cache(maxsize=1024)
+def packed(body: bytes) -> bytes:
+    """A page file or card face, compressed once for all visitors."""
+    return gzip.compress(body, 6)
+
+
+def card_image(root, size, number, record, reading=False):
+    """Keep a source-only checkout playable without uploading private scans. reading: the face of the early test, never a scan."""
+    if reading:
+        return illustrations.reading(number,record), 'image/svg+xml'
     full = root / (number + '.jpg')
     thumb = root / 'thumbs' / full.name
     for path in ((thumb, full) if size == 'thumb' else (full, thumb)):
@@ -673,11 +696,50 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
+    def held_back(self: 'Handler', kinds: list[str], login: str | None = None) -> bool:
+        """Count this request on a host open to strangers, by address or for one sign-in name. True when it was answered
+        here with a refusal."""
+        limits = getattr(self.server, 'limits', None)
+        if not limits:
+            return False
+        visitor = conduct.network(self.headers.get('X-Forwarded-For'))
+        if not visitor:
+            # Without the address every visitor would share one limit, so a proxy set up wrongly fails at once.
+            self.send(b'{"error":"The proxy does not say who is asking (X-Forwarded-For)."}', status=503)
+            return True
+        wait = limits('login '+login if login else visitor, kinds)
+        if wait:
+            self.send(json.dumps({'error': f'Too many requests. Try again in {wait} seconds.'}).encode(), status=429)
+        return bool(wait)
+
+    def slim(self: 'Handler', body: bytes, mime: str) -> None:
+        """An answer of a host open to a crowd: compressed, and not sent again to a browser that still has it."""
+        same = self.command == 'GET'
+        face = mime in ('image/svg+xml', 'image/jpeg') and self.path.startswith(('/art/', '/thumb/'))
+        tag = '"'+hashlib.sha256(body).hexdigest()[:20]+'"' if same else ''
+        known = same and self.headers.get('If-None-Match', '').removeprefix('W/') == tag
+        small = len(body) > 1024 and mime not in ('image/jpeg', 'image/webp') and 'gzip' in self.headers.get('Accept-Encoding', '')
+        if small and not known:
+            body = packed(body) if same else gzip.compress(body, 1)
+        self.send_response(304 if known else 200)
+        for name, value in [('Cache-Control', 'public, max-age=86400' if face else 'no-cache' if same else 'no-store'),
+                            *([('ETag', tag)] if same else []), *([('Vary', 'Accept-Encoding')] if same else []),
+                            *([('Content-Encoding', 'gzip')] if small and not known else []),
+                            *([] if known else [('Content-Type', mime), ('Content-Length', str(len(body)))])]:
+            self.send_header(name, value)
+        self.finish_headers(b'' if known else body)
+
     def send(self, body, mime='application/json', status=200):
+        if status == 200 and getattr(self.server, 'limits', None):
+            return self.slim(body, mime)
         self.send_response(status)
         self.send_header('Content-Type', mime)
         self.send_header('Content-Length', str(len(body)))
         self.send_header('Cache-Control', 'public, max-age=86400' if mime == 'image/jpeg' else 'no-store')
+        self.finish_headers(body)
+
+    def finish_headers(self: 'Handler', body: bytes) -> None:
+        """The headers every answer has, then the answer."""
         self.send_header('X-Content-Type-Options','nosniff')
         self.send_header('Referrer-Policy','no-referrer')
         self.send_header('Cross-Origin-Resource-Policy','same-origin')
@@ -743,10 +805,37 @@ class Handler(BaseHTTPRequestHandler):
         """Recorded solo matches and problem reports. Records are read under the table's lock; a replay runs without it,
         on an engine of its own, so nobody's match waits for it."""
         table, host, op = self.server.table, self.server.table.host, data.get('op')
-        with table.lock:
+        def captain() -> str | None:
             owner = host.profiles.owner(data.get('profileDevice')) if host and data.get('profileDevice') else None
             if self.guest and not owner and op != 'report':
                 raise ValueError('Solo play is available in the host app.')
+            return owner
+        if op == 'report' and host and host.trial is not None:
+            with table.lock:
+                owner = captain()
+                found: dict[str, Any] = {}
+                with contextlib.suppress(ValueError, RuntimeError, KeyError, TypeError, OSError):
+                    found = host.evidence(owner, data)  # a match that cannot be written down still gets its report
+                with host.db:
+                    trial.keep(host.db, owner, dict(replays.report(data, table.app, found.get('match')), **found))
+            return dict(sent=True)
+        # An analysis or a practice position must never take the lock while it runs or look up
+        # a practice token as if it were the captain's unfinished game.
+        if op in ('example', 'coach', 'explore', 'practice', 'hint', 'cup'):
+            with table.lock:
+                owner = captain()
+                lineup = study.cup_lineup(table, owner, data) if op == 'cup' and data.get('action') == 'begin' else None
+            if op == 'cup':
+                return study.tournament(table, owner, data, lineup)
+            if op == 'example':
+                return study.example(table, owner, data.get('exercise'))
+            if op == 'practice':
+                return study.practice(table, owner, data)
+            if op == 'hint':
+                return study.hint(table, owner, data)
+            return study.analyze(table, owner, data)
+        with table.lock:
+            owner = captain()
             solo = host.solos.get(owner) if host and owner else None if self.guest else table
             mine = solo if solo and solo.game and solo.token == data.get('token') else None
             if op == 'list':
@@ -771,7 +860,12 @@ class Handler(BaseHTTPRequestHandler):
             return self.keep_report(replays.report_name(), replays.report(data, table.app, line))
         if line is None:
             raise ValueError('This match was not recorded.')
-        return dict(record=line, rules=replays.rules(), lasting=True) if op == 'record' else replays.watch(table, line)
+        if op == 'record':
+            return dict(record=line, rules=replays.rules(), lasting=True)
+        watched = replays.watch(table, line)
+        if data.get('study') is True:
+            study.offer(table, owner, line, watched)
+        return watched
 
     def keep_report(self: 'Handler', name: str, report: dict[str, Any]) -> dict[str, Any]:
         """A browser downloads its report. The Mac window's handler writes the file instead."""
@@ -793,11 +887,14 @@ class Handler(BaseHTTPRequestHandler):
         # A shared matchmaking link can preselect a format, and a private table's address carries its code. The page reads both.
         if self.path.startswith(('/?format=','/?code=')):
             self.path='/'
-        files = {'/': ('index.html', 'text/html; charset=utf-8'), '/table.css': ('table.css', 'text/css'),
+        files: dict[str, tuple[str, str]] = {'/': ('index.html', 'text/html; charset=utf-8'), '/table.css': ('table.css', 'text/css'),
                  '/table.js': ('table.js', 'text/javascript'), '/chart.svg': ('chart.svg', 'image/svg+xml')}
         for name in ('motion.js', 'library.js', 'menus.js', 'interface.css', 'crew.js', 'transfer.js', 'sound.js', 'lobby.js', 'crew.css'):
             files['/' + name] = (name, 'text/css' if name.endswith('.css') else 'text/javascript')
-        for file in ('harbor.js','play.js','play.css','voyage.js','draft.js','pool.js','ops.js','store.js','effects.js','watch.js','records.js','keys.js','seas.js','course.js'):
+        files['/ports.webp'] = ('ports.webp', 'image/webp')
+        for file in ('harbor.js','play.js','play.css','voyage.js','draft.js','pool.js','ops.js','store.js','effects.js','watch.js','study.js','study.css','records.js','keys.js','seas.js','course.js',
+                     'islands.js','harborlight.js','arena.js','arena.css','coach.js','coach.css','cup.js','cup.css',
+                     'training.js','training.css','draw-odds.js','draw-odds.css','trial.js','trial.css'):
             files['/'+file]=(file,'text/javascript' if file.endswith('.js') else 'text/css')
         if self.path == '/health':
             return self.send(json.dumps(operations.health(self.server.table,ART)).encode())
@@ -815,7 +912,8 @@ class Handler(BaseHTTPRequestHandler):
             _, folder, number = self.path.split('/', 2)
             if number not in self.server.table.library and number not in self.server.table.held and number != 'DON':
                 return self.send_error(404)
-            self.send(*card_image(ART, folder, number, self.server.table.library.get(number) or self.server.table.held.get(number, {})))
+            self.send(*card_image(ART, folder, number, self.server.table.library.get(number) or self.server.table.held.get(number, {}),
+                                  bool(self.server.table.host and self.server.table.host.trial is not None)))
         else:
             self.send_error(404)
 
@@ -833,6 +931,8 @@ class Handler(BaseHTTPRequestHandler):
         if (self.path not in (('/table','/list','/room','/replay','/profile') if host else ('/table','/list','/room','/replay')) or self.headers.get('Content-Type') != 'application/json'
                 or not self.trusted(post=True)):
             return self.send_error(403)
+        if self.held_back(['any']):
+            return None
         try:
             size = int(self.headers.get('Content-Length', '0'))
             if not 0 < size <= {'/profile':1048576,'/replay':262144,'/list':131072}.get(self.path,4096):
@@ -842,6 +942,14 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError('Expected a table command.')
             # Underscored fields are the server's own (the captain a host identified); a client never supplies them.
             data = {k: v for k, v in data.items() if not k.startswith('_')}
+            if (counted:=conduct.kinds(self.path,data)) and self.held_back(counted):
+                return None
+            if host and host.trial is not None and (closed:=trial.refused(self.path,data,host.trial)):
+                raise ValueError(closed)
+            if self.path=='/profile' and host and host.public:
+                if data.get('op')=='sign-in' and self.held_back(['login'],conduct.spelled(data.get('login'))):
+                    return None
+                data=host.seal(data)
             if self.path=='/profile':
                 data['_origin']=self.address()
                 if self.in_window():

@@ -277,9 +277,9 @@ for SEED in range(BASE, BASE + ASKED["random"]):
 for SEED in range(BASE, BASE + ASKED["shuffle"]):
     human_game(PAIR, COUNTS, SEED, "shuffles")
 for K, SEED in enumerate(range(BASE, BASE + ASKED["solo"])):
-    solo_game(PAIR, COUNTS, SEED, ("lesson", "fast", "rookie", "fast:guard")[K % 4], KIND)
+    solo_game(PAIR, COUNTS, SEED, ("lesson", "fast", "rookie", "fast:guard", "deckhand:pressure")[K % 5], KIND)
 for K, SEED in enumerate(range(BASE, BASE + ASKED["ai"])):
-    ai_game(PAIR, COUNTS, SEED, ("fast", "rookie", "lesson", "fast:guard")[K % 4], KIND)
+    ai_game(PAIR, COUNTS, SEED, ("fast", "rookie", "lesson", "fast:guard", "deckhand")[K % 5], KIND)
 for PROC in PAIR:
     assert PROC.stdin is not None
     PROC.stdin.close()

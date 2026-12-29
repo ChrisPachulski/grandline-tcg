@@ -12,7 +12,7 @@ declare namespace Wire {
   type OpenString = string & { readonly __open?: never };
   type Seat = 1 | 2;
   type SeatKind = "human" | "ai";
-  type Difficulty = "rookie" | "fast" | "full";
+  type Difficulty = "deckhand" | "rookie" | "fast" | "full";
   type RivalStyle = "pressure" | "control" | "guard";
   type AiLevel = Difficulty | "lesson" | "admiral" | `${Difficulty}:${RivalStyle}`;
   type CardId = number;
@@ -214,7 +214,8 @@ declare namespace Wire {
   }
   // Between two people attacker or target is null once that card has left this seat's sight.
   interface Battle { attacker: CardId | null; target: CardId | null; step: BattleStep }
-  interface GameResult { winner: 0 | Seat; draw: boolean; reason: OpenString }
+  interface GameResult { winner: 0 | Seat; draw: boolean; reason: OpenString;
+    cause?: "away" | "clock" }  // a concession the host made for a matched player who left or did not choose (rooms.forfeit)
   interface View {
     game: string;
     seat: Seat;
@@ -424,6 +425,8 @@ declare namespace Wire {
     saveWarning?: "save failed" | "incompatible";
     untouched?: true;                       // your main phase offers more than ending the turn, and nothing was done in it yet
     unable?: Record<string, string>;        // in your main phase: card id -> why that card of yours has no move, where it is certain
+    looked?: EventCard[];                   // entire visible group, only during this seat's corresponding pick
+    seen_hand?: CardNumber[];               // cards this seat saw go into the rival's hand and that are certainly still there (play.seen_hand)
     takeback?: boolean;                     // whether a move can be taken back now; left out of a match that never allows it and once it is over
     takebacks?: number;                     // how many moves were taken back in this match: from the first one on it is practice
     binding?: true;                         // an open event or ranked match: no new one takes its place before it ends or is conceded (gui.Table.binding)
@@ -466,7 +469,57 @@ declare namespace Wire {
     did?: string;                  // your own answer that led here, in the words of its button
     rival?: CardNumber[];          // the computer's hand; only in a match that is over
   }
-  interface Replay { frames: ReplayFrame[]; cards: Record<CardNumber, LibraryCard>; settings: { mode: OpenString; level: OpenString; style?: RivalStyle } }
+  interface Replay {
+    frames: ReplayFrame[]; cards: Record<CardNumber, LibraryCard>; settings: { mode: OpenString; level: OpenString; style?: RivalStyle };
+    // With study:true, only after verifying a finished non-lesson. Attacks index frames before the player chose.
+    study?: { ticket: string; review: boolean; attacks: number[] };
+    example?: number;              // POST /replay {op: "example"} opens a bundled recording at this decision
+  }
+  // Browser service commands on /replay only. No new engine messages. A practice state has no live game settings or rewards.
+  type StudyRequest = { ticket: string; profileDevice?: string } & (
+    { op: "coach" } | { op: "explore"; step: number } |
+    { op: "practice"; action: "state" | "release" } |
+    { op: "practice"; action: "start"; step: number; boost?: number } |
+    { op: "practice"; action: "move" | "advance" | "undo" | "reset" | "leave" | "concede"; token: string; decision: number; choice?: number; answer?: Answer }
+  );
+  interface ExampleRequest {
+    op: "example"; profileDevice?: string;
+    exercise?: "pressure" | "search" | "pick" | "defend" | "finish" | "attack" |
+      "order" | "mulligan" | "curve" | "cost" | "rescue" | "counter";
+  }
+  type CupLevel = "fast" | "full" | "admiral";
+  type CupMinutes = 0 | 10 | 25 | 35;
+  type CupRequest = { op: "cup"; profileDevice?: string } & (
+    { action: "begin"; deck: DeckRef; opponents: [string, string, string]; level: CupLevel; minutes: CupMinutes; assisted?: boolean } |
+    { action: "status"; ticket: string } |
+    { action: "next"; ticket: string; after: 1 | 2 } |
+    { action: "record"; ticket: string; number: 1 | 2 | 3 }
+  );
+  interface CupResult extends GameResult { turn: number; seconds: number; replay: boolean }
+  interface CupStatus {
+    round: 1 | 2 | 3; leader: CardNumber; opponents: [CardNumber, CardNumber, CardNumber];
+    level: CupLevel; minutes: CupMinutes; remaining: number | null; assisted: boolean; results: CupResult[];
+  }
+  type CupReply = (CupStatus & { ticket: string }) | { record: string };
+  interface HintRequest { op: "hint"; token: string; decision: number; ticket?: string; profileDevice?: string; forecast?: boolean; focus?: number }
+  interface ForecastRow {
+    choice: number; chance: number; close: boolean;
+    life: number; hand: number; board: number; rivalLife: number; rivalHand: number; rivalBoard: number;
+    outcomes: {next: number | null; frequency: number; searches: number; blocks: number; counters: number; lifeHits: number; wins: number; losses: number};
+  }
+  interface Hint {
+    decision: number; choice: number | null; // only an index into the player's own legal moves
+    forecast?: { samples: number; turns: number; rows: ForecastRow[] };
+  }
+  interface PracticeState extends Pick<TableState, "token"|"view"|"ask"|"history"|"cards"|"events"|"untouched"|"unable"|"looked"|"seen_hand"> {
+    settings: Replay["settings"]; earned: 0; practice: { step: number; count: number; moves: string[] };
+    cup?: CupStatus;
+  }
+  interface AttackTrials {
+    step: number; level: "fast";
+    lines: { don: number; left: number; power: number; defense: number; blocked: boolean; blocker: string | null;
+             counters: number; life: number; hand: number; ko: boolean; landed: boolean | null; result: GameResult | null }[];
+  }
   interface ProblemReport {
     format: "grandline-report"; version: 1; made: string; text: string; app: string; rules: string;
     window: Record<string, number | string>;
@@ -495,6 +548,9 @@ declare namespace Wire {
     finished?: boolean;
     rematch?: boolean[];   // who asked for a rematch, per seat (private rooms)
     departed?: boolean;    // a player released the finished room
+    conduct?: true;        // a host open to everyone: the other captain can be reported or blocked
+    away?: number;         // matched games: seconds until the disconnected rival loses the match
+    clock?: { seat: Seat; left: number };  // matched games: who has to choose, and the seconds left for it
     state?: RoomState;     // absent before the game starts and when nothing changed since token and decision
   }
   type RoomReply = Room | { left: true } | { waiting: Record<string, 0 | 1> };
@@ -519,6 +575,8 @@ declare namespace Wire {
     temporaryProfile?: boolean;
     privateHost?: true;
     autoLink?: true;
+    publicHost?: true;     // open to strangers: blocks can be made and taken back
+    trial?: true;          // the early test: a few decks, the computer and one queue (trial.py)
     windowKey?: string;
     unfinished?: { file: string; reason: string; count: number | null; kept: number } | null;
     storageIssue?: string;

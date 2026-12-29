@@ -69,7 +69,7 @@ async function run(){
       // Ending a turn with nothing done in it is asked about first.
       t.press=async(state,choice)=>{
         await page.click('main [data-move="'+choice.n+'"]');
-        if(state.untouched&&choice.do==='end_turn')await page.click('#question [value=yes]');
+        if(choice.do==='end_turn'&&(state.untouched||state.ask.choices.some(c=>c.do==='activate_effect'&&(state.view.you.don_rested||!/ rested DON!! card/.test(c.text)))))await page.click('#question [value=yes]');
       };
       t.pass=state=>t.table(()=>t.press(state,state.ask.choices.find(c=>pass.includes(c.do))||state.ask.choices[0]));
       t.steps=from=>{

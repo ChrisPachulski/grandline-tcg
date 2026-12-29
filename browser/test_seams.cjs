@@ -162,7 +162,7 @@ run(async({reach,ready,sent,resize,leave})=>{
         const m=choices.find(c=>c.n===n);
         assert(high>=40&&inside,where+': '+text+' is '+high+'px');
         if(m.do==='activate_effect'){
-          assert.equal(text,'Activate '+named[n]+' '+m.text.replace(/^(\[[^\]]+\] )+/,''),where);
+          assert.equal(text,'Activate '+named[n]+' '+m.text.replace(/^(\[[^\]]+\] )+/,'')+(await page.evaluate(n=>idleGift(match.ask.choices.find(c=>c.n===n)),n)?' No rested DON!! to give yet':''),where);
           assert(lines===1||lines===2,where+': '+lines+' lines');
         }else if(m.do==='play_card')assert.equal(text,'Play · '+m.cost+' DON!! '+named[n],where);
         else if(m.do==='give_don')assert.equal(text,'+1 DON!! '+named[n],where);

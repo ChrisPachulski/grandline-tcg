@@ -269,7 +269,7 @@ progress{accent-color:var(--mint);height:8px;flex:1;min-width:0}
  #collection{grid-template-columns:repeat(auto-fill,minmax(108px,1fr))}
 }
 @media(max-width:850px),(orientation:landscape) and (max-height:620px){
- nav #decks,nav #help,nav #new,nav #preferences,nav #mute,nav #takeback,nav #concede{padding:6px;font-size:0;gap:0;width:34px;height:34px}
+ nav #decks,nav #help,nav #new,nav #preferences,nav #mute,nav #takeback,nav #rival,nav #concede{padding:6px;font-size:0;gap:0;width:34px;height:34px}
  nav svg{display:block}
  #don{font-size:15px;padding:3px 6px;margin-bottom:6px}
  .worktop{gap:6px;padding:7px 50px 7px 10px}
@@ -1414,6 +1414,21 @@ body.atSea:before{background:linear-gradient(transparent 62%,#03111dcc)}
  [data-view=night] .board .choose>span{padding:0 6px;font-size:12px}
  [data-view=night] .board .choose svg{display:none}
 }
+/* Cards seen on their way into the rival's hand: small faces beside its count. They leave where the piles lose theirs. */
+.stats .knows{width:auto;cursor:pointer}
+.stats .knows small{color:var(--mint);font:600 12px/1.2 var(--body);letter-spacing:0;text-transform:none;white-space:nowrap}
+.seenFan{display:none}
+@media(min-width:801px) and (min-height:761px){
+ [data-view=night] .stats .knows{grid-column:1/-1;width:0;min-width:100%;flex-direction:row;justify-content:flex-end;align-items:center;gap:8px}
+ [data-view=night] .stats .knows+.deckHeap{grid-column:2}
+ [data-view=night] .stats:not(:has(.lifeFaces)) .seenFan{display:flex}
+ [data-view=night] .stats .seenFan .heapFace{width:calc(var(--heap)*.8);pointer-events:auto;box-shadow:0 0 0 1px #082237,0 4px 9px #0008}
+ .stats .seenFan .heapFace+.heapFace{margin-left:calc(var(--heap)*-.35)}
+}
+.seenList{display:grid;gap:14px;margin:16px 0 0;padding:0;list-style:none}
+.seenList li{display:grid;grid-template-columns:96px minmax(0,1fr);gap:16px;align-items:start}
+.seenList img{display:block;width:100%;border-radius:6%}
+.seenList :is(h3,p){margin:0 0 6px}
 @container mat (max-width:1000px){@media(min-height:621px){
  [data-view=night] .board .card:has(.cost) .identity{top:12%;right:0;padding-inline:2px;line-height:1.2}
 }}

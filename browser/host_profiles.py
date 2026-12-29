@@ -11,9 +11,9 @@ from datetime import date, timedelta
 from typing import Any, Literal, cast, overload
 
 if __package__:
-    from . import formats, friends, pools
+    from . import conduct, formats, friends, pools, trial
 else:
-    import formats, friends, pools
+    import conduct, formats, friends, pools, trial
 try:
     payments: Any = importlib.import_module(f'{__package__}.payments' if __package__ else 'payments')
 except ImportError:  # a packaged app that does not list payments.py sells for Berries only
@@ -24,7 +24,7 @@ DAY=re.compile('[0-9]{4}-[0-9]{2}-[0-9]{2}')
 STORE=formats.STORE
 CURRENCIES=('berries','pearls')  # Berries are earned by playing, Pearls bought with money; the ledger never mixes them
 STYLES=('pressure','control','guard')
-LEVELS=('rookie','fast','full','admiral')
+LEVELS=('deckhand','rookie','fast','full','admiral')
 COURSE_MARKS=formats.COURSE_MARKS
 BROUGHT_PACKS=10                 # free packs a new captain may bring; more are dropped, not refused
 
@@ -183,6 +183,7 @@ class Profiles:
             self.db.execute('ALTER TABLE ledger ADD COLUMN test INTEGER NOT NULL DEFAULT 0')
         if payments:
             payments.setup(self.db)
+        conduct.setup(self.db)
 
     def pool(self: 'Profiles') -> int:
         """1 while the host is set to test payments, whose Pearls are test Pearls; 0 for the live Pearls of off and live."""
@@ -470,6 +471,11 @@ class Profiles:
                     return dict(code=code,key=player['key'],started=bool(room['game']))
         return None
 
+    def display(self: 'Profiles', owner: str, record: dict[str, Any]) -> str:
+        """The captain's name as other players see it."""
+        name=record['captain']['name']
+        return conduct.shown_name(self.db,owner,name) if self.host.public else name
+
     def identify(self,body):
         # Never take a client-supplied internal owner or drain flag.
         data={k:v for k,v in body.items() if not k.startswith('_')}
@@ -477,11 +483,16 @@ class Profiles:
         owner=self.lookup(device_hash(proof)) if proof else None
         if proof and not owner:
             raise ValueError('This device is no longer linked.')
+        if self.host.public and data.get('op') in ('create','join','find','friends','report','block'):
+            if not owner:
+                raise ValueError(conduct.ENTER_FIRST)
+            if conduct.standing(self.db,owner)['banned']:
+                raise ValueError(conduct.SUSPENDED)
         if owner:
             self.seen[owner]=time.time()
             data['_captain']=owner
             record=self.read(owner)
-            data.update(name=record['captain']['name'],face=record['captain']['face'])
+            data.update(name=self.display(owner,record),face=record['captain']['face'])
             if data.get('op') in ('create','join','find') or data.get('action') in ('challenge','play'):
                 live=self.live(owner)
                 if live:
@@ -516,6 +527,8 @@ class Profiles:
         if (not isinstance(name,str) or not name.strip() or len(name)>18
                 or not isinstance(face,str) or face not in self.host.table.library):
             raise ValueError('Invalid captain name or portrait.')
+        if self.host.public and conduct.name_problem(name):
+            raise ValueError(conduct.BAD_NAME)
         options={k:values.get(k,0) for k in ('sky','mat','sleeve')}
         free=STORE['styles']['free']
         def allowed(kind: str, index: Any) -> bool:
@@ -541,6 +554,8 @@ class Profiles:
         lists=body.get('decks',[])
         if not isinstance(lists,list) or len(lists)>200:
             raise ValueError('Too many decks.')
+        if self.host.public:  # a stranger's browser is not believed: everyone starts with the same cards and packs
+            owned,c=starter_collection(self.host.table),dict(xp=0,packs=1)
         owned,arrived=self.arrival(owned)
         decks={d['id']:dict(d,version=1) for d in (self.deck(e,owned) for e in lists)}
         if len(decks)!=len(lists):
@@ -763,6 +778,7 @@ class Profiles:
         book.pending={k:v for k,v in book.pending.items() if owner not in k.split(':')}
         self.db.execute('DELETE FROM ledger WHERE captain=?',(owner,))
         self.db.execute('DELETE FROM replays WHERE captain=?',(owner,))
+        self.db.execute('DELETE FROM blocks WHERE captain=?',(owner,))
         # Orders are a record of money and stay; a later delivery finds no captain and waits for a refund.
         self.db.execute('UPDATE orders SET captain=NULL WHERE captain=?',(owner,))
         self.db.execute('DELETE FROM captains WHERE id=?',(owner,))
@@ -790,6 +806,9 @@ class Profiles:
     def settle(self,room,state,stamp):
         result=state['view']['result']
         mode=state['settings'].get('mode','friendly')
+        pair=[p.get('captain') for p in room['players']]
+        strangers=self.host.public and 'players' in state and all(pair)
+        void=strangers and conduct.worthless(result,state['view']['turn'],conduct.meet(self.db,*pair))
         for seat,player in enumerate(room['players'],1):
             owner=player.get('captain')
             if not owner:
@@ -802,10 +821,13 @@ class Profiles:
             amount=150 if win else 100
             token=state['token']
             c=entry['captain']
-            c['xp']+=amount
-            # A completed match pays Berries where it used to pay a pack.
-            self.credit(owner,f'match:{token}:{owner}',STORE['match']['completed']+(STORE['match']['win'] if win else 0))
-            c['awards'][token]=amount
+            # Leaving a stranger, or letting the clock run out on them, is not paid; conceding a real match is.
+            unpaid=void or bool(strangers and result.get('cause') and not win)
+            if not unpaid:
+                c['xp']+=amount
+                # A completed match pays Berries where it used to pay a pack.
+                self.credit(owner,f'match:{token}:{owner}',STORE['match']['completed']+(STORE['match']['win'] if win else 0))
+                c['awards'][token]=amount
             # Draft and Sealed share one rank, and each match belongs to a run.
             shelf=formats.RUNS.get(mode)
             track='draftRank' if shelf else 'rank'
@@ -815,12 +837,14 @@ class Profiles:
                 run['results'][token]=None if result['draw'] else win
                 run['version']+=1
                 entry['draftRank']=before
-            if (mode.endswith('_ranked') or shelf) and not result['draw']:
+            if (mode.endswith('_ranked') or shelf) and not result['draw'] and not (void and win):
                 entry[track]=min(96,before+(1 if win else -1 if before%6 else 0))
             entry['results'].append(dict(token=token,mode=mode,seat=seat,result=result,
                 turn=state['view']['turn'],finished=stamp,you=player['leader'],opponent=other['leader'],
                 name=other['name'],face=other['face'],before=before,after=entry[track],human='players' in state,
-                **self.conditions(state,seat)))
+                **({'brought':True} if unpaid else {}),**self.conditions(state,seat)))  # brought: history only, no bounty
+            if self.host.trial is not None and mode=='bot' and win and not unpaid:
+                trial.won(entry,player['leader'],state['settings'].get('style'))
             self.save(owner,entry)
 
     def conditions(self: 'Profiles', state: dict[str, Any], seat: int) -> dict[str, Any]:
@@ -1076,9 +1100,25 @@ class Profiles:
                 owner=proof[:16].upper()
                 if self.db.execute('SELECT 1 FROM captains WHERE id=?',(owner,)).fetchone():
                     raise ValueError('This device was disconnected. Pair it again to resume.')
-                data=self.library(body) if 'library' in body else self.initial(body)
+                data=self.library(body) if 'library' in body and not self.host.public else self.initial(body)
                 self.db.execute('INSERT INTO captains VALUES(?,?)',(owner,json.dumps(data)))
                 self.db.execute('INSERT INTO devices VALUES(?,?)',(proof,owner))
+                if self.host.public and body.get('_proof'):
+                    conduct.set_login(self.db,owner,body['login'],body['_proof'])
+            if op in ('sign-in','set-login','sign-out') and not self.host.public:
+                raise ValueError('This host has no sign-in names. Use a device code.')
+            if op in ('sign-in','set-login') and not body.get('_proof'):
+                raise ValueError(conduct.NO_MATCH)
+            if op=='set-login' and owner:
+                conduct.set_login(self.db,owner,body['login'],body['_proof'])
+            if op=='sign-out' and owner:
+                if self.live(owner):
+                    raise ValueError('Finish your current battle first.')
+                others=self.db.execute('SELECT 1 FROM devices WHERE captain=? AND proof!=?',(owner,proof)).fetchone()
+                if not others and not conduct.login_of(self.db,owner):
+                    raise ValueError('Set a sign-in name first, or nobody could open this captain again.')
+                self.db.execute('DELETE FROM devices WHERE proof=?',(proof,))
+                return dict(left=True)
             if op=='recover':
                 if owner:
                     raise ValueError('Use a device that is not linked.')
@@ -1089,16 +1129,18 @@ class Profiles:
                     raise ValueError('Recovery key invalid or already used.')
                 owner=row[0]
                 self.db.execute('DELETE FROM recovery WHERE captain=?',(owner,))
+                self.db.execute('DELETE FROM logins WHERE captain=?',(owner,))  # whoever had the password is out too
                 self.db.execute('DELETE FROM devices WHERE captain=?',(owner,))
                 self.db.execute('INSERT INTO devices VALUES(?,?)',(proof,owner))
                 self.pairs={k:v for k,v in self.pairs.items() if v[0]!=owner}
-            if op=='link':
+            if op in ('link','sign-in'):
                 code=str(body.get('code','')).strip().upper()
-                if code not in self.pairs:
+                if op=='link' and code not in self.pairs:
                     raise ValueError('Pairing code expired or already used.')
+                target=self.pairs[code][0] if op=='link' else conduct.signed_in(self.db,body['login'],body['_proof'])
                 if owner and self.live(owner):
                     raise ValueError('Finish your current battle first.')
-                target=self.pairs.pop(code)[0]
+                self.pairs.pop(code,None)
                 if owner!=target:
                     # A linked device may switch captains. The one it leaves goes only if nobody has used it.
                     self.db.execute('DELETE FROM devices WHERE proof=?',(proof,))
@@ -1120,6 +1162,10 @@ class Profiles:
                 return dict(code=code)
             if op=='pair':
                 return self.pair(owner)
+            if op in ('blocked','unblock'):
+                if op=='unblock':
+                    conduct.unblock(self.db,owner,str(body.get('other')))
+                return dict(blocked=conduct.blocked(self.db,owner))
             if op=='orders':
                 return dict(orders=self.orders(owner),payments=self.setting()['mode'])
             if op in ('revoke','delete'):
@@ -1131,7 +1177,7 @@ class Profiles:
                     return dict(deleted=True)
                 self.db.execute('DELETE FROM devices WHERE captain=? AND proof!=?',(owner,proof))
                 self.db.execute('DELETE FROM recovery WHERE captain=?',(owner,))
-            elif op in ('deck','remove-deck','style','buy','claim','swap','order','poster','course'):
+            elif op in ('deck','remove-deck','style','buy','claim','swap','order','poster','course','recruit'):
                 nonce=body.get('nonce')
                 if not isinstance(nonce,str) or not re.fullmatch('[0-9a-f]{32}',nonce):
                     raise ValueError('Missing change identifier.')
@@ -1148,11 +1194,12 @@ class Profiles:
                     result=self.mutate(op,data,body,owner)
                     self.save(owner,data)
                     self.db.execute('INSERT INTO receipts VALUES(?,?,?)',(owner,nonce,json.dumps(dict(signature=signature,result=result))))
-            elif op not in ('enable','link','read','recover'):
+            elif op not in ('enable','link','read','recover','sign-in','set-login'):
                 raise ValueError('Unknown profile operation.')
             count=self.db.execute('SELECT count(*) FROM devices WHERE captain=?',(owner,)).fetchone()[0]
             return dict(profile=self.shown(owner,data),owner=owner,devices=count,seat=self.live(owner),
-                        solo=self.host.solo_summary(owner),payments=self.setting()['mode'],**result)
+                        solo=self.host.solo_summary(owner),payments=self.setting()['mode'],
+                        **({'login':conduct.login_of(self.db,owner)} if self.host.public else {}),**result)
 
     def mutate(self: 'Profiles', op: str, data: dict[str, Any], body: dict[str, Any], owner: str) -> dict[str, Any]:
         """One change to a captain's record, inside the nonce receipt: a retried request is answered, never repeated."""
@@ -1185,6 +1232,9 @@ class Profiles:
             return {}
         if op=='buy':
             return self.buy(owner,data['captain'],body)
+        if op=='recruit' and self.host.trial is not None:
+            trial.recruit(data,body,self.host.crews)
+            return {}
         if op=='poster':
             return self.redeem(data['captain'],body)
         if op=='order':
