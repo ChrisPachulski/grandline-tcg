@@ -1,4 +1,5 @@
 """Original miniature seascapes used only when the local collection has no scan."""
+import base64
 import html
 import random
 import textwrap
@@ -85,6 +86,13 @@ def face(number, record):
         x=round(18+(i+.5)*264/len(stats))
         image+=label(x,362,key.upper(),11,'#f1cb86')+label(x,386,value,21,weight='bold')
     return (image+'</svg>').encode()
+
+
+def gilded(scan):
+    """A scanned card in the gold frame its owner paid for."""
+    return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 419"><image width="300" height="419" href="data:image/jpeg;base64,'
+            +base64.b64encode(scan).decode()+'"/><rect x="4" y="4" width="292" height="411" rx="12" fill="none" stroke="#ffd36e" stroke-width="8"/>'
+            '<rect x="10" y="10" width="280" height="399" rx="8" fill="none" stroke="#8a5a16" stroke-width="1.5"/></svg>').encode()
 
 
 def reading(number, record, gold=False):

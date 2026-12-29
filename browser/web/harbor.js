@@ -133,7 +133,7 @@ const harbor=(()=>{
   }
   async function boot(data){
     catalog=data;
-    if(catalog.trial){document.body.dataset.trial='on';$('#problem').hidden=false;$('#rival span').textContent='Report player';}
+    if(catalog.trial){document.body.dataset.trial='on';if(catalog.trial.drawn)document.body.dataset.drawn='on';$('#problem').hidden=false;$('#rival span').textContent='Report player';}
     enabled=!!catalog.privateHost;
     if(!enabled)return;
     try{

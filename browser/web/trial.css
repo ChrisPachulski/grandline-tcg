@@ -1,16 +1,16 @@
 /* The early test (trial.js): a main menu and a match setup for people who come for the first time. */
 body[data-trial] :is(#playTabs [data-group=ranked],.sailPage:has(#playTabs [data-group=play][aria-pressed=true]) #courses,#friendChallenge,.seedField,.toggle:has(#followCoach),.friendTabs){display:none!important}
 /* A round portrait shows the emblem, not the words above it. */
-body[data-trial] :is(.avatar,.headshot,.versus) img{object-position:50% 21.5%;transform:scale(2.15)}
+body[data-drawn] :is(.avatar,.headshot,.versus) img{object-position:50% 21.5%;transform:scale(2.15)}
 /* A wide crop shows the picture band of the face and leaves out the words around it. */
-body[data-trial] .boxArt img{object-position:50% 38.7%;transform:scale(1.36)}
+body[data-drawn] .boxArt img{object-position:50% 38.7%;transform:scale(1.36)}
 body[data-trial] .boxArt b{bottom:7px;left:8px}
-body[data-trial] #binder.setShelf img{height:auto;aspect-ratio:284/100;object-position:50% 40.2%}
+body[data-drawn] #binder.setShelf img{height:auto;aspect-ratio:284/100;object-position:50% 40.2%}
 /* The number that tells two copies apart lies in the corner of the picture, off the name and the printed power. */
-body[data-trial] .table .card .identity{top:45.5%;right:3%;padding:0 3px;line-height:1.25;letter-spacing:0;opacity:.92}
+body[data-drawn] .table .card .identity{top:45.5%;right:3%;padding:0 3px;line-height:1.25;letter-spacing:0;opacity:.92}
 /* On the head of the card, where only its number stands: never over the picture, the name or the rules. */
 body[data-trial] .board .card .rest{top:0;transform:translate(-50%,-42%) rotate(-7deg)}
-@media(orientation:portrait) and (max-width:800px){body[data-trial] .board .card .identity{top:27%}}
+@media(orientation:portrait) and (max-width:800px){body[data-drawn] .board .card .identity{top:27%}}
 .strays{grid-column:1/-1;color:var(--muted);font-size:13px}
 .strays summary{padding:9px 2px;cursor:pointer}
 .strays[open]{display:grid;gap:8px}

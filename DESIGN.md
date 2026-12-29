@@ -281,7 +281,7 @@ The rival picker uses three captain emblems. Each opponent can pilot the selecte
 
 ## The picture on a reading face
 
-Where no scans are served, a card's face is drawn to be read: cost, name and power in the head, the full text below, and between them one emblem that belongs to the card's name (browser/emblems.py). The same character always carries the same emblem, in cream on a field of the card's color; a small gold mark at both sides and the pattern of the field tell its cards apart. Nothing may cover the name, the power or the middle of the picture: the copy number lies in the picture's lower corner, the Rested stamp on the text. A wide crop shows the picture band alone.
+The site shows the scans of the cards (GRANDLINE_CARDS names their folder; the owner's decision of 29 December 2026). A card without one, and a host without that folder, gets a face drawn to be read: cost, name and power in the head, the full text below, and between them one emblem that belongs to the card's name (browser/emblems.py). The same character always carries the same emblem, in cream on a field of the card's color; a small gold mark at both sides and the pattern of the field tell its cards apart. Nothing may cover the name, the power or the middle of the picture: the copy number lies in the picture's lower corner, the Rested stamp on the text. A wide crop shows the picture band alone.
 
 ## The crossing and its Berries
 

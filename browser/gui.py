@@ -653,15 +653,15 @@ def packed(body: bytes) -> bytes:
 
 
 def card_image(root, size, number, record, reading=False):
-    """Keep a source-only checkout playable without uploading private scans. reading: the face of the early test, never a scan."""
-    if reading:
-        return illustrations.reading(number,record,size=='gold'), 'image/svg+xml'
+    """The scan of a card, or a drawn face where there is none. reading: draw the face of the early test, made to be read small."""
     full = root / (number + '.jpg')
     thumb = root / 'thumbs' / full.name
+    if size == 'gold' and full.is_file():
+        return illustrations.gilded(full.read_bytes()), 'image/svg+xml'
     for path in ((thumb, full) if size == 'thumb' else (full, thumb)):
         if path.is_file():
             return path.read_bytes(), 'image/jpeg'
-    return illustrations.face(number,record), 'image/svg+xml'
+    return (illustrations.reading(number,record,size=='gold') if reading else illustrations.face(number,record)), 'image/svg+xml'
 
 
 class TableServer(ThreadingHTTPServer):
@@ -725,6 +725,8 @@ class Handler(BaseHTTPRequestHandler):
         for name, value in [('Cache-Control', 'public, max-age=86400' if face else 'no-cache' if same else 'no-store'),
                             *([('ETag', tag)] if same else []), *([('Vary', 'Accept-Encoding')] if same else []),
                             *([('Content-Encoding', 'gzip')] if small and not known else []),
+                            # A new version of the page brings its pictures along: a browser keeps those of the old one for a day.
+                            *([('Clear-Site-Data', '"cache"')] if self.path == '/' and not known else []),
                             *([] if known else [('Content-Type', mime), ('Content-Length', str(len(body)))])]:
             self.send_header(name, value)
         self.finish_headers(b'' if known else body)
