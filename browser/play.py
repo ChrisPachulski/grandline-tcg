@@ -336,6 +336,31 @@ def event_text(e: dict, names: dict[Any, str], cards: dict[str, dict], seats: di
     return line if not line or (who and line.startswith(who)) else line[:1].upper() + line[1:]
 
 
+def looked_at(ask: dict, events: list[dict], seat: int) -> list[dict]:
+    """The visible group a pick came from, in order, including the cards that cannot be taken.
+
+    The log already tells this seat these faces. Never infer them from the deck or match an earlier
+    look after a card moved. A search of the entire deck, a blind pick or another seat's look has no group.
+    """
+    options = ask.get("options") or []
+    if ask["kind"] != "pick_cards" or not options or any(
+        not c.get("number") or c.get("searched") or c.get("zone") != "deck" for c in options
+    ):
+        return []
+    for e in reversed(events):
+        if e["kind"] == "cards_looked_at":
+            cards = e.get("cards") or []
+            if e["seat"] != seat or e["owner"] != seat or len(cards) != e["count"] or len(cards) <= len(options):
+                return []
+            shown = {c["id"]: c.get("number") for c in cards if c and c.get("number")}
+            if len(shown) == len(cards) and all(shown.get(c["id"]) == c["number"] for c in options):
+                return cards
+            return []
+        if e["kind"] in ("card_moved", "deck_shuffled", "effect_started", "effect_ended", "turn_started"):
+            break
+    return []
+
+
 def board_of(view: dict) -> dict:
     """What a log needs of the table before new events: the cards in play, their power, the DON!! they hold, whose turn."""
     held = {c["id"]: (side["seat"], c) for side in (view["you"], view["opponent"])
@@ -343,6 +368,24 @@ def board_of(view: dict) -> dict:
     return {"active": view["active_seat"], "seat": {i: seat for i, (seat, _) in held.items()},
             "number": {i: c["number"] for i, (_, c) in held.items()}, "power": {i: c.get("power") for i, (_, c) in held.items()},
             "don": {d: i for i, (_, c) in held.items() for d in c.get("don") or []}}
+
+
+def seen_hand(events: list[dict], seat: int) -> list[str]:
+    """Card numbers seat has seen go into the other hand and that are certainly still there, oldest first. events reach
+    back to the start of the match. A copy that is played or discarded may be the one that was seen, so it takes the
+    name off. Once a card leaves that hand face-down it may be any of them, and nothing is certain any more."""
+    held: list[str] = []
+    for e in events:
+        if e["kind"] != "card_moved" or e["seat"] == seat or "hand" not in (e["from"], e["to"]) or e["from"] == e["to"]:
+            continue
+        number = (e["card"] or {}).get("number")
+        if e["to"] == "hand":
+            held += [number] if number else []
+        elif number is None:
+            held = []
+        elif number in held:
+            held.remove(number)
+    return held
 
 
 def untouched(ask: dict, events: list[dict]) -> bool:

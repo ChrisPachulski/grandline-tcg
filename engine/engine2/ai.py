@@ -39,6 +39,8 @@ NO_RUSH = {"main_beam": 40.0, "main_total": 60.0, "sub_total": 30.0}  # the self
 # Rookie looks only at the immediate exchange. Other levels can plan through DON!! attachments.
 ROOKIE = {**FAST, **NO_RUSH, "width": 1, "depth": 1, "children": 10, "plans": 1,
           "options": 3, "counter_sets": 1, "sim_options": 2, "macros": 0}
+# Deckhand is a first opponent: it plays and attacks like a Rookie, and lets every attack through.
+DECKHAND = {**ROOKIE, "gentle": 1}
 # Veterans bridge power gaps. Captains also budget for enemy counters when planning a DON!! attack.
 VETERAN = {**FAST, **NO_RUSH, "margin": 0}
 STYLES = ("pressure", "control", "guard")
@@ -576,6 +578,8 @@ def ai_choose(state: dict, seat: int, limits: dict | None = None) -> dict:
         return {"kind": "go_first", "first": True}
     if len(acts) == 1:
         return acts[0]
+    if lim.get("gentle") and kind in ("block", "counter"):
+        return {"kind": f"no_{kind}"}
     if state.get("sealed"):  # the AI thinks in a game that skips the questions with one answer: sealing costs no search
         state = {k: v for k, v in state.items() if k != "sealed"}
     if kind == "main":

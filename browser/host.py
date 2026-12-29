@@ -10,14 +10,15 @@ import sqlite3
 import subprocess
 import sys
 import time
+from collections.abc import Callable, Iterable
 from http.server import ThreadingHTTPServer
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
 if __package__:
-    from . import host_store
+    from . import conduct,host_store,trial
 else:
-    import host_store
+    import conduct,host_store,trial
 if TYPE_CHECKING:
     import gui
 
@@ -60,6 +61,7 @@ class PrivateServer(ThreadingHTTPServer):
     authority: str
     origin: str
     backup_interval: float
+    limits: Callable[[str, Iterable[str]], int] | None = None  # set only for a host open to strangers
 
     def service_actions(self: 'PrivateServer') -> None:
         """Called by serve_forever on every pass, in the main thread: stop when asked, sweep expired rooms, back up."""
@@ -88,6 +90,10 @@ def host_command(args: Any) -> list[str]:
              '--state',str(args.state),'--backup-hours',str(args.backup_hours)]
     if args.origin:
         command.extend(['--origin',args.origin])
+    if args.public:
+        command.append('--public')
+    if args.trial:
+        command.append('--trial')
     if args.roster_dir:
         command.extend(['--roster-dir',str(args.roster_dir)])
     return command
@@ -151,6 +157,8 @@ def serve(args,guard):
         if (origin.scheme!='https' or not origin.hostname or origin.username is not None
                 or args.origin!='https://'+origin.netloc or origin.port==0):
             raise ValueError('Supply the exact HTTPS origin of the private proxy')
+    if (args.public or args.trial) and not args.origin:
+        raise ValueError('A host open to everyone needs --origin, the HTTPS address of its proxy')
     with PrivateServer(('127.0.0.1',args.port),gui.GuestHandler) as server:
         server.backup_interval=args.backup_hours*3600
         server.authority=origin.netloc if args.origin else f'127.0.0.1:{server.server_port}'
@@ -160,8 +168,17 @@ def serve(args,guard):
                 return workers.enter_context(play.open_server(log))
             server.table=gui.Table(launch(),restart=launch)
             server.table.ai=gui.ai_worker.pool(launch)
-            gui.offer_admiral(server.table,workers,log)
+            if args.trial:
+                gui.ART=args.state/'no-pictures'  # the test shows our own illustrations and never a scanned card
+            else:
+                gui.offer_admiral(server.table,workers,log)
             store=host_store.Store(args.state,server.table,guard)
+            if args.trial:
+                store.open_trial()
+                server.limits=conduct.limiter(limits={**conduct.LIMITS,'captain':trial.CAPTAINS})
+            elif args.public:
+                store.open_to_public()
+                server.limits=conduct.limiter()
             # Until here a signal ends the process as before; from here it is only recorded and the loop ends cleanly.
             stop_on_signal(server)
             print(f'Grandline private host  {server.origin}/',flush=True)
@@ -179,13 +196,19 @@ def set_payments(db: Path, mode: str, provider: str) -> dict[str, str]:
 
 def run():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action',choices=['run','supervise','status','backup','restore','drain','resume','payments'])
+    parser.add_argument('action',choices=['run','supervise','status','backup','restore','drain','resume','payments','reports','problems',*conduct.ACTIONS])
     parser.add_argument('--state',type=Path,required=True,help='Directory private to this host')
     parser.add_argument('--backup-hours',type=int,default=0,choices=range(0,25),metavar='0..24',
                         help='Snapshot at startup and every N hours. Zero disables automatic copies.')
     parser.add_argument('--port',type=int,default=48800)
     parser.add_argument('--roster-dir',type=Path,help='Opt into approved scheduled releases from this private store')
     parser.add_argument('--origin',help='Optional exact origin of an access-controlled HTTPS proxy')
+    parser.add_argument('--public',action='store_true',
+                        help='Open to strangers: a captain is required, names are checked, requests are limited. Needs --origin')
+    parser.add_argument('--trial',action='store_true',
+                        help='Open only the early test to strangers: ready decks, the computer, Find match and no sign-up. Needs --origin')
+    parser.add_argument('--number',type=int,help='problems: one report, written whole to --file')
+    parser.add_argument('--captain',help='ban, hide-name, lift or dismiss: the captain, as reports lists it')
     parser.add_argument('--file',type=Path,help='Backup destination or restore source')
     parser.add_argument('--mode',choices=['off','test','live'],help='payments: off (the default), test or live')
     parser.add_argument('--provider',choices=['practice','stripe'],default='practice',
@@ -211,6 +234,27 @@ def run():
             result=host_store.copy_database(args.file,db)
         else:
             result=host_store.copy_database(db,args.file)
+    elif args.action=='reports' or args.action in conduct.ACTIONS:
+        if not db.is_file():
+            parser.error('Host state not found. Start the host once first.')
+        if args.action!='reports' and not args.captain:
+            parser.error('Specify --captain')
+        with closing(host_store.connect(db)) as connection, connection:
+            conduct.setup(connection)
+            result=(dict(reports=conduct.waiting(connection)) if args.action=='reports'
+                    else conduct.decide(connection,args.action,args.captain.strip().upper()))
+    elif args.action=='problems':
+        if not db.is_file():
+            parser.error('Host state not found. Start the host once first.')
+        with closing(host_store.connect(db)) as connection, connection:
+            trial.setup(connection)
+            if args.number is None:
+                result=dict(problems=trial.waiting(connection))
+            elif not args.file or args.file.exists():
+                parser.error('Specify --file, a new file for the report')
+            else:
+                args.file.write_text(json.dumps(trial.one(connection,args.number),ensure_ascii=False,indent=1),encoding='utf-8')
+                result=dict(saved=str(args.file))
     elif args.action=='payments':
         if not db.is_file():
             parser.error('Host state not found. Start the host once first.')

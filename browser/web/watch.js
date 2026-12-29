@@ -69,10 +69,12 @@ const watcher=(()=>{
   const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
   async function play(){
     if(aim>=last())await go(0);
+    if(!open || match?.practice)return;
     playing=true;
     paint();
     while(playing && aim<last()){
       await go(aim+1,true);
+      if(!open || match?.practice || !playing)return;
       const mine=version;
       await wait(fast?350:700);
       if(mine!==version)return;
@@ -117,8 +119,9 @@ const watcher=(()=>{
     if(!open || !frames.length)return;
     const {did,view}=frames[at], line=lines[ends[at]-1], r=view.result;
     part('#watchStep').textContent=(at+1)+' / '+frames.length;
-    part('#watchLine').textContent=r?outcomeWord(r,view.seat)+' · '+resultWords(r,view.seat,playerName(false)):
-      did?'You chose: '+did:line||'The match begins.';
+    const suggestion=!playing&&study.advice(at);
+    part('#watchLine').textContent=suggestion||(r?outcomeWord(r,view.seat)+' · '+resultWords(r,view.seat,playerName(false)):
+      did?'You chose: '+did:line||'The match begins.');
     const slide=part('#watchSlide');
     slide.max=String(last());
     slide.value=String(at);
@@ -135,6 +138,7 @@ const watcher=(()=>{
   }
   // render() draws the table anew each time; the controls are one element that moves into it and keeps the focus.
   function mount(){
+    study.mount(at);
     const place=$('.watchPlace');
     if(!place)return;
     const focus=panel.contains(document.activeElement)?/** @type {HTMLElement} */(document.activeElement):held;
@@ -169,7 +173,7 @@ const watcher=(()=>{
     go(Number(field.value));
   });
   document.addEventListener('keydown',e=>{
-    if(!open || !frames.length || e.repeat || document.querySelector('dialog[open]') || e.altKey || e.ctrlKey || e.metaKey)return;
+    if(!open || !frames.length || match?.practice || busy || e.repeat || document.querySelector('dialog[open]') || e.altKey || e.ctrlKey || e.metaKey)return;
     const field=/** @type {Element} */(e.target).closest('input,select,textarea');
     if(field)return;
     if(e.key==='ArrowLeft' || e.key==='ArrowRight'){e.preventDefault();press(e.key==='ArrowLeft'?'back':'forward');}
@@ -182,22 +186,30 @@ const watcher=(()=>{
       '</h2><p>'+esc(c.effect||'')+'</p><p>'+esc(c.trigger||'')+'</p></div></section>');
   }
   function start(from){
-    source={...from,key:'replay '+(from.token||'report'),back:['#table','#history'].includes(location.hash)?location.hash:'#history'};
+    source={...from,key:'replay '+(from.token||'report'),back:['#table','#history','#arenas','#cup','#training'].includes(location.hash)?location.hash:'#history'};
     dialog.close();
     location.hash='watch';
   }
   const leave=()=>{location.hash=source?.back||'#history';};
   // The page of the replay: menus.js opens it once the catalog is there, and shuts it when another page takes its place.
   async function enter(){
-    if(!source){location.replace('#history');return;}
+    if(!source){location.replace(harborCup.saved()?'#cup':'#history');return;}
     open=true;
     playing=shown=false;
     frames=[];
     const mine=++version;
     $('#game').innerHTML='<div class="quiet" role="status">Preparing the replay…</div>';
     try{
-      const data=await reply({op:'watch',token:source.token,record:source.record});
-      if(mine!==version)return;
+      if(source.cup){
+        const state=await reply({op:'practice',ticket:source.cup,action:'state'});
+        if(mine===version&&state.cup)study.round(state,reply,source.cup);
+        return;
+      }
+      const data=await reply(source.example?{op:'example',exercise:source.drill}:{op:'watch',token:source.token,record:source.record,study:true});
+      if(mine!==version){
+        if(data.study)reply({op:'practice',ticket:data.study.ticket,action:'release'}).catch(()=>{});
+        return;
+      }
       ({frames,cards,settings}=data);
       lines=frames.flatMap(f=>f.log);
       let count=0;
@@ -207,8 +219,20 @@ const watcher=(()=>{
       part('#watchTurn').innerHTML=turns.map(({at:n,view})=>'<option value="'+n+'">'+
         (view.turn?'Turn '+view.turn+' · '+(view.active_seat===view.seat?'You':esc(name)):'Opening hands')+'</option>').join('');
       at=aim=0;
-      await go(source.step??0);
+      study.load(data,reply,()=>{
+        halt();
+        version++;
+        aim=at;
+        paint();
+      },n=>{
+        halt();
+        shown=false;
+        return go(n);
+      },source.token);
+      await go(data.example??source.step??0);
       part('[data-tape=play]').focus({preventScroll:true});
+      if(source.quiz)study.challenge(source.quiz,at);
+      else if(data.example!=null)study.example(source.drill);
     }catch(error){
       if(mine!==version)return;
       $('#game').innerHTML='<div class="quiet"><h2>This match cannot be watched</h2><p>'+esc(error.message)+'</p><a href="'+source.back+'">'+(source.back==='#table'?'Back to the table':'Match history')+'</a></div>';
@@ -216,12 +240,13 @@ const watcher=(()=>{
   }
   function shut(){
     if(!open)return;
+    study.shut();
     open=playing=fast=false;
     document.body.dataset.rate='1';
     version++;
     frames=[];
     panel.remove();
-    if(match?.replay)match=null;
+    if(match?.replay || match?.practice)match=null;
   }
 
   // ---- Problem reports ----
@@ -235,28 +260,34 @@ const watcher=(()=>{
   }
   // What the report is about is what the page shows when the form opens: the computer may play on while the player writes.
   async function form(){
-    const on=match?.view?match:null, mac=await desktop();
+    const on=match?.view&&!match.practice?match:null, mac=await desktop();
     const about=!on?{}:{log:on.history.map(unnamed),view:on.view,step:on.view.decision,
       ...(on.replay?{token:source?.token,record:source?.record}:on.players?{}:{token:on.token})};
-    const adds=!on?'No match is open, so the report holds your words, the versions and the window’s size.':
+    const sent=trial.on(), place=lobby.place();
+    const adds=sent?(on?'We also get this match, the battle log and what you see on the table, so we can play it back.':'No match is open, so tell us what you were doing.'):!on?'No match is open, so the report holds your words, the versions and the window’s size.':
       on.players?'It also holds the battle log and the table as you see it, but not the match itself: that would show your opponent’s cards.':
       !mac&&!on.view.result&&!on.replay?'It also holds the battle log and the table as you see it. The match itself can go in once it is over.':
       'It also holds this match'+(on.view.turn?' up to turn '+on.view.turn:'')+', the battle log, the versions and the window’s size.';
     show('<section class="report"><h2 id="title">Report a problem</h2><form><label>What went wrong?<textarea id="reportText" rows="5" maxlength="4000" required></textarea></label>'+
-      '<p>'+adds+'</p><p>Nothing is sent anywhere: the report is a file '+(mac?'on this Mac':'on this device')+', and you choose who gets it.</p>'+
-      '<p role="status" id="reportNote"></p><button class="gold">Save report</button></form></section>');
+      '<p>'+adds+'</p>'+(sent?'':'<p>Nothing is sent anywhere: the report is a file '+(mac?'on this Mac':'on this device')+', and you choose who gets it.</p>')+
+      '<p role="status" id="reportNote"></p><button class="gold">'+(sent?'Send':'Save report')+'</button></form></section>');
     $('#reportText').focus();
     $('.report form').onsubmit=async e=>{
       e.preventDefault();
       const button=/** @type {HTMLButtonElement} */(e.currentTarget.querySelector('button'));
       button.disabled=true;
       try{
-        const made=await reply({op:'report',text:$('#reportText').value,window:where(),...about});
-        if(button.isConnected)saved(made);
+        const made=await reply({op:'report',text:$('#reportText').value,window:where(),...about,...(sent&&on?.players?place:{})});
+        if(button.isConnected)(sent?thanks:saved)(made);
       }catch(error){
         if(button.isConnected){$('#reportNote').textContent=error.message;button.disabled=false;}
       }
     };
+  }
+  function thanks(){
+    $('.report').innerHTML='<h2 id="title">Sent. Thank you.</h2><p>Your match goes on.</p><div class="reportFoot"><button type="button" class="gold" id="reportDone">Done</button></div>';
+    $('#reportDone').onclick=()=>dialog.close();
+    $('#reportDone').focus();
   }
   function saved(made){
     if(made.report){
@@ -304,6 +335,8 @@ const watcher=(()=>{
     else if('report' in button.dataset)form();
     else choose();
   });
-  return {keep,kept,enter,shut,mount,lift,form,start,rate:()=>fast?.5:1};
+  return {keep,kept,enter,shut,mount,lift,form,start,request:reply,rate:()=>fast?.5:1,
+    retry:(token,step,quiz)=>start({token,step,quiz,record:own()[token]?.record}),
+    hint:(token,decision,ticket,extra={})=>reply({op:'hint',token,decision,ticket,...extra})};
 })();
 window.watcher=watcher;

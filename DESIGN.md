@@ -191,10 +191,21 @@ before the strip scrolls. From 1700px wide the Life pips stay beside the heart
 however long the row, and with the list tucked away given DON!! keeps off the copy number of the card before it. Below 1280px
 the menu bar's brand shows only its helm, so every menu label keeps one line.
 
-## The table: night sea and flat
+## The table
 
-Table settings and Settings have **Table view**: **Night sea** (the default) or **Flat**, kept on the device like the other table
-settings. Both have the same parts, buttons and rules; only `interface.css` ("The night sea") and `seaScene` in `table.js` tell them apart.
+Table settings and Settings keep the choice of **Night sea** (the default), **3D arena** or **Flat** on the device.
+All three use the same controls, card faces, actions and rules.
+
+**Harbor and arenas.** The main menu gives the gold action to playing or continuing a match. Arenas and Training
+stand beside each other below it. Six other destinations share the lower edge. The featured cards still open for inspection.
+On the first visit a small harbor sits behind the menu. A chosen sea environment or an explicit Night sea or Flat preference
+keeps the regular water on the menu.
+
+The gallery opens onto twelve coastal scenes modeled in `islands.js` and drawn in `harborlight.js`. **Explore** turns the
+camera around the model. The four play cameras keep each card's controls on the card. The table has a brass
+edge, a compass and the captain's playmat. The brightest trim follows the active side. The wide layout shows only backs
+for a hidden hand and the deck. The top of the public Trash can show its face. Narrow layouts give the space back to
+the card rows and keep the counts. Reduced motion and Still water hold every scene still.
 
 **Night sea.** The mat has no panel, rows or lines: the water behind the page is the table, seen from the rail. The moon stands behind the
 rival's Leader and its road runs down through both Leaders to you. A row has the Leader in the middle, Characters outwards from there
@@ -249,6 +260,11 @@ player sees their own only, because the room does not send the other's choice.
   never looks like a primary action and stays readable.
 - **Focus:** a 3px #f9d08b ring 2px outside with a dark halo; inside the scrolling deck list it is drawn inward.
 
+**Report** (`#rival`, a shield) stands after Concede in the match header, only on a host open to everyone. Its sheet has four reasons, one
+box for never meeting again, and Send as its gold button, enabled once something is chosen. It has no text field.
+
+**Play online**, the sheet for a visitor without a captain there, shows one form at a time: Sign in, or Create a captain once that is opened.
+
 ## Panels and selection
 
 Panels (`.box`, `.quiet`, `.record`, the format list, the deck list, the draft list, Voyage bounties and
@@ -261,7 +277,7 @@ dot with "Player ready"; it never changes the item's fill or edge.
 
 ## Bot Match rivals
 
-The rival picker uses three captain emblems. Each opponent can pilot the selected deck. The three stars follow the difficulty order from Rookie to Veteran to Captain. Keep all levels selectable and separate the rival choice from the deck picker. The captain’s line appears on the opening hand and at the result when space permits. A victory can offer a higher challenge alongside the existing rematch.
+The rival picker uses three captain emblems. Each opponent can pilot the selected deck. The three stars follow the difficulty order from Rookie to Veteran to Captain. The early test adds Deckhand below Rookie, chosen for a newcomer: it attacks but never blocks or counters. Keep all levels selectable and separate the rival choice from the deck picker. The captain’s line appears on the opening hand and at the result when space permits. A victory can offer a higher challenge alongside the existing rematch.
 
 ## Tournament decks
 
@@ -371,6 +387,10 @@ Starboard (a star field on night blue).
 
 ## Card states
 
+On the board and in the hand, a copy number appears when the same name occurs twice, during inspection or focus, and
+when the tucked list is open. The table setting **Always show card copy numbers** restores all tags. Accessible names and
+move labels retain the numbers in either setting.
+
 Legal: mint ring and glow, on a card with a move of its own: to be played, attack, activate, block, counter or be picked.
 Being able to receive a DON!! is not one, since DON!! comes from the stack: such a card has no ring and an ordinary pointer,
 its dialog still offers **+1 DON!!**, and pressing or dragging the stack marks every card that can take one. A guided game
@@ -397,8 +417,8 @@ It opens the close-up and the inspection dialog like any card. Face-down Life is
 
 `keys.js` presses what stands on the page and decides nothing itself. **1 to 9** make the first nine moves of the list while it is open, and of
 an open card's dialog; each of those moves wears its number on a small outlined tag at its left, in muted monospace, drawn only where there
-is a mouse. **Enter** or **Space** press the gold button, which therefore wears no number, and **E** ends the turn, both with the question an
-untouched turn asks. **Z** takes the last move back in a Bot Match. **M** opens and closes the list where it is tucked away. The **arrow keys** go along your cards and between their rows,
+is a mouse. **Enter** or **Space** press the gold button, which therefore wears no number, and **E** ends the turn, both with the questions
+above under **End your turn**. **Z** takes the last move back in a Bot Match. **M** opens and closes the list where it is tucked away. The **arrow keys** go along your cards and between their rows,
 with the focus ring and the close-up; the first press goes to a card that has a move, and Enter opens the card. **Escape** closes what is
 open, as everywhere, and then leaves the card.
 
@@ -427,6 +447,10 @@ list is tucked away): the count in gold
 enabled only for an answer the engine can take. The controls fade while cards are still moving.
 
 ### The tray
+
+For a choice from a group the player just looked at, the tray shows the whole visible group in its original order.
+Cards outside the options have a muted face and the words **Not eligible**. They can be read and have no Choose control.
+Only faces the server has already shown this seat are eligible for this treatment.
 
 Cards that are not on the board or in the hand (looked at from a deck, in a Trash, Life, DON!!, and every order or top or
 bottom decision) are laid out large in the tray: an ink panel with the panel edge and radius over the two boards, with the
@@ -479,8 +503,8 @@ work here to stay playable.
 
 ## Watching a match again
 
-A finished solo match can be watched from its result and from Match history (`#watch`), on the table the player uses, Night sea or
-Flat, with the same motion, light and sound. The server replays the record and sends every step; the page puts one on the table
+A finished solo match can be watched from its result and from Match history (`#watch`), on the table the player uses,
+with the same motion, light and sound. The server replays the record and sends every step. The page puts one on the table
 and works out no rule. A step taken forward plays as it was seen. Any other jump, back or by turn, is simply there.
 
 The controls (`watch.js`, `.watch`) are one element that stands where the answers of a match stand: in the dock beside the hand, in
@@ -499,6 +523,47 @@ Match history has a plain **Watch** beside **Match details** for each match that
 **Replay setup** is then a plain one. A match recorded before an update is offered the same way: the server plays it again and shows it only
 where it ends exactly as it did. Where it comes out differently the page says "recorded with older rules" and nothing of the replay is shown; a
 recording too old to say how it ended says so in the details and keeps Replay setup alone. A match between two people is not recorded, and its details say so. A match with moves taken back is recorded as it was finally played.
+
+### Review and practice
+
+**Review** and **Try here** sit in the header, outside the replay controls. The review opens a decision list grouped by
+turn. Each entry points to the position before the action it names. The opening shows the hand size and turn order
+before Life is dealt. **Life by turn** shows both players’ recorded Life
+at the end of each turn. Selecting a turn picks the first decision the player could make there. A turn with no decision
+stays visible and dim. **Ask Admiral** marks up to three turns. Each row pairs the original play and its estimated
+chance with the proposed move and its estimate. Selecting a row seeks the recording and keeps the suggestion visible
+at that decision in practice. The computer’s hand stays put away when returning from practice.
+
+**Compare DON!!** keeps the recorded attacker and target in view while the player changes the amount attached.
+Each amount names Veteran’s response. The numbers below show whether the attack resolved and what each side kept. **Practice turn 9** in
+Match history uses this same path and a recorded tournament-deck match. An experiment can start with the selected
+amount attached. The planned attack gets a button while the engine offers that exact attacker and target. Declaring
+the attack is still the player’s decision.
+
+For a captain with no finished matches, the example introduces its two Leaders and asks how many DON!! to give Zoro.
+**Practice turn 9** is the gold action. Once a game is recorded the example shrinks to one row above the matches.
+Filtered results from Records show only the matching games.
+
+The practice table uses the same moves, card controls and effects as a Bot Match. Its header says **Practice** and offers
+Undo, Restart, Compare and Replay. It has no concession, rank or reward controls. **Compare** shows the starting
+position, the original reply up to the next player decision and the position reached in practice. Signed changes use
+the original reply as the baseline. Returning to the replay
+restores the frame the player was looking at, including a result or a computer turn.
+
+**Hint** in Bot Match or practice opens a move guide. The selector uses the current legal answers. Facts about a move
+come from the current board and card record. Only a suggestion from Admiral gets its name. Choosing another move while
+the suggestion is arriving keeps that selection. A separate button plays the move.
+
+The optional **Live coach** puts a compass on the suggested source, a dashed edge on a target and the reason beside
+the hand. On an upright phone it shares the move list. In a search it travels with the tray. **Compare moves** distinguishes
+current costs from possible results. Continuing to play dismisses any advice that was still being computed.
+
+In **Training**, a challenge withholds advice until the player has chosen an answer. Show the comparison before
+committing the move. In **Harbor Cup**, the header gives the round, the clock and the way back to the results.
+Only a cup that allowed coaching at the start offers advice. Ordinary practice controls return for a finished round's replay.
+
+The builder's **Draw odds** sheet shows the result and the list of exact card numbers side by side. On an upright phone
+the two scroll separately. Comparisons affect only the sheet. Closing it returns to the same deck and test hand.
 
 ## Records
 
@@ -671,8 +736,14 @@ it counts ("Give 2 DON!!", never "Number 2"), and a declined Life Trigger says t
 together in `table.js` from the decision's `purpose`; the labels the server sends are part of saved matches and stay as they are.
 
 **End your turn** ends the turn at once, except when nothing was done in it and another move is on offer: then the page's own
-question asks "End your turn? You have not made a move this turn." with Cancel and End turn. DON!! or attackers left over never
-ask, and a guided game never does. The server says when the turn is untouched (`play.untouched`), so a reload changes nothing.
+question asks "End your turn? You have not made a move this turn." with Cancel and End turn. The server says when the turn is
+untouched (`play.untouched`), so a reload changes nothing. An ability that can still be used is asked about too, by name ("You can still use
+Nami’s ability."), once in a turn: after Cancel the next press ends it. DON!! or attackers left over never ask, and a guided game never does.
+
+**Cards you have seen go into the rival's hand** stay beside its Hand count while they are certainly there: up to three small faces and
+"2 seen" in mint, and the count opens the list with their rules text. Windows too small for the piles' pictures keep the words only. The
+server decides what is certain (`play.seen_hand`): a copy played or discarded takes the name off, and a card that leaves that hand
+face-down clears the list, because it may be any of them. A card shown from the hand itself and kept there is in the battle log only.
 
 In the battle log a card carries its copy tag while a namesake is on the table, Leaders included, and an effect that changes power has
 a line with the amount. Power from given DON!!, a Counter or an effect that runs out has none.
@@ -688,6 +759,10 @@ with the same name, or a friend called "You", read "Opponent". The log is writte
 `RIVALS` in `gui.py` and `rival_name` in `rooms.py` follow `rivals` in `play.js` and `playerName` in `table.js`.
 
 ## The table's header
+
+In a solo match on the Flat table, the turn status stays centered while there is room. It moves toward the brand to
+keep every button clear when **Hint** and **Take back** share a row. At 1150px and below, the table carries the turn
+and the panel carries the question.
 
 Beside the settings button sits the sound toggle: the same square, fill and edge, the note struck through while audio is
 off. It turns the whole mix on and off without leaving the table; the four levels are in Settings. In a match against a

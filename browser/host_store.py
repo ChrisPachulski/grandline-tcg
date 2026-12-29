@@ -20,11 +20,13 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     import ai_worker
 if __package__:
-    from . import formats, replays, roster_store
+    from . import conduct, formats, replays, roster_store, trial
 else:
+    import conduct
     import formats
     import replays
     import roster_store
+    import trial
 try:
     payments: Any = importlib.import_module(f'{__package__}.payments' if __package__ else 'payments')
 except ImportError:  # a packaged app that does not list payments.py sells for Berries only
@@ -244,7 +246,8 @@ def content(path: Path) -> str:
         state=read_snapshot(db) or {}
         present={row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         tables=[db.execute(f'SELECT * FROM {name} ORDER BY 1').fetchall()
-                for name in ('captains','devices','results','receipts','recovery','ledger','orders','settings') if name in present]
+                for name in ('captains','devices','results','receipts','recovery','ledger','orders','settings','moderation','blocks','reports','logins')
+                if name in present]
     kept={k:state.get(k) for k in ('version','games','solos','friends')}
     return digest(json.dumps([kept,sorted(state.get('rooms',{})),tables],separators=(',',':'),ensure_ascii=False,allow_nan=False,sort_keys=True))
 
@@ -277,6 +280,27 @@ def copy_database(source, destination):
 
 
 class Store:
+    public = False  # open to strangers: a captain is required to play, names are checked, blocks and reports count
+
+    def open_to_public(self: 'Store') -> None:
+        """Turn on the rules for strangers and tell the page, which then offers reports and blocks."""
+        self.public=True
+        self.seal=conduct.sealer(self.db)
+        self.table.guest_catalog=encode(dict(json.loads(self.table.guest_catalog),publicHost=True)).encode()
+
+    def open_trial(self: 'Store') -> None:
+        """Open only the early test to strangers (trial.py): its decks, the computer and one queue."""
+        # Strangers' matches are saved without waiting for the disk each time: a stopped host loses nothing, a power cut the last moves.
+        self.db.execute('PRAGMA journal_mode=WAL')
+        self.db.execute('PRAGMA synchronous=NORMAL')
+        self.open_to_public()
+        with self.db:
+            trial.setup(self.db)
+        decks=json.loads(self.table.guest_catalog)['formats']['decks']
+        self.trial=trial.ready(decks)
+        self.crews={deck['leader']:dict(deck['cards']) for deck in decks if deck['id'] in trial.DECKS}
+        self.table.guest_catalog=trial.catalog(self.table.guest_catalog)
+
     def __init__(self,folder,table,guard=None,strict: bool = True) -> None:
         if __package__:
             from . import formats,host_profiles
@@ -290,6 +314,9 @@ class Store:
             self.db=connect(folder/DB)
             self.table=table
             self.solos={}
+            self.trial: frozenset[str] | None = None    # the decks of the early test, on a host that offers only that
+            self.crews: dict[str, dict[str, int]] = {}  # and the cards in each, by Leader
+            self.touched: dict[str, float] = {}         # when each captain last played the computer, by the monotonic clock
             self.saved: dict[str, tuple[int, str]] = {}
             self.saved_rooms: set[str] = set()
             self.saved_solos: set[str] = set()
@@ -782,6 +809,8 @@ class Store:
         manager=self.table.rooms
         now=time.monotonic()
         manager._last_sweep=now
+        if self.trial is not None:
+            self.tidy(now)
         expired=list(manager.expired(now))
         if expired:
             try:
@@ -792,6 +821,34 @@ class Store:
             except Exception:
                 self.failed=True
                 raise
+
+    def tidy(self: 'Store', now: float) -> None:
+        """Close the matches against the computer that strangers walked away from, which would otherwise stay open for good."""
+        left=[owner for owner,solo in self.solos.items() if solo.game
+              and now-self.touched.setdefault(owner,now)>=(trial.DONE if solo.finished else trial.IDLE)]
+        if not left:
+            return
+        try:
+            for owner in left:
+                self.solos[owner].call('end',game=self.solos[owner].game)
+                del self.solos[owner], self.touched[owner]
+            with self.db:
+                self.checkpoint(dict(solos=set(left),games=set()))
+        except Exception:
+            self.failed=True
+            raise
+
+    def evidence(self: 'Store', owner: str | None, data: dict[str, Any]) -> dict[str, Any]:
+        """The match a problem report is about, whole. Only the operator reads it: it holds both hands and the shuffle."""
+        solo=self.solos.get(owner) if owner else None
+        if solo and solo.game and solo.token==data.get('token'):
+            record=replays.record_of(solo)
+            return dict(match=replays.pack(record)) if record else {}
+        room=self.table.rooms.rooms.get(str(data.get('code','')).upper())
+        if room and room['game'] and any(p['key']==data.get('key') for p in room['players']):
+            game=self.table.games[room['game']]
+            return dict(game=dict(setup=game['setup'],moves=[[op,args] for op,args,_ in game['moves']]))
+        return {}
 
     def backup(self):
         """Never rotate by deleting old user copies. Alert when the backup budget is full."""
@@ -901,6 +958,23 @@ class Store:
         solo=self.personal_table(owner)
         if self.draining and (op=='new' or not solo.game) and op!='discard':
             raise ValueError('The host is draining. Finish existing games first.')
+        if self.trial is not None:
+            self.touched[owner]=time.monotonic()
+            if op=='new':
+                # The page names the crew; which cards are in it is the host's own record.
+                lead=trial.leader(data.get('deck'))
+                if not lead:
+                    raise ValueError(trial.CLOSED)
+                data=dict(data,deck=dict(leader=lead,cards=[list(row) for row in trial.crew(self.profiles.read(owner),lead,self.crews[lead]).items()]))
+            if not solo.game and op!='new':
+                raise ValueError('That match was closed because nobody was playing it. Start a new one from the main menu.')
+            if not solo.game and sum(bool(s.game) for s in self.solos.values())>=trial.MOST_SOLO:
+                raise ValueError(trial.FULL)
+            # A page opened after the last match ended does not know that one either.
+            if not solo.game or (op=='new' and solo.finished and 'token' not in data):
+                # The page had no match to name, so the new one takes the place of an untouched one.
+                opened=solo.step(dict(op='state'))
+                data=dict(data,token=opened['token'],decision=opened['view']['decision'])
         if op=='draft':
             return self.profiles.draft(owner,data)
         if op=='pool':
@@ -1036,6 +1110,30 @@ class Store:
         finally:
             self.last_ms=round((time.monotonic()-started)*1000,2)
 
+    def complain(self: 'Store', body: dict[str, Any]) -> dict[str, Any]:
+        """Report or block the other captain of a match this captain sits in. Neither changes the match being played."""
+        if not self.public:
+            raise ValueError('Reports are for hosts open to everyone.')
+        data,_=self.profiles.identify(body)
+        me=str(data['_captain'])
+        room=self.table.rooms.rooms.get(str(data.get('code','')).upper())
+        players=room['players'] if room and room['game'] else []
+        seat=next((i for i,p in enumerate(players) if p['key']==data.get('key') and p.get('captain')==me),None)
+        if seat is None or not players[1-seat].get('captain'):
+            raise ValueError('That match is no longer open.')
+        rival=players[1-seat]
+        with self.db:
+            if data['op']=='report':
+                conduct.report(self.db,me,rival['captain'],rival['name'],data.get('reason'),room['token'])
+            if data['op']=='block' or data.get('block') is True:
+                conduct.block(self.db,me,rival['captain'],rival['name'])
+                book=self.table.rooms.friends
+                pair=':'.join(sorted([me,rival['captain']]))
+                book.pending.pop(pair,None)
+                if book.links.pop(pair,None):
+                    self.checkpoint(dict(rooms=set(),games=set()))
+        return dict(noted=True)
+
     def _request(self: 'Store', path: str, body: dict[str, Any]) -> dict[str, Any]:
         if path=='/profile':
             return self.profiles.request(body)
@@ -1044,6 +1142,8 @@ class Store:
             owner=self.profiles.owner(proof)
             return self.solo(dict(body,_captain=owner))
         op=body.get('op')
+        if op in ('report','block'):
+            return self.complain(body)
         admission=op in ('create','join','find','rematch','start') or (
             op=='friends' and body.get('action') in ('challenge','play'))
         if admission and self.draining:

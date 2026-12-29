@@ -150,10 +150,14 @@ const motion = (() => {
   }
   // The attack under decision, from the state alone: it shows with motion off too, and render() clears it with the mat.
   let drawn='';
-  function battle(){
+  function battle(resizing=false){
     const {battle:now,result}=match.view, mat=$('.mat');
-    mat?.querySelector('.battleArrow:not(.live)')?.remove();
-    moved.disconnect();
+    // A resize moves the same fighters. Update the existing arrow without registering either fighter
+    // or its parent for another notification inside the current ResizeObserver delivery.
+    if(!resizing){
+      mat?.querySelector('.battleArrow:not(.live)')?.remove();
+      moved.disconnect();
+    }
     const a=now && fighter(now.attacker), b=now && fighter(now.target);
     if(result || !a || !b || !['attack','block','counter'].includes(now.step)){drawn='';return;}
     const incoming=!!a.closest('.opponent'), pair=now.attacker+'>'+now.target;
@@ -161,14 +165,14 @@ const motion = (() => {
     arrow((incoming?'incoming':'outgoing')+(pair===drawn?'':' fresh'),from,to,slight(a)?11:18);
     drawn=pair;
     shape=String([from,to]);
-    for(const node of [mat,a,b])moved.observe(node);
+    if(!resizing)for(const node of [mat,a,b])moved.observe(node);
   }
   // A new window size reaches the cards over the next frames, so the cards themselves are watched.
   let shape='';
   const ends=(a,b)=>{const incoming=!!a.closest('.opponent');return [edge(a,!incoming),edge(b,incoming)];};
   const moved=new ResizeObserver(()=>{
     const {battle:now}=match?.view||{}, a=now && fighter(now.attacker), b=now && fighter(now.target);
-    if(a && b && $('.battleArrow:not(.live)') && String(ends(a,b))!==shape)battle();
+    if(a && b && $('.battleArrow:not(.live)') && String(ends(a,b))!==shape)battle(true);
   });
   async function strike(a,b,result) {
     if(!a || !b || !speed()) return;

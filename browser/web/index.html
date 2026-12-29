@@ -12,6 +12,8 @@
 <script defer src="/effects.js"></script>
 <script defer src="/motion.js"></script>
 <script defer src="/harbor.js"></script>
+<link rel="stylesheet" href="/draw-odds.css">
+<script defer src="/draw-odds.js"></script>
 <script defer src="/library.js"></script>
 <link rel="stylesheet" href="/crew.css">
 <script defer src="/sound.js"></script>
@@ -25,14 +27,29 @@
 <script defer src="/voyage.js"></script>
 <script defer src="/store.js"></script>
 <script defer src="/ops.js"></script>
+<link rel="stylesheet" href="/study.css">
+<script defer src="/study.js"></script>
 <script defer src="/watch.js"></script>
 <script defer src="/records.js"></script>
 <script defer src="/keys.js"></script>
 <script defer src="/course.js"></script>
+<link rel="stylesheet" href="/arena.css">
+<link rel="stylesheet" href="/coach.css">
+<link rel="stylesheet" href="/cup.css">
+<link rel="stylesheet" href="/training.css">
+<script defer src="/islands.js"></script>
+<script defer src="/harborlight.js"></script>
+<script defer src="/arena.js"></script>
+<script defer src="/coach.js"></script>
+<script defer src="/cup.js"></script>
+<script defer src="/training.js"></script>
+<link rel="stylesheet" href="/trial.css">
+<script defer src="/trial.js"></script>
 <script defer src="/menus.js"></script>
 </head>
 <body>
 <canvas id="ocean" aria-hidden="true"></canvas>
+<canvas id="arenaWater" aria-hidden="true" hidden></canvas>
 <svg class="defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
 <symbol id="helm" viewBox="-24 -24 48 48">
 <g stroke="currentColor" fill="none" stroke-width="2"><circle r="15"/><circle r="12"/>
@@ -79,9 +96,13 @@
 <button id="mute" data-mute aria-label="Enable audio" title="Enable audio" aria-pressed="false"><svg><use href="#music"/></svg></button>
 <button id="preferences" hidden aria-label="Settings" title="Settings"><svg><use href="#gear"/></svg></button>
 <button id="help" title="How to play" aria-label="How to play"><svg><use href="#book"/></svg>How to play</button>
+<button id="moveGuide" hidden aria-label="Move guide" title="Compare legal moves and get a hint"><svg><use href="#rose"/></svg><span>Hint</span></button>
 <button id="takeback" hidden aria-label="Take back your last move" aria-keyshortcuts="Z" title="Take back your last move"><svg><path d="M8.5 3.5 4 8l4.5 4.5M4.5 8H14a5.5 5.5 0 0 1 0 11H8.5"/></svg><span>Take back</span></button>
 <button id="new" aria-label="New match"><svg><use href="#plus"/></svg>New match</button>
 <button id="concede" hidden aria-label="Concede" title="Concede"><svg><path d="M5 22V3M5 4Q9 1 12 4T20 4V14Q16 16 12 14T5 14"/></svg><span>Concede</span></button>
+<button id="rival" hidden aria-label="Report or block" title="Report or block this player"><svg><path d="M12 2.5 20 5.5V11Q20 18 12 21.5Q4 18 4 11V5.5ZM12 7.5V12.5M12 16V16.2"/></svg><span>Report</span></button>
+<button id="problem" hidden data-report aria-label="Report a problem" title="Report a problem or a wrong ruling"><svg><use href="#lamp"/></svg><span>Report a bug</span></button>
+<span id="studyBar" hidden></span>
 </nav>
 </header>
 <main id="game"></main>

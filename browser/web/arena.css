@@ -1,0 +1,443 @@
+/* The Arena view is an independent opt-in presentation of the same playable mat. */
+#arenaWater{position:fixed;inset:0;z-index:-1;pointer-events:none;display:block;width:100%;height:100%}
+body.hasArena:before{display:none}
+body.hasArena #ocean{visibility:hidden}
+#app .preferences .arenaSettingsLink{display:flex;align-items:center;gap:6px;color:var(--gold);margin-left:auto;font:600 15px var(--body)}
+#app .preferences .arenaSettingsLink svg{height:18px;width:18px}
+.preferences .coachDefault{display:flex;align-items:center;gap:9px;cursor:pointer;font:550 15px/1.4 var(--body);padding:0;margin:0 0 15px}
+.preferences .coachDefault input{position:static;width:18px;height:18px;margin:0;opacity:1;accent-color:var(--mint)}
+@media(max-height:630px) and (orientation:landscape){
+ #app .preferences .arenaSettingsLink,.preferences .coachDefault{font-size:12px;margin-bottom:0}
+ #app .preferences .arenaSettingsLink svg{width:15px;height:15px}
+ .preferences .coachDefault{margin-bottom:4px}
+ .preferences .coachDefault input{width:16px;height:16px}
+ .preferences .looks{grid-template-columns:minmax(0,1.35fr) minmax(0,1fr)}
+ .preferences .looks fieldset:first-of-type label:first-of-type{flex:1.3}
+ .preferences .looks fieldset:first-of-type label:nth-child(2){flex:1.35}
+ .preferences .looks fieldset:nth-of-type(3) label:first-of-type{flex:1.32}
+ .preferences .looks fieldset label span{white-space:nowrap}
+}
+@media(max-height:349px) and (orientation:landscape){
+ .preferences .coachDefault{margin-bottom:1px}
+ .preferences h2>svg{width:18px;height:18px}
+ .preferences section fieldset label span{padding-block:4px}
+ .preferences section p{line-height:1.22}
+ .preferences .looks legend{margin-bottom:2px}
+}
+@media(orientation:landscape) and (max-width:710px) and (max-height:630px){
+ .preferences .looks fieldset label span{font-size:10px;white-space:normal;padding-inline:0}
+ .preferences .looks fieldset:first-of-type div{gap:3px;padding-inline:2px}
+ .preferences .looks fieldset:first-of-type label:nth-child(2){flex:1.44}
+}
+.arenaSettings{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+body[data-screen=arenas]{overflow:hidden}
+body[data-screen=arenas] #app{background:none}
+#islandGallery{--gutter:clamp(20px,3.7vw,80px);position:relative;display:flex;flex-direction:column;justify-content:space-between;height:100dvh;overflow:hidden;
+ background:linear-gradient(180deg,#030e1bd4,transparent 21%,transparent 47%,#021320c7 77%,#031421 100%);isolation:isolate}
+.portTop,.portDetails,.lensPicker,.useArena,.portStrip{display:flex;align-items:center}
+.portTop{padding:clamp(13px,2.8vh,31px) var(--gutter);gap:24px;justify-content:space-between}
+#app .portTop .brand{color:var(--gold);font-size:21px;text-shadow:0 1px 5px var(--ink)}
+.lensPicker{gap:3px;background:#041725d9;padding:4px;border-radius:10px;border:1px solid var(--panel-edge)}
+.lensPicker button{background:none;font-size:14px;padding:9px 17px;color:var(--muted);border-color:transparent}
+.lensPicker button:hover{background:var(--control-hover);color:var(--frost)}
+.lensPicker button[aria-pressed=true]{color:var(--gold);background:var(--selected);border-color:var(--gold)}
+#portClose,.prevIsland,.nextIsland{border-radius:50%;width:48px;height:48px;display:grid;place-items:center;flex:none;background:#041725cc;border:1px solid var(--control-edge);
+ box-shadow:var(--panel-shadow);padding:0;color:var(--frost)}
+.prevIsland,.nextIsland{position:absolute;top:41%;width:56px;height:56px}
+.prevIsland{left:var(--gutter)}.nextIsland{right:var(--gutter)}
+#islandGallery :is(.prevIsland,.nextIsland) svg{width:26px;height:26px}
+#islandGallery :is(.prevIsland,.nextIsland):hover{border-color:var(--gold);color:var(--gold);background:var(--control)}
+.portBase{padding:0 var(--gutter) clamp(16px,3.6vh,44px);min-width:0}
+.portDetails{justify-content:space-between;gap:24px;margin-bottom:clamp(14px,3vh,34px);text-shadow:0 2px 8px #000,0 1px 3px var(--ink)}
+.portDetails small{color:var(--gold);font-size:13px;letter-spacing:.18em}
+#app .portDetails h1{font:500 clamp(34px,4vw,75px)/1.1 var(--head);letter-spacing:-.038em;margin:6px 0;color:var(--frost)}
+.portDetails p{font-size:clamp(15px,1.1vw,20px);color:var(--frost)}
+.useArena{gap:13px;flex:none;flex-wrap:wrap}
+.useArena label{display:flex;gap:9px;align-items:center;cursor:pointer;font-weight:600;margin-right:12px}
+.useArena input{width:19px;height:19px;accent-color:var(--mint);cursor:pointer;margin:0}
+.useArena button{min-height:49px;font-size:16px}
+.portStrip{align-items:stretch;gap:clamp(7px,.75vw,14px);overflow:auto;overscroll-behavior-x:contain;padding:5px 3px 8px;scrollbar-width:thin;scrollbar-color:var(--control-edge) transparent}
+.portStrip button{display:block;flex:1 0 clamp(85px,6.7vw,150px);padding:4px 4px 6px;background:#081e30ce;border:1px solid var(--control-edge);border-radius:8px;min-width:0;scroll-margin:10px}
+.portStrip button:hover{background:var(--control-hover);border-color:var(--frost)}
+.portStrip button[aria-pressed=true]{background:#443723;color:var(--gold);border-color:var(--gold);box-shadow:0 0 0 2px #e4b65e77}
+.portStrip i{display:block;width:100%;aspect-ratio:1.68;border-radius:4px;background-image:url('/ports.webp');background-size:400% 300%}
+.portStrip span{display:grid;place-items:center;line-height:1.12;padding:5px 2px 0;font-size:clamp(11px,.85vw,15px);min-height:2.55em;text-wrap:balance}
+@media(max-width:960px){
+ .portTop{gap:10px}
+ #app .portTop .brand span{display:none}
+ .useArena{gap:8px}
+ .useArena button{min-height:42px;font-size:14px;padding:8px 11px}
+ .useArena label{margin-right:4px;font-size:14px}
+ .useArena input{width:17px;height:17px}
+}
+@media(max-width:760px) and (orientation:portrait){
+ #islandGallery{--gutter:16px;background:linear-gradient(180deg,#010d1ad9,transparent 25%,#02132040 40%,#051b2fe8 65%,#031421 100%)}
+ .portTop{gap:6px}
+ #portClose,.prevIsland,.nextIsland{height:36px;width:36px}
+ .portTop .brand svg{width:30px;height:30px}
+ .lensPicker{gap:1px;padding:3px}
+ .lensPicker button{padding:8px 9px;font-size:12px}
+ .portDetails{display:block;margin-bottom:14px}
+ .useArena{margin-top:13px;display:grid;grid-template-columns:1fr 1.6fr}
+ .useArena label{grid-column:1/-1}
+ .portDetails p{font-size:14px}
+ .prevIsland,.nextIsland{top:31%}
+ .portStrip{margin-right:-16px;padding-right:16px}
+ .portStrip button{flex-basis:106px}
+}
+@media(max-height:590px) and (orientation:landscape){
+ #islandGallery{--gutter:16px;background:linear-gradient(#020e1ec7,transparent 30%,transparent 44%,#031420c9 71%,#031421)}
+ .portTop{padding-block:6px;gap:8px}
+ .portTop .brand svg,#portClose,.prevIsland,.nextIsland{width:31px;height:31px}
+ .lensPicker button{padding:6px 10px;font-size:12px}
+ .portBase{padding-bottom:5px}
+ .portDetails{margin-bottom:5px;gap:14px}
+ #app .portDetails h1{font-size:clamp(21px,3.45vw,30px);margin:0}
+ .portDetails p{display:none}
+ .portDetails small{font-size:10px}
+ .portStrip{margin-right:-16px;padding-right:16px;gap:6px;padding-block:3px}
+ .portStrip button{flex-basis:75px;padding:2px}
+ .portStrip span{display:none}
+ .useArena label{font-size:12px}
+ .useArena button{padding:6px 9px;font-size:12px;min-height:36px}
+ .useArena button svg{display:none}
+}
+@media(max-width:350px),(max-height:360px){.lensPicker button{padding:7px 6px}.portTop .brand svg{width:24px}.useArena{gap:5px}.useArena button{font-size:12px}}
+/* The 3D table keeps the real HTML card controls over the enamel face. Side gauges stand on their own
+   backing so no combination of the sky, shore, or ship underneath can cost a player a number. */
+.hasArena[data-arena]>header{background:linear-gradient(#041625fb,#061929de);border-bottom:1px solid #e9bd7080;box-shadow:0 4px 21px #0004}
+body.hasArena[data-arena] .mat{--cant:14deg;--foreshorten:.96;--panel-glass:linear-gradient(120deg,#061626f7,#0b2538ed)}
+body.hasArena[data-lens=map] .mat{--cant:0deg;--foreshorten:1}
+body.hasArena[data-lens=near] .mat{--cant:20deg;--foreshorten:.93}
+.hasArena .mat .board .card img{box-shadow:0 2px 0 #dbdcdb,0 4px 0 #0b101e,0 9px 12px -1px #001220ae}
+.hasArena .mat .board .card:not(.attacking,.defending,.preview) img{transform:perspective(650px) rotateX(var(--cant)) scaleY(var(--foreshorten));transform-origin:50% 65%}
+.hasArena .mat .board .card:not(.attacking,.defending,.preview){background:none;box-shadow:none;outline:none}
+.hasArena .mat .board .card.legal:not(.attacking,.defending,.preview) img{outline:2px solid var(--mint);box-shadow:0 3px 0 #19a883,0 9px 13px #001b29d4,0 0 14px #3ae5be80}
+.hasArena .mat .board .card.leader:not(.attacking,.defending,.preview) img{outline:2px solid var(--gold)}
+.hasArena .mat .board .card:focus-visible{outline:3px solid var(--gold)!important}
+.hasArena .side .slot:not(.stage):before{display:none}
+.hasArena .mat .divide:before,.hasArena .mat .divide:after{display:block;background:linear-gradient(90deg,transparent,#efca7570);max-width:14%;opacity:.87}
+.hasArena .mat .divide:after{transform:rotate(180deg)}
+.hasArena .divide>span:not(:has(.duelScore)){padding:5px 17px;border:1px solid #eac17677;background:#051828e6;border-radius:20px;font-size:clamp(14px,1.35vw,22px)}
+.hasArena .mat .hand{background:transparent}
+.hasArena .mat:after{content:"";position:absolute;left:0;right:0;bottom:0;height:31%;pointer-events:none;
+ background:linear-gradient(transparent,#01111fcf 45%,#021423ef);z-index:-1}
+.hasArena .table{isolation:isolate}
+.hasArena .table.tucked>.mat>.dock,.hasArena .mat :is(.stats,.resources){background:var(--panel-glass);border:1px solid #edc68069;
+ box-shadow:0 7px 19px #00142194,inset 0 1px 0 #f5d6941f;border-radius:12px}
+.hasArena .table.tucked>.mat>.dock{align-self:end;margin:0 12px 15px 0;padding:12px 14px;max-height:100%}
+.hasArena .table.tucked>.mat>.dock>header{background:none;box-shadow:none;border:0}
+.hasArena .mat :is(.stats,.resources){padding:12px 14px}
+.hasArena .mat .side>.stats{justify-self:start;justify-content:center}
+.hasArena .mat .side>.resources{justify-self:end;justify-items:center}
+.hasArena .mat .side>.stats strong,.hasArena .mat .side>.stats .life{justify-self:center}
+.hasArena .opening{background:radial-gradient(ellipse,#061f30cc,#071e31e6)}
+body.hasArena .opening .duel i{color:var(--gold)}
+@media(min-width:801px) and (min-height:621px){
+ .hasArena .mat .side{--pad:clamp(8px,1.4cqw,24px);--flank:clamp(104px,10.75cqw,178px);--space:clamp(7px,2cqw,37px)}
+ .hasArena .mat .side>.stats{--heap:clamp(22px,3.1cqw,43px);gap:5px 9px;font-size:12px}
+ .hasArena .mat .side>.stats strong{font-size:clamp(16px,1.5cqw,23px)}
+ .hasArena .mat .side>.resources{--pip:clamp(10px,1.27cqw,21px)}
+ .hasArena .mat .side>.resources .pips{gap:5px}
+ .hasArena .mat .side.opponent>.board{--w:min(.80*var(--room),12.2dvh);padding-bottom:calc(var(--w)*.17)}
+ .hasArena .mat .side.you>.board{--w:min(.93*var(--room),14.6dvh);padding-bottom:2px}
+ .hasArena .mat .side.opponent>.stats,.hasArena .mat .side.opponent>.resources{align-self:start;margin-top:2.5vh}
+ .hasArena .mat .side.you>.stats,.hasArena .mat .side.you>.resources{align-self:end;margin-bottom:-4.1vh}
+ .hasArena .mat .side .board>:nth-child(n){top:0}
+ .hasArena .mat .side>.board{align-items:center}
+ .hasArena .mat .side.you{padding-bottom:6.8dvh}
+ .hasArena .mat .side .board .slot{align-self:stretch}
+ .hasArena .side .slot.stage{background:none!important}
+ .hasArena .mat .side .board .slot:not(.stage){background:linear-gradient(0deg,#87c7cc08,#122b350f);border:1px solid #92d2e239;
+  border-radius:8px;align-self:center;aspect-ratio:737/1000;height:auto;max-height:none;transform:perspective(650px) rotateX(var(--cant)) scaleY(var(--foreshorten))}
+}
+@media(max-width:1250px){
+ .hasArena .mat :is(.stats,.resources){padding:7px 6px}
+ .hasArena .mat .side>.stats{gap:3px 6px}
+ .hasArena .table.tucked>.mat>.dock{padding:8px;margin:0 7px 9px 0}
+}
+@media(max-height:620px) and (orientation:landscape){
+ .hasArena .mat :is(.stats,.resources){padding:4px;border-radius:6px}
+ .hasArena .mat .side>.stats,.hasArena .mat .side>.resources{align-self:center}
+ .hasArena .table.tucked>.mat>.dock{padding:3px 6px;margin:0 5px 3px 0;border-radius:6px;gap:2px}
+ .hasArena .mat .divide>span:not(:has(.duelScore)){font-size:11px;padding:3px 11px}
+}
+@media(max-width:800px) and (orientation:portrait){
+ .hasArena .mat :is(.stats,.resources){padding:2px 9px;border:0;border-radius:5px;background:#05192ade}
+ .hasArena .mat .side{background:linear-gradient(#08253777,#09263b33)}
+ .hasArena .mat .divide>span:not(:has(.duelScore)){font-size:13px;padding:3px 11px}
+ .hasArena .mat .side .board{filter:drop-shadow(0 4px 5px #001a2c)}
+}
+.portDetails .useArena{display:grid;gap:13px;justify-items:stretch;align-items:center;color:var(--frost)}
+.drillPick,.arenaButtons{display:flex;align-items:center;gap:14px}
+.drillPick label{color:var(--muted);font-size:14px}
+.drillPick select{flex:1;min-width:0;width:auto;font-weight:600;padding:10px 12px;background:var(--field)}
+.arenaButtons{justify-content:flex-end}
+@media(max-width:920px){
+ .arenaButtons,.drillPick{gap:8px}
+ .drillPick label{display:none}
+ .portDetails .useArena{gap:9px}
+}
+@media(max-width:760px) and (orientation:portrait){
+ .portDetails .useArena{grid-template-columns:1fr}
+ .arenaButtons{justify-content:space-between}
+ .arenaButtons label{gap:5px;font-size:13px;margin:0}
+ .arenaButtons button{font-size:13px;padding:7px 9px}
+}
+@media(max-width:360px),(max-height:500px) and (orientation:landscape){
+ .arenaButtons{gap:5px}
+ .arenaButtons button{padding:6px 8px}
+ .arenaButtons label{margin:0;gap:5px}
+ .arenaButtons button svg{display:none}
+ .drillPick select{padding:5px 9px;font-size:13px}
+ .portDetails .useArena{gap:6px}
+}
+#cameraCycle{position:absolute;right:21%;top:50%;transform:translateY(-50%);display:flex;align-items:center;gap:6px;font:600 13px var(--body);
+ color:var(--gold);background:#061828de;border:1px solid #ffd7786b;border-radius:20px;padding:7px 12px;line-height:1;z-index:1}
+#cameraCycle:hover{background:var(--control-hover);border-color:var(--gold)}
+#cameraCycle svg{width:16px;height:16px;flex:none}
+body[data-view=night].hasArena #game .mat .side .board .leader[data-advised]{outline:none!important}
+body[data-view=night].hasArena #game .mat .side .board .card[data-advised=move] img{outline:3px solid var(--gold);box-shadow:0 0 17px #fcd675ac,0 6px 9px #001d2cd4}
+@media(min-width:801px) and (min-height:621px){
+ .hasArena .mat .side>.stats .heapFace{display:none}
+ .hasArena .mat .side>.stats .held b{font-family:var(--body);font-size:15px}
+ .hasArena .mat .side>.stats{padding-block:9px 12px;gap:5px 9px}
+ .hasArena .mat .side>.stats .life{font-size:14px;flex-wrap:nowrap;gap:2px}
+ .hasArena .mat .side>.stats .lifeTrack{gap:1px}
+ .hasArena .mat .side>.stats .lifeTrack i{width:clamp(9px,1.04cqw,18px);height:20px}
+ .hasArena .mat .side>.resources{padding-block:9px;gap:1px}
+ .hasArena .mat .side>.resources .pips{margin:5px auto 3px;gap:4px;--pip:clamp(11px,1.2cqw,19px)}
+ .hasArena .mat .side>.resources small{font-size:10px}
+ .hasArena .mat .side>.resources b{font-size:16px}
+ .hasArena .mat .side>.resources strong{font-size:17px}
+ .hasArena .mat .side.you>.resources,.hasArena .mat .side.you>.stats{margin-bottom:-5.4vh}
+ .hasArena .mat .side.you>.board{padding-bottom:3.2dvh}
+ body.hasArena[data-lens=near] .mat .side.opponent>.board{--w:min(.72*var(--room),11.6dvh)}
+ body.hasArena[data-lens=near] .mat .side.you>.board{--w:min(.99*var(--room),15.6dvh)}
+ body.hasArena[data-lens=map] .mat .side>.board{--w:min(.88*var(--room),13.2dvh)}
+}
+@media(max-width:1150px) and (min-width:801px){
+ .hasArena .mat .side>.stats .lifeTrack i{width:9px}
+ .hasArena .mat .side>.stats .life{font-size:12px}
+ .hasArena .mat .side>.stats .held,.hasArena .mat .side>.stats .deckHeap,.hasArena .mat .side>.stats [data-trash]{font-size:10px}
+ .hasArena .mat .side>.stats{gap:4px}
+ .hasArena .mat .side>.stats .knows{gap:4px}
+ .hasArena .mat .side>.stats .knows small{font-size:10px}
+}
+@media(max-width:1120px),(max-height:620px){#cameraCycle{padding:4px 7px;right:18%}#cameraCycle span{display:none}}
+@media(orientation:portrait) and (max-width:800px){#cameraCycle{right:6%}}
+@media(max-height:375px){#cameraCycle{padding:2px 5px;right:14%}}
+/* Home has a single place to play, with the rest of the ship's destinations along the lower rail. */
+body.hasArena[data-screen=home] #app{
+ background:linear-gradient(180deg,#041625ea,transparent 26%,transparent 60%,#031321eb 92%),
+  linear-gradient(90deg,#021423f5 0%,#031726cd 22%,#0014222b 50%,#0316264d 70%,#0418259c)}
+#app .harborMenu{--bank:clamp(16px,4vw,70px);--rail:clamp(67px,10.8dvh,112px);
+ grid-template-columns:minmax(0,45fr) minmax(0,55fr);padding:9dvh var(--bank) calc(var(--rail) + 5dvh)}
+.harborMenu:before{background:radial-gradient(ellipse 44% 54% at 21% 43%,#02162884,transparent)}
+.harborMenu .utilities{right:var(--bank)}
+.harborMenu .titleMenu{position:static;gap:1.1dvh;width:100%;min-width:0}
+.harborMenu .crest{width:78%;gap:20px}
+.harborMenu .crest svg{width:clamp(58px,10dvh,110px)}
+#app .harborMenu .titleMenu h1{font-size:min(5.93vw,103px);letter-spacing:-.058em}
+#app .harborMenu .destinations{display:flex;flex-direction:column;gap:clamp(10px,1.55dvh,19px);width:min(88%,470px);margin-top:2.8dvh}
+.harborMenu :is(.sailActions,.harborActions){display:flex;gap:12px}
+#app .harborMenu .sailActions>*{min-height:clamp(62px,8.5dvh,88px);flex:1;padding:8px 22px;justify-content:center;gap:13px;font-size:clamp(24px,2.4vw,39px)}
+#app .harborMenu .sailActions>*:after{display:none}
+#app .harborMenu .sailActions :is(.continue,button.gold){box-shadow:inset 0 0 0 4px #f4c874,inset 0 0 0 5px #ae7427,0 4px 0 #8a5621,0 14px 18px #00142166}
+#app .sailActions .continue{flex:2;min-width:0;padding:7px 15px;font-size:clamp(18px,1.58vw,25px)}
+#app .sailActions .continue span{min-width:0}
+#app .sailActions .continue small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:5px}
+#app .sailActions:has(.continue) button{font-size:clamp(16px,1.2vw,20px);padding:5px 8px}
+#app .harborMenu .harborActions a{flex:1;min-width:0;justify-content:center;font:600 clamp(15px,1.3vw,21px) var(--body);
+ min-height:clamp(48px,6.6dvh,66px);gap:9px;padding:8px 11px;background:linear-gradient(115deg,#082030f2,#0b293df2);border-color:#a3bbc06e}
+#app .harborMenu .harborActions a:hover{border-color:var(--gold)}
+.harborMenu .harborActions a:after{display:none}
+.harborMenu .harborActions small{color:var(--gold);padding:2px 5px;letter-spacing:.06em;border:1px solid var(--control-edge);border-radius:4px}
+.harborMenu .destinations a:hover,.harborMenu .destinations button:hover{transform:translateY(-2px)}
+.harborMenu .coursePointer{margin-top:1dvh;text-shadow:0 1px 4px #041422}
+.harborMenu #showcase{top:1.4dvh;left:7%;gap:min(5.5dvh,60px);width:93%}
+.harborMenu .orbit{width:min(20vw,34dvh,340px)}
+.harborMenu .orbit button{box-shadow:0 0 0 1px #e7ba6480,0 6px 0 #00172166,0 19px 27px #001526b5}
+.harborMenu .orbit button:nth-child(2){outline:2px solid #f3d37d}
+.harborMenu .caption{padding:7px 12px;gap:10px;background:linear-gradient(90deg,transparent,#021525e8 15% 85%,transparent)}
+.harborMenu .caption button:not([data-inspect]){background:#061d2eee}
+.harborMenu .quayLinks{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));align-items:stretch;
+ position:absolute;bottom:3.7dvh;left:var(--bank);right:var(--bank);min-height:var(--rail);
+ background:linear-gradient(165deg,#132f42f7,#04192af9);border-block:1px solid #d6ac657a;box-shadow:0 8px 20px #0014276e}
+#app .harborMenu .quayLinks a{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;position:relative;
+ padding:9px 4px;min-width:0;min-height:0;font:600 clamp(14px,1.1vw,21px)/1.15 var(--body);text-align:center;text-wrap:balance;
+ background:none;box-shadow:none;border:0;border-radius:0}
+#app .harborMenu .quayLinks a:hover{background:#53889726;color:var(--gold)}
+#app .harborMenu .quayLinks a+a:before{content:'';position:absolute;left:0;width:1px;top:19%;bottom:19%;background:var(--line)}
+#app .harborMenu .quayLinks a:after{display:none}
+.harborMenu .quayLinks svg{width:clamp(22px,2vw,34px);height:auto;aspect-ratio:1}
+.harborMenu .quayLinks :is(.purse,.duePack){position:absolute;top:17%;left:56%;margin:0}
+@media(min-width:901px) and (max-width:1050px){
+ #app .harborMenu .destinations{width:98%}
+ #app .harborMenu .sailActions:has(.continue) button svg{display:none}
+}
+@media(orientation:landscape) and (max-width:900px),(orientation:landscape) and (max-height:630px){
+ #app .harborMenu{--bank:3.4vw;--rail:clamp(48px,15dvh,72px);padding:13dvh var(--bank) calc(var(--rail) + 3.7dvh)}
+ #app .harborMenu .crest{display:none}
+ #app .harborMenu .titleMenu{gap:0}
+ #app .harborMenu .destinations{width:min(95%,360px);margin-top:3dvh;gap:10px}
+ #app .harborMenu .sailActions>*{min-height:clamp(43px,12dvh,65px);padding:6px;font-size:clamp(16px,2.4vw,22px);gap:7px}
+ #app .harborMenu .sailActions:has(.continue) button{font-size:13px}
+ #app .harborMenu .sailActions:has(.continue) svg{display:none}
+ #app .harborMenu .harborActions a{min-height:clamp(35px,10.5dvh,46px);font-size:14px;gap:5px;padding:5px 7px}
+ .harborMenu :is(.sailActions,.harborActions){gap:8px}
+ .harborMenu .quayLinks{bottom:2.3dvh}
+ #app .harborMenu .quayLinks a{font-size:clamp(11px,1.55vw,14px);gap:4px;padding:4px}
+ .harborMenu .quayLinks svg{width:clamp(15px,2.6vw,23px)}
+ .harborMenu .quayLinks :is(.purse,.duePack){font-size:10px;top:10%;line-height:14px;margin-left:4px}
+ .harborMenu .orbit{width:min(18vw,36dvh,240px)}
+ .harborMenu .caption{gap:5px;padding:3px}
+ .harborMenu #showcase{gap:4dvh}
+ .harborMenu .coursePointer button{font-size:12px;padding:3px;min-height:28px}
+}
+@media(orientation:portrait) and (max-width:900px){
+ #app .harborMenu{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto;
+  --bank:5vw;--rail:clamp(104px,16dvh,154px);gap:2.5dvh;padding:clamp(64px,10dvh,100px) var(--bank) calc(var(--rail) + 4dvh);align-content:center}
+ .harborMenu .titleMenu{grid-row:1;gap:0}
+ #app .harborMenu .titleMenu h1{font-size:min(12.9vw,92px)}
+ #app .harborMenu .destinations{width:min(98%,485px);gap:12px;margin-top:2dvh}
+ #app .harborMenu .sailActions>*{min-height:clamp(47px,7dvh,75px);font-size:clamp(19px,5vw,25px);padding:6px}
+ #app .harborMenu .sailActions:has(.continue) button{font-size:14px}
+ .harborMenu .sailActions:has(.continue) svg{display:none}
+ #app .harborMenu .harborActions a{min-height:clamp(38px,5.8dvh,52px);padding:7px;gap:6px}
+ .harborMenu .harborActions svg{width:18px}
+ .harborMenu #showcase{grid-row:2;gap:2.9dvh;top:0;left:0;width:100%}
+ .harborMenu .orbit{width:min(38vw,18dvh,210px)}
+ .harborMenu .caption{padding:4px 7px}
+ .harborMenu .quayLinks{bottom:2dvh;grid-template-columns:repeat(3,minmax(0,1fr))}
+ #app .harborMenu .quayLinks a{font-size:clamp(12px,2.85vw,17px);gap:5px;padding:6px 2px}
+ #app .harborMenu .quayLinks a:nth-child(4):before{display:none}
+ .harborMenu .quayLinks svg{width:clamp(18px,4vw,24px)}
+ .harborMenu .quayLinks :is(.purse,.duePack){font-size:10px;line-height:14px;top:13%;margin-left:7px}
+ .harborMenu .coursePointer{margin-top:2px}
+ .harborMenu .coursePointer button{font-size:13px;padding:3px;min-height:32px}
+ body.hasArena[data-screen=home] #app{background:linear-gradient(#021525e0,#041d30be 37%,#01132239 54%,#021526f5)}
+}
+@media(max-width:360px),(max-height:349px){
+ .harborMenu .caption{gap:4px}
+ .harborMenu .caption button[data-inspect]{width:auto;min-width:145px;height:auto;font-size:14px;gap:3px}
+ .harborMenu .caption small{font-size:9px;letter-spacing:.04em;white-space:nowrap}
+ .harborMenu .caption button:not([data-inspect]){height:30px;width:30px}
+ #app .harborMenu .destinations{gap:9px}
+ .harborMenu .harborActions svg{display:none}
+ #app .harborMenu .sailActions:has(.continue) button{font-size:12px}
+ #app .harborMenu .sailActions .continue{font-size:14px}
+ .harborMenu .sailActions .continue small{font-size:10px}
+}
+@media(orientation:portrait) and (max-width:900px){
+ .harborMenu .utilities{right:5vw}
+}
+@media(orientation:portrait) and (max-width:480px){
+ .harborMenu>.identityLink{max-width:calc(100vw - 245px);gap:7px}
+ .harborMenu>.identityLink>span:last-child{min-width:0}
+ .harborMenu>.identityLink b{max-width:100%}
+}
+@media(orientation:portrait) and (max-width:365px){
+ .harborMenu>.identityLink>span:last-child{display:none}
+ #app .harborMenu{gap:1.3dvh;padding-top:60px}
+ .harborMenu .orbit{width:min(34vw,16dvh)}
+ .harborMenu .caption{padding-block:1px}
+ .harborMenu .utilities{gap:9px}
+}
+@media(orientation:landscape) and (max-width:595px){
+ .harborMenu>.identityLink{max-width:26vw;gap:6px}.harborMenu>.identityLink>span:last-child{min-width:0}
+ .harborMenu>.identityLink :is(b,small){max-width:100%}
+ .harborMenu .orbit{width:min(17vw,32dvh)}
+ .harborMenu .caption{padding:1px 0}
+}
+@media(max-width:1090px){
+ .harborMenu .quayLinks .duePack{font-size:10px;text-transform:none}
+}
+/* Explore only changes the preview camera. The gallery and the play area retain their angle. */
+.portIndexLine,.orbitTop,.orbitFoot>div{display:flex;align-items:center;gap:15px}
+#exploreArena{font:600 13px var(--body);gap:6px;padding:5px 11px;color:var(--gold);background:#041e31d6;border-color:#e9c07c99}
+#exploreArena svg{width:16px;height:16px}
+#exploreArena:hover{background:var(--control-hover)}
+#portExplorer{position:relative;height:100dvh;background:linear-gradient(#0318299e,transparent 16%,transparent 78%,#031729b5);user-select:none}
+#orbitPad{position:absolute;inset:0;touch-action:none;cursor:grab}
+#orbitPad:active{cursor:grabbing}
+#orbitPad:focus-visible{outline:2px solid var(--gold);outline-offset:-2px}
+.orbitTop,.orbitFoot{position:absolute;left:0;right:0;padding:clamp(10px,2.5dvh,26px) 3vw;pointer-events:none}
+.orbitTop{top:0;justify-content:space-between}
+.orbitTop strong{font:600 clamp(18px,2vw,30px) var(--head);color:var(--frost);text-shadow:0 2px 8px #001524,0 0 12px #001524;text-align:center}
+#portExplorer button{pointer-events:auto;gap:7px;min-height:42px;font-weight:600;background:#041c2ef0;box-shadow:0 5px 16px #011b2f48}
+#portExplorer button:hover{border-color:var(--gold);color:var(--gold)}
+.orbitFoot{bottom:0;display:grid;justify-items:center;gap:12px}
+.orbitFoot p{text-shadow:0 1px 2px #000,0 1px 14px #001528;font-size:15px;font-weight:600}
+.orbitFoot>div{gap:6px;background:#031627df;padding:7px;border:1px solid #bbdce266;border-radius:11px}
+.orbitFoot button{padding:5px 11px;min-width:42px}
+#farther,#closer{font-size:21px}
+#distance{font-size:15px;width:56px;text-align:center;font-weight:650;color:var(--gold);font-variant-numeric:tabular-nums}
+@media(max-width:720px),(max-height:550px){
+ .portIndexLine{gap:10px}
+ #exploreArena{font-size:12px;min-height:28px;padding:3px 9px}
+ .orbitTop{gap:8px}
+ #portExplorer button{font-size:12px;padding:5px 8px;min-height:35px;min-width:34px}
+ .orbitFoot p{font-size:12px}.orbitFoot>div{gap:4px;padding:5px}
+ .orbitFoot{gap:6px}#portExplorer #centerPort{gap:3px}#distance{font-size:13px;width:39px}
+ #portExplorer :is(#closer,#farther){font-size:19px}
+ .orbitTop strong{font-size:15px}
+}
+@media(orientation:portrait) and (max-height:650px){
+ #islandGallery .portDetails p{display:none}
+ #islandGallery .portDetails h1{font-size:28px}
+}
+@media(max-height:440px) and (orientation:landscape){
+ .portIndexLine{gap:8px}
+ #exploreArena{font-size:11px;min-height:26px;padding:3px 7px}
+ #exploreArena svg{display:none}
+}
+.stackHand{display:none}
+@media(min-width:1120px) and (min-height:760px){
+ .hasArena[data-arena] .mat .side>.stats:not(:has(.lifeFaces)){--heap:clamp(25px,2.3cqw,39px);row-gap:7px;column-gap:clamp(6px,.85cqw,14px)}
+ .hasArena .mat .side>.stats:not(:has(.lifeFaces)) :is(.heapFace,.stackHand){
+  display:block;position:relative;width:var(--heap);aspect-ratio:737/1000;pointer-events:none;margin-bottom:5px}
+ .hasArena .mat .side>.stats .heapFace{transform:rotateX(8deg);box-shadow:0 1px 0 #ceb87f,0 2px 0 #5e5139,0 3px 0 #d0bc91,0 5px 0 #132332,0 7px 9px #001421}
+ .hasArena .mat .side>.stats .heapFace img{filter:none}
+ .hasArena .mat .side>.stats .stackHand .cardBack{transform:scale(.81);transform-origin:50% 98%;box-shadow:inset 0 0 0 1px #dfbd7c,0 1px 4px #0007;border-radius:4px}
+ .hasArena .mat .side>.stats .stackHand .cardBack:first-child:not(:only-child){transform:rotate(-18deg) scale(.8)}
+ .hasArena .mat .side>.stats .stackHand .cardBack:last-child:not(:only-child){transform:rotate(18deg) scale(.8)}
+ .hasArena .mat .side>.stats:has(.stackHand) .held{flex-direction:column}
+ .hasArena .mat .side>.stats .stackHand{order:-1;margin-inline:4px}
+ .hasArena .mat .side>.stats:not(:has(.lifeFaces)) .knows .stackHand{display:none}
+ .hasArena .mat .side>.stats:not(:has(.lifeFaces)) .seenFan .heapFace{margin-bottom:0;transform:none}
+ .hasArena .mat .side>.stats:not(:has(.lifeFaces)) .seenFan .heapFace{box-shadow:0 0 0 1px #082237,0 3px 7px #0009}
+ .hasArena .mat .side>.stats:not(:has(.lifeFaces)) :is(.held,.deckHeap,[data-trash]){gap:3px;font-size:12px}
+ .hasArena .mat .side>.stats:not(:has(.lifeFaces)) :is(.held,.deckHeap,[data-trash]) b{font:650 15px/1.1 var(--body)}
+}
+/* Wide keeps the hand untouched. Move the gauges nearer to the rail and keep both shores in view. */
+body.hasArena[data-lens=wide] .mat{--cant:10deg;--foreshorten:.98}
+@media(min-width:1100px) and (min-height:690px){
+ body.hasArena[data-lens=wide] .mat .side{--pad:clamp(10px,1cqw,20px);--space:clamp(20px,6.4cqw,149px);--between:clamp(4px,.64cqw,13px)}
+ body.hasArena[data-lens=wide] .mat .side.opponent>.board{--w:min(.875*var(--room),12.2dvh)}
+ body.hasArena[data-lens=wide] .mat .side.you>.board{--w:min(.95*var(--room),14.6dvh)}
+ body.hasArena[data-lens=wide] .mat .side.opponent>:is(.stats,.resources){margin-top:1.3dvh}
+ body.hasArena[data-lens=wide] .mat .side.you>:is(.stats,.resources){margin-bottom:-5.9dvh}
+ body.hasArena[data-lens=wide] .mat .side>:is(.stats,.resources){padding-block:7px}
+ body.hasArena[data-lens=wide] .mat .side>.stats:not(:has(.lifeFaces)){--heap:clamp(21px,1.93cqw,34px);row-gap:4px}
+ body.hasArena[data-lens=wide] #cameraCycle{right:23%}
+}
+@media(min-width:960px) and (max-width:1250px){
+ #islandGallery .portTop{gap:10px}
+ #islandGallery .lensPicker button{padding-inline:10px}
+ #islandGallery .portExtras{gap:7px}
+ #islandGallery .portExtras button{padding-inline:9px}
+ #islandGallery .portExtras button svg{display:none}
+}
+@media(max-width:705px) and (orientation:portrait){
+ #islandGallery .portTop{display:grid;grid-template-columns:auto 1fr;gap:8px}
+ .lensPicker{grid-area:2/1/3/3;justify-self:center}
+ .portExtras{justify-self:end}
+ #islandGallery .lensPicker button{padding-inline:clamp(6px,2.3vw,11px)}
+}
+@media(max-width:650px) and (orientation:landscape){
+ #islandGallery .portTop{gap:4px}
+ #islandGallery .portTop .brand{display:none}
+ #islandGallery .lensPicker button{font-size:11px;padding-inline:6px}
+ #islandGallery .portExtras{gap:4px}
+}

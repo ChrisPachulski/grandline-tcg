@@ -99,7 +99,7 @@ async function run(){
     // Click a choice, then wait for the reply that hands the decision back.
     const choose=async choice=>{
       const before=(await state()).view.decision;
-      const asks=choice.do==='end_turn'&&await page.evaluate(()=>!!match.untouched);
+      const asks=choice.do==='end_turn'&&await page.evaluate(()=>!!(match.untouched||match.ask.choices.some(m=>m.do==='activate_effect'&&!idleGift(m))));
       await page.locator('main [data-move="'+choice.n+'"]').first().click();
       if(asks)await page.click('#question [value=yes]');
       await page.waitForFunction(d=>match.view.decision!==d&&match.ask.kind!=='waiting'&&!busy,before,{timeout:20000});

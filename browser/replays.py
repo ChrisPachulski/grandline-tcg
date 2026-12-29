@@ -12,9 +12,11 @@ import functools
 import hashlib
 import itertools
 import json
+import tempfile
 import threading
 import time
 import zlib
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 if __package__:
@@ -174,22 +176,50 @@ def steps(own: 'gui.Table', record: dict[str, Any]) -> list[dict[str, Any]]:
     return [dict(f, rival=hand) for f, hand in zip(frames, hands)] if state['view']['result'] else frames
 
 
+def isolated(table: 'gui.Table', work: Callable[['gui.Table'], dict[str, Any]], *, learned: bool = False) -> dict[str, Any]:
+    """Run a read-only task on a disposable engine. Try the fast local server first. A failed replay,
+    including one whose result disagrees with the recording, is checked by the reference engine."""
+    binary = play.admiral_server() if table.admiral else None
+    if binary:
+        try:
+            with tempfile.TemporaryFile() as log, play.open_server(log, binary) as process:
+                stop = threading.Timer(60, process.kill)
+                stop.daemon = True
+                stop.start()
+                try:
+                    return work(seated(table, process))
+                finally:
+                    stop.cancel()
+        except play.Closing:
+            raise
+        except (ValueError, OSError, RuntimeError, KeyError, TypeError, IndexError, AttributeError):
+            if learned:
+                raise
+    if learned:
+        raise ValueError('Admiral is not available.')
+    if table.restart is None:
+        raise ValueError('This table cannot show a recorded match.')
+    with table.restart() as process:
+        return work(seated(table, process))
+
+
 def watch(table: 'gui.Table', line: Any) -> dict[str, Any]:
     """A packed record as the page plays it. It uses an engine of its own, so call it without the table's lock."""
     record = unpack(line)
-    if table.restart is None:
-        raise ValueError('This table cannot show a recorded match.')
-    with ONE_AT_A_TIME, table.restart() as process:
-        own = seated(table, process)
+
+    def verify(own: 'gui.Table') -> dict[str, Any]:
         try:
             frames = steps(own, record)
         except play.Closing:
             raise
         except (ValueError, RuntimeError, KeyError, TypeError, IndexError, AttributeError) as error:
             raise ValueError(DAMAGED if record['rules'] == rules() else OLDER) from error
-    seen = {*own.cards, *(n for f in frames for n in f.get('rival', []))}
-    return dict(frames=frames, cards={n: table.library[n] for n in seen if n in table.library},
-                settings={k: own.settings[k] for k in SETTINGS if k in own.settings})
+        seen = {*own.cards, *(n for f in frames for n in f.get('rival', []))}
+        return dict(frames=frames, cards={n: table.library[n] for n in seen if n in table.library},
+                    settings={k: own.settings[k] for k in SETTINGS if k in own.settings})
+
+    with ONE_AT_A_TIME:
+        return isolated(table, verify)
 
 
 ###############

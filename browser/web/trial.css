@@ -1,0 +1,97 @@
+/* The early test (trial.js). Everything it leaves out is also refused by the server. */
+body[data-trial] :is(#decks,#moveGuide,#studyBar,.playRank,#playTabs,#courses,#friendChallenge,.seedField,.spoils .earned,[data-watch],
+ .friendTabs,.toggle:has(#followCoach),.pickShelf){display:none!important}
+/* A round portrait shows the emblem, not the words above it. */
+body[data-trial] :is(.avatar,.headshot,.versus) img{object-position:50% 22%;transform:scale(2.3)}
+body[data-trial] .playStage{grid-template-columns:minmax(0,1fr) clamp(275px,28vw,460px)}
+#app .trialMenu{padding-bottom:7dvh;align-items:center}
+#app .trialMenu .harborActions button{flex:1;min-width:0;font:600 clamp(15px,1.3vw,21px) var(--body)}
+.trialNote{display:grid;gap:14px;justify-self:center;max-width:500px;padding:26px 28px;background:var(--panel);
+ border:1px solid var(--panel-edge);border-radius:var(--panel-radius);box-shadow:var(--panel-shadow);font-size:17px;line-height:1.45}
+.trialNote :is(h2,p){margin:0}
+.trialNote h2{color:var(--gold);font:500 29px/1.12 var(--head)}
+.trialNote div{display:flex;flex-wrap:wrap;gap:10px}
+.trialNote div button{display:flex;flex:1;align-items:center;justify-content:center;gap:8px;white-space:nowrap}
+.trialNote svg{width:18px;height:18px}
+.trialNote small{color:var(--muted);font:13px/1.4 var(--body);letter-spacing:0;text-transform:none}
+.trialName{min-width:min(380px,74vw)}
+.trialName :is(h2,p){margin:0}
+.trialName p{color:var(--muted);font-size:14px}
+.ahead{margin:0;max-width:46ch}
+.ahead b{color:var(--gold)}
+#app .changeCrew,.changeCrew{color:var(--frost);text-underline-offset:3px}
+.searchCrew #soloInstead{margin-left:10px}
+@media(orientation:landscape) and (max-height:600px){
+ #app .trialMenu{padding-bottom:4dvh}
+ .trialNote{gap:7px;padding:12px 16px;font-size:14px;line-height:1.35}
+ .trialNote h2{font-size:20px}
+ .trialNote small{font-size:11px}
+ .trialNote div button{padding:6px 10px;font-size:14px}
+}
+@media(max-width:1180px){body[data-trial] header :is(#problem,#rival) span{display:none}}
+@media(orientation:portrait) and (max-width:900px){
+ .trialNote div button{padding:11px 8px;font-size:14px}
+ body[data-trial] .playStage{grid-template-columns:none}
+ #app .trialMenu{padding-bottom:3dvh}
+ .trialNote{padding:16px;gap:9px;font-size:15px}
+ .trialNote h2{font-size:22px}
+}
+/* Four levels need a phone's whole width. */
+@media(orientation:portrait) and (max-width:670px){
+ body[data-trial] #playFoot :is(fieldset,.setSail){grid-column:1/-1}
+ body[data-trial] #playFoot fieldset label{flex:1}
+ body[data-trial] #playFoot fieldset span{display:block;text-align:center}
+}
+/* Where the captain stands: three rivals, the beaten ones ticked and the next one lit. */
+#app .trialMenu .gold small{display:block;margin-top:3px;color:#4e3419;font:500 clamp(12px,1vw,15px) var(--body);letter-spacing:0;text-transform:none}
+.crossingNow{display:grid;gap:10px;padding-bottom:14px;border-bottom:1px solid var(--panel-edge)}
+.crossingNow ol{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0;padding:0;list-style:none}
+.crossingNow li{display:grid;grid-template-columns:auto 1fr;align-items:center;column-gap:9px;padding:8px 10px;border:1px solid var(--panel-edge);border-radius:8px;line-height:1.2}
+.crossingNow svg{grid-row:1/3;color:var(--muted)}
+.crossingNow b{font:600 17px var(--head)}
+.trialNote .crossingNow small{color:var(--muted);font:13px var(--body);letter-spacing:0;text-transform:none}
+.crossingNow .next{border-color:var(--gold)}
+.crossingNow :is(.next,.beaten) svg,.trialNote .crossingNow .next small{color:var(--gold)}
+@media(orientation:landscape) and (max-height:600px){
+ .crossingNow{gap:5px;padding-bottom:7px}
+ .crossingNow li{padding:3px 8px}
+ .crossingNow b{font-size:14px}
+ .trialNote .crossingNow small{font-size:11px}
+}
+@media(max-width:370px){.crossingNow li{grid-template-columns:1fr;text-align:center}.crossingNow svg{display:none}}
+/* Recruits: three cards to choose from, then the crew to choose who leaves. */
+dialog:has(.recruitSheet){width:min(95vw,980px);max-height:94dvh;padding:clamp(14px,2.4vw,28px)}
+.recruitSheet{display:grid;gap:12px}
+.recruitSheet :is(h2,h3,p){margin:0}
+.recruitSheet>p{color:var(--muted);font-size:15px;line-height:1.4}
+.recruitSheet h3{color:var(--gold);font:500 20px var(--head)}
+.recruitOffer{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.recruitOffer button{display:grid;grid-template-columns:minmax(70px,38%) 1fr;gap:11px;align-items:start;padding:10px;text-align:left}
+.recruitSheet img{width:100%;border-radius:5px;display:block}
+.recruitSheet button span{display:grid;gap:4px;min-width:0}
+.recruitSheet button b{font:600 17px/1.15 var(--head);color:var(--frost)}
+.recruitSheet button small{color:var(--gold);font:600 12px/1.3 var(--body);letter-spacing:0;text-transform:none}
+.recruitSheet button i{font:400 13px/1.4 var(--body);color:#d7e6e9}
+.recruitCrew{display:grid;grid-template-columns:repeat(auto-fill,minmax(205px,1fr));gap:7px;max-height:27dvh;overflow:auto;padding:2px}
+.recruitCrew button{display:grid;grid-template-columns:34px 1fr;gap:9px;align-items:center;padding:5px 8px;text-align:left}
+.recruitCrew button b{font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.recruitCrew button small{color:var(--muted);font-size:12px;font-weight:400}
+.recruitSheet [aria-pressed=true]{outline:2px solid var(--gold);outline-offset:-2px;background:var(--selected)}
+.recruitSheet button:focus-visible{outline:3px solid var(--mint);outline-offset:2px}
+.recruitSheet>.recruitWords{min-height:2.8em;color:var(--frost);font-size:13px}
+.recruitSheet footer{position:sticky;bottom:calc(-1*clamp(14px,2.4vw,28px));display:flex;justify-content:space-between;gap:8px;margin:0 -4px;padding:9px 4px;background:#071d2d}
+.recruitSheet footer .gold{min-width:0}
+.crossingNow [data-recruit]{display:flex;align-items:center;justify-content:center;gap:8px;border-color:var(--gold);color:var(--gold)}
+@media(orientation:portrait) and (max-width:670px){
+ .recruitOffer{grid-template-columns:1fr;gap:7px}
+ .recruitOffer button{grid-template-columns:62px 1fr;padding:7px}
+ .recruitCrew{grid-template-columns:1fr 1fr;max-height:23dvh}
+}
+@media(orientation:landscape) and (max-height:550px){
+ .recruitSheet{gap:6px}
+ .recruitSheet>p{font-size:12px}
+ .recruitSheet button b{font-size:14px}
+ .recruitSheet button i{font-size:11px;line-height:1.3}
+ .recruitOffer button{padding:6px;grid-template-columns:54px 1fr}
+ .recruitSheet h3{font-size:15px}
+}

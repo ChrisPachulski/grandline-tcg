@@ -65,9 +65,10 @@ const title = c => esc(info(c).name);
 const field = s => [s.leader, ...s.character_area, ...s.stage_area];
 const cardsOf = s => [...field(s), ...(s.hand || []), ...s.trash, ...s.resolving, ...s.life];
 function lookup(id) {
+  if(id==null)return undefined;
   const {view,ask} = match;
   return [...cardsOf(view.you), ...cardsOf(view.opponent), ...(ask.options||[]), ...(ask.cards||[]),
-    ...(ask.effects||[]).map(e=>e.card), ask.source, ask.target, ask.card].find(c => c?.id === id && c.number);
+    ...(ask.effects||[]).map(e=>e.card), ask.source, ask.target, ask.card, ...(match.looked||[])].find(c => c?.id === id && c.number);
 }
 
 // The computer's turn arrives one decision at a time, so each of its actions is drawn on the board it happened on.
@@ -79,6 +80,8 @@ const admirals = () => match?.settings?.level==='admiral' && !match.players;
 let pondering = false;
 // The computer's step being asked for: a concession does not wait for its answer.
 let awaited = null;
+// How often in a row a step came too late.
+let caughtUp = 0;
 // While the table is busy only Concede can still be pressed.
 function hold(on){
   $('#game').inert=on;
@@ -86,6 +89,11 @@ function hold(on){
 }
 
 async function update(data, origin) {
+  // A rehearsal has its own engine and token. No replay action can enter the live request, save or reward paths.
+  if (match?.practice || match?.replay || location.hash==='#watch'){
+    if (match?.practice && data.op==='move')return study.play(data,origin);
+    return;
+  }
   if(location.hash==='#duel' && data.op==='move'){
     gifts.chosen(data);
     tucked.chosen(data);
@@ -113,7 +121,7 @@ async function update(data, origin) {
   hold(!pondering);
   const step = advance ? new AbortController() : null;
   awaited = step;
-  let next=false;
+  let next=false, behind=false;
   try {
     const response = await fetch('/table', {method:'POST', headers:{'Content-Type':'application/json'}, signal:step?.signal,
       body:JSON.stringify({...data, profileDevice:harbor.device,token:match?.token, decision:match?.ask.decision})});
@@ -153,6 +161,9 @@ async function update(data, origin) {
     next=computerTurn();
   } catch (error) {
     if(step?.signal.aborted) return;
+    // A page reloaded during the computer's turn can ask for a step the page before it already got. It reads the table and goes on.
+    behind=advance && /changed in another tab/.test(error.message) && caughtUp++<3;
+    if(behind) return;
     notice.hidden=false;
     if(advance && admirals())for(const place of ['.actions h2','#status'])
       if($(place))$(place).textContent=$(place).textContent.replace(heading(match.ask),prompts.waiting);
@@ -163,7 +174,9 @@ async function update(data, origin) {
     busy = pondering = false;
     hold(false);
     release();
+    if(behind)queueMicrotask(()=>update({op:'state'}));
   }
+  if(advance)caughtUp=0;
   if(!next) return;
   // Leaving the table, or another command replacing this state, ends this loop. Reopening the table restarts it.
   const shown=match;
@@ -189,7 +202,7 @@ async function takeBack(){
   const {token,takeback,takebacks}=match;
   const open=()=>location.hash==='#table'&&match?.token===token&&!busy;
   if(!takeback||!open())return;
-  if(!takebacks&&!await question('Take back your last move? It shows you nothing new, but you can act on what you have seen since. So this becomes a practice match: it pays no '+
+  if(!takebacks&&!await question(trial.on()?'Take back your last move? This becomes a practice match and earns no rival star.':'Take back your last move? It shows you nothing new, but you can act on what you have seen since. So this becomes a practice match: it pays no '+
     (harbor.profile?'Berries or XP':'XP or pack')+', earns no rival star and counts toward no bounty or achievement.','Take back'))return;
   if(open())await update({op:'takeback'});
 }
@@ -223,11 +236,14 @@ function card(c, zone='') {
   const {ask,view} = match;
   // DON!! comes to a card from the stack, so being able to receive it is no move of the card's own. A lesson offers only
   // the move it asks for, so there the card that is to receive it is marked too.
-  const active = ask.choices?.some(m => m.do !== 'give_don' && (m.card === c.id || m.cards?.includes(c.id)));
+  const active = ask.choices?.some(m => m.do !== 'give_don' && !idleGift(m) && (m.card === c.id || m.cards?.includes(c.id)));
   const receives = !active && !!ask.lesson && ask.choices?.some(m => m.card === c.id);
   const battle = view.battle;
   const state = c.id === battle?.attacker ? 'attacking' : c.id === battle?.target ? 'defending' : '';
-  let badges = view.turn && zone !== 'source' ? '<b class="identity">#'+c.id+'</b>' : '';
+  // Two printings can share the name on a button, so compare the displayed names.
+  const duplicate = view.turn && [...field(view.you),...field(view.opponent),...view.you.hand].some(
+    other=>other.id!==c.id && info(other)?.name===info(c)?.name);
+  let badges = view.turn && zone !== 'source' ? '<b class="identity'+(duplicate?'':' uniqueCopy')+'">#'+c.id+'</b>' : '';
   const printed = info(c);
   if (c.power != null) {
     const shift = printed?.power == null ? 0 : c.power-printed.power;
@@ -264,7 +280,9 @@ function said(m,ask=match.ask){
 
 // A counter for a card that is not under attack is legal but changes nothing in this battle. The engine names both cards.
 const astray=m=>m.do==='counter' && match.ask.kind==='counter' && match.ask.target!=null && m.target!=null && m.target!==match.ask.target;
-const noHelp='Does not help in this battle';
+// An ability that only gives rested DON!! does nothing while none is rested. The rules allow it, so it stays in the list and says so.
+const idleGift=m=>!match.ask.lesson && m.do==='activate_effect' && !match.view.you.don_rested && /^(\[[^\]]+\][ /]*)+Give [^.:]*rested DON!! cards?[^.:]*\.?$/.test((m.text||'').trim());
+const noHelp=m=>astray(m)?'Does not help in this battle':idleGift(m)?'No rested DON!! to give yet':'';
 // Counters for the card under attack first, then those that name no card yet, then the rest.
 const ranked=moves=>match.ask.kind==='counter'?[...moves].sort((a,b)=>{
   const place=m=>m.target===match.ask.target?0:astray(m)?2:1;
@@ -289,9 +307,9 @@ function move(m, label, style='') {
     // What the ability does: the printed line without the tags before it, which the dialog keeps.
     const ability=m.do==='activate_effect' && m.text ? '<span class="ability">'+esc(m.text.replace(/^(\[[^\]]+\][ /]*)+/,''))+'</span>' : '';
     const line=target && info(target) ? ' <span class="aimed">→ '+title(target)+' #'+target.id+'</span>' : '';
-    const aside=astray(m);
-    label = '<span class="long">'+esc(said(m))+(aside?' · '+noHelp:'')+'</span><span class="short">'+image(c)+
-      '<span><strong>'+short+'</strong><br>'+title(c)+' #'+c.id+line+ability+(aside?'<span class="noHelp">'+noHelp+'</span>':'')+'</span></span>';
+    const aside=noHelp(m);
+    label = '<span class="long">'+esc(said(m))+(aside?' · '+aside:'')+'</span><span class="short">'+image(c)+
+      '<span><strong>'+short+'</strong><br>'+title(c)+' #'+c.id+line+ability+(aside?'<span class="noHelp">'+aside+'</span>':'')+'</span></span>';
   }
   const refs = [m.card,m.target,...(m.cards||[])].filter(Boolean).join(' ');
   return '<button data-refs="'+refs+'" class="move '+style+'" data-move="'+m.n+'" data-action="'+m.do+'">'+
@@ -324,6 +342,16 @@ function side(key) {
     '<div class="slot"></div>'.repeat(Math.max(0,5-s.character_area.length));
   const active=!match.view.result && match.view.active_seat===(key==='you'?match.view.seat:3-match.view.seat);
   const capacity=Math.max(s.life_count,info(leader)?.life||0);
+  // The hand emblem uses only the public count and the captain's selected sleeve.
+  const held=document.body.dataset.arena&&s.hand_count?'<i class="stackHand" aria-hidden="true">'+
+    Array.from({length:Math.min(s.hand_count,3)},()=>'<i class="cardBack">'+icon(crew.back())+'</i>').join('')+'</i>':'';
+  // Cards this seat saw go into the rival's hand and that are certainly still there: the server keeps that list.
+  const known=key==='opponent'?match.seen_hand||[]:[];
+  const count='Hand <b>'+s.hand_count+'</b>'+held;
+  const hand=known.length?'<button type="button" class="held knows" data-seen aria-label="Hand '+s.hand_count+', '+known.length+
+    ' seen. Show the cards you have seen">'+count+'<i class="seenFan" aria-hidden="true">'+known.slice(-3).map(number=>
+      '<i class="heapFace" data-face>'+image({number})+'</i>').join('')+'</i><small>'+known.length+' seen</small></button>':
+    '<span class="held">'+count+'</span>';
   const track='<i class="lifeTrack" aria-hidden="true">'+Array.from({length:capacity},(_,i)=>
     '<i'+(i>=s.life_count?' class="spent"':s.life[i]?.face_up?' class="shown"':'')+'>'+icon('lamp')+'</i>').join('')+'</i>';
   // Top card first, as the engine lists them. A face-down Life card has no number here and never gets a picture.
@@ -331,7 +359,8 @@ function side(key) {
     ' #'+c.id+', face-up Life card '+(i+1)+' from the top">'+image(c)+'</button></i>']:[]).join('');
   return '<section class="side '+key+(active?' inTurn':'')+'"><div class="stats"><strong>'+
     playerLabel(key==='you')+'</strong><span class="life'+(!s.life_count?' empty':'')+'"><svg aria-hidden="true" style="width:1em;height:1em;fill:currentColor;align-self:center" viewBox="0 0 24 24"><path d="M12 21 3 12C-3 4 7 0 12 6C17 0 27 4 21 12Z"/></svg>'+track+' '+s.life_count+' Life</span>'+(shown?'<div class="lifeFaces">'+shown+'</div>':'')+
-    '<span class="held">Hand <b>'+s.hand_count+'</b></span><span class="deckHeap"><i class="heapFace"><i class="cardBack">'+icon(crew.back())+'</i></i>Deck <b>'+s.deck_count+'</b></span>'+
+    hand+'<span class="deckHeap">'+
+    (s.deck_count?'<i class="heapFace"><i class="cardBack">'+icon(crew.back())+'</i></i>':'')+'Deck <b>'+s.deck_count+'</b></span>'+
     '<button data-trash="'+key+'">'+(s.trash.length&&info(s.trash.at(-1))?'<i class="heapFace">'+image(s.trash.at(-1))+'</i>':'')+'Trash <b>'+s.trash.length+'</b></button></div>'+
     '<div class="board">'+drawn(leader,'leader')+slots+
     (s.stage_area.length?drawn(s.stage_area[0]):'<div class="slot stage">Stage</div>')+'</div>'+
@@ -437,10 +466,15 @@ function brief(ask,end=quota(ask)){
   if(makesRoom(ask))return 'Your Character area is full. Choose 1 Character to trash'+
     (ask.source?.number&&info(ask.source)?' to make room for '+title(ask.source):'')+'.';
   let text=esc(ask.text)+crowds(ask);
-  if(ask.kind==='main') text='<span class="extra">Drag to play, attack or attach DON!!</span>';
+  if(ask.kind==='main') text=esc(study.reminder())||esc(firstTurn(ask))||'<span class="extra">Drag to play, attack or attach DON!!</span>';
   if(end) text += ' '+end;
   if(ask.target?.number && info(ask.target)) text += ' Target: '+title(ask.target)+' #'+ask.target.id;
   return text;
+}
+
+function firstTurn(ask){
+  return trial.tip(ask) || (match.view.turn<=2 && match.untouched && ask.kind==='main' && !ask.lesson &&
+    ask.choices.every(m=>m.do!=='attack')?'First turn · No attacks yet.':'');
 }
 
 // The list the engine sends is cut at these lengths. Only then may an answer be put together that it does not hold.
@@ -549,12 +583,20 @@ const chooser=(()=>{
       '" aria-label="'+end+': '+name+'"><span>'+end+'</span></button>').join('')+'</span>':control(ask,c,name);
     return '<div class="pick" data-pick="'+c.id+'">'+face+(sorting(ask)?'<span class="rank" hidden></span>':'')+(note?'<p class="note">'+note+'</p>':'')+ends+'</div>';
   }
+  // Show the rest of this seat's look, in order. Misses can be read but never become choice controls.
+  function choicesOnTray(ask){
+    const cards=offers(ask);
+    if(ask.kind!=='pick_cards'||!match.looked?.length)return cards.map((c,i)=>laid(ask,c,i)).join('');
+    const options=new Map(cards.map(c=>[c.id,c]));
+    return match.looked.map((c,i)=>options.has(c.id)?laid(ask,options.get(c.id),i):
+      '<div class="miss">'+card(c,'laid')+'<span>Not eligible</span></div>').join('');
+  }
   function tray(ask){
     const how=split(ask)?(ask.one_end_for_all?'All the cards go to one end, the top or the bottom.':'Send each card to the top or the bottom.')+' 1 is nearest the top.':
       ask.effects?'Choose them in order: 1 happens first.':sorting(ask)?'Choose them in order: 1 ends up nearest the top.':'';
     return '<section class="tray" tabindex="-1" aria-labelledby="trayTitle"><header><div><h2 id="trayTitle">'+heading(ask)+'</h2><p>'+
       (match.course?.say?lessonHint(ask):(ask.lesson?lessonHint(ask)+' ':'')+brief(ask))+(how&&!fixed(ask)?' <b>'+how+'</b>':'')+'</p></div><button type="button" data-tray="hide">Show table</button></header>'+
-      '<div class="trayCards">'+offers(ask).map((c,i)=>laid(ask,c,i)).join('')+'</div>'+
+      '<div class="trayCards">'+choicesOnTray(ask)+'</div>'+
       (split(ask)?'<div class="lanes">'+['Top','Bottom'].map(end=>'<div><h3>'+end+'</h3><ol data-lane="'+end.toLowerCase()+'"></ol></div>').join('')+'</div>':'')+
       '<footer>'+controls(ask)+'</footer></section>';
   }
@@ -675,7 +717,9 @@ const chooser=(()=>{
     arrange();
     size();
     fitted.disconnect();
-    for(const node of document.querySelectorAll('main .pick>.card,main span.pick>.card b,main .trayCards'))fitted.observe(node);
+    // In the tray the container determines card size. Watching the cards that size() just changed
+    // feeds its own result back into the observer. Only cards with overlaid controls need individual tracking.
+    for(const node of document.querySelectorAll('main span.pick>.card,main span.pick>.card b,main .trayCards'))fitted.observe(node);
     greet();
   }
   // Each new tray takes the focus once, when the table takes input, unless the player is already somewhere else.
@@ -689,6 +733,7 @@ const chooser=(()=>{
   function show(open){
     shut=!open;
     mount();
+    if(liveCoach.enabled())study.remountCoach();
     window.motion?.battle();
     /** @type {HTMLElement|null} */($(open?'.tray':'[data-tray=show]'))?.focus({preventScroll:true});
   }
@@ -751,7 +796,7 @@ const gifts=(()=>{
         const choice=offer(), asked=match.ask.decision;
         if(!choice)break;
         await update({op:'move',choice:choice.n},{don:true,box:($('#don')||$('.you .resources')).getBoundingClientRect(),quick:true});
-        if(match.ask.decision===asked)break; // refused: the notice says why
+        if(!match || match.replay || match.ask.decision===asked)break; // refused or the practice table was closed
       }while(all && location.hash===table);
     }finally{giving=false;}
     /** @type {HTMLElement|null} */($('.moreDon button'))?.focus({preventScroll:true});
@@ -776,19 +821,20 @@ function latest(){
 const closing = m => ['end_turn','no_block','no_counter'].includes(m.do);
 function actions() {
   const {ask,view} = match;
+  if(view.result && match.practice)return study.finished();
   if (view.result) {
     const r = view.result;
     const rival=rivals.profile(match.settings);
     const next=rival&&r.winner===view.seat?rivals.nextLevel(match.settings):null;
     const earnedStar=rival&&!match.takebacks&&r.winner===view.seat&&rivals.wins(match.settings.style).has(match.settings.level);
     const medal=earnedStar?'<div class="rivalMedal">'+icon('star')+
-      (next?rivals.levels[match.settings.level]+' cleared':'All three stars')+'</div>':'';
-    const practice=match.takebacks?'<p class="practiceNote">Practice · '+takenBack(match.takebacks)+' · no rewards</p>':'';
+      (next?rivals.levels[match.settings.level]+' cleared':'Every star')+'</div>':'';
+    const practice=match.takebacks?'<p class="practiceNote">Practice · '+takenBack(match.takebacks)+(trial.on()?'':' · no rewards')+'</p>':'';
     const verdict=rival&&!r.draw?'<p class="rivalLine"><b>'+rival.name+'</b> “'+(r.winner===view.seat?rival.won:rival.lost)+'”</p>':'';
     // A guided game leads on to the next step of the course; one of the course ends with what it was about.
     const taught=match.settings.mode==='guided'&&r.winner===view.seat;
     return '<div class="verdict"><div class="laurel">'+icon('helm')+'</div><h2'+(!r.draw&&r.winner===view.seat?' class="victory"':'')+'>'+outcomeWord(r,view.seat)+'</h2><p'+(match.course?.end?' class="lessonEnd">'+esc(match.course.end):'>Turn '+view.turn+' · '+
-      esc(resultWords(r,view.seat,playerName(false))))+'</p>'+verdict+'</div><div class="spoils">'+medal+practice+(match.earned?'<a class="earned" href="#store">+'+match.earned+' XP · '+(harbor.profile?(harbor.profile.captain.paid?.[match.token]||0).toLocaleString()+' Berries':'1 pack')+' →</a>':'')+voyage.receipt()+(match.players?'<a class="roomReturn" href="#lobby">'+(match.settings.mode?'Play again':'Back to friends')+'</a>':['draft','pool'].includes(match.settings.mode)?'':taught?course.onward():(medal&&next?'<button class="gold" id="nextRival">Play '+rivals.levels[next]+'</button><button id="rematch">Rematch</button>':'<button class="gold" id="rematch">Play again</button>'))+(match.players?'':'<button data-watch="'+esc(match.token)+'">Watch the match</button>')+'</div>';
+      esc(resultWords(r,view.seat,playerName(false))))+'</p>'+verdict+'</div><div class="spoils">'+medal+practice+(match.earned?'<a class="earned" href="#store">+'+match.earned+' XP · '+(harbor.profile?(harbor.profile.captain.paid?.[match.token]||0).toLocaleString()+' Berries':'1 pack')+' →</a>':'')+voyage.receipt()+(match.players?'<a class="roomReturn" href="#lobby">'+(match.settings.mode?'Play again':'Back to friends')+'</a>':['draft','pool'].includes(match.settings.mode)?'':taught?course.onward():trial.on()&&!match.players?trial.onward(r.winner===view.seat&&!r.draw):(medal&&next?'<button class="gold" id="nextRival">Play '+rivals.levels[next]+'</button><button id="rematch">Rematch</button>':'<button class="gold" id="rematch">Play again</button>'))+(match.players?'':'<button data-watch="'+esc(match.token)+'">Watch the match</button>')+'</div>';
   }
   if(ask.kind==='waiting') return '<h2>'+heading(ask)+'</h2><p role="status">'+latest()+'</p>';
   const source = ask.source?.number && info(ask.source) ? chooser.seat(ask.source,card(ask.source,'source'),'source') : '';
@@ -798,11 +844,14 @@ function actions() {
   // The Confirm beside the cards is the gold button when there is one.
   const custom=cutShort(ask)?
     '<button id="composeAnswer"'+(chooser.confirms(ask)?'':' class="gold"')+'>'+(ask.kind==='pick_cards'?'Choose a different set':'Choose a different order')+'</button>':'';
-  const moves = ranked(ask.choices);
+  const planned=study.planned();
+  const moves = ranked(ask.choices).filter(m=>m!==planned);
   // DON!! comes from the stack, so its rows for every card stand after the moves that have no other place.
   if(ask.kind==='main')moves.sort((a,b)=>(a.do==='give_don'?1:0)-(b.do==='give_don'?1:0));
   return '<h2>'+heading(ask)+'</h2><div class="moves">'+source+
-    (detail?'<p>'+detail+'</p>':'')+custom+choiceGallery(ask)+moves.filter(m=>!closing(m)).map(m=>move(m)).join('')+
+    (planned?study.attackButton(planned):detail?'<p>'+detail+'</p>':'')+
+    (ask.kind!=='main'&&study.reminder()?'<p>'+esc(study.reminder())+'</p>':'')+
+    custom+choiceGallery(ask)+moves.filter(m=>!closing(m)).map(m=>move(m)).join('')+
     '</div>'+ask.choices.filter(closing).map(m=>move(m,null,'gold')).join('');
 }
 
@@ -831,10 +880,10 @@ const tucked=(()=>{
     // The rule text of a decision. A main phase has none, and its hint is for players who are still learning.
     const asked=!ask.choices||ask.kind==='main'?'':(quota(ask)+' '+(source?'<b>'+title(ask.source)+'</b> ':'')+brief(ask,'')).trim();
     // The line an effect starts with is the rule text again: what was logged before it says more.
-    const line=match.history.findLast(l=>!asked || !restates(l,ask));
+    const planned=study.planned(), line=study.reminder()||firstTurn(ask)||match.history.findLast(l=>!asked || !restates(l,ask));
     return '<section class="dock" aria-label="Your decision"><header><h2>'+(heading(ask)||'')+'</h2><button type="button" data-list="show" aria-expanded="false" aria-controls="moveList">Moves <b>'+
       count+(cutShort(ask)?'+':'')+'</b></button></header>'+(asked?'<p class="asked">'+asked+'</p>':'')+
-      (line?'<p class="newest" title="'+esc(line)+'">'+esc(line)+'</p>':'')+'<div class="answers"></div></section>';
+      (planned?study.attackButton(planned):line?'<p class="newest" title="'+esc(line)+'">'+esc(line)+'</p>':'')+'<div class="answers"></div></section>';
   }
   const outcome=()=>'<section class="dock" aria-label="Result">'+finish()+'</section>';
   const close='<button type="button" class="closeList" data-list="hide" aria-label="Close the move list">'+icon('close')+'</button>';
@@ -866,13 +915,13 @@ const tucked=(()=>{
   // A new window size reaches the dock a frame later, so its own size is what is watched.
   let size='';
   const measure=()=>{const node=$('.dock');return node?node.clientWidth+' '+node.clientHeight:'';};
-  const resized=new ResizeObserver(()=>{if(measure() && measure()!==size){mount();window.motion?.battle();}});
+  const resized=new ResizeObserver(()=>{if(measure() && measure()!==size){mount(true);window.motion?.battle(true);}});
   // The dock keeps its width over long ranges of the window's, so what the open list covers follows the list and the mat.
   const covered=new ResizeObserver(cover);
   // So do the cards of a hand that scrolls beside it. A scroll event does not bubble.
   document.addEventListener('scroll',e=>{if(shown && e.target===$('.hand>div'))cover();},{capture:true,passive:true});
   // Fills the dock after each drawing. An answer that would be left to the list alone opens the list.
-  function mount(){
+  function mount(resizing=false){
     const node=$('.dock'), {ask}=match, now=match.token+' '+ask.decision;
     if(now!==decision){
       if(!decision.startsWith(match.token+' '))shown=needed=returning=false;
@@ -881,10 +930,14 @@ const tucked=(()=>{
     }
     if(!node || match.view.result || match.replay){shown=needed=returning=false;resized.disconnect();covered.disconnect();return;}
     size=measure();
-    resized.disconnect();
-    resized.observe(node);
-    covered.disconnect();
-    for(const part of [$('.mat'),sheet()])covered.observe(part);
+    // A table draw replaces these nodes. Resizing keeps them. Re-observing the same dock from its own
+    // resize callback would immediately queue a second layout notification in the same frame.
+    if(!resizing){
+      resized.disconnect();
+      resized.observe(node);
+      covered.disconnect();
+      for(const part of [$('.mat'),sheet()])covered.observe(part);
+    }
     mark(ask);
     const choices=ask.choices||[], rest=choices.filter(m=>!closing(m)&&!reached(ask,m)), box=node.querySelector('.answers');
     const last=choices.filter(closing).map(m=>move(m,null,'gold')).join('');
@@ -1165,13 +1218,13 @@ function resultWords(r,you,opponent){
   const own=r.winner===you, loser=own?opponent+'’s':'your', lost=own?opponent:'You';
   const words={life:loser+' Leader was hit with no Life left', deck_out:loser+' deck ran out of cards',
     deck_out_win:(own?'your':opponent+'’s')+' deck ran out, which wins with this Leader', effect:'a card’s effect ended the match',
-    concession:lost+' conceded', draw:'both captains lost at the same moment', loop:'neither captain could stop a loop', lesson:'the lesson ends here'}[r.reason]||
+    concession:lost+(r.cause==='away'?' left the match':r.cause==='clock'?' ran out of time to choose':' conceded'), draw:'both captains lost at the same moment', loop:'neither captain could stop a loop', lesson:'the lesson ends here'}[r.reason]||
     r.reason.replaceAll('_',' ');
   return words[0].toUpperCase()+words.slice(1);
 }
 
-function show(content) {
-  dialog.className='';
+function show(content,style='') {
+  dialog.className=style;
   $('#modal').innerHTML = content;
   if(!dialog.open) dialog.showModal();
   dialog.scrollTop=0;
@@ -1280,11 +1333,23 @@ const closeup=(()=>{
   return {hide};
 })();
 
-// A listed move. Ending a turn in which nothing was done is asked about once; the server says when that is so.
+// What ending the turn now would leave behind: a turn in which nothing was done (the server says when that is so), or an
+// ability that can still be used. The second is asked about once in a turn, so a player who said no is not asked again.
+let reminded='';
+function leftBehind(){
+  if(match.untouched)return 'You have not made a move this turn.';
+  const turn=match.token+'/'+match.view.turn, ready=[...new Set(match.ask.choices.filter(m=>m.do==='activate_effect'&&!idleGift(m)).map(m=>m.card))];
+  if(!ready.length || reminded===turn)return '';
+  reminded=turn;
+  const names=[...new Set(ready.map(id=>info(lookup(id)||{})?.name).filter(Boolean))];
+  return names.length===1?'You can still use '+names[0]+'’s ability.':names.length===2?'You can still use the abilities of '+names.join(' and ')+'.':
+    'You can still use the abilities of '+ready.length+' cards.';
+}
 async function press(choice){
   const asked=match;
-  if(match.untouched && match.ask.choices.find(m=>m.n===choice)?.do==='end_turn'){
-    if(!await question('End your turn? You have not made a move this turn.','End turn'))return;
+  const left=match.ask.choices.find(m=>m.n===choice)?.do==='end_turn'?leftBehind():'';
+  if(left){
+    if(!await question('End your turn? '+left,'End turn'))return;
     // The match can have ended, or moved on in another window, behind the question.
     if(match.token!==asked.token || match.ask.decision!==asked.ask.decision || match.ask.kind!=='main')return;
   }
@@ -1321,6 +1386,9 @@ document.addEventListener('click', e=>{
   if (d.tray) chooser.show(d.tray==='show');
   if (d.list) tucked.show(d.list==='show');
   if (d.card) inspect(Number(d.card));
+  if (d.seen!==undefined) show('<h2 id="title">Seen in '+playerLabel(false)+'’s hand</h2><p>You saw these cards go there, and they have not left.</p><ul class="seenList">'+
+    (match.seen_hand||[]).map(number=>'<li>'+image({number})+'<div><h3>'+title({number})+'</h3><p>'+esc(info({number}).effect||'No effect.')+'</p>'+
+      (info({number}).trigger?'<p>'+esc(info({number}).trigger)+'</p>':'')+'</div></li>').join('')+'</ul>');
   if (d.trash) show('<h2 id="title">'+(d.trash==='you'?'Your':playerLabel(false)+'’s')+' trash</h2><div class="pile">'+
     (match.view[d.trash].trash.map(c=>card(c)).join('')||'No cards here yet.')+'</div>');
   if (b.id==='nextRival'&&rivals.profile(match.settings)&&match.view.result?.winner===match.view.seat){
@@ -1696,6 +1764,7 @@ function ocean(canvas) {
   function draw(){
     cancelAnimationFrame(frame);
     if (document.hidden || gl.isContextLost()) return;
+    if (document.body.classList.contains('hasArena'))return;
     const now=performance.now(), still=calm(), away=atTable();
     if(!still && last)pace(now-last);
     if(away!==document.body.classList.contains('atSea'))fit();

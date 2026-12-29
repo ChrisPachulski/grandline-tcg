@@ -234,6 +234,16 @@ fn settle_ids(st: &State, ids: &mut Ids) {
     }
 }
 
+/// settle_ids, and the ids of the cards the open decision lists: a search lists cards of the seat's own deck, which it
+/// sees nowhere else, and a replay or a second engine asks nothing (serve.py, settle_ids).
+fn settle(g: &mut Game) {
+    settle_ids(&g.state, &mut g.ids);
+    if g.ids.sealed && g.state.choice.t() {
+        let seat = g.state.choice.g("seat").i();
+        decision(g, seat);
+    }
+}
+
 fn visible(ids: &Ids, viewer: i64, seat: i64, zone: u8, obj: &Card) -> bool {
     public_zone(zname(zone)) || (zone == Z_HAND && seat == viewer) || (zone == Z_LIFE && obj.face_up) || ids.known[(viewer - 1) as usize].contains(&obj.iid)
 }
@@ -1272,7 +1282,7 @@ fn apply_and_check(g: &mut Game, seat: i64, action: &V) -> Result<(), PErr> {
     check_invariants_fast(&g.state);
     g.transcript.gm("actions").push(dict! {"step" => g.step, "seat" => seat, "action" => action});
     record(g, &raw);
-    settle_ids(&g.state, &mut g.ids);
+    settle(g);
     g.step += 1;
     if g.state.phase == "game_over" {
         save_transcript(g, "done", None);
@@ -1366,14 +1376,13 @@ fn start(server: &mut Server, req: &V) -> Result<V, PErr> {
     check_invariants_fast(&state);
     server.next += 1;
     let gid = intern(&format!("g{}", server.next));
-    let mut ids = public_ids(&id_seed, state.next_iid - 1, state.sealed != 0);
-    settle_ids(&state, &mut ids);
+    let ids = public_ids(&id_seed, state.next_iid - 1, state.sealed != 0);
     let transcript = dict! {"version" => 1i64, "seed" => &seed, "first" => V::from(first), "seats" => seats, "sealed" => state.sealed_seats(),
     "decks" => vec![dict!{"leader" => &lead_a, "cards" => deck_a}, dict!{"leader" => &lead_b, "cards" => deck_b}],
     "actions" => V::empty_list()};
     let first_seat = if state.first != 0 { V::Int(state.first) } else { V::Null };
     let began = dict! {"kind" => "game_started", "seats" => seats, "first_seat" => &first_seat};
-    let g = Game {
+    let mut g = Game {
         id: gid,
         state,
         seats: [seats.l()[0].s(), seats.l()[1].s()],
@@ -1385,6 +1394,7 @@ fn start(server: &mut Server, req: &V) -> Result<V, PErr> {
         truth: req.g("allow_truth").t(),
         transcript,
     };
+    settle(&mut g);
     server.games.push(g);
     Ok(dict! {"game" => gid, "seed" => seed, "seats" => seats, "first_seat" => first_seat, "seq" => 1i64})
 }
@@ -1752,4 +1762,45 @@ pub fn serve(input: impl std::io::BufRead, mut out: impl std::io::Write) -> usiz
         count += 1;
     }
     count
+}
+
+/// Offline CLI only, separate from the JSON-lines server. Rebuild the accepted moves on one short-lived table.
+/// Return a position number and public answers for the Python host to match against the actual offered choices.
+pub fn forecast(request: &V) -> Result<V, String> {
+    if !strong::ready() {
+        return Err("model unavailable".to_string());
+    }
+    let mut server = Server::default();
+    let mut setup = request.g("setup").clone();
+    setup.set("allow_truth", false);
+    start(&mut server, &setup).map_err(|e| e.1)?;
+    let g = &mut server.games[0];
+    if g.seats != ["ai", "ai"] {
+        return Err("expected a mirror".to_string());
+    }
+    for step in request.g("history").l() {
+        act(g, step).map_err(|e| e.1)?;
+    }
+    deciding(g, 1).map_err(|e| e.1)?;
+    if *request.g("decision") != V::Int(g.step) {
+        return Err("moved".to_string());
+    }
+    let offered = decision(g, 1);
+    let focus = match request.get("focus") {
+        None | Some(V::Null) => None,
+        Some(n) => Some(chosen(g, 1, &dict! {"choice"=>n}).map_err(|e| e.1)?),
+    };
+    let mut rows = Vec::new();
+    for (answer, mut row) in strong::forecast::compare(&g.state, 1, focus.as_ref()) {
+        let public = choice_out(&g.state, &mut g.ids, 1, &answer);
+        if let Some(choice) = offered.g("choices").l().iter().find(|c| {
+            let mut copy = (*c).clone();
+            copy.remove("n");
+            copy == public
+        }) {
+            row.set("answer", choice);
+            rows.push(row);
+        }
+    }
+    Ok(dict! {"decision"=>g.step,"samples"=>strong::forecast::SAMPLES as i64,"turns"=>2i64,"rows"=>rows})
 }

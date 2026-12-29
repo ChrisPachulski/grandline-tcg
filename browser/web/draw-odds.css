@@ -1,0 +1,73 @@
+/* A read-only view of the list being built. The card picker stays separate from quantity and save controls. */
+.builder [data-odds]{flex:none;width:100%;justify-content:flex-start;padding:8px 12px;font-size:14px;color:var(--gold)}
+.builder [data-odds] svg:last-child{margin-left:auto;width:16px}
+#print.sheet.oddsSheet{padding:clamp(16px,5vh,62px) max(6%,64px);background:radial-gradient(ellipse at 7% 22%,#10344a,#031725 78%)}
+#print.sheet.oddsSheet>section{max-width:1050px;overflow:visible;min-height:0;height:min(82dvh,790px)}
+#drawOdds{display:flex;flex-direction:column;gap:clamp(12px,3vh,34px);height:100%;min-height:0;min-width:0}
+#drawOdds .oddsHead,#drawOdds .oddsFields,#drawOdds .oddsLibrary>div:first-child{display:flex;align-items:center;justify-content:space-between;gap:18px}
+#drawOdds .oddsHead{border-bottom:1px solid var(--line);padding-bottom:clamp(12px,2.6vh,26px)}
+#drawOdds .oddsHead h2{font-size:clamp(26px,3.4vw,48px);margin:4px 0 0;padding:0}
+#drawOdds>div small{display:block;color:var(--gold);letter-spacing:.08em}
+#drawOdds .oddsFields{max-width:64%;min-width:0}
+#drawOdds label{font-size:15px;font-weight:550;color:var(--muted);min-width:0}
+#drawOdds label select{display:block;margin-top:7px;text-overflow:ellipsis;min-width:0;width:100%;font-size:15px;color:var(--frost);min-height:41px;background:var(--field)}
+.oddsColumns{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.93fr);gap:clamp(14px,4vw,58px);min-height:0;flex:1}
+.oddsResults,#oddsList{overflow:auto;scrollbar-width:thin;overscroll-behavior:contain;min-height:0;padding:1px 10px 12px 1px}
+.oddsLibrary{display:flex;flex-direction:column;gap:8px;min-height:0;border-left:1px solid var(--line);padding-left:clamp(14px,3.5vw,48px)}
+#drawOdds .oddsLibrary strong{font:600 21px var(--head)}
+#oddsClear{padding:6px 12px;font-size:14px}
+#oddsList{display:grid;gap:7px;grid-template-columns:minmax(0,1fr)}
+#oddsList button{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;text-align:left;gap:14px;align-items:center;padding:8px 13px}
+#oddsList img{width:40px;aspect-ratio:737/1000;border-radius:6%;display:block}
+#oddsList button span{overflow-wrap:anywhere;font-size:15px;line-height:1.28}
+#drawOdds #oddsList small{font-size:11px;color:var(--muted);margin-top:4px}
+#oddsList button svg{visibility:hidden}
+#oddsList button[aria-pressed=true] svg{visibility:visible;color:var(--mint)}
+#oddsList button[aria-pressed=true]{background:#11393f;border-color:var(--mint);color:var(--frost)}
+#oddsResults h3{margin:6px 0 16px;font:600 clamp(19px,2vw,29px)/1.2 var(--head);overflow-wrap:anywhere;color:var(--frost)}
+#oddsResults dl{display:flex;flex-wrap:wrap;gap:6px 30px;margin:0 0 8px}
+#oddsResults dt{font:550 14px var(--body);color:var(--muted)}
+#oddsResults dd{margin:0;font:650 clamp(22px,2.7vw,46px) var(--body);letter-spacing:-.035em;color:var(--mint);font-variant-numeric:tabular-nums}
+#oddsResults p{margin:9px 0;color:#c0d1de;font:14px/1.36 var(--body)}
+#oddsResults h4{margin:23px 0 12px;font:600 17px var(--body)}
+#oddsResults ol{display:grid;gap:9px;padding:0;margin:0;list-style:none}
+#oddsResults li{display:grid;grid-template-columns:5em 1fr 4.9em;gap:6px;align-items:center;font-size:14px;line-height:1.2}
+#oddsResults li>b{font-variant-numeric:tabular-nums;text-align:right}
+#oddsResults li>i{background:#0f3043;height:9px;border-radius:4px;overflow:hidden}
+#oddsResults li i i{display:block;background:linear-gradient(90deg,#379c98,#83e1cd);height:100%;border-radius:inherit}
+#oddsResults li.current i i{background:var(--gold-face)}
+#oddsResults li.current{color:var(--gold)}
+@media(max-width:980px),(max-height:600px){
+ #print.sheet.oddsSheet{padding:14px 64px 10px 16px}
+ #print.sheet.oddsSheet>section{height:100%}
+ #drawOdds{gap:9px}
+ #drawOdds .oddsHead{gap:9px;padding-bottom:9px}
+ #drawOdds .oddsHead h2{font-size:23px}
+ #drawOdds .oddsHead small{font-size:10px}
+ #drawOdds .oddsFields{gap:8px}
+ #drawOdds label,#drawOdds label select{font-size:13px}
+ #drawOdds label select{padding:4px 7px;margin-top:3px;min-height:30px}
+ #drawOdds .oddsLibrary strong{font-size:17px}
+ .oddsLibrary{padding-left:11px}
+ #oddsList button{font-size:13px;padding:6px 7px;gap:7px}
+ #oddsList button span{font-size:13px}
+ #oddsList button img{width:30px}
+ #oddsResults h3{font-size:17px;margin-bottom:9px}
+ #oddsResults p,#oddsResults li,#oddsResults dt{font-size:12px}
+ #oddsResults dl{gap:5px 15px}
+ #oddsResults h4{margin:14px 0 8px;font-size:14px}
+}
+@media(max-width:720px) and (orientation:portrait){
+ #print.sheet.oddsSheet{padding:12px}
+ #drawOdds{gap:7px}
+ #drawOdds .oddsHead{display:grid;grid-template-columns:minmax(0,1fr);gap:7px}
+ #drawOdds .oddsFields{max-width:100%}
+ #drawOdds .oddsHead h2{font-size:21px;padding-right:43px;line-height:32px}
+ #drawOdds .oddsHead small{display:none}
+ #drawOdds .oddsFields label{flex:1}
+ #drawOdds .oddsColumns{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(0,1fr);gap:8px}
+ #drawOdds .oddsLibrary{padding:7px 0 0;border-top:1px solid var(--line);border-left:0}
+ #oddsResults,#oddsList{padding-right:3px}
+ #oddsResults dl{gap:5px 12px}
+ #oddsClear{font-size:13px;padding:5px 9px}
+}

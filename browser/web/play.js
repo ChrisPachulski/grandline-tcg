@@ -6,11 +6,20 @@ const rivals=(()=>{
     control:{name:'Mako',role:'Hunter',icon:'star',line:'Rest a Character and I’ll come for it.',plan:'Hunts rested Characters and builds a wider board before closing in.',won:'I left one threat too many.',lost:'You gave me the board.'},
     guard:{name:'Nori',role:'Guardian',icon:'helm',line:'Let’s see what you have left after the first wave.',plan:'Keeps Blockers active and values Life and cards held in reserve.',won:'You found a way through.',lost:'You ran out of attacks before I ran out of answers.'}
   };
-  const levels={rookie:'Rookie',fast:'Veteran',full:'Captain'};
-  const keys=Object.keys(levels);
+  const ordinary={rookie:'Rookie',fast:'Veteran',full:'Captain'};
+  /** @type {Record<string,string>} */
+  const levels={...ordinary};
+  const keys=()=>Object.keys(levels);
   // The learned player. The catalog offers it only where its engine runs; it has no rival styles and no stars.
   let offered=false;
-  const offer=data=>{offered=!!data.admiral;};
+  const offer=data=>{
+    offered=!!data.admiral;
+    // The early test begins one level lower, for people who have never played.
+    if(data.trial&&!levels.deckhand){
+      for(const k of keys())delete levels[k];
+      Object.assign(levels,{deckhand:'Deckhand',...ordinary});
+    }
+  };
   const learned=style=>offered&&!style?{admiral:'Admiral'}:{};
   const profile=s=>s?.mode==='bot'&&Object.hasOwn(profiles,s.style)?profiles[s.style]:null;
   function description(s){
@@ -20,19 +29,20 @@ const rivals=(()=>{
   // A win can outlive the 100-row history page. Read the original settlement records.
   function wins(style){
     const rows=harbor.profile?harbor.profile.results:Object.values(localRecords.read('grandline.voyage.v1',{}).receipts||{});
-    return new Set(rows.filter(r=>r.mode==='bot'&&r.style===style&&!r.brought&&r.earned!==0&&
+    const won=new Set(rows.filter(r=>r.mode==='bot'&&r.style===style&&!r.brought&&r.earned!==0&&
       (r.result?!r.result.draw&&r.result.winner===r.seat:r.won&&!r.draw)).map(r=>r.level));
+    return won.size?won.add('deckhand'):won;  // whoever beat a harder level has no need of the first
   }
   function nextLevel(s){
     const cleared=wins(s.style);
-    return keys.find(k=>!cleared.has(k));
+    return keys().find(k=>!cleared.has(k));
   }
   function challenge(selected,level,apply){
     const rows=Object.entries(profiles).map(([key,p])=>{
       const won=wins(key);
       return '<button type="button" data-rival="'+key+'" aria-pressed="'+(selected===key)+'">'+icon(p.icon)+
         '<b>'+p.name+'</b><small>'+p.role+'</small><span>'+p.plan+'</span><span class="rivalMarks">'+
-        keys.map(k=>'<i class="'+(won.has(k)?'cleared':'')+'" aria-label="'+levels[k]+(won.has(k)?' beaten':' unbeaten')+'">'+icon('star')+'</i>').join('')+
+        keys().map(k=>'<i class="'+(won.has(k)?'cleared':'')+'" aria-label="'+levels[k]+(won.has(k)?' beaten':' unbeaten')+'">'+icon('star')+'</i>').join('')+
         '</span></button>';
     }).join('');
     show('<section class="rivalSheet"><h2 id="title">Choose your rival</h2><p>Win a star at each difficulty. Your opponent uses the deck you choose.</p>'+
@@ -41,10 +51,10 @@ const rivals=(()=>{
       '</div><p class="rivalHint" role="status"></p><footer><button id="plainAI">Classic AI</button><button class="gold" id="acceptRival">Choose rival</button></footer></section>');
     const hint=()=>{
       const earned=wins(selected);
-      const next=keys.find(k=>!earned.has(k));
-      const details={rookie:'Looks one move ahead.',fast:'Plans combinations with DON!!.',full:'Tests longer plans against several possible hands.',
+      const next=keys().find(k=>!earned.has(k));
+      const details={deckhand:'Attacks, but never blocks or counters. Made for a first match.',rookie:'Looks one move ahead.',fast:'Plans combinations with DON!!.',full:'Tests longer plans against several possible hands.',
         admiral:'Learned by playing itself. Beats Captain about four games in five. Choose Classic AI to face it.'};
-      $('.rivalHint').textContent=details[level]+(selected&&level!=='admiral'?' '+(next?'Next star · '+levels[next]:'All three stars earned.'):'');
+      $('.rivalHint').textContent=details[level]+(selected&&level!=='admiral'?' '+(next?'Next star · '+levels[next]:'Every star earned.'):'');
       $('#acceptRival').disabled=!selected||level==='admiral';
     };
     hint();
@@ -54,7 +64,7 @@ const rivals=(()=>{
       const {rival,skill}=button.dataset;
       if(rival){
         selected=rival;
-        level=keys.find(k=>!wins(selected).has(k))||'full';
+        level=keys().find(k=>!wins(selected).has(k))||'full';
       }else if(skill)level=skill;
       else if(button.id==='acceptRival'||button.id==='plainAI'){
         dialog.close();apply(button.id==='plainAI'?'':selected,level);return;
@@ -147,7 +157,7 @@ const selection=(()=>{
     // A step of the course brings its choices with it and leaves the decks as they were.
     const plan=pending?.course, draft=plan?null:pending;
     pending=null;
-    const records=decks.saved();
+    const records=catalog.trial?[]:decks.saved();
     items=data.formats.decks.map(d=>({...d,spec:d.id==='ST-01'||d.id==='ST-02'?d.id:{leader:d.leader,cards:d.cards}}));
     if(draft && typeof draft.deck!=='string')records.unshift({...draft,id:'working'});
     const saved=await Promise.all(records.map(async d=>{
@@ -170,7 +180,10 @@ const selection=(()=>{
       if(rivals.profile(pref)&&Object.hasOwn(rivals.levels,pref.level))
         settings={...settings,style:pref.style,level:rivals.wins(pref.style).has(pref.level)?rivals.nextLevel(pref)||pref.level:pref.level};
     }catch{}
-    focus='you';mode=friendly?'friendly':catalog.guest?'extra':'bot';tab='play';
+    if(catalog.trial){
+      settings={...settings,...trial.upcoming()};
+    }
+    focus='you';mode=friendly?'friendly':catalog.guest&&!catalog.trial?'extra':'bot';tab='play';
     computer=false;
     if(friendly){
       back='#home';
@@ -287,7 +300,7 @@ const selection=(()=>{
       const d=deck(selected[side]), c=catalog.cards[d.leader];
       if(human()&&side==='ai')return '<div class="seatCard guestSeat"><span class="flag">Opponent</span><div class="stackFace unknownCrew">'+icon('helm')+'</div><strong>Next player</strong><small aria-live="polite" data-pool="'+pool()+'"></small></div>';
       return '<button class="seatCard" data-side="'+side+'" '+(active()?'disabled':'')+'><span class="flag">'+(side==='you'?'Your crew':captain?captain.name+' · '+captain.role:'Computer')+'</span>'+
-        '<div class="stackFace">'+art(d.leader)+'</div><strong>'+esc(c.name)+'</strong><small>'+decks.colors(c)+esc(d.name)+(d.event?'<br>'+esc(decks.placing(d)):'')+'</small>'+
+        '<div class="stackFace">'+art(d.leader)+'</div><strong>'+esc(c.name)+'</strong><small>'+decks.colors(c)+esc(d.name)+(d.event?'<br>'+esc(decks.placing(d)):'')+(catalog.trial&&mode==='bot'&&side==='you'&&trial.recruits(d.leader)?'<br>'+trial.recruits(d.leader)+(trial.recruits(d.leader)===1?' recruit':' recruits'):'')+'</small>'+
         (!active()?'<span class="changeSide">Change deck</span>':'')+'</button>';
     }
     $('#versusStage').innerHTML='<div class="showdown">'+seat('you')+'<div class="crossing"><i>VS</i>'+
@@ -326,7 +339,7 @@ const selection=(()=>{
     $('#pickList').scrollTop=scroll;
   }
   function footer(){
-    if(mode!=='bot'&&settings.level==='rookie')settings.level='fast';
+    if(mode!=='bot'&&['deckhand','rookie'].includes(settings.level))settings.level='fast';
     const styled=mode==='bot'?settings.style:'', skills={...(mode==='bot'?rivals.levels:{fast:'Fast',full:'Full'}),...rivals.learned(styled)};
     if(mode!=='guided'&&!Object.hasOwn(skills,settings.level))settings.level='full';
     const label=lobby.active()?'Resume battle':'Find match';

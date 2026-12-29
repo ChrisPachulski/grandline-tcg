@@ -4,14 +4,39 @@ import time
 from typing import Any
 
 if __package__:
-    from . import play, friends
+    from . import conduct, play, friends
 else:
-    import play, friends
+    import conduct, play, friends
 
 
 QUEUES = ('standard', 'extra', 'standard_ranked', 'extra_ranked')
 QUEUE_TTL = 15
 MAX_ROOMS = 512
+ONLINE = 15       # seconds without a request after which a player counts as disconnected
+AWAY = 120        # a matched rival who stays disconnected this long, while the other waits at the table, loses the match
+CHOOSING = 180    # and so does a player who leaves one decision open this long; friends' tables have no clock
+THINKING = 1800   # or whose own decisions add up to this in one match: a whole official round is 2100 s for both players
+
+
+def time_left(room: dict[str, Any], now: float) -> float:
+    """Seconds the deciding player still has: for this decision, or for the match when that is less."""
+    held = now-room['asked']
+    return min(CHOOSING-held, THINKING-held-room.get('spent', [0, 0])[room['chooser']-1])
+
+
+def forfeit(room: dict[str, Any], seat: int, gap: bool, now: float) -> tuple[int, str] | None:
+    """The seat that has just lost a matched game by staying away or by not choosing, and which of the two. gap: this
+    seat itself was away until now, so its wait for the other begins again."""
+    viewer, rival = room['players'][seat-1], room['players'][2-seat]
+    if gap or (not rival.get('offline') and now-rival['seen']<ONLINE):
+        viewer.pop('alone', None)
+    if rival.get('offline') or now-rival['seen']>=ONLINE:
+        if now-viewer.setdefault('alone', now)>=AWAY:
+            return 3-seat, 'away'
+        return None
+    if room.get('chooser') and time_left(room, now)<=0:
+        return room['chooser'], 'clock'
+    return None
 
 
 def rival_name(players: list[dict[str, Any]], seat: int) -> str:
@@ -46,6 +71,11 @@ class Rooms:
             face = check['leader']
         return dict(captain=data.get('_captain') if self.table.host else None,key=secrets.token_urlsafe(24), deck=deck, name=str(data.get('name') or 'Captain')[:18],
                     leader=check['leader'], face=face, seen=time.monotonic())
+
+    def apart(self: 'Rooms', one: str | None, other: str | None) -> bool:
+        """On a host open to strangers: one of these two captains has blocked the other."""
+        host = self.table.host
+        return bool(host and host.public and one and other and conduct.apart(host.db, one, other))
 
     def drop(self, code):
         room = self.rooms.pop(code)
@@ -84,8 +114,10 @@ class Rooms:
         if op=='friends':
             return self.friends.update(data)
         if op in ('available','find'):
-            waiting = {r['queue']:k for k,r in self.rooms.items()
-                       if r.get('queue') and not r['game'] and not self.is_expired(r, now)}
+            waiting: dict[str, list[str]] = {}
+            for k,r in self.rooms.items():
+                if r.get('queue') and not r['game'] and not self.is_expired(r, now):
+                    waiting.setdefault(r['queue'],[]).append(k)
         if op=='available':
             return dict(waiting={mode:int(mode in waiting) for mode in QUEUES})
         if op=='find':
@@ -93,8 +125,10 @@ class Rooms:
             if mode not in QUEUES:
                 raise ValueError('Select a matchmaking format.')
             player=self.player(data,mode)
-            if mode in waiting:
-                code=waiting[mode]
+            met=next((k for k in waiting.get(mode,[])
+                      if not self.apart(player['captain'],self.rooms[k]['players'][0]['captain'])),None)
+            if met:
+                code=met
                 room=self.rooms[code]
                 # Commit the pair only once the engine has accepted both decks.
                 game=self.table.call('start',**play.PEOPLE,first=None,check_decks=False,
@@ -140,7 +174,10 @@ class Rooms:
                     raise ValueError('Only private challenges accept codes.')
                 if len(room['players']) != 1:
                     raise ValueError('Both seats are taken.')
-                room['players'].append(self.player(data))
+                guest = self.player(data)
+                if self.apart(guest['captain'], room['players'][0]['captain']):
+                    raise ValueError('Room closed or code not found.')
+                room['players'].append(guest)
                 seat = 2
             else:
                 seat = next((i for i,p in enumerate(room['players'],1) if p['key']==data.get('key')),0)
@@ -150,8 +187,17 @@ class Rooms:
                     raise ValueError('Rejoin this room to play.')
         players = room['players']
         viewer = players[seat-1]
+        gap = bool(viewer.get('offline')) or now-viewer['seen']>=ONLINE
         viewer['seen'] = now
-        viewer.pop('offline',None)
+        if viewer.pop('offline',None) and 'asked' in room:
+            room['asked'] = now  # the host itself was down: nobody pays for that time
+        matched = bool(room.get('queue') and room['game'] and not room.get('conceded') and 'finished_at' not in room)
+        lost = forfeit(room, seat, gap, now) if matched and op=='poll' else None
+        if lost:
+            room['conceded'], room['cause'] = lost
+            room.pop('decision',None)
+            self.mutations += 1
+            matched = False
         if op=='release_guest':
             if (seat!=1 or room['game'] or room.get('queue') or len(players)!=2
                     or now-players[1]['seen']<QUEUE_TTL):
@@ -213,8 +259,15 @@ class Rooms:
                             for p in players])
         if room.get('direct'):
             out['direct']=True
+        if room['game'] and self.table.host and self.table.host.public and all(p.get('captain') for p in players):
+            out['conduct']=True  # the page may offer to report or block the other captain
         if room.get('queue'):
             out['queue']=room['queue']
+        if matched and not room.get('conceded'):
+            if 'alone' in viewer:
+                out['away'] = max(0, round(AWAY-(now-viewer['alone'])))
+            elif room.get('chooser'):
+                out['clock'] = dict(seat=room['chooser'], left=max(0, round(time_left(room, now))))
         if op in ('create','join','find'):
             out['key'] = viewer['key']
         if not room['game']:
@@ -242,8 +295,16 @@ class Rooms:
             room['decision'] = acted['decision']
             room.pop('complete', None)
         ask = self.table.call('decision', **args)
+        if room.get('queue') and room.get('asked_for')!=ask['decision']:
+            spent = list(room.get('spent', [0, 0]))
+            if room.get('chooser'):
+                spent[room['chooser']-1] += now-room['asked']
+            room.update(asked_for=ask['decision'], asked=now, chooser=ask.get('deciding_seat') or 0, spent=spent)
+            if matched and 'alone' not in viewer and room['chooser']:
+                out['clock'] = dict(seat=room['chooser'], left=max(0, round(time_left(room, now))))
         if room.get('conceded'):
-            result=dict(winner=3-room['conceded'],reason='concession',draw=False)
+            result=dict(winner=3-room['conceded'],reason='concession',draw=False,
+                        **({'cause':room['cause']} if room.get('cause') else {}))
             ask=dict(game=room['game'],kind='game_over',decision=ask['decision']+1,seq=ask['seq'],
                      yours=False,deciding_seat=0,result=result)
         out['finished'] = ask['kind']=='game_over'
@@ -266,6 +327,10 @@ class Rooms:
         for choice in ask.get('choices',[]):
             choice['label']=play.choice_text(choice,names,cards,ask)
         events = self.table.call('events', **args, since=0)['events']
+        looked = play.looked_at(ask, events, seat)
+        cards.update({c['number']: self.table.library[c['number']] for c in looked if c['number'] in self.table.library})
+        seen_hand = play.seen_hand(events, seat)
+        cards.update({n: self.table.library[n] for n in seen_hand if n in self.table.library})
         unable = play.unable(view,ask,self.table.library)
         history,_ = play.log_text(events,names,self.table.library,{seat:'You',3-seat:rival_name(players,seat)},
                                   play.opening_board(view,self.table.library))
@@ -276,6 +341,7 @@ class Rooms:
             if number in self.table.library:
                 cards[number] = self.table.library[number]
         out['state'] = dict(token=room['token'],settings=dict(level='human',mode=room['queue']) if room.get('queue') else {'level':'human'},view=view,ask=ask,cards=cards,
-                            events=cues,history=history[-150:],players=out['players'],
+                            events=cues,history=history[-150:],players=out['players'],**({'looked':looked} if looked else {}),
+                            **({'seen_hand':seen_hand} if seen_hand else {}),
                             **({'untouched':True} if play.untouched(ask,events) else {}),**({'unable':unable} if unable else {}))
         return out

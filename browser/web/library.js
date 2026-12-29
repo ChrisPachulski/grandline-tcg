@@ -166,6 +166,7 @@ const decks = (() => {
     $('#hand').hidden=view!=='hand';
     if(view==='breakdown') $('#breakdown').innerHTML=breakdown(working.deck.cards);
     if(view==='hand') deal();
+    if(view==='breakdown'&&size())$('#breakdown').insertAdjacentHTML('afterbegin',drawOdds.link());
   }
   // Counts of [card, copies] rows. A card with no printed cost or counter is counted apart, never as 0.
   function breakdown(rows){
@@ -205,7 +206,7 @@ const decks = (() => {
       hand=order.slice(0,5);
       dealt=signature;
     }
-    $('#hand').innerHTML=hand.length?'<div class="drawn">'+hand.map(n=>'<button data-preview="'+n+'">'+thumb(n)+
+    $('#hand').innerHTML=hand.length?drawOdds.link()+'<div class="drawn">'+hand.map(n=>'<button data-preview="'+n+'">'+thumb(n)+
       '</button>').join('')+'</div><div class="redraw"><span>'+(pool.length<5?'Only '+pool.length+' card'+
       (pool.length===1?'':'s')+' in the list':'5 of '+pool.length+' cards')+'</span><button id="redraw">Draw again</button></div>':
       '<p>Add cards to draw a test hand.</p>';
@@ -592,6 +593,7 @@ const decks = (() => {
       if(d.preview) preview(d.preview);
       if(d.back!==undefined) closeSheet();
       if(d.view){view=d.view;showView();}
+      if(d.odds!==undefined)drawOdds.open(ordered(working.deck.cards),card,sheet);
       if(button.id==='redraw') deal(true);
       if(d.plus||d.minus){
         const n=d.plus||d.minus;

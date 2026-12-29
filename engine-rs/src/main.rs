@@ -411,7 +411,7 @@ fn main() {
     let cmd = args.first().map(|s| s.as_str()).unwrap_or("");
     if !matches!(
         cmd,
-        "compare" | "bench" | "play" | "serve" | "bundle" | "rerun" | "arena" | "gen" | "drill" | "statics" | "blind" | "review" | "planted"
+        "compare" | "bench" | "play" | "serve" | "bundle" | "rerun" | "arena" | "gen" | "drill" | "statics" | "blind" | "review" | "planted" | "forecast"
     ) {
         eprintln!("usage: grandline-engine serve | bundle | rerun FILE | compare FILE|- ... | bench --seeds A-B [--decks all|IDS] | play --seeds A-B");
         std::process::exit(2);
@@ -459,6 +459,15 @@ fn main() {
     }
     if cmd == "planted" {
         grandline_engine::arena::cmd_planted(&args[1..]);
+        return;
+    }
+    if cmd == "forecast" {
+        // One local, disposable analysis of a private server snapshot. Never an operation of the game server.
+        let line = std::io::read_to_string(std::io::stdin()).expect("forecast input");
+        match grandline_engine::serve::forecast(&parse(&line)) {
+            Ok(report) => println!("{}", dumps_wire(&report)),
+            Err(_) => std::process::exit(1),
+        }
         return;
     }
     if cmd == "review" {

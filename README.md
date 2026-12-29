@@ -85,7 +85,7 @@ graph TD
 
 ## At the table
 
-Keep or redraw the opening hand. Point at a card to read it, or select it to enlarge it; on your turn it also says why a card of yours cannot act, for example because it was played this turn. **Moves** opens the list of your legal moves, and the sliders icon can keep that list beside the table. **End your turn** asks first only when you have done nothing that turn and could. When a choice has too many combinations to list, **Choose a different set** or **Choose a different order** lets you build your own. On phones, rotate sideways for a move panel beside the board or use the controls under the hand in portrait.
+Keep or redraw the opening hand. Point at a card to read it, or select it to enlarge it; on your turn it also says why a card of yours cannot act, for example because it was played this turn. **Moves** opens the list of your legal moves, and the sliders icon can keep that list beside the table. **End your turn** asks first when you have done nothing that turn and could, and once when an ability of yours can still be used. Cards you saw go into your opponent's hand stay listed beside its Hand count for as long as they are certainly there; select the count to read them. When a choice has too many combinations to list, **Choose a different set** or **Choose a different order** lets you build your own. On phones, rotate sideways for a move panel beside the board or use the controls under the hand in portrait.
 
 | Gesture | Result |
 | --- | --- |
@@ -95,11 +95,57 @@ Keep or redraw the opening hand. Point at a card to read it, or select it to enl
 | Drag a blocker to the attacker or a counter to a defender | Respond to an attack. The attacker wins ties. Only a counter on the card under attack changes this battle: those stand first in the list, and the others say that they do not help. |
 | Release outside the highlighted area or press Escape | Cancel a drag. |
 
-Use the sliders icon to change card animation speed, pause the water, or choose the **Table view**: **Night sea**, or **Flat** with rows of slots. **Off** also takes away the light that cards throw on the water when they act, and the meeting of the two Leaders before a new match. The device's reduced motion setting takes priority. The table lies on the chart, in one tint of your environment, if WebGL is unavailable.
+Use the sliders icon to change card animation speed, pause the water or choose **Night sea**, **3D arena** or **Flat**. **Off** also takes away the light that cards throw on the water when they act, and the meeting of the two Leaders before a new match. The device's reduced motion setting takes priority. When 3D is unavailable, the regular table still works.
+
+### Arenas
+
+Choose **Arenas** on the main menu. Pick a port and a view. **Explore** lets you turn the scene by dragging, zoom with the wheel or pinch, and switch between the ship and an empty table. The arrow keys turn, **+** and **−** zoom, **Home** resets and **Escape** returns to the gallery.
+
+Choose **Set sail** for match setup, or select one of twelve positions and choose **Practice** to go straight to a decision. On the table, use the camera button or the sliders to choose **Harbor**, **Overhead**, **Ringside** or **Wide**. Wide shows more of both shores and keeps your hand at its usual size. The view stays on this device.
 
 **New match** controls both decks, turn order, AI strength and the optional seed. A browser-only server holds one shared solo game alongside its private multiplayer rooms. The Mac app keeps one for each captain. Reload to resume. Starting another match replaces the solo game, unless it counts: a Draft, Sealed or ranked match stays the open one until it ends or you concede it, whatever way you leave the table, and **New match** leads back to it. **Concede** in the table's header gives up a solo match at any moment, also while the computer is thinking: it ends as a loss, stays in Match history and pays nothing: no XP, Berries or pack, and no progress toward bounties or achievements. The browser-only server keeps no save after shutdown; a Draft or Sealed match that was open then counts as a loss of the run, which the run's page says beforehand.
 
 **Take back** in the header (key **Z**) puts you before the last question you answered in a Bot Match, against Classic AI or a rival at any level, and again before the one before that, as far as your opening hand. The computer's moves up to there stay as they were; after it the computer thinks again. You see nothing you had not seen, but you can act on what you have seen since, so the first one asks and makes the match practice: it pays no XP, Berries or pack, earns no rival star and counts toward no bounty or achievement. The result and Match history say how many moves were taken back, and the recording shows the line that was finally played. It waits while the computer decides, ends with the match, and does not exist in ranked matches, Draft, Sealed, the guided games or a match between two people.
+
+### Practice a decision
+
+1. Open **Match history → Practice turn 9** for a sample, or **Watch → Review** on a finished solo match. Pick a turn on **Life by turn** for your first decision that turn. The list includes your responses on your opponent’s turn.
+2. For an attack, choose **Compare DON!!**. The example opens here. Try adding 0, 3 and 5. Each number shows how Veteran responded to the same attack. Other opponents can play differently.
+3. Choose **Practice here**, or start with the extra DON!! already attached. Press the attack with the two card names, drag the attacker to the target or make a different move. **Undo** or **Z** goes back one of your moves. **Restart** restores the decision you picked.
+4. **Compare** puts your new position beside the original reply. The signed numbers show the difference from the recording. **Replay** returns to the exact step you were watching.
+
+Practice hides the opponent’s hand, uses its own table and leaves the original match, any open game, rank and rewards alone. Leave practice and its moves disappear. You can always start again from a kept recording. Guided games and multiplayer matches have no practice mode.
+
+**Hint** (the compass in a narrow window) lets you compare legal moves in Bot Match or replay practice. The card number and text come from the actual card. Where Admiral is available, it suggests one of the listed moves. Reading a suggestion never plays it. Use the gold button to make the selected move.
+
+**Ask Admiral** in Review looks for up to three decisions to revisit in a game played to its conclusion. The percentages are the local model’s estimates using information available at that decision. You can still review and practice without Admiral, including after conceding.
+
+A card search shows the group you looked at, with ineligible cards dimmed. You can inspect those cards. Only legal picks have a **Choose** button. To keep all copy numbers visible, open the table settings and select **Always show card copy numbers**.
+
+### Live coach and training
+
+- Check **Live coach** in Arenas or in table settings for Bot Match and practice. Select the recommendation to compare moves. Choose a different move from the list to ask about it. The gold button plays your selection.
+- With Admiral available, the coach compares moves on the same 40 possible deals. It simulates both sides for up to two turns, then estimates the chance of winning. A close call means the difference is small or uncertain. A suggested follow-up can change after the opponent responds.
+- Choose **Training → Start challenge** to make up your own mind first. Select a card or **Choose move**, check the answer and choose **Play my move** to play on. The first answer of the day sets when the position comes up again.
+- Choose **Match history → Watch → Review → Save as drill** to practice a decision from your own solo match. After a review you can save all of Admiral’s marked turns at once. The training list on this device needs the original recording. To remove a drill, revisit that decision and choose **Saved to training**.
+
+### Prepare for an event
+
+Choose a **Practice deck** and **Event date** in Training. The **Practice schedule** uses the last 20 counted games with your Leader. When possible, it keeps the opponent you lost to most and rotates the other tournament lists. Those lists come from the local tournament shelf. The schedule gives priority to useful rematches and does not measure current online popularity.
+
+Start with coached cups. Two and three days before the event, practice with a 25-minute clock and coaching off. The day before the event, review two decisions. On event day, warm up with one. **Set up** carries the selected deck, opponents and settings to the cup. You can change them before you start. A cup already under way keeps its original settings.
+
+### Harbor Cup
+
+Open **Arenas → Harbor Cup** for three fresh practice matches. Pick a deck, three different tournament lists and a computer level. A win earns three points and a draw earns one. You can allow coaching before the first deal. Each round is played without take-backs. The cup has its own table and pays no rewards.
+
+Choose untimed rounds or 10, 25 or 35 minutes per round. The host starts the clock when the round is dealt. It runs during both players’ turns, even while you are away. Running out of time costs the round. The clock stops between rounds.
+
+**Cup** returns to the standings. **Review** opens a completed round and lets you try a different move. Keep the tab and server open to resume. Cup records are temporary. They go away when you clear the cup, the host restarts or the practice session expires.
+
+### Draw odds
+
+Open a deck and choose **Breakdown** or **Test hand**, then **Draw odds**. Choose one card number or a group. Ask for at least one, at least two in total, or one of each number. The calculation uses the exact list on screen. It assumes a random shuffle without searches or other effects. **With one redraw** assumes you keep a hit and shuffle all five back on a miss. Comparing copy counts leaves the list unchanged.
 
 ## The captain's manual
 
@@ -216,7 +262,7 @@ Payments are off unless the person at the host turns them on with `python3 -B br
 
 Use separate browsers or profiles for independent collections. Everyone must connect to the same Grandline server. Two independent desktop windows hosting their own servers do not share a queue. On a second Mac open the address shown by the first Mac.
 
-Green markers on Play and Ranked show where a human is waiting. Standard and Extra each have an unranked and a ranked queue. Friendly Battle opens the unranked Extra queue. The first two players to press **Find match** with valid decks in the same queue automatically start a best-of-one game. The server validates each deck and the game decides who gets first choice. Discovery exposes only queue availability. **Cancel** leaves a search. A disconnected search expires after 15 seconds without a heartbeat. Reload the same tab to resume. To play solo choose **Play against AI** or Bot Match. An empty queue never silently switches to a bot.
+Green markers on Play and Ranked show where a human is waiting. Standard and Extra each have an unranked and a ranked queue. Friendly Battle opens the unranked Extra queue. The first two players to press **Find match** with valid decks in the same queue automatically start a best-of-one game. The server validates each deck and the game decides who gets first choice. Discovery exposes only queue availability. **Cancel** leaves a search. A disconnected search expires after 15 seconds without a heartbeat. Reload the same tab to resume. In a match found this way, a rival who stays disconnected for two minutes while you wait loses it, and so does a player who leaves one decision open for three, or whose own decisions add up to thirty minutes in the match; the last minute is counted down. Tables between friends have no clock. On a host open to everyone (`--public`, see `docs/RELEASE.md`) online play needs a captain, which you create with a sign-in name and password and open on any device, names are checked, and **Report** in the header of a match reports or blocks the other player. To play solo choose **Play against AI** or Bot Match. An empty queue never silently switches to a bot.
 
 **Profile → Friends & challenges** opens your device friend card. Select **Connect this device** on each browser, share the displayed tag and accept the request on the second device. Keep Friends open on both sides. Choose a deck and challenge a connected friend, then accept with a legal deck. No room code is needed. The primary desktop host keeps mutual links in its application support folder. For a persistent standalone list, supply `--friend-file /path/to/private/friends.json`. Without that option the CLI list lasts one host session. A device key stays in browser storage and is presented to that host. On the Mac app, friendships belong to the linked captain. Only use trusted networks. Clearing site data loses this device identity.
 
@@ -324,7 +370,7 @@ A new match opens with its two Leaders; any click or key goes straight to the ca
 | --- | --- |
 | **1** to **9** | Make the move with that number, while the move list or a card is open. |
 | **Enter** or **Space** | Press the gold button of this step. On a card or a button you reached with the keyboard, press that one. |
-| **E** | End your turn. A turn in which you did nothing asks first, as the button does. |
+| **E** | End your turn. A turn in which you did nothing, or with an ability left to use, asks first, as the button does. |
 | **Z** | Take back your last move, in a Bot Match. The first time in a match asks. |
 | **M** | Open or close the move list, where it is tucked away. |
 | Arrow keys | Go from card to card on your side. **Enter** opens the card with its moves. |

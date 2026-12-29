@@ -6,7 +6,9 @@
 
 import importlib
 import io
+import json
 import os
+import random
 import re
 import sys
 import tempfile
@@ -92,6 +94,16 @@ def said(kind: str, table: dict[int, str] = play.SEATS, **fields: object) -> str
 def deck(name: str) -> dict:
     """A starter as a deck spec."""
     return next(dict(leader=d["leader"], cards=d["cards"]) for d in formats.RULES["decks"] if d["id"] == name)
+
+
+def lists_in(node: Any) -> list[dict]:
+    """Every deck list inside the tournament shelf, as deck specs."""
+    if isinstance(node, dict):
+        if isinstance(node.get("cards"), (list, dict)) and node.get("leader"):
+            pairs = node["cards"].items() if isinstance(node["cards"], dict) else node["cards"]
+            return [dict(leader=node["leader"], cards=[list(p) for p in pairs])]
+        return [spec for value in node.values() for spec in lists_in(value)]
+    return [spec for value in node for spec in lists_in(value)] if isinstance(node, list) else []
 
 
 def busy(ask: dict) -> int:
@@ -184,6 +196,45 @@ class WordsTests(unittest.TestCase):
         self.assertFalse(play.untouched({**ask, "choices": [end]}, begun), "there is nothing else to do")
         self.assertFalse(play.untouched({"kind": "waiting"}, begun))
         self.assertFalse(play.untouched(ask, []))
+
+    def test_a_card_seen_on_its_way_to_the_other_hand_stays_known_only_while_certain(self):
+        move = lambda number, start, end, seat=2: {"kind": "card_moved", "seat": seat, "from": start, "to": end,
+                                                   "card": number and {"id": 1, "number": number}}
+        found = [move(None, "deck", "hand"), move("A", "deck", "hand"), move("B", "character_area", "hand")]
+        self.assertEqual(play.seen_hand(found, 1), ["A", "B"])
+        self.assertEqual(play.seen_hand([*found, move("A", "hand", "resolving")], 1), ["B"])
+        self.assertEqual(play.seen_hand([*found, move("C", "hand", "trash")], 1), ["A", "B"])
+        self.assertEqual(play.seen_hand([*found, move(None, "hand", "deck")], 1), [], "it may be either of them")
+        self.assertEqual(play.seen_hand([move("A", "deck", "hand", 1)], 1), [], "your own hand is not news")
+        self.assertEqual(play.seen_hand(found, 2), [], "its owner is told nothing")
+
+    def test_the_cards_said_to_be_in_the_other_hand_are_there(self):
+        """Whole sealed games between tournament decks: after every action, both seats' lists against the real hands."""
+        events = json.loads((ROOT / "browser" / "web" / "tournaments.json").read_text(encoding="utf-8"))
+        found = [spec for spec in lists_in(events) if all(n in serve.core.CARDS for n in [spec["leader"], *dict(spec["cards"])])]
+        self.assertGreater(len(found), 5)
+        server, named, dropped = serve.new_server(), 0, 0
+        for seed in range(6):
+            chance = random.Random(seed)
+            game = serve.dispatch(server, {"op": "start", "seats": ["human", "human"], "seed": seed,
+                                           "decks": [found[seed % len(found)], found[(seed + 5) % len(found)]]})["game"]
+            before = {1: 0, 2: 0}
+            for _ in range(260):
+                asks = {seat: serve.dispatch(server, {"op": "decision", "game": game, "seat": seat}) for seat in (1, 2)}
+                for seat in (1, 2):
+                    seen = play.seen_hand(serve.events_since(server["games"][game], seat, 0), seat)
+                    hand = [c["num"] for c in serve.core.player(server["games"][game]["state"], 3 - seat)["hand"]]
+                    self.assertFalse([n for n in set(seen) if seen.count(n) > hand.count(n)], (seed, seat, seen, hand))
+                    named, dropped = named + len(seen), dropped + (len(seen) < before[seat])
+                    before[seat] = len(seen)
+                seat = next((s for s in (1, 2) if asks[s].get("yours") and asks[s].get("choices")), None)
+                if seat is None:
+                    break
+                moves = [c for c in asks[seat]["choices"] if c["do"] != "end_turn"] or asks[seat]["choices"]
+                serve.dispatch(server, {"op": "act", "game": game, "seat": seat, "decision": asks[seat]["decision"],
+                                        "choice": chance.choice(moves)["n"]})
+        self.assertGreater(named, 100, "cards were seen on their way to a hand")
+        self.assertGreater(dropped, 5, "and were taken off again")
 
     def test_a_card_without_a_move_says_why_only_when_that_is_certain(self):
         cards = {"L": {}, "C": {"effect": "[Blocker]"}, "M": {"effect": "[Main] Draw 1 card."}, "N": {"effect": "[Counter] +1000."},

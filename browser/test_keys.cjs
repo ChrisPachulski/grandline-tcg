@@ -42,10 +42,13 @@ run(async({view,reach,ready,leave,sent,url})=>{
     heard.length=0;
     for(const key of ['Control+e','Alt+1','Meta+Enter'])await page.keyboard.press(key);
     await quiet(page,heard,'a key with a modifier');
-    // Enter presses the gold button. Something was done in this turn, so nothing is asked.
+    // Enter presses the gold button. Something was done in this turn, but the Leader's ability is left, so that is asked.
     const end=await page.evaluate(()=>[match.untouched,match.ask.choices.find(c=>c.do==='end_turn').n]);
     assert.equal(end[0],undefined);
-    const ended=await sent(page,()=>page.keyboard.press('Enter'));
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('#question');
+    assert.match(await text(page),/^End your turn\? You can still use the abilities of .+ and .+\.$/);
+    const ended=await sent(page,()=>page.click('#question .gold'));
     assert(ended.ok&&ended.choice===end[1]);
     await leave(page);
     assert(ask.choices.length>9);
@@ -98,7 +101,9 @@ run(async({view,reach,ready,leave,sent,url})=>{
     await page.click('[data-list=show]');
     await page.click('.closeList');
     const end=await page.evaluate(()=>match.ask.choices.find(c=>c.do==='end_turn').n);
-    const ended=await sent(page,()=>page.keyboard.press('Enter'));
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('#question');
+    const ended=await sent(page,()=>page.click('#question .gold'));
     assert(ended.ok&&ended.choice===end);
     await leave(page);
   }

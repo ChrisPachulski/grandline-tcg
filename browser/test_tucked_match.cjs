@@ -30,6 +30,7 @@ run(async ({view,reach,ready,leave,sent,tidy})=>{
     await tidy(page,label,docked);
     const choice=ask.choices[winningLine[i]], n=choice.n;
     const visible=async selector=>await page.locator(selector).count()>0;
+    const asks=choice.do==='end_turn'&&await page.evaluate(()=>!!(match.untouched||match.ask.choices.some(m=>m.do==='activate_effect'&&!idleGift(m))));
     const reply=await sent(page,async()=>{
       if(i%4===0||!direct.includes(n)){
         used.list++;
@@ -46,6 +47,7 @@ run(async ({view,reach,ready,leave,sent,tidy})=>{
         await page.click('.mat .card[data-card="'+choice.card+'"]');
         await page.click('dialog [data-move="'+n+'"]');
       }
+      if(asks)await page.click('#question [value=yes]');
     });
     assert(reply.ok&&reply.choice===n,label);
     await page.waitForFunction(()=>match.ask.kind!=='waiting'||match.view.result,null,{timeout:20000});

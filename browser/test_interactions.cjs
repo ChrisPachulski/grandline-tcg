@@ -39,6 +39,8 @@ async function run(){
     }
     const click=selector=>page.locator(selector).first().click();
     const choice=action=>table(()=>click('main [data-action="'+action+'"]'));
+    // The Leader's ability is still there to use, so the page asks once.
+    const endTurn=()=>table(async()=>{await click('main [data-action=end_turn]');await click('#question [value=yes]');});
     async function drag(source,destination,valid=true){
       const from=await page.locator(source).first().boundingBox();
       const to=await page.locator(destination).first().boundingBox();
@@ -76,7 +78,7 @@ async function run(){
     await drag('.hand [data-card="153"]','.opponent .leader',false);
     const played=await drag('.hand [data-card="153"]','.you .slot');
     assert.equal(played.view.you.character_area[0].id,153);
-    await choice('end_turn');
+    await endTurn();
     const gift=await drag('#don','.you .leader');
     assert.equal(gift.view.you.leader.don.length,1);
     await click('#don');
@@ -146,7 +148,7 @@ async function run(){
     }
     const mobilePlay=await swipe('.hand [data-card="153"]','.you .slot');
     assert.equal(mobilePlay.view.you.character_area[0].id,153);
-    await choice('end_turn');
+    await endTurn();
     const mobileGift=await swipe('#don','.you .leader');
     assert.equal(mobileGift.view.you.leader.don.length,1);
     await click('.you .leader');

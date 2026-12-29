@@ -31,10 +31,10 @@ with contextlib.redirect_stdout(sys.stderr):  # engine2 prints its self-checks o
 
 PROTOCOL_VERSION = 1
 SEAT_KINDS = ("human", "ai")
-AI_LEVELS = {"rookie": ai.ROOKIE, "full": ai.LIMITS, "fast": {**ai.FAST, **ai.NO_RUSH},   # fast: bounded by counts only, so repeatable
+AI_LEVELS = {"deckhand": ai.DECKHAND, "rookie": ai.ROOKIE, "full": ai.LIMITS, "fast": {**ai.FAST, **ai.NO_RUSH},   # fast: bounded by counts only, so repeatable
              "lesson": {**ai.FAST, **ai.NO_RUSH, "macros": 0}}       # the opponent the Guided First Game was recorded against
 AI_LEVELS.update({f"{level}:{style}": {**(ai.VETERAN if level == "fast" else AI_LEVELS[level]), "style": style}
-                  for level in ("rookie", "fast", "full") for style in ai.STYLES})
+                  for level in ("deckhand", "rookie", "fast", "full") for style in ai.STYLES})
 ADMIRAL = "admiral"                                                 # the learned player: only the Rust server has it (engine-rs)
 ID_BASE = 101                                                       # the first public card id
 ID_POOL = 899                                                       # sealed games: the ids one seat's cards draw from (three digits:
@@ -115,7 +115,8 @@ def forget_id(g: dict, viewer: int, iid: int) -> None:
 
 
 def settle_ids(g: dict) -> None:
-    """Sealed games: every card a seat can see has its id before anyone asks, so ids never depend on who asked first."""
+    """Sealed games: every card a seat can see, and every card its open decision lists, has its id before anyone asks, so
+    ids never depend on who asked first or on whether anyone did: a replay and a second engine ask nothing."""
     if not g["state"].get("sealed"):
         return
     for viewer in (1, 2):
@@ -126,6 +127,8 @@ def settle_ids(g: dict) -> None:
                         pid(g, viewer, obj["iid"])
                     for don in obj.get("attached_don", []):
                         pid(g, viewer, don["iid"])
+    if g["state"]["choice"]:  # a search lists cards of the seat's own deck, which it sees nowhere else
+        decision(g, g["state"]["choice"]["seat"])
 
 
 def visible(g: dict, viewer: int, seat: int, zone: str, obj: dict) -> bool:
