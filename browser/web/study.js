@@ -215,6 +215,7 @@ const study=(()=>{
     note.textContent='Admiral is reviewing the match…';
     try{
       s.report=await s.reply({op:'coach',ticket:s.ticket});
+      crossing.learned(s.recordToken,s.report.marked.map(t=>s.report.turns.find(row=>row.turn===t)?.worst).filter(Boolean).map(w=>clean(label(s,w.step))));
       if(button.isConnected&&on(s)){
         assessment(s);
         $('.studyAdvice')?.scrollIntoView({block:'nearest'});

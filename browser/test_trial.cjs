@@ -75,8 +75,8 @@ async function run(){
     const first=await visitor('192.0.2.1');
     await picture(first,'home');
     const standing=page=>page.evaluate(()=>[document.querySelector('.crossingNow h2').textContent,...[...document.querySelectorAll('.crossingNow li')].map(li=>li.innerText.replace(/\s+/g,' ').trim()),document.querySelector('.sailActions [data-solo]')?.innerText.replace(/\s+/g,' ').trim()]);
-    assert.deepEqual(await standing(first),['Deckhand rivals','Rin Next','Mako Hunter','Nori Guardian','Play the computer']);
-    for(const closed of ['arenas','cup','health','friends']){
+    assert.deepEqual(await standing(first),['Deckhand rivals','Rin Next','Mako Hunter','Nori Guardian','Play your first match Against Rin · No sign-up']);
+    for(const closed of ['arenas','cup','health']){
       await first.evaluate(hash=>{location.hash=hash;},closed);
       await first.waitForFunction(()=>location.hash==='#home');
       await first.waitForSelector('.trialMenu');

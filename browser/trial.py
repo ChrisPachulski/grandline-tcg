@@ -10,20 +10,21 @@ import re
 import sqlite3
 import time
 from collections.abc import Iterable
+from datetime import date
 from typing import Any
 
 DECKS = ('ST-01', 'ST-02', 'ST-03', 'ST-04', 'ST-06', 'ST-07')  # one for each color
 LEVELS = ('deckhand', 'sailor', 'mate', 'fast', 'full')
-QUEUE = 'extra'          # one queue, so that a small crowd meets
+QUEUES = ('extra', 'standard', 'extra_ranked', 'standard_ranked')
 MOST_SOLO = 300          # matches against the computer open at once
 IDLE = 3600              # seconds after which one that nobody plays is closed
 DONE = 600               # and one that is over
 MOST_PROBLEMS = 2000     # reports kept; the operator clears them
 CAPTAINS = (60.0, 1/30)  # new captains by one address: a phone network can put thousands of people behind one
-MODES = ('bot', 'guided', 'draft', 'pool')
+MODES = ('bot', 'guided', 'draft', 'pool', 'standard_ranked', 'extra_ranked', 'standard', 'extra')
 OPS = {'/table': ('state', 'new', 'move', 'advance', 'concede', 'discard', 'takeback', 'check', 'draft', 'pool'),
-       '/room': ('available', 'find', 'poll', 'cancel', 'move', 'leave', 'report', 'block'),
-       '/profile': ('enable', 'read', 'style', 'blocked', 'unblock', 'recruit', 'look', 'cup', 'deck', 'remove-deck', 'buy', 'claim', 'swap', 'orders',
+       '/room': ('available', 'find', 'poll', 'cancel', 'move', 'leave', 'report', 'block', 'create', 'join', 'start', 'rematch', 'friends'),
+       '/profile': ('enable', 'read', 'style', 'blocked', 'unblock', 'recruit', 'look', 'cup', 'contract', 'engrave', 'deck', 'remove-deck', 'buy', 'claim', 'swap', 'orders',
                     'poster', 'course', 'sign-in', 'set-login', 'sign-out', 'recovery-key', 'recover'),
        '/replay': ('report', 'list', 'record', 'watch', 'hint', 'coach', 'explore', 'practice', 'example'), '/list': (None,)}
 # What each crew can recruit, by its Leader: three cards for each of three jobs. One of each job is offered after the first win over a rival.
@@ -38,7 +39,31 @@ RIVALS = ('pressure', 'control', 'guard')
 COPIES = 2               # of a recruit that join the captain's cards
 LOOKS = (50, 100, 200)   # Berries for the first, second and every later fresh look at one offer
 CRATE: dict[str, Any] = dict(price=200, slots=(('C', 3), ('UC', 2)), last={'R': .7, 'SR': .25, 'SEC': .05})
-CUP: dict[str, Any] = dict(price=150, prizes=(0, 100, 250, 500))   # Berries for no win, one, two and three; three also bring a poster
+# What the cup and a contract cost at each level, and the cup's prizes for no win, one, two and three. Their matches pay nothing else.
+CUP: dict[str, Any] = {'deckhand': (50, (0, 50, 150, 300)), 'sailor': (100, (0, 100, 250, 500)), 'mate': (150, (0, 150, 350, 700)),
+                       'fast': (250, (0, 250, 550, 1100)), 'full': (400, (0, 400, 900, 1800))}
+STAKES = {'deckhand': 50, 'sailor': 75, 'mate': 100, 'fast': 150, 'full': 200}
+PAYS = 3                 # times the stake, for a contract kept
+RULES = {'events': 'No Events in your deck', 'small': 'Nothing in your deck costs more than 5', 'pairs': 'No more than two copies of any card',
+         'blockers': 'No Blockers in your deck', 'whole': 'Win with 3 or more Life left', 'swift': 'Win by turn 10'}
+ENGRAVE = {'C': 150, 'UC': 200, 'R': 300, 'P': 300, 'L': 400, 'SR': 500, 'SEC': 800}
+# Who waits at each step: the deck, a name for the meeting, what makes it hard, what helps, and the kind of recruit to bring (job).
+MEETINGS: dict[str, tuple[str, str, str, str, int]] = {
+    'pressure deckhand': ('ST-02', 'First contact', 'Rin sends everything at your Leader.', 'Early Life is there to be spent: every lost Life card goes to your hand.', 0),
+    'control deckhand': ('ST-07', 'Rested targets', 'Mako attacks your Characters once they are rested.', 'Attack with the ones you can spare and keep the best one active.', 1),
+    'guard deckhand': ('ST-03', 'The first wall', 'Nori keeps Blockers in front of the Leader.', 'Send a small attack first. The big one lands once the Blocker is rested.', 1),
+    'pressure sailor': ('ST-01', 'Fast hands', 'Some of this crew have Rush and attack the turn they land.', 'Keep one Blocker active from your second turn on.', 0),
+    'control sailor': ('ST-06', 'The culling', 'Effects K.O. cheap Characters without a battle.', 'Do not spend the whole hand on small crew. Play fewer, stronger cards.', 1),
+    'guard sailor': ('ST-08', 'Stone hull', 'Eight Blockers, and heavy Characters behind them.', 'Trade with the Blockers early, while they are small.', 1),
+    'pressure mate': ('ST-21', 'The long swing', 'One attack a turn carries most of the DON!!.', 'Counter that one and let the small ones through.', 2),
+    'control mate': ('ST-04', 'The toll', 'Ten cards of this deck K.O. a Character.', 'Never rest your whole crew, and hold a second wave back.', 1),
+    'guard mate': ('ST-29', 'Hidden answers', 'Thirty cards of this deck have a Trigger: a hit on Life can strike back.', 'Attack with your best cards first, before a Trigger can stop them.', 1),
+    'pressure fast': ('deck_001', 'Twelve with Rush', 'A quick red deck: twelve of its cards attack the turn they land.', 'Cheap Blockers win the first five turns. Then the hand runs dry.', 0),
+    'control fast': ('ST-34', 'Sixteen ways down', 'Sixteen cards of this deck K.O. a Character.', 'Play Characters that did their work when they landed.', 1),
+    'guard fast': ('deck_002', 'Fifteen Blockers', 'Hardly an attack gets through to the Leader.', 'Count its active Blockers and attack once more than that.', 1),
+    'pressure full': ('deck_010', 'The burning hand', 'Eighteen Events and ten cards with Rush.', 'Assume a counter. Attack with 2000 more than you need.', 2),
+    'control full': ('deck_015', 'The collector', 'Takes Characters off the board and Life out of reach.', 'Keep pressure on every turn; a slow match is lost.', 1),
+    'guard full': ('deck_004', 'The last gate', 'Sixteen Blockers, and six cards that cost eight or more behind them.', 'Win before it has ten DON!!, or keep an answer for its largest Characters.', 2)}
 # The rarities a recruit can have at each level, and the poster for beating all three rivals there.
 RARITY = {'deckhand': ('C', 'UC'), 'sailor': ('UC', 'R'), 'mate': ('R',), 'fast': ('R', 'SR'), 'full': ('SR', 'SEC')}
 CLEARED = {'deckhand': 'UC', 'sailor': 'R', 'mate': 'R', 'fast': 'SR', 'full': 'SEC'}
@@ -55,9 +80,10 @@ def refused(path: str, data: dict[str, Any]) -> str | None:
     op = data.get('op')
     if isinstance(op, (list, dict)) or op not in OPS.get(path, ()):
         return CLOSED
-    if path == '/table' and op == 'new' and (data.get('mode') not in MODES or data.get('mode') == 'bot' and data.get('level') not in LEVELS):
+    if path == '/table' and op == 'new' and (data.get('mode') not in MODES or data.get('mode') == 'bot' and data.get('level') not in LEVELS
+                                                 or data.get('level') == 'admiral'):
         return CLOSED
-    if path == '/room' and op == 'find' and data.get('mode') != QUEUE:
+    if path == '/room' and op == 'find' and data.get('mode') not in QUEUES:
         return CLOSED
     if path == '/profile' and op == 'enable' and ('library' in data or data.get('decks') or 'login' in data):
         return CLOSED
@@ -66,7 +92,11 @@ def refused(path: str, data: dict[str, Any]) -> str | None:
 
 def catalog(page: bytes) -> bytes:
     """The catalog of the test: everything, with the six decks a newcomer chooses from named first."""
-    return json.dumps(dict(json.loads(page), trial=dict(decks=DECKS, looks=LOOKS, cup=CUP, copies=COPIES, crate=CRATE['price']))).encode()
+    return json.dumps(dict(json.loads(page), trial=dict(
+        decks=DECKS, looks=LOOKS, cup=CUP, copies=COPIES, crate=CRATE['price'], stakes=STAKES, pays=PAYS, rules=RULES, engrave=ENGRAVE,
+        first={lead: [numbers[0] for numbers in jobs] for lead, jobs in RECRUITS.items()},
+        meetings={key: dict(deck=deck, title=title, problem=problem, counsel=counsel, bring=bring)
+                  for key, (deck, title, problem, counsel, bring) in MEETINGS.items()}))).encode()
 
 
 ############### The crossing: rivals met with cards the captain owns
@@ -119,12 +149,34 @@ def three(library: dict[str, dict[str, Any]], lead: str, base: Iterable[str], ow
     picks: list[str] = []
     for kind in range(3):
         chosen = [number for number in RECRUITS.get(lead, ((), (), ()))[kind] if number not in seen] if level == LEVELS[0] else []
+        if not seen:
+            chosen = chosen[:1]  # the first offer is the one the main menu shows
         of_kind = [number for number in pool if job(library[number]) == kind and number not in base]
         number = random.SystemRandom().choice(chosen) if chosen else next(
             (found for rarities in (RARITY[level], ('R', 'UC'), ('C', 'SR', 'SEC')) if (found := draw(library, of_kind, owned, rarities, seen | set(picks)))), None)
         if number:
             picks.append(number)
     return picks
+
+
+def contracts(day: date) -> tuple[str, list[dict[str, str]]]:
+    """The three contracts of a week, the same for everyone, each with a rival and a rule."""
+    year, week, _ = day.isocalendar()
+    name = f'{year}w{week:02}'
+    dice = random.Random('contracts '+name)
+    return name, [dict(id=f'{name}-{rule}', rule=rule, style=style) for rule, style in zip(dice.sample(sorted(RULES), 3), dice.sample(RIVALS, 3))]
+
+
+def allowed(library: dict[str, dict[str, Any]], rule: str, spec: dict[str, Any]) -> bool:
+    """Whether a deck keeps a contract's rule. A rule about the match itself is judged at its end (kept)."""
+    rows = [(library[number], copies) for number, copies in spec['cards']]
+    return {'events': all(card['category'] != 'event' for card, _ in rows), 'small': all((card.get('cost') or 0) <= 5 for card, _ in rows),
+            'pairs': all(copies <= 2 for _, copies in rows), 'blockers': all(job(card) for card, _ in rows)}.get(rule, True)
+
+
+def kept(rule: str, view: dict[str, Any]) -> bool:
+    """Whether a won match keeps the rule of its contract."""
+    return {'whole': view['you']['life_count'] >= 3, 'swift': view['turn'] <= 10}.get(rule, True)
 
 
 def won(record: dict[str, Any], lead: str, rival: str, level: str, offer: list[str]) -> bool:

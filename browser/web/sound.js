@@ -83,6 +83,10 @@ const audioDeck=(()=>{
         for(let i=0;i<6;i++)wash('effects',2100,.09,.14,.28+i*.05);break;
       case 'flip':wash('effects',2800,.12,.16);tone(440,.095,.055,.035,660);break;
       case 'foil':tone(880,.32,.09);tone(1318.5,.45,.09,.08);tone(1760,.5,.06,.18);break;
+      // Each rival has four notes of their own, before the first cards.
+      case 'pressure':[293.66,440,587.33,880].forEach((f,i)=>{tone(f,.22,.17,.5+i*.11);});break;
+      case 'control':[587.33,554.37,440,466.16].forEach((f,i)=>{tone(f,.5,.14,.5+i*.23);});break;
+      case 'guard':[146.83,220,146.83,293.66].forEach((f,i)=>{tone(f,.75,.2,.5+i*.27);});break;
       case 'victory':
         wash('effects',950,1.4,.16);
         [293.66,440,587.33,739.99,880,1174.66].forEach((f,i)=>{tone(f,1.28,.14,i*.106);});
@@ -138,7 +142,7 @@ const audioDeck=(()=>{
   },true);
   function events(state){
     if(state.view.result){if(state.earned)cue(state.view.result.winner===state.view.seat?'victory':'defeat');return;}
-    if(state.ask.kind==='mulligan')return cue('deal');
+    if(state.ask.kind==='mulligan'){cue('deal');if(rivals.profile(state.settings))cue(state.settings.style);return;}
     if(window.motion?.active?.())return; // motion.js cues each hit, K.O., Life, draw and play as it animates
     const kinds=new Set(state.events.map(e=>e.kind));
     if(kinds.has('attack_declared')||kinds.has('battle_result')) cue('strike');

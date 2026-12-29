@@ -60,7 +60,7 @@ const localRecords=(()=>{
 })();
 let match, busy = false, idle = Promise.resolve();
 const info = c => match.cards[c.number] || (c.number==='DON' ? {name:'DON!!',category:'DON!!'} : null);
-const image = c => '<img draggable="false" src="/art/'+c.number+'" alt="'+esc(info(c).name)+'">';
+const image = c => '<img draggable="false" src="/'+(crossing.engraved(c.number)&&cardsOf(match.view.you).some(x=>x.id===c.id)?'gold':'art')+'/'+c.number+'" alt="'+esc(info(c).name)+'">';
 const title = c => esc(info(c).name);
 const field = s => [s.leader, ...s.character_area, ...s.stage_area];
 const cardsOf = s => [...field(s), ...(s.hand || []), ...s.trash, ...s.resolving, ...s.life];
@@ -242,8 +242,9 @@ function card(c, zone='') {
   const battle = view.battle;
   const state = c.id === battle?.attacker ? 'attacking' : c.id === battle?.target ? 'defending' : '';
   // Two printings can share the name on a button, so compare the displayed names.
-  const duplicate = view.turn && [...field(view.you),...field(view.opponent),...view.you.hand].some(
-    other=>other.id!==c.id && info(other)?.name===info(c)?.name);
+  // On the test only two of the same card on one side of the table need telling apart: in a hand they are alike.
+  const duplicate = view.turn && (trial.on()?[view.you,view.opponent].some(s=>{const row=field(s);return row.some(x=>x.id===c.id) && row.some(x=>x.id!==c.id && x.number===c.number);}):
+    [...field(view.you),...field(view.opponent),...view.you.hand].some(other=>other.id!==c.id && info(other)?.name===info(c)?.name));
   let badges = view.turn && zone !== 'source' ? '<b class="identity'+(duplicate?'':' uniqueCopy')+'">#'+c.id+'</b>' : '';
   const printed = info(c);
   if (c.power != null) {
@@ -290,6 +291,8 @@ const ranked=moves=>match.ask.kind==='counter'?[...moves].sort((a,b)=>{
   return place(a)-place(b);
 }):[...moves];
 
+// The number of a copy, where another copy on the same side of the table makes it worth reading.
+const tag=c=>!trial.on() || [match.view.you,match.view.opponent].some(s=>{const row=field(s);return row.some(x=>x.id===c.id) && row.some(x=>x.id!==c.id && x.number===c.number);})?' #'+c.id:'';
 function move(m, label, style='') {
   if(m.do==='counter' && match.ask.kind==='counter' && m.target!=null)style+=astray(m)?' astray':' helps';
   // Short labels on small screens keep the target and copy IDs visible.
@@ -308,10 +311,10 @@ function move(m, label, style='') {
     // What the ability does: the printed line without the tags before it, which the dialog keeps.
     const ability=m.do==='activate_effect' && m.text ? '<span class="ability">'+esc(m.text.replace(/^(\[[^\]]+\][ /]*)+/,''))+'</span>' : '';
     // On the test every counter that helps is for the card under attack, which the line above already names.
-    const line=trial.on() && m.do==='counter' && match.ask.kind==='counter' && !astray(m) ? '' : target && info(target) ? ' <span class="aimed">→ '+title(target)+' #'+target.id+'</span>' : '';
+    const line=trial.on() && m.do==='counter' && match.ask.kind==='counter' && !astray(m) ? '' : target && info(target) ? ' <span class="aimed">→ '+title(target)+tag(target)+'</span>' : '';
     const aside=noHelp(m);
     label = '<span class="long">'+esc(said(m))+(aside?' · '+aside:'')+'</span><span class="short">'+image(c)+
-      '<span><strong>'+short+'</strong><br>'+title(c)+' #'+c.id+line+ability+(aside?'<span class="noHelp">'+aside+'</span>':'')+'</span></span>';
+      '<span><strong>'+short+'</strong><br>'+title(c)+tag(c)+line+ability+(aside?'<span class="noHelp">'+aside+'</span>':'')+'</span></span>';
   }
   const refs = [m.card,m.target,...(m.cards||[])].filter(Boolean).join(' ');
   return '<button data-refs="'+refs+'" class="move '+style+'" data-move="'+m.n+'" data-action="'+m.do+'">'+
@@ -837,7 +840,7 @@ function actions() {
     // A guided game leads on to the next step of the course; one of the course ends with what it was about.
     const taught=match.settings.mode==='guided'&&r.winner===view.seat;
     return '<div class="verdict"><div class="laurel">'+icon('helm')+'</div><h2'+(!r.draw&&r.winner===view.seat?' class="victory"':'')+'>'+outcomeWord(r,view.seat)+'</h2><p'+(match.course?.end?' class="lessonEnd">'+esc(match.course.end):'>Turn '+view.turn+' · '+
-      esc(resultWords(r,view.seat,playerName(false))))+'</p>'+verdict+'</div><div class="spoils">'+medal+practice+(match.earned?'<a class="earned" href="#store">+'+match.earned+' XP · '+(harbor.profile?(harbor.profile.captain.paid?.[match.token]||0).toLocaleString()+' Berries':'1 pack')+' →</a>':'')+voyage.receipt()+(match.players?'<a class="roomReturn" href="#lobby">'+(match.settings.mode?'Play again':'Back to friends')+'</a>':['draft','pool'].includes(match.settings.mode)?'':taught?course.onward():trial.on()&&!match.players?trial.onward(r.winner===view.seat&&!r.draw):(medal&&next?'<button class="gold" id="nextRival">Play '+rivals.levels[next]+'</button><button id="rematch">Rematch</button>':'<button class="gold" id="rematch">Play again</button>'))+(match.players?'':'<button data-watch="'+esc(match.token)+'">'+(trial.on()&&!r.draw&&r.winner!==view.seat?'See where it turned':'Watch the match')+'</button>')+'</div>';
+      esc(resultWords(r,view.seat,playerName(false))))+'</p>'+verdict+'</div><div class="spoils">'+medal+practice+(match.earned&&!(trial.on()&&!match.players&&match.settings.mode==='bot')?'<a class="earned" href="#store">+'+match.earned+' XP · '+(harbor.profile?(harbor.profile.captain.paid?.[match.token]||0).toLocaleString()+' Berries':'1 pack')+' →</a>':'')+voyage.receipt()+(match.players?'<a class="roomReturn" href="#lobby">'+(match.settings.mode?'Play again':'Back to friends')+'</a>':['draft','pool'].includes(match.settings.mode)?'':taught?course.onward():trial.on()&&!match.players?trial.onward(r.winner===view.seat&&!r.draw):(medal&&next?'<button class="gold" id="nextRival">Play '+rivals.levels[next]+'</button><button id="rematch">Rematch</button>':'<button class="gold" id="rematch">Play again</button>'))+(match.players?'':'<button data-watch="'+esc(match.token)+'">'+(trial.on()&&!r.draw&&r.winner!==view.seat?'See where it turned':'Watch the match')+'</button>')+'</div>';
   }
   if(ask.kind==='waiting') return '<h2>'+heading(ask)+'</h2><p role="status">'+latest()+'</p>';
   const source = ask.source?.number && info(ask.source) ? chooser.seat(ask.source,card(ask.source,'source'),'source') : '';
@@ -852,9 +855,9 @@ function actions() {
   // DON!! comes from the stack, so its rows for every card stand after the moves that have no other place.
   if(ask.kind==='main')moves.sort((a,b)=>(a.do==='give_don'?1:0)-(b.do==='give_don'?1:0));
   return '<h2>'+heading(ask)+'</h2><div class="moves">'+source+
-    (planned?study.attackButton(planned):detail?'<p>'+detail+'</p>':'')+
+    (planned?study.attackButton(planned):detail?'<p>'+detail+'</p>':'')+(trial.on()?trial.answers(ask):'')+
     (ask.kind!=='main'&&study.reminder()?'<p>'+esc(study.reminder())+'</p>':'')+
-    custom+choiceGallery(ask)+moves.filter(m=>!closing(m)&&!(trial.on()&&astray(m))).map(m=>move(m)).join('')+
+    custom+choiceGallery(ask)+moves.filter(m=>!closing(m)&&!(trial.on()&&(astray(m)||trial.answered(ask,m)))).map(m=>move(m)).join('')+
     (trial.on()&&moves.some(astray)?'<details class="strays"><summary>'+moves.filter(astray).length+' more that do not help in this battle</summary>'+moves.filter(astray).map(m=>move(m)).join('')+'</details>':'')+
     '</div>'+ask.choices.filter(closing).map(m=>move(m,null,'gold')).join('');
 }
@@ -886,7 +889,7 @@ const tucked=(()=>{
     // The line an effect starts with is the rule text again: what was logged before it says more.
     const planned=study.planned(), line=study.reminder()||!asked&&firstTurn(ask)||match.history.findLast(l=>!asked || !restates(l,ask));
     return '<section class="dock" aria-label="Your decision"><header><h2>'+(heading(ask)||'')+'</h2><button type="button" data-list="show" aria-expanded="false" aria-controls="moveList">Moves <b>'+
-      count+(cutShort(ask)?'+':'')+'</b></button></header>'+(asked?'<p class="asked">'+asked+'</p>':'')+
+      count+(cutShort(ask)?'+':'')+'</b></button></header>'+(asked?'<p class="asked">'+asked+'</p>':'')+trial.answers(ask)+
       (planned?study.attackButton(planned):line?'<p class="newest" title="'+esc(line)+'">'+esc(line)+'</p>':'')+'<div class="answers"></div></section>';
   }
   const outcome=()=>'<section class="dock" aria-label="Result">'+finish()+'</section>';

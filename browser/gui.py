@@ -655,7 +655,7 @@ def packed(body: bytes) -> bytes:
 def card_image(root, size, number, record, reading=False):
     """Keep a source-only checkout playable without uploading private scans. reading: the face of the early test, never a scan."""
     if reading:
-        return illustrations.reading(number,record), 'image/svg+xml'
+        return illustrations.reading(number,record,size=='gold'), 'image/svg+xml'
     full = root / (number + '.jpg')
     thumb = root / 'thumbs' / full.name
     for path in ((thumb, full) if size == 'thumb' else (full, thumb)):
@@ -715,7 +715,7 @@ class Handler(BaseHTTPRequestHandler):
     def slim(self: 'Handler', body: bytes, mime: str) -> None:
         """An answer of a host open to a crowd: compressed, and not sent again to a browser that still has it."""
         same = self.command == 'GET'
-        face = mime in ('image/svg+xml', 'image/jpeg') and self.path.startswith(('/art/', '/thumb/'))
+        face = mime in ('image/svg+xml', 'image/jpeg') and self.path.startswith(('/art/', '/thumb/', '/gold/'))
         tag = '"'+hashlib.sha256(body).hexdigest()[:20]+'"' if same else ''
         known = same and self.headers.get('If-None-Match', '').removeprefix('W/') == tag
         small = len(body) > 1024 and mime not in ('image/jpeg', 'image/webp') and 'gzip' in self.headers.get('Accept-Encoding', '')
@@ -894,7 +894,7 @@ class Handler(BaseHTTPRequestHandler):
         files['/ports.webp'] = ('ports.webp', 'image/webp')
         for file in ('harbor.js','play.js','play.css','voyage.js','draft.js','pool.js','ops.js','store.js','effects.js','watch.js','study.js','study.css','records.js','keys.js','seas.js','course.js',
                      'islands.js','harborlight.js','arena.js','arena.css','coach.js','coach.css','cup.js','cup.css',
-                     'training.js','training.css','draw-odds.js','draw-odds.css','trial.js','trial.css'):
+                     'training.js','training.css','draw-odds.js','draw-odds.css','trial.js','trial.css','crossing.js'):
             files['/'+file]=(file,'text/javascript' if file.endswith('.js') else 'text/css')
         if self.path == '/health':
             return self.send(json.dumps(operations.health(self.server.table,ART)).encode())
@@ -908,7 +908,7 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path in files:
             file, mime = files[self.path]
             self.send((WEB / file).read_bytes(), mime)
-        elif self.path.startswith(('/art/', '/thumb/')):
+        elif self.path.startswith(('/art/', '/thumb/', '/gold/')):
             _, folder, number = self.path.split('/', 2)
             if number not in self.server.table.library and number not in self.server.table.held and number != 'DON':
                 return self.send_error(404)

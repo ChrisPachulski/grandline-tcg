@@ -86,7 +86,7 @@ $('#preferences').onclick=()=>{
 // Outside the table the browser only needs the public catalog and local data.
 const hub = (() => {
   const app=$('#app');
-  const screens={home:'Main menu',arenas:'Arenas',training:'Training',cup:'Harbor Cup',decks:'My decks',collection:'Card collection',history:'Match history',records:'Records',
+  const screens={home:'Main menu',crossing:'The crossing',arenas:'Arenas',training:'Training',cup:'Harbor Cup',decks:'My decks',collection:'Card collection',history:'Match history',records:'Records',
     play:'Play',events:'Draft',pool:'Sealed',voyage:'Voyage',health:'Maintenance',audio:'Audio',duel:'Multiplayer table',profile:'Captain profile',style:'Customize',course:'Course',packs:'Packs',store:'Store',orders:'Orders',opening:'Pack opening',lobby:'Multiplayer',friends:'Play a friend',settings:'Settings',guide:'How to play',table:'Table',watch:'Replay'};
   const routes={voyage:'sail',lobby:'people',decks:'stack',collection:'tiles',store:'chest',history:'time',guide:'book',settings:'gear'};
   // The Store link carries the balance of a captain kept on the Mac.
@@ -161,7 +161,7 @@ const hub = (() => {
     write('matches',[{...item,result:view.result,finished:Date.now(),...(state.earned===0?{earned:0}:{}),...(state.takebacks?{takebacks:state.takebacks}:{})},...records].slice(0,100));
   }
   async function start(command){
-    const button=$('#startDuel') || $('#replayMatch');
+    const button=$('#startDuel') || $('#replayMatch') || $('[data-meet]');
     button.disabled=true;
     try {
       if(trial.on())await trial.aboard();
@@ -332,7 +332,7 @@ const hub = (() => {
       '</small><h2 id="title">'+name(n)+'</h2><strong>'+esc(c.category)+' · '+esc(c.types.join(' / '))+
       '</strong><div class="printed"><div><small>Owned</small><b>'+crew.count(n)+'</b></div>'+stats+'</div><p>'+esc(c.effect||'')+'</p><p>'+esc(c.trigger||'')+
       '</p><p>'+(c.held?'Collection only · Effect verification pending':c.banned?'Banned':c.category==='leader'?'Leader':c.copy_limit?'Up to '+c.copy_limit+' copies':'Unlimited copies')+
-      '</p>'+(route==='collection'?shop.posterOffer(n):'')+'<div class="pair">'+star(n)+(!c.banned&&!c.held&&route!=='pool'?'<button class="gold" data-found="'+n+'">Start a deck</button>':'')+'</div></div></section>');
+      '</p>'+(route==='collection'?shop.posterOffer(n)+crossing.engraveOffer(n):'')+'<div class="pair">'+star(n)+(!c.banned&&!c.held&&route!=='pool'?'<button class="gold" data-found="'+n+'">Start a deck</button>':'')+'</div></div></section>');
   }
   function latestPull(){
     const pack=crew.last();
@@ -584,6 +584,7 @@ const hub = (() => {
       if(route!==id) return;
       crew.init(catalog);
       course.init(catalog);
+      trial.init(catalog);
       shop.init(catalog);
       if(trial.on()&&!trial.screens.has(id)){location.replace('#home');return;}
       // Every other screen shows what a captain has, so a new visitor gets one here; over the limit the screens stay as for a guest.
@@ -607,6 +608,7 @@ const hub = (() => {
       if(id==='pool')return poolRun.render(catalog,frame);
       frame();
       if(['profile','style'].includes(id)) return crew.page(id);
+      if(id==='crossing') return crossing.page();
       if(id==='store') return shop.page();
       if(id==='opening') return shop.opening();
       if(id==='voyage')return voyage.page();

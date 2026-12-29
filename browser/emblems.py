@@ -182,6 +182,35 @@ def pattern(kind: int, light: str) -> str:
     return cuts[kind % len(cuts)]
 
 
+def trim(rarity: str | None, gold: bool) -> str:
+    """The frame of a face: a plain line for most, finer work the rarer the card is, and gold for one its owner had engraved."""
+    ink = '#ffd36e' if gold else '#f1cb86'
+    frame = f'<rect x="5" y="5" width="290" height="397" rx="12" fill="none" stroke="{ink}" stroke-width="{6 if gold else 3}"/>'
+    if gold or rarity in ('R', 'L', 'SR', 'SEC'):
+        frame += f'<rect x="10" y="10" width="280" height="387" rx="8" fill="none" stroke="{ink}" stroke-width="1" opacity=".75"/>'
+    corner = ''
+    if gold or rarity in ('SR', 'SEC', 'L'):
+        corner = '<path d="M10 40Q12 12 40 10L34 17Q19 19 17 34ZM22 30Q23 23 30 22L27 27Z"/>'
+    if rarity == 'SEC' or gold:
+        corner += '<path d="M10 62Q16 54 12 46M62 10Q54 16 46 12" fill="none" stroke-width="2"/><circle cx="22" cy="22" r="3"/>'
+    places = ('translate(0 407) scale(1 -1)', 'translate(300 407) scale(-1 -1)')  # the feet: the head carries cost and power
+    return frame+''.join(f'<g transform="{place}" fill="{ink}" stroke="{ink}" stroke-width="0">{corner}</g>' for place in places if corner)
+
+
+def ring(rarity: str | None) -> str:
+    """The setting of the emblem: a rope for a Leader, a double ring for the rarest cards."""
+    if rarity == 'L':
+        return '<circle cx="150" cy="173" r="49" fill="none" stroke="#f1cb86" stroke-width="4" stroke-dasharray="7 4"/>'
+    return '<circle cx="150" cy="173" r="49" fill="none" stroke="#f1cb86" stroke-width="2"/><circle cx="150" cy="173" r="45" fill="none" stroke="#f1cb86"/>' if rarity in ('SR', 'SEC') else ''
+
+
+def rays(ink: str) -> str:
+    """The light behind a Secret Rare: rays from the middle of its picture."""
+    return ''.join(f'<path d="M150 173L{150+190*c:.0f} {173+190*s:.0f}L{150+190*c2:.0f} {173+190*s2:.0f}Z" fill="{ink}" opacity=".42"/>'
+                   for c, s, c2, s2 in ((1, 0, .97, .26), (.87, .5, .71, .71), (.5, .87, .26, .97), (0, 1, -.26, .97), (-.5, .87, -.71, .71), (-.87, .5, -.97, .26),
+                                        (-1, 0, -.97, -.26), (-.87, -.5, -.71, -.71), (-.5, -.87, -.26, -.97), (0, -1, .26, -.97), (.5, -.87, .71, -.71), (.87, -.5, .97, -.26)))
+
+
 def band(number: str, record: dict[str, Any]) -> str:
     """The picture band of a reading face: x 8 to 292, y 122 to 224."""
     glyph, mark = chosen(number, record)
@@ -195,7 +224,7 @@ def band(number: str, record: dict[str, Any]) -> str:
     def place(name: str, x: float, scale: float, ink: str, more: str = '') -> str:
         """One glyph on the band."""
         return f'<g transform="translate({x} 173) scale({scale})" fill="{ink}" color="{ink}" {more}>{GLYPHS[name].replace("{c}", deep)}</g>'
-    return (f'<defs>{clip}</defs><g clip-path="url(#band)">{field}{pattern(kind, light)}<ellipse cx="150" cy="173" rx="66" ry="54" fill="{deep}" opacity=".72"/>'
+    return (f'<defs>{clip}</defs><g clip-path="url(#band)">{field}{rays("#ffd36e") if record.get("rarity") == "SEC" else pattern(kind, light)}<ellipse cx="150" cy="173" rx="66" ry="54" fill="{deep}" opacity=".72"/>'
             + place(mark, 45, .46, '#f1cb86', 'opacity=".9"')+place(mark, 255, .46, '#f1cb86', 'opacity=".9"')
-            + place(glyph, 150, 1.04, '#fff1cf')+'</g>'
+            + ring(record.get('rarity'))+place(glyph, 150, .9 if record.get('rarity') in ('SR', 'SEC', 'L') else 1.04, '#fff1cf')+'</g>'
             '<path d="M8 122H292M8 224H292" stroke="#f1cb86" stroke-width="2"/>')

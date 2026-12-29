@@ -133,7 +133,7 @@ const lobby=(()=>{
     }
     $('#contactsTab').onclick=()=>choose(true);
     $('#codesTab').onclick=()=>choose(false);
-    choose(!invitation());
+    choose(!trial.on()&&!invitation());
     if(library.desktop){
       const connect=document.createElement('button');
       connect.type='button';connect.textContent='Share this table';
@@ -235,7 +235,7 @@ const lobby=(()=>{
       '<div class="roomPanel"><section><img id="roomArt" alt=""><div><label>Your deck<select id="roomDeck">'+options+
       '</select></label><p id="roomStatus" role="status">Private challenge · Extra</p></div></section>'+
       '<form class="roomActions"><div><h3>Invite a friend</h3><label>First turn<select id="roomFirst">'+decks.option('roll','Roll for choice')+
-      decks.option('host','Host')+decks.option('guest','Guest')+'</select></label><button type="button" '+(invited?'':'class="gold" ')+'id="hostRoom">Get friend code</button></div>'+
+      decks.option('host','Host')+decks.option('guest','Guest')+'</select></label><button type="button" '+(invited?'':'class="gold" ')+'id="hostRoom">'+(trial.on()?'Open a table and get a link':'Get friend code')+'</button></div>'+
       '<div><h3>Accept invitation</h3><label>Friend code<input id="roomCode" required maxlength="6" placeholder="6 letters or digits" autocomplete="off" value="'+invited+'"></label>'+
       '<button '+(invited?'class="gold" ':'')+'id="joinRoom">Join friend</button></div></form></div>';
     const deck=()=>{
@@ -385,8 +385,11 @@ const lobby=(()=>{
     $('#pageBody').innerHTML='<div class="pageTitle"><h1>Private table</h1><div class="invite"><small>Friend code</small><strong>'+
       esc(room.code)+'</strong></div></div><div class="seats">'+panels+'</div><div class="roomFoot"><button id="leaveRoom">'+
       (room.started?'End table':room.seat===1?'Close room':'Leave room')+'</button><span id="roomStatus" role="status">'+
-      (ready?'First turn · '+esc(room.first):'Open this server in another browser and enter the code.')+'</span>'+start+'</div>';
+      (ready?'First turn · '+esc(room.first):trial.on()?'Send your friend the link. The match can start once they are here.':'Open this server in another browser and enter the code.')+'</span>'+start+'</div>';
     if(room.direct)$('.invite').hidden=true;
+    // On the website one link brings a friend straight to this table.
+    if(trial.on() && room.seat===1 && !ready && !room.started)$('.roomFoot').insertAdjacentHTML('afterend','<div class="addresses"><div><span><small>Link for your friend</small><span class="address">'+
+      esc(location.origin+'/?code='+room.code+'#friends')+'</span></span><button type="button" class="gold" data-copy aria-label="Copy the link">Copy link</button></div></div>');
     if(library.desktop && room.seat===1 && !room.started){
       const invite=document.createElement('div');
       invite.className='roomFoot';

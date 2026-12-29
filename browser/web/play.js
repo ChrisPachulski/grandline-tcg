@@ -205,7 +205,10 @@ const selection=(()=>{
     if(plan&&!catalog.guest){
       mode=plan.mode;tab=ranked()?'ranked':'play';computer=!!plan.computer;lesson=plan.lesson||null;
       if(plan.style)settings={...settings,style:plan.style,level:plan.level};
+      // Sparring: no rival and no star, any tournament deck in the other seat.
+      if(plan.spar){settings={...settings,style:'',level:'full'};focus='ai';shelf='event';}
     }
+    meet();
     root().innerHTML='<main class="sailPage"><div class="playHead"><button id="backPlay">‹ Back</button><strong>Play</strong>'+
       '<div id="playTabs"></div><a class="playRank" href="#voyage">'+icon('helm')+' '+voyage.rank('deck')+'</a></div>'+
       '<div class="playStage"><section id="courses"></section><section id="versusStage"></section>'+
@@ -214,6 +217,12 @@ const selection=(()=>{
     $('.sailPage').onclick=action;
     paint();watch($('.sailPage'));
   }
+  // On the crossing a rival at a level has a deck of their own. Another one can be chosen after that, for practice.
+  function meet(){
+    const m=catalog.trial&&mode==='bot'&&crossing.meeting(settings.style,settings.level);
+    if(m&&deck(m.deck))selected.ai=m.deck;
+  }
+  const waits=()=>crossing.meeting(settings.style,settings.level)?.deck;
   function action(e){
     const b=e.target.closest('button');
     if(!b)return;
@@ -230,6 +239,7 @@ const selection=(()=>{
       tab=d.group;
       if(tab==='ranked')mode='standard_ranked';
       if(tab==='play')mode=catalog.guest?'extra':'bot';
+      meet();
       paint();
     }else if(d.mode){
       computer=false;mode=d.mode;tab=ranked()?'ranked':'play';paint();
@@ -295,7 +305,7 @@ const selection=(()=>{
     if(mode==='bot'){
       $('#playTabs').insertAdjacentHTML('afterend','<button id="rivalButton" aria-haspopup="dialog">'+icon(captain?.icon||'helm')+(captain?'Rival · '+captain.name:'Choose rival')+'</button>');
       $('#rivalButton').onclick=()=>rivals.challenge(settings.style,settings.level,(style,level)=>{
-        settings.style=style;settings.level=level;
+        settings.style=style;settings.level=level;meet();
         try{localStorage.removeItem('grandline.rival');}catch{}
         versus();footer();$('#rivalButton').focus();
       });
@@ -304,7 +314,7 @@ const selection=(()=>{
       const d=deck(selected[side]), c=catalog.cards[d.leader];
       if(human()&&side==='ai')return '<div class="seatCard guestSeat"><span class="flag">Opponent</span><div class="stackFace unknownCrew">'+icon('helm')+'</div><strong>Next player</strong><small aria-live="polite" data-pool="'+pool()+'"></small></div>';
       return '<button class="seatCard" data-side="'+side+'" '+(active()?'disabled':'')+'><span class="flag">'+(side==='you'?'Your crew':captain?captain.name+' · '+captain.role:'Computer')+'</span>'+
-        '<div class="stackFace">'+art(d.leader)+'</div><strong>'+esc(c.name)+'</strong><small>'+decks.colors(c)+esc(d.name)+(d.event?'<br>'+esc(decks.placing(d)):'')+(catalog.trial&&mode==='bot'&&side==='you'&&trial.recruits(d.leader)?'<br>'+trial.recruits(d.leader)+(trial.recruits(d.leader)===1?' recruit':' recruits'):'')+'</small>'+
+        '<div class="stackFace">'+art(d.leader)+'</div><strong>'+esc(c.name)+'</strong><small>'+decks.colors(c)+esc(d.name)+(d.event?'<br>'+esc(decks.placing(d)):'')+(catalog.trial&&mode==='bot'&&side==='you'&&trial.recruits(d.leader)?'<br>'+trial.recruits(d.leader)+(trial.recruits(d.leader)===1?' recruit':' recruits'):'')+(catalog.trial&&mode==='bot'&&side==='ai'&&captain?'<br>'+(selected.ai===waits()?esc(crossing.meeting(settings.style,settings.level).title):'Practice: another deck than '+captain.name+'’s'):'')+'</small>'+
         (!active()?'<span class="changeSide">Change deck</span>':'')+'</button>';
     }
     $('#versusStage').innerHTML='<div class="showdown">'+seat('you')+'<div class="crossing"><i>VS</i>'+
@@ -372,7 +382,7 @@ const selection=(()=>{
       $('#startDuel').textContent='Replace match';
       $('#startDuel').title='Leave your current match on turn '+match.view.turn+' and deal a new hand';
     }
-    form.oninput=e=>{settings[e.target.name]=e.target.value;};
+    form.oninput=e=>{settings[e.target.name]=e.target.value;if(e.target.name==='level'&&catalog.trial&&mode==='bot'){meet();versus();}};
     form.onsubmit=e=>{
       e.preventDefault();
       const a=deck(selected.you),b=deck(selected.ai);

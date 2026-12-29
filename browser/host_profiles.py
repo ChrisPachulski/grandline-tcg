@@ -401,7 +401,8 @@ class Profiles:
         """The record as a page reads it: the balance, and what each match paid, read from the ledger."""
         rows=self.db.execute("SELECT source,amount FROM ledger WHERE captain=? AND source LIKE 'match:%'",(owner,)).fetchall()
         paid={source.split(':')[1]:amount for source,amount in rows}
-        return dict(data,captain=dict(data['captain'],berries=self.balance(owner),pearls=self.balance(owner,'pearls'),paid=paid))
+        week=dict(week=trial.contracts(date.today())[1]) if self.host.trial else {}
+        return dict(data,**week,captain=dict(data['captain'],berries=self.balance(owner),pearls=self.balance(owner,'pearls'),paid=paid))
 
     def mark_releases(self: 'Profiles') -> None:
         """Record the first day this host has each set outside the open list. Never moved by a rollback or restart."""
@@ -828,7 +829,8 @@ class Profiles:
             if not unpaid:
                 c['xp']+=amount
                 # A completed match pays Berries where it used to pay a pack.
-                self.credit(owner,f'match:{token}:{owner}',STORE['match']['completed']+(STORE['match']['win'] if win else 0))
+                pay=STORE['match']['completed']+(STORE['match']['win'] if win else 0)
+                self.credit(owner,f'match:{token}:{owner}',pay*self.share(owner,entry,state)//2)
                 c['awards'][token]=amount
             # Draft and Sealed share one rank, and each match belongs to a run.
             shelf=formats.RUNS.get(mode)
@@ -872,17 +874,36 @@ class Profiles:
                 entry['crews']=crews
             self.save(owner,entry)
 
+    def share(self: 'Profiles', owner: str, entry: dict[str, Any], state: dict[str, Any]) -> int:
+        """How much of a match's Berries it pays, in halves. On the test a match with a stake pays its own prize and nothing else, and a rival
+        beaten before pays half, so that the way on is worth more than the way back."""
+        settings=state['settings']
+        if not self.host.trial or settings.get('mode')!='bot':
+            return 2
+        if self.in_cup(owner,state['token']):
+            return 0
+        return 1 if f"{settings.get('style')} {settings.get('level')}" in entry['captain'].get('beaten',{}) else 2
+
+    def met(self: 'Profiles', settings: dict[str, Any]) -> bool:
+        """Whether this match was one of the fifteen meetings: that rival at that level, with the deck that waits there."""
+        meeting=trial.MEETINGS.get(f"{settings.get('style')} {settings.get('level')}")
+        if not meeting:
+            return False
+        deck,given=self.host.meetings[meeting[0]],self.host.table.deck_spec(settings.get('opponent'))
+        return given in (meeting[0],deck) or isinstance(given,dict) and given.get('leader')==deck['leader'] and dict(given['cards'])==dict(deck['cards'])
+
     def crossing(self: 'Profiles', owner: str, entry: dict[str, Any], state: dict[str, Any], win: bool) -> None:
         """What a finished Bot Match means on the crossing: a rival beaten with cards the captain owns brings Berries once, an offer
         for this crew, and a poster when it was the last rival of its level."""
         settings=state['settings']
         level,style,lead=settings.get('level'),settings.get('style'),entry['results'][-1]['you']
-        self.cup_result(owner,entry,state['token'],win)
-        if settings.get('mode')!='bot' or style not in trial.RIVALS or level not in trial.LEVELS:
+        staked=self.in_cup(owner,state['token'])
+        self.cup_result(owner,entry,state['token'],win,state['view'])
+        if staked or settings.get('mode')!='bot' or style not in trial.RIVALS or level not in trial.LEVELS:
             return
         c=entry['captain']
-        if trial.short(c['owned'],settings.get('deck')):
-            entry['results'][-1]['open']=True  # any deck may play; only the captain's own cards take a rival
+        if trial.short(c['owned'],settings.get('deck')) or not self.met(settings):
+            entry['results'][-1]['open']=True  # any two decks may play; a rival falls to the captain's own cards, with the deck that waits there
             return
         if not win:
             return
@@ -901,37 +922,69 @@ class Profiles:
             seen={number for offer in offers.values() for number in offer['cards']}
             trial.won(entry,lead,style,level,trial.three(self.host.table.library,lead,self.host.crews.get(lead,{}),c['owned'],level,seen))
 
-    def cup_enter(self: 'Profiles', owner: str, data: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
-        """Pay for a cup: the three rivals in a row at one level, with one deck of the captain's own cards."""
+    def staked(self: 'Profiles', data: dict[str, Any], body: dict[str, Any]) -> tuple[str, Any]:
+        """The level and the deck of a cup or a contract, if this captain may start one with them."""
         if data.get('cup'):
-            raise ValueError('Finish the cup you are in first.')
+            raise ValueError('Finish the cup or contract you are in first.')
         level=body.get('level')
         if level not in trial.LEVELS:
-            raise ValueError('Choose a level for the cup.')
+            raise ValueError('Choose a level.')
         deck=self.host.table.deck_spec(body.get('deck'))
         if not formats.verdict(self.host.table,deck,'bot')['legal'] or trial.short(data['captain']['owned'],deck):
-            raise ValueError('The cup takes a whole deck of cards you own.')
-        self.credit(owner,f'cup:{owner}:{body["nonce"]}',-trial.CUP['price'])
+            raise ValueError('This takes a whole deck of cards you own.')
+        return str(level),deck
+
+    def cup_enter(self: 'Profiles', owner: str, data: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
+        """Pay for a cup: the three rivals in a row at one level, with one deck of the captain's own cards."""
+        level,deck=self.staked(data,body)
+        self.credit(owner,f'cup:{owner}:{body["nonce"]}',-trial.CUP[level][0])
         rng=secrets.SystemRandom()
         data['cup']=dict(id=body['nonce'],level=level,deck=deck,played=[],token=None,
-                         against=[dict(style=style,deck=rng.choice(sorted(self.host.crews))) for style in trial.RIVALS])
+                         against=[dict(style=style,deck=trial.MEETINGS[f'{style} {rng.choice(trial.LEVELS)}'][0]) for style in trial.RIVALS])
+        return {}
+
+    def contract(self: 'Profiles', owner: str, data: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
+        """Stake Berries on one match under a rule. Each contract of a week pays once; a broken one can be tried again for a new stake."""
+        level,deck=self.staked(data,body)
+        _,offers=trial.contracts(date.today())
+        task=next((one for one in offers if one['id']==body.get('contract')),None)
+        if not task or task['id'] in data.get('contracts',[]):
+            raise ValueError('That contract is not open.')
+        spec=deck if isinstance(deck,dict) else dict(leader=self.host.meetings[deck]['leader'],cards=self.host.meetings[deck]['cards'])
+        if not trial.allowed(self.host.table.library,task['rule'],spec):
+            raise ValueError('This deck breaks the contract: '+trial.RULES[task['rule']]+'.')
+        self.credit(owner,f'stake:{owner}:{body["nonce"]}',-trial.STAKES[level])
+        data['cup']=dict(id=body['nonce'],level=level,deck=deck,played=[],token=None,contract=task,
+                         against=[dict(style=task['style'],deck=trial.MEETINGS[f'{task["style"]} {level}'][0])])
+        return {}
+
+    def engrave(self: 'Profiles', owner: str, data: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
+        """Give one owned card a gold face, for good. It changes how the card looks and nothing else."""
+        number,c=body.get('card'),data['captain']
+        if not isinstance(number,str) or not c['owned'].get(number):
+            raise ValueError('Choose a card you own.')
+        if number in c.setdefault('engraved',[]):
+            raise ValueError('This card is engraved already.')
+        self.credit(owner,f'engrave:{owner}:{number}',-trial.ENGRAVE.get(self.host.table.library[number]['rarity'],trial.ENGRAVE['C']))
+        c['engraved'].append(number)
         return {}
 
     def cup_round(self: 'Profiles', owner: str, data: dict[str, Any]) -> dict[str, Any]:
-        """The next match of the captain's cup, whatever decks the page named."""
+        """The next match of the captain's cup or contract, whatever decks the page named."""
         entry=self.read(owner)
         cup=entry.get('cup')
         if not cup:
-            raise ValueError('Enter a cup first.')
-        if cup['token']:  # a cup match that was left counts as lost
+            raise ValueError('Enter a cup or take a contract first.')
+        if cup['token']:  # a match with a stake that was left counts as lost
             with self.db:
-                self.cup_result(owner,entry,cup['token'],False)
+                self.cup_result(owner,entry,cup['token'],False,None)
                 self.save(owner,entry)
             cup=entry.get('cup')
             if not cup:
-                raise ValueError('The match you left was the last of that cup.')
+                raise ValueError('The match you left was the last one.')
         rival=cup['against'][len(cup['played'])]
-        opponent=dict(leader=rival['deck'],cards=[list(row) for row in self.host.crews[rival['deck']].items()])
+        waiting=self.host.meetings.get(rival['deck'])
+        opponent=waiting or dict(leader=rival['deck'],cards=[list(row) for row in self.host.crews[rival['deck']].items()])
         return dict(data,mode='bot',deck=cup['deck'],opponent=opponent,style=rival['style'],level=cup['level'],first='roll',seed=None)
 
     def cup_started(self: 'Profiles', owner: str, token: str) -> None:
@@ -945,23 +998,34 @@ class Profiles:
         cup=self.read(owner).get('cup')
         return bool(cup and token and cup['token']==token)
 
-    def cup_result(self: 'Profiles', owner: str, entry: dict[str, Any], token: str, win: bool) -> None:
-        """Count a cup match. The third one pays the prize and closes the cup."""
+    def cup_result(self: 'Profiles', owner: str, entry: dict[str, Any], token: str, win: bool, view: dict[str, Any] | None) -> None:
+        """Count a match with a stake. The last one pays the prize and closes the cup or contract."""
         cup=entry.get('cup')
         if not cup or cup['token']!=token:
             return
         cup['played'].append(win)
         cup['token']=None
-        if len(cup['played'])<len(trial.RIVALS):
+        if len(cup['played'])<len(cup['against']):
             return
-        wins=sum(cup['played'])
-        self.credit(owner,f'prize:{owner}:{cup["id"]}',trial.CUP['prizes'][wins])
-        poster=trial.CLEARED[cup['level']] if wins==len(trial.RIVALS) else None
+        del entry['cup']
+        level,task,wins=cup['level'],cup.get('contract'),sum(cup['played'])
+        if task:
+            done=bool(win and view and trial.kept(task['rule'],view))
+            prize=trial.STAKES[level]*trial.PAYS if done else 0
+            if done:
+                entry['contracts']=[*entry.get('contracts',[]),task['id']][-60:]
+                spec=cup['deck'] if isinstance(cup['deck'],dict) else self.host.meetings[cup['deck']]
+                lead,crews=spec['leader'],entry.get('crews',{})
+                seen={number for offer in crews.get(lead,{}).values() for number in offer['cards']}
+                trial.won(entry,lead,task['id'],level,trial.three(self.host.table.library,lead,self.host.crews.get(lead,{}),entry['captain']['owned'],level,seen))
+        else:
+            prize=trial.CUP[level][1][wins]
+        self.credit(owner,f'prize:{owner}:{cup["id"]}',prize)
+        poster=trial.CLEARED[level] if not task and wins==len(trial.RIVALS) else None
         if poster:
             posters=entry['captain'].setdefault('posters',{})
             posters[poster]=posters.get(poster,0)+1
-        entry['lastCup']=dict(id=cup['id'],level=cup['level'],played=cup['played'],prize=trial.CUP['prizes'][wins],poster=poster)
-        del entry['cup']
+        entry['lastCup']=dict(id=cup['id'],token=token,level=level,played=cup['played'],prize=prize,poster=poster,**({'contract':task} if task else {}))
 
     def look_again(self: 'Profiles', owner: str, data: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
         """Three other recruits for one offer, for Berries; each further look at the same offer costs more."""
@@ -1339,7 +1403,7 @@ class Profiles:
                     return dict(deleted=True)
                 self.db.execute('DELETE FROM devices WHERE captain=? AND proof!=?',(owner,proof))
                 self.db.execute('DELETE FROM recovery WHERE captain=?',(owner,))
-            elif op in ('deck','remove-deck','style','buy','claim','swap','order','poster','course','recruit','look','cup'):
+            elif op in ('deck','remove-deck','style','buy','claim','swap','order','poster','course','recruit','look','cup','contract','engrave'):
                 nonce=body.get('nonce')
                 if not isinstance(nonce,str) or not re.fullmatch('[0-9a-f]{32}',nonce):
                     raise ValueError('Missing change identifier.')
@@ -1394,7 +1458,7 @@ class Profiles:
             return {}
         if op=='buy':
             return self.buy(owner,data['captain'],body)
-        if op in ('recruit','look','cup') and not self.host.trial:
+        if op in ('recruit','look','cup','contract','engrave') and not self.host.trial:
             raise ValueError('Unknown profile operation.')
         if op=='recruit':
             return self.recruit(owner,data,body)
@@ -1402,6 +1466,10 @@ class Profiles:
             return self.look_again(owner,data,body)
         if op=='cup':
             return self.cup_enter(owner,data,body)
+        if op=='contract':
+            return self.contract(owner,data,body)
+        if op=='engrave':
+            return self.engrave(owner,data,body)
         if op=='poster':
             return self.redeem(data['captain'],body)
         if op=='order':

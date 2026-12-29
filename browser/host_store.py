@@ -299,6 +299,8 @@ class Store:
         decks=json.loads(self.table.guest_catalog)['formats']['decks']
         self.trial=True
         self.crews={deck['leader']:dict(deck['cards']) for deck in decks if deck['id'] in trial.DECKS}
+        waiting={deck for deck,*_ in trial.MEETINGS.values()}
+        self.meetings={deck['id']:dict(leader=deck['leader'],cards=deck['cards']) for deck in decks if deck['id'] in waiting or deck['id'] in trial.DECKS}
         self.table.guest_catalog=trial.catalog(self.table.guest_catalog)
         with self.db:
             self.profiles.board()
@@ -316,9 +318,10 @@ class Store:
             self.db=connect(folder/DB)
             self.table=table
             self.solos={}
-            self.trial = False                          # the early test (trial.py)
-            self.crews: dict[str, dict[str, int]] = {}  # the cards in each of its ready-made decks, by Leader
-            self.touched: dict[str, float] = {}         # when each captain last played the computer, by the monotonic clock
+            self.trial = False                             # the early test (trial.py)
+            self.crews: dict[str, dict[str, int]] = {}     # the cards in each of its ready-made decks, by Leader
+            self.meetings: dict[str, dict[str, Any]] = {}  # the decks that wait on the crossing, by their id
+            self.touched: dict[str, float] = {}            # when each captain last played the computer, by the monotonic clock
             self.saved: dict[str, tuple[int, str]] = {}
             self.saved_rooms: set[str] = set()
             self.saved_solos: set[str] = set()
@@ -1095,7 +1098,7 @@ class Store:
             face=other['face'],before=before,after=entry[track],human=False,brought=True,
             **({'takebacks':state['takebacks']} if state.get('takebacks') else {}),
             **self.profiles.conditions(state,1)))
-        self.profiles.cup_result(player['captain'],entry,state['token'],False)
+        self.profiles.cup_result(player['captain'],entry,state['token'],False,None)
         self.profiles.save(player['captain'],entry)
 
     def request(self: 'Store', path: str, body: dict[str, Any]) -> dict[str, Any]:

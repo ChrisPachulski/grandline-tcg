@@ -87,14 +87,14 @@ def face(number, record):
     return (image+'</svg>').encode()
 
 
-def reading(number, record):
+def reading(number, record, gold=False):
     """A face made to be read at the size of the board: name, cost and power first, then the effect, over the emblem of the character."""
     colors=[INK.get(color.lower(),'#24516a') for color in record.get('colors',[])] or ['#24516a']
     def label(x,y,value,size:float=16,fill='#fff6e0',anchor='middle',weight='bold',family='system-ui,sans-serif'):
         return (f'<text x="{x}" y="{y}" font-size="{size}" fill="{fill}" font-weight="{weight}" font-family="{family}"'
                 f' text-anchor="{anchor}">{html.escape(str(value))}</text>')
     top='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 407"><rect width="300" height="407" rx="15" fill="#071c2b"/>'
-    edge='<rect x="5" y="5" width="290" height="397" rx="12" fill="none" stroke="#f1cb86" stroke-width="3"/></svg>'
+    edge=emblems.trim(record.get('rarity'),gold)+'</svg>'
     if number=='DON':
         return (top+'<rect x="8" y="8" width="284" height="391" rx="10" fill="#e8b564"/>'
                 +label(150,200,'DON!!',84,'#281908',family='Georgia,serif')+label(150,262,'+1000',46,'#281908')+edge).encode()
@@ -122,8 +122,10 @@ def reading(number, record):
     for i,line in enumerate(shown):
         image+=label(18,246+i*16.5,line,13.2,anchor='start',weight='normal')
     foot=' / '.join(record.get('types',[]))
-    room=25 if record.get('category')=='character' and record.get('counter') else 40  # letters before the counter begins
-    image+=label(18,391,foot if len(foot)<=room else foot[:room-1].rstrip(' /')+'…',13,'#f1cb86','start','normal')
+    fine=gold or record.get('rarity') in ('SR','SEC','L')  # these frames have worked corners, which the last line leaves free
+    foot_x=38 if fine else 18
+    room=(25 if record.get('category')=='character' and record.get('counter') else 40)-6*fine  # letters before the counter begins
+    image+=label(foot_x,391,foot if len(foot)<=room else foot[:room-1].rstrip(' /')+'…',13,'#f1cb86','start','normal')
     if record.get('category')=='character' and record.get('counter'):
-        image+=label(282,391,f"Counter +{record['counter']}",14,'#f1cb86','end')
+        image+=label(262 if fine else 282,391,f"Counter +{record['counter']}",14,'#f1cb86','end')
     return (image+edge).encode()

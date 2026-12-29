@@ -279,6 +279,14 @@ dot with "Player ready"; it never changes the item's fill or edge.
 
 The rival picker uses three captain emblems. Each opponent can pilot the selected deck. The three stars follow the difficulty order from Rookie to Veteran to Captain. The early test climbs in smaller steps: Deckhand, chosen for a newcomer, never blocks or counters; Sailor and Mate, in Rookie's place, let fewer attacks through. Keep all levels selectable and separate the rival choice from the deck picker. The captain’s line appears on the opening hand and at the result when space permits. A victory can offer a higher challenge alongside the existing rematch.
 
+## The picture on a reading face
+
+Where no scans are served, a card's face is drawn to be read: cost, name and power in the head, the full text below, and between them one emblem that belongs to the card's name (browser/emblems.py). The same character always carries the same emblem, in cream on a field of the card's color; a small gold mark at both sides and the pattern of the field tell its cards apart. Nothing may cover the name, the power or the middle of the picture: the copy number lies in the picture's lower corner, the Rested stamp on the text. A wide crop shows the picture band alone.
+
+## The crossing and its Berries
+
+A rival counts only for a deck of the captain's own cards, and every other deck still plays. Say what a match brought in this order: Berries for the rival, a poster, the next rival, the recruit. One gold button at a time; while a recruit waits, it is that one. Prices stand on the button that spends them. A lost match pays too and leads to its review, never to a purchase.
+
 ## Tournament decks
 
 Above the deck list of Set sail stand two buttons, **All decks** and **Tournament**, drawn like the tabs over them and a size smaller; on low

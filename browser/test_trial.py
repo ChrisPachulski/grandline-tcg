@@ -7,13 +7,14 @@ import tempfile
 import time
 import unittest
 import unittest.mock
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
 if __package__:
-    from . import conduct, gui, host_store, illustrations, replays, trial
+    from . import conduct, formats, gui, host_store, illustrations, replays, trial
 else:
-    import conduct, gui, host_store, illustrations, replays, trial
+    import conduct, formats, gui, host_store, illustrations, replays, trial
 
 
 class EarlyTest(unittest.TestCase):
@@ -49,11 +50,17 @@ class EarlyTest(unittest.TestCase):
         token = more.pop('token', secrets.token_hex(12))
         deck = more.pop('deck', self.decks['ST-01'])
         lead = deck['leader'] if isinstance(deck, dict) else 'ST01-001'
-        view = dict(result=dict(winner=winner, draw=False, reason=more.pop('reason', 'life')), turn=9)
-        state = dict(dict(token=token, view=view, settings=dict(mode='bot', level=level, style=style, deck=deck)), **more)
+        view = dict(result=dict(winner=winner, draw=False, reason=more.pop('reason', 'life')), turn=more.pop('turn', 9), you=dict(life_count=more.pop('life', 4)))
+        opponent = more.pop('opponent', self.store.meetings[trial.MEETINGS[f'{style} {level}'][0]])
+        state = dict(dict(token=token, view=view, settings=dict(mode='bot', level=level, style=style, deck=deck, opponent=opponent)), **more)
         with self.store.db:
             self.store.record_result(dict(state=state), dict(players=[dict(captain=owner, leader=lead), dict(name='Computer', leader='ST02-001', face='ST02-001')]))
         return self.store.profiles.read(owner)['results'][-1]
+
+    def fund(self: 'EarlyTest', owner: str) -> None:
+        """Enough Berries for whatever this test buys."""
+        with self.store.db:
+            self.store.profiles.credit(owner, 'test:'+secrets.token_hex(4), 5000)
 
     def berries(self: 'EarlyTest', owner: str) -> int:
         """What the ledger says this captain has."""
@@ -70,8 +77,8 @@ class EarlyTest(unittest.TestCase):
         for path, data in [('/table', new), ('/table', dict(new, mode='guided', level=None)), ('/room', dict(op='find', mode='extra')), ('/profile', dict(op='buy')),
                            ('/replay', dict(op='watch')), ('/replay', dict(op='coach')), ('/table', dict(new, mode='draft', level=None)), ('/list', dict(text='x'))]:
             self.assertIsNone(trial.refused(path, data), (path, data))
-        for path, data in [('/table', dict(new, level='admiral')), ('/table', dict(new, level='rookie')), ('/table', dict(new, mode='friendly')), ('/table', dict(op='replay')),
-                           ('/table', {}), ('/room', dict(op='create')), ('/room', dict(op='friends')), ('/room', dict(op='find', mode='standard')),
+        for path, data in [('/table', dict(new, level='admiral')), ('/table', dict(new, level='rookie')), ('/table', dict(new, mode='friendly')), ('/table', dict(new, mode='extra_ranked', level='admiral')), ('/table', dict(op='replay')),
+                           ('/table', {}), ('/room', dict(op='kick')), ('/room', dict(op='find', mode='draft')),
                            ('/room', dict(op=['find'])), ('/profile', dict(op='order')), ('/profile', dict(op='enable', library={})),
                            ('/replay', dict(op='cup')), ('/other', dict(op='x'))]:
             with self.subTest(path=path, data=data):
@@ -95,6 +102,7 @@ class EarlyTest(unittest.TestCase):
         offer = self.store.profiles.read(owner)['crews']['ST01-001']['pressure deckhand']['cards']
         self.assertEqual([trial.job(self.table.library[number]) for number in offer], [0, 1, 2])
         self.assertNotIn('bounty', self.end(owner))
+        self.assertEqual(self.berries(owner), 375, 'a rival beaten before pays half')
         self.assertEqual(self.store.profiles.read(owner)['crews']['ST01-001'], {'pressure deckhand': dict(cards=offer)})
         for wrong in (dict(leader='ST01-001', offer='pressure deckhand', card='ST01-002'), dict(leader='ST01-001', offer='guard deckhand', card=offer[0]),
                       dict(leader=[1], offer={}, card=offer[0])):
@@ -127,8 +135,7 @@ class EarlyTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Not enough'):
             self.act(device, 'buy', item='crate:ST03-001')
         self.end(owner)
-        for _ in range(9):
-            self.end(owner)
+        self.fund(owner)
         for lead in trial.RECRUITS:
             before = self.berries(owner)
             opened = self.act(device, 'buy', item='crate:'+lead)['opened'] if before >= 200 else None
@@ -137,8 +144,6 @@ class EarlyTest(unittest.TestCase):
                 self.assertEqual(len(set(opened['picks'])), 6)
                 self.assertTrue(all(self.table.library[n]['colors'] == self.table.library[lead]['colors'] for n in opened['picks']))
                 self.assertIn(self.table.library[opened['picks'][-1]]['rarity'], ('R', 'SR', 'SEC'))
-        for _ in range(5):
-            self.end(owner)
         for price in (50, 100, 200):
             before, old = self.berries(owner), self.store.profiles.read(owner)['crews']['ST01-001']['pressure deckhand']['cards']
             self.act(device, 'look', leader='ST01-001', offer='pressure deckhand')
@@ -168,7 +173,50 @@ class EarlyTest(unittest.TestCase):
         self.assertEqual(styles, [(style, 'sailor', 'ST01-001') for style in trial.RIVALS])
         after = self.store.profiles.read(owner)
         self.assertEqual((after['lastCup']['played'], after['lastCup']['prize'], 'cup' in after), ([False, True, True], 250, False))
-        self.assertEqual(self.berries(owner)-before, 100+150+150+100+100+250, 'three matches, two first wins at Sailor, and the prize')
+        self.assertEqual(self.berries(owner)-before, 250, 'a cup pays its prize and nothing else')
+
+    def test_a_contract_is_judged_by_its_rule_and_pays_once(self: 'EarlyTest') -> None:
+        device, owner = self.captain()
+        self.fund(owner)
+        whole = dict(id='2026w53-whole', rule='whole', style='guard')
+        with unittest.mock.patch.object(trial, 'contracts', return_value=('2026w53', [whole, dict(id='2026w53-events', rule='events', style='control')])):
+            with self.assertRaisesRegex(ValueError, 'No Events'):
+                self.act(device, 'contract', level='mate', contract='2026w53-events', deck='ST-01')
+            for life, pays, open_offer in ((2, -100, False), (3, 200, True)):
+                before = self.berries(owner)
+                self.act(device, 'contract', level='mate', contract=whole['id'], deck='ST-01')
+                state = self.store.request('/table', dict(op='new', profileDevice=device, cup=True, mode='bot', level='deckhand'))
+                self.assertEqual((state['settings']['style'], state['settings']['level']), ('guard', 'mate'))
+                self.end(owner, token=state['token'], style='control', level='mate', opponent='ST-02', life=life)
+                self.store.request('/table', dict(op='discard', profileDevice=device, token=state['token']))
+                self.assertEqual(self.berries(owner)-before, pays)
+                self.assertEqual('2026w53-whole mate' in self.store.profiles.read(owner).get('crews', {}).get('ST01-001', {}), open_offer)
+            with self.assertRaisesRegex(ValueError, 'not open'):
+                self.act(device, 'contract', level='mate', contract=whole['id'], deck='ST-01')
+
+    def test_every_meeting_has_a_legal_deck_and_a_week_three_contracts(self: 'EarlyTest') -> None:
+        self.assertEqual(set(trial.MEETINGS), {f'{style} {level}' for style in trial.RIVALS for level in trial.LEVELS})
+        for deck, *_ in trial.MEETINGS.values():
+            self.assertTrue(formats.verdict(self.table, self.store.meetings[deck], 'bot')['legal'], deck)
+        for week in range(60):
+            _, three = trial.contracts(date(2027, 1, 1)+timedelta(weeks=week))
+            self.assertEqual((len({one['rule'] for one in three}), {one['style'] for one in three}), (3, set(trial.RIVALS)))
+
+    def test_a_rival_counts_only_with_the_deck_that_waits_there(self: 'EarlyTest') -> None:
+        _, owner = self.captain()
+        self.assertTrue(self.end(owner, opponent='ST-01')['open'])
+        self.assertNotIn('beaten', self.store.profiles.read(owner)['captain'])
+
+    def test_engraving_costs_berries_and_changes_only_the_face(self: 'EarlyTest') -> None:
+        device, owner = self.captain()
+        self.fund(owner)
+        self.act(device, 'engrave', card='ST01-001')
+        self.assertEqual((self.berries(owner), self.store.profiles.read(owner)['captain']['engraved']), (4600, ['ST01-001']))
+        for number in ('ST01-001', 'OP01-120', None):
+            with self.assertRaises(ValueError):
+                self.act(device, 'engrave', card=number)
+        record = self.table.library['ST01-001']
+        self.assertNotEqual(illustrations.reading('ST01-001', record), illustrations.reading('ST01-001', record, True))
 
     def test_a_cup_match_left_behind_is_a_loss(self: 'EarlyTest') -> None:
         device, owner = self.captain()
@@ -179,7 +227,7 @@ class EarlyTest(unittest.TestCase):
         for _ in range(3):
             state = self.store.request('/table', start)
             self.store.request('/table', dict(op='discard', profileDevice=device, token=state['token']))
-        with self.assertRaisesRegex(ValueError, 'last of that cup'):
+        with self.assertRaisesRegex(ValueError, 'last one'):
             self.store.request('/table', start)
         self.assertEqual(self.store.profiles.read(owner)['lastCup']['played'], [False]*3)
 
