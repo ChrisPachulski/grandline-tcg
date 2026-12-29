@@ -31,6 +31,7 @@
     "active": true,
     "resources": {
       "../../browser/web/": "browser/web/",
+      "../../browser/emblems.py": "browser/emblems.py",
       "../../browser/illustrations.py": "browser/illustrations.py",
       "../../browser/friends.py": "browser/friends.py",
       "../../browser/conduct.py": "browser/conduct.py",
