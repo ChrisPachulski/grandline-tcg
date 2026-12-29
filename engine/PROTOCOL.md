@@ -385,10 +385,10 @@ responses. It can describe cards in a hidden hand. Without capture, the reply is
 Lets the engine's AI answer for AI seats: one decision, or with `"repeat": true` every decision until a human seat
 decides or the game ends. `level`: `"full"` (default: the AI's normal think time, up to about 1.5 s for a Main Phase
 decision) or `"fast"` (bounded search) or `"rookie"` (one step without multi-action attack plans)
-or `"deckhand"` (a Rookie that never blocks or counters: a first opponent).
+or `"deckhand"`, `"sailor"` or `"mate"` (a Rookie that never defends, though `"deckhand:guard"` blocks, counters now and then, counters most of the time).
 An optional suffix selects a preference for Leader damage, board control or preserving Life and Blockers.
 For example, `"fast:pressure"`, `"full:control"` and `"rookie:guard"` use the same legal moves and visibility
-as the plain levels. All three suffixes work with all four levels. `"lesson"` is reserved for the scripted tutorial.
+as the plain levels. All three suffixes work with all six levels. `"lesson"` is reserved for the scripted tutorial.
 `"admiral"` is the learned player: two networks trained by self-play and a search over hidden cards it deals itself
 (`engine-rs/src/strong.rs`, weights `engine2/ai_strong.bin`). It never reads the opponent's deck list or a hidden card. Only
 the Rust server (`grandline-engine serve`) plays it; `engine/serve.py` answers `rust_server_only`, and its

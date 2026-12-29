@@ -317,7 +317,7 @@ class Table:
         first = data.get('first', 'you')
         level = data.get('level', 'fast')
         style = data.get('style', '')
-        if style not in ('', 'pressure', 'control', 'guard') or (style and mode!='bot') or (level in ('deckhand','rookie') and mode!='bot'):
+        if style not in ('', 'pressure', 'control', 'guard') or (style and mode!='bot') or (level in ('deckhand','sailor','mate','rookie') and mode!='bot'):
             raise ValueError('Choose a valid Bot Match rival and difficulty.')
         if level==play.ADMIRAL:
             if style:
@@ -330,7 +330,7 @@ class Table:
             # shows the seed after the match, so it stays a number a browser holds exactly.
             seed = random.SystemRandom().randrange(1, 2**53)
         if (first not in ('you', 'ai', 'roll')
-                or level not in ('deckhand', 'rookie', 'fast', 'full', play.ADMIRAL) or type(seed) is not int or not 0 <= seed < 2**53):
+                or level not in ('deckhand', 'sailor', 'mate', 'rookie', 'fast', 'full', play.ADMIRAL) or type(seed) is not int or not 0 <= seed < 2**53):
             raise ValueError('Invalid match settings.')
         opponent = self.deck_spec(data.get('opponent', 'ST-01' if deck == 'ST-02' else 'ST-02'))
         if mode=='draft':
@@ -810,7 +810,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.guest and not owner and op != 'report':
                 raise ValueError('Solo play is available in the host app.')
             return owner
-        if op == 'report' and host and host.trial is not None:
+        if op == 'report' and host and host.trial:
             with table.lock:
                 owner = captain()
                 found: dict[str, Any] = {}
@@ -913,7 +913,7 @@ class Handler(BaseHTTPRequestHandler):
             if number not in self.server.table.library and number not in self.server.table.held and number != 'DON':
                 return self.send_error(404)
             self.send(*card_image(ART, folder, number, self.server.table.library.get(number) or self.server.table.held.get(number, {}),
-                                  bool(self.server.table.host and self.server.table.host.trial is not None)))
+                                  bool(self.server.table.host and self.server.table.host.trial)))
         else:
             self.send_error(404)
 
@@ -944,7 +944,7 @@ class Handler(BaseHTTPRequestHandler):
             data = {k: v for k, v in data.items() if not k.startswith('_')}
             if (counted:=conduct.kinds(self.path,data)) and self.held_back(counted):
                 return None
-            if host and host.trial is not None and (closed:=trial.refused(self.path,data,host.trial)):
+            if host and host.trial and (closed:=trial.refused(self.path,data)):
                 raise ValueError(closed)
             if self.path=='/profile' and host and host.public:
                 if data.get('op')=='sign-in' and self.held_back(['login'],conduct.spelled(data.get('login'))):

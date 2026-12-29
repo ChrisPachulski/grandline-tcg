@@ -100,7 +100,7 @@ async function run(){
     }
     // The early test has one level below Rookie, already chosen for a newcomer.
     await first.click('#rivalButton');
-    assert.deepEqual(await first.locator('.rivalLevels button').allInnerTexts(),['Deckhand','Rookie','Veteran','Captain']);
+    assert.deepEqual(await first.locator('.rivalLevels button').allInnerTexts(),['Deckhand','Sailor','Mate','Veteran','Captain']);
     assert.equal(await first.getAttribute('[data-skill=deckhand]','aria-pressed'),'true');
     await picture(first,'rivals');
     await first.click('#closeDialog');
@@ -125,13 +125,31 @@ async function run(){
     assert.deepEqual(await first.evaluate(()=>{
       const {results}=harbor.profile, kept=[...results], win=(style,level)=>results.push({mode:'bot',style,level,seat:1,result:{winner:1,draw:false}});
       const next=()=>/data-ahead>(.*?)</.exec(trial.onward(true))?.[1], seen=[/>(Play .*?)</.exec(trial.onward(false))[1]];
-      win('pressure','deckhand');seen.push(next());win('control','deckhand');seen.push(next());win('guard','deckhand');seen.push(next(),trial.tip(match.ask));
+      win('pressure','deckhand');seen.push(next());win('control','deckhand');seen.push(next());win('guard','deckhand');
+      localStorage.setItem('grandline.trial.practiced','{"play":3,"attack":3,"don":3}');seen.push(next(),trial.tip(match.ask));localStorage.removeItem('grandline.trial.practiced');
       win('pressure','fast');seen.push([...rivals.wins('pressure')].sort().join());
-      for(const level of ['rookie','fast','full'])for(const style of ['pressure','control','guard'])win(style,level);
+      for(const level of ['sailor','mate','fast','full'])for(const style of ['pressure','control','guard'])win(style,level);
       seen.push(/>(Play .*?)</.exec(trial.onward(true))[1]);
       results.splice(0,results.length,...kept);
       return seen;
-    }),['Play Rin again','Play Mako','Play Nori','Play Rin','','deckhand,fast','Play Rin again']);
+    }),['Play Rin again','Play Mako','Play Nori','Play Rin','','deckhand,fast,mate,sailor','Play Rin again']);
+    // Under attack: what is at stake and the cheapest answer, until the player has countered and blocked alone.
+    assert.deepEqual(await first.evaluate(()=>{
+      const kept=match, own=match.view.you.leader, foe=match.view.opponent.leader, hand=match.view.you.hand[0];
+      match=structuredClone(match);
+      const say=(life,kind,choices,power=5000)=>{
+        match.view.you.life_count=life;match.view.battle={attacker:foe.id,target:own.id,step:kind};
+        lookup(foe.id).power=power;match.ask={...match.ask,kind,choices};
+        return trial.tip(match.ask);
+      };
+      const card={do:'counter',card:hand.id,number:hand.number,category:'character',counter:2000,target:own.id}, name=info(lookup(hand.id)).name;
+      const said=[say(5,'counter',[card]),say(2,'counter',[card]),say(0,'counter',[card],8000),say(3,'counter',[card],4000)].map(s=>s.replaceAll(name,'CARD'));
+      for(let i=0;i<3;i++)trial.noted({do:'counter'});
+      said.push(say(2,'counter',[card]));
+      localStorage.removeItem('grandline.trial.practiced');match=kept;
+      return said;
+    }),['You can take this one: the Life card goes to your hand. Or trash CARD for +2000 to stop it.','Trash CARD for +2000: 7000 beats 5000.',
+      'At 0 Life this hit loses the match. You need +4000, so it takes more than one card.','This attack fails: 4000 against 5000. You can let it.','']);
     for(let i=0;i<12;i++){await act(first);await first.waitForTimeout(60);}
     await report(first,'The blocker did not block.');
     await first.reload();

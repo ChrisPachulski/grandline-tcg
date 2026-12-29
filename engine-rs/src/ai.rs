@@ -33,8 +33,9 @@ pub struct Limits {
     pub sub_total: f64,
     pub margin: i64,
     pub style: &'static str,
-    /// Deckhand, a first opponent: it lets every attack through
-    pub gentle: bool,
+    /// In how many of twelve positions it looks at its Counter cards at all, and whether it blocks (opponents for beginners)
+    pub counters: i64,
+    pub blocks: bool,
 }
 
 pub const LIMITS: Limits = Limits {
@@ -53,7 +54,8 @@ pub const LIMITS: Limits = Limits {
     sub_total: 0.15,
     margin: 2,
     style: "",
-    gentle: false,
+    counters: 12,
+    blocks: true,
 };
 
 pub fn fast() -> Limits {
@@ -69,7 +71,7 @@ pub fn rookie() -> Limits {
 }
 
 pub fn deckhand() -> Limits {
-    Limits { gentle: true, ..rookie() }
+    Limits { counters: 0, blocks: false, ..rookie() }
 }
 
 /// The limits of a level name as serve.py's AI_LEVELS maps it; None for an unknown name.
@@ -86,7 +88,11 @@ pub fn level(name: &str) -> Option<Limits> {
         _ => return None,
     };
     let lim = match (base, style) {
+        // the rival whose whole manner is blocking
+        ("deckhand", "guard") => Limits { blocks: true, ..deckhand() },
         ("deckhand", _) => deckhand(),
+        ("sailor", _) => Limits { counters: 5, ..rookie() },
+        ("mate", _) => Limits { counters: 10, ..rookie() },
         ("rookie", _) => rookie(),
         ("full", _) => LIMITS,
         ("fast", "") => no_rush(fast()),
@@ -97,10 +103,11 @@ pub fn level(name: &str) -> Option<Limits> {
     Some(Limits { style, ..lim })
 }
 
-pub const LEVEL_NAMES: [&str; 17] = [
+pub const LEVEL_NAMES: [&str; 25] = [
     "deckhand", "deckhand:control", "deckhand:guard", "deckhand:pressure",
-    "fast", "fast:control", "fast:guard", "fast:pressure", "full", "full:control", "full:guard", "full:pressure", "lesson", "rookie",
-    "rookie:control", "rookie:guard", "rookie:pressure",
+    "fast", "fast:control", "fast:guard", "fast:pressure", "full", "full:control", "full:guard", "full:pressure", "lesson",
+    "mate", "mate:control", "mate:guard", "mate:pressure", "rookie",
+    "rookie:control", "rookie:guard", "rookie:pressure", "sailor", "sailor:control", "sailor:guard", "sailor:pressure",
 ];
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -891,8 +898,14 @@ pub fn ai_choose(st: &mut State, seat: i64, lim: &Limits) -> Result<V, String> {
     if acts.len() == 1 {
         return Ok(acts.swap_remove(0));
     }
-    if lim.gentle && (kind == "block" || kind == "counter") {
-        return Ok(dict! {"kind" => if kind == "block" { "no_block" } else { "no_counter" }});
+    if kind == "block" && !lim.blocks {
+        return Ok(dict! {"kind" => "no_block"});
+    }
+    if kind == "counter" {
+        let own = st.p(seat);
+        if (7 * st.turn + 3 * own.z(Z_HAND).len() as i64 + own.z(Z_LIFE).len() as i64) % 12 >= lim.counters {
+            return Ok(dict! {"kind" => "no_counter"});
+        }
     }
     // the AI thinks in a game that skips the questions with one answer: sealing costs no search
     let mut unsealed;

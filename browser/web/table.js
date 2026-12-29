@@ -103,6 +103,7 @@ async function update(data, origin) {
   // A new match waits for a computer step still in flight instead of being dropped.
   if (busy && data.op==='new') await idle;
   if (busy) return;
+  if(data.op==='move')trial.noted(match?.ask.choices?.find(c=>c.n===data.choice));
   gifts.chosen(data);
   tucked.chosen(data);
   shortcuts.chosen(data);
@@ -329,7 +330,7 @@ function opening() {
     (hand?'<div class="fan">'+view.you.hand.map(c=>card(c)).join('')+'</div>':'')+
     '<div class="'+(match.replay?'watchPlace':'openingActions')+'">'+ask.choices.map((m,i)=> move(m,
       hand ? (m.do==='redraw_hand'?icon('again')+'Redraw hand':icon('check')+'Keep hand') : esc(m.label),i?'':'gold')).join('')+
-    '</div>'+(rival?'<p class="rivalLine"><b>'+rivals.description(match.settings)+'</b> “'+rival.line+'”</p>':hand?'<p class="hint">Select a card to inspect it</p>':'')+'</section>';
+    '</div>'+(rival?'<p class="rivalLine"><b>'+rivals.description(match.settings)+'</b> “'+rival.line+'”'+(trial.theme()?'<span class="extra"> '+trial.theme()+'</span>':'')+'</p>':hand?'<p class="hint">Select a card to inspect it</p>':'')+'</section>';
 }
 
 function side(key) {
@@ -467,6 +468,7 @@ function brief(ask,end=quota(ask)){
     (ask.source?.number&&info(ask.source)?' to make room for '+title(ask.source):'')+'.';
   let text=esc(ask.text)+crowds(ask);
   if(ask.kind==='main') text=esc(study.reminder())||esc(firstTurn(ask))||'<span class="extra">Drag to play, attack or attach DON!!</span>';
+  else if(trial.tip(ask))text='<b class="trialTip">'+esc(trial.tip(ask))+'</b>'+crowds(ask);
   if(end) text += ' '+end;
   if(ask.target?.number && info(ask.target)) text += ' Target: '+title(ask.target)+' #'+ask.target.id;
   return text;

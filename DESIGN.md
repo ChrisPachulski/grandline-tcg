@@ -277,7 +277,7 @@ dot with "Player ready"; it never changes the item's fill or edge.
 
 ## Bot Match rivals
 
-The rival picker uses three captain emblems. Each opponent can pilot the selected deck. The three stars follow the difficulty order from Rookie to Veteran to Captain. The early test adds Deckhand below Rookie, chosen for a newcomer: it attacks but never blocks or counters. Keep all levels selectable and separate the rival choice from the deck picker. The captain’s line appears on the opening hand and at the result when space permits. A victory can offer a higher challenge alongside the existing rematch.
+The rival picker uses three captain emblems. Each opponent can pilot the selected deck. The three stars follow the difficulty order from Rookie to Veteran to Captain. The early test climbs in smaller steps: Deckhand, chosen for a newcomer, never blocks or counters; Sailor and Mate, in Rookie's place, let fewer attacks through. Keep all levels selectable and separate the rival choice from the deck picker. The captain’s line appears on the opening hand and at the result when space permits. A victory can offer a higher challenge alongside the existing rematch.
 
 ## Tournament decks
 

@@ -12,7 +12,7 @@ declare namespace Wire {
   type OpenString = string & { readonly __open?: never };
   type Seat = 1 | 2;
   type SeatKind = "human" | "ai";
-  type Difficulty = "deckhand" | "rookie" | "fast" | "full";
+  type Difficulty = "deckhand" | "sailor" | "mate" | "rookie" | "fast" | "full";
   type RivalStyle = "pressure" | "control" | "guard";
   type AiLevel = Difficulty | "lesson" | "admiral" | `${Difficulty}:${RivalStyle}`;
   type CardId = number;

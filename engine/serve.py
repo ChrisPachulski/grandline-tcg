@@ -31,10 +31,11 @@ with contextlib.redirect_stdout(sys.stderr):  # engine2 prints its self-checks o
 
 PROTOCOL_VERSION = 1
 SEAT_KINDS = ("human", "ai")
-AI_LEVELS = {"deckhand": ai.DECKHAND, "rookie": ai.ROOKIE, "full": ai.LIMITS, "fast": {**ai.FAST, **ai.NO_RUSH},   # fast: bounded by counts only, so repeatable
+AI_LEVELS = {"deckhand": ai.DECKHAND, "sailor": ai.SAILOR, "mate": ai.MATE, "rookie": ai.ROOKIE, "full": ai.LIMITS, "fast": {**ai.FAST, **ai.NO_RUSH},   # fast: bounded by counts only, so repeatable
              "lesson": {**ai.FAST, **ai.NO_RUSH, "macros": 0}}       # the opponent the Guided First Game was recorded against
 AI_LEVELS.update({f"{level}:{style}": {**(ai.VETERAN if level == "fast" else AI_LEVELS[level]), "style": style}
-                  for level in ("deckhand", "rookie", "fast", "full") for style in ai.STYLES})
+                  for level in ("deckhand", "sailor", "mate", "rookie", "fast", "full") for style in ai.STYLES})
+AI_LEVELS["deckhand:guard"]["blocks"] = 1                           # the rival whose whole manner is blocking
 ADMIRAL = "admiral"                                                 # the learned player: only the Rust server has it (engine-rs)
 ID_BASE = 101                                                       # the first public card id
 ID_POOL = 899                                                       # sealed games: the ids one seat's cards draw from (three digits:

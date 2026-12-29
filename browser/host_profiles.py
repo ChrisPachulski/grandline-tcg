@@ -24,7 +24,7 @@ DAY=re.compile('[0-9]{4}-[0-9]{2}-[0-9]{2}')
 STORE=formats.STORE
 CURRENCIES=('berries','pearls')  # Berries are earned by playing, Pearls bought with money; the ledger never mixes them
 STYLES=('pressure','control','guard')
-LEVELS=('deckhand','rookie','fast','full','admiral')
+LEVELS=('deckhand','sailor','mate','rookie','fast','full','admiral')
 COURSE_MARKS=formats.COURSE_MARKS
 BROUGHT_PACKS=10                 # free packs a new captain may bring; more are dropped, not refused
 
@@ -556,6 +556,8 @@ class Profiles:
             raise ValueError('Too many decks.')
         if self.host.public:  # a stranger's browser is not believed: everyone starts with the same cards and packs
             owned,c=starter_collection(self.host.table),dict(xp=0,packs=1)
+            for lead,cards in self.host.crews.items():  # the early test: every ready-made crew belongs to everyone
+                owned.update({lead:1,**cards})
         owned,arrived=self.arrival(owned)
         decks={d['id']:dict(d,version=1) for d in (self.deck(e,owned) for e in lists)}
         if len(decks)!=len(lists):
@@ -843,9 +845,138 @@ class Profiles:
                 turn=state['view']['turn'],finished=stamp,you=player['leader'],opponent=other['leader'],
                 name=other['name'],face=other['face'],before=before,after=entry[track],human='players' in state,
                 **({'brought':True} if unpaid else {}),**self.conditions(state,seat)))  # brought: history only, no bounty
-            if self.host.trial is not None and mode=='bot' and win and not unpaid:
-                trial.won(entry,player['leader'],state['settings'].get('style'))
+            if self.host.trial:
+                self.crossing(owner,entry,state,win)
             self.save(owner,entry)
+
+    def crossing(self: 'Profiles', owner: str, entry: dict[str, Any], state: dict[str, Any], win: bool) -> None:
+        """What a finished Bot Match means on the crossing: a rival beaten with cards the captain owns brings Berries once, an offer
+        for this crew, and a poster when it was the last rival of its level."""
+        settings=state['settings']
+        level,style,lead=settings.get('level'),settings.get('style'),entry['results'][-1]['you']
+        self.cup_result(owner,entry,state['token'],win)
+        if settings.get('mode')!='bot' or style not in trial.RIVALS or level not in trial.LEVELS:
+            return
+        c=entry['captain']
+        if trial.short(c['owned'],settings.get('deck')):
+            entry['results'][-1]['open']=True  # any deck may play; only the captain's own cards take a rival
+            return
+        if not win:
+            return
+        beaten=c.setdefault('beaten',{})
+        if f'{style} {level}' not in beaten:
+            beaten[f'{style} {level}']=True
+            step=trial.LEVELS.index(level)+1
+            entry['results'][-1]['bounty']=self.credit(owner,f'rival:{owner}:{style}:{level}',50*step)
+            if all(f'{rival} {level}' in beaten for rival in trial.RIVALS):
+                rarity=trial.CLEARED[level]
+                posters=c.setdefault('posters',{})
+                posters[rarity]=posters.get(rarity,0)+1
+                entry['results'][-1]['poster']=rarity
+        offers=entry.get('crews',{}).get(lead,{})
+        if f'{style} {level}' not in offers:
+            seen={number for offer in offers.values() for number in offer['cards']}
+            trial.won(entry,lead,style,level,trial.three(self.host.table.library,lead,self.host.crews.get(lead,{}),c['owned'],level,seen))
+
+    def cup_enter(self: 'Profiles', owner: str, data: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
+        """Pay for a cup: the three rivals in a row at one level, with one deck of the captain's own cards."""
+        if data.get('cup'):
+            raise ValueError('Finish the cup you are in first.')
+        level=body.get('level')
+        if level not in trial.LEVELS:
+            raise ValueError('Choose a level for the cup.')
+        deck=self.host.table.deck_spec(body.get('deck'))
+        if not formats.verdict(self.host.table,deck,'bot')['legal'] or trial.short(data['captain']['owned'],deck):
+            raise ValueError('The cup takes a whole deck of cards you own.')
+        self.credit(owner,f'cup:{owner}:{body["nonce"]}',-trial.CUP['price'])
+        rng=secrets.SystemRandom()
+        data['cup']=dict(id=body['nonce'],level=level,deck=deck,played=[],token=None,
+                         against=[dict(style=style,deck=rng.choice(sorted(self.host.crews))) for style in trial.RIVALS])
+        return {}
+
+    def cup_round(self: 'Profiles', owner: str, data: dict[str, Any]) -> dict[str, Any]:
+        """The next match of the captain's cup, whatever decks the page named."""
+        entry=self.read(owner)
+        cup=entry.get('cup')
+        if not cup:
+            raise ValueError('Enter a cup first.')
+        if cup['token']:  # a cup match that was left counts as lost
+            with self.db:
+                self.cup_result(owner,entry,cup['token'],False)
+                self.save(owner,entry)
+            cup=entry.get('cup')
+            if not cup:
+                raise ValueError('The match you left was the last of that cup.')
+        rival=cup['against'][len(cup['played'])]
+        opponent=dict(leader=rival['deck'],cards=[list(row) for row in self.host.crews[rival['deck']].items()])
+        return dict(data,mode='bot',deck=cup['deck'],opponent=opponent,style=rival['style'],level=cup['level'],first='roll',seed=None)
+
+    def cup_started(self: 'Profiles', owner: str, token: str) -> None:
+        """Remember which match is the cup's."""
+        entry=self.read(owner)
+        entry['cup']['token']=token
+        self.save(owner,entry)
+
+    def in_cup(self: 'Profiles', owner: str, token: str | None) -> bool:
+        """Whether this match belongs to a cup."""
+        cup=self.read(owner).get('cup')
+        return bool(cup and token and cup['token']==token)
+
+    def cup_result(self: 'Profiles', owner: str, entry: dict[str, Any], token: str, win: bool) -> None:
+        """Count a cup match. The third one pays the prize and closes the cup."""
+        cup=entry.get('cup')
+        if not cup or cup['token']!=token:
+            return
+        cup['played'].append(win)
+        cup['token']=None
+        if len(cup['played'])<len(trial.RIVALS):
+            return
+        wins=sum(cup['played'])
+        self.credit(owner,f'prize:{owner}:{cup["id"]}',trial.CUP['prizes'][wins])
+        poster=trial.CLEARED[cup['level']] if wins==len(trial.RIVALS) else None
+        if poster:
+            posters=entry['captain'].setdefault('posters',{})
+            posters[poster]=posters.get(poster,0)+1
+        entry['lastCup']=dict(id=cup['id'],level=cup['level'],played=cup['played'],prize=trial.CUP['prizes'][wins],poster=poster)
+        del entry['cup']
+
+    def look_again(self: 'Profiles', owner: str, data: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
+        """Three other recruits for one offer, for Berries; each further look at the same offer costs more."""
+        lead,offer=trial.offered(data,body)
+        looks=offer.get('looks',0)
+        level=str(body['offer']).split()[1]
+        seen={number for other in data['crews'][lead].values() for number in (*other['cards'],*other.get('past',()))}
+        cards=trial.three(self.host.table.library,lead,self.host.crews.get(lead,{}),data['captain']['owned'],level,seen)
+        if len(cards)<3:
+            raise ValueError('There is nobody else to meet for this crew.')
+        self.credit(owner,f'look:{owner}:{body["nonce"]}',-trial.LOOKS[min(looks,len(trial.LOOKS)-1)])
+        offer.update(past=[*offer.get('past',[]),*offer['cards']],cards=cards,looks=looks+1)
+        return {}
+
+    def recruit(self: 'Profiles', owner: str, data: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
+        """Take one offered card: its copies join what the captain owns. Copies past a deck's limit turn into Berries."""
+        lead,offer=trial.offered(data,body)
+        if body.get('card') not in offer['cards']:
+            raise ValueError('That recruit is not on offer.')
+        _,paid=self.grant(data['captain'],[body['card']]*trial.COPIES)
+        self.credit(owner,f'convert:{owner}:{body["nonce"]}',sum(paid))
+        offer['card']=body['card']
+        return dict(joined=body['card'],leader=lead)
+
+    def crate(self: 'Profiles', owned: dict[str, int], lead: str) -> list[str]:
+        """Six cards that suit one Leader, the last one Rare or better; those the captain lacks come first."""
+        library=self.host.table.library
+        if lead not in library or library[lead]['category']!='leader':
+            raise ValueError('Choose the crew the crate is for.')
+        pool=trial.suited(library,lead,self.host.crews.get(lead,{}))
+        rng=secrets.SystemRandom()
+        picks: list[str] = []
+        for rarity in (*(rarity for rarity,count in trial.CRATE['slots'] for _ in range(count)),roll(rng,trial.CRATE['last'])):
+            found=next((n for rarities in ((rarity,),('R','UC'),('C',)) if (n:=trial.draw(library,pool,owned,rarities,picks))),None)
+            if not found:
+                raise ValueError('There are no crates for this Leader yet.')
+            picks.append(found)
+        return picks
 
     def conditions(self: 'Profiles', state: dict[str, Any], seat: int) -> dict[str, Any]:
         """What a result says beside its outcome: whether this seat went first, once that was settled, and whom a Bot Match was against."""
@@ -1008,6 +1139,8 @@ class Profiles:
             if free and c['packs']<1:
                 raise ValueError('No free packs left.')
             each=STORE['promo' if key=='promo' else 'pack']['price'] if currency=='berries' else pearl_price(kind,key)
+        elif kind=='crate' and self.host.trial and currency=='berries':
+            each=trial.CRATE['price']
         elif kind=='starter':
             need=self.needs(key)
             if need is None:
@@ -1051,6 +1184,12 @@ class Profiles:
             # One pack keeps the shape saved captains already have; several are listed in order.
             c['last']=dict(id=nonce,kind='pack',set=key,name='Promo pack' if key=='promo' else key,
                            **(opened[0] if count==1 else dict(packs=opened)))
+            return dict(opened=c['last'])
+        if kind=='crate':
+            numbers=self.crate(c['owned'],key)
+            fresh,paid=self.grant(c,numbers)
+            self.credit(owner,f'convert:{owner}:{nonce}',sum(paid))
+            c['last']=dict(id=nonce,kind='pack',set=key,name='Crew crate',picks=numbers,fresh=fresh,berries=paid)
             return dict(opened=c['last'])
         if kind=='starter':
             numbers=[n for n,q in need.items() for _ in range(q)]
@@ -1177,7 +1316,7 @@ class Profiles:
                     return dict(deleted=True)
                 self.db.execute('DELETE FROM devices WHERE captain=? AND proof!=?',(owner,proof))
                 self.db.execute('DELETE FROM recovery WHERE captain=?',(owner,))
-            elif op in ('deck','remove-deck','style','buy','claim','swap','order','poster','course','recruit'):
+            elif op in ('deck','remove-deck','style','buy','claim','swap','order','poster','course','recruit','look','cup'):
                 nonce=body.get('nonce')
                 if not isinstance(nonce,str) or not re.fullmatch('[0-9a-f]{32}',nonce):
                     raise ValueError('Missing change identifier.')
@@ -1232,9 +1371,14 @@ class Profiles:
             return {}
         if op=='buy':
             return self.buy(owner,data['captain'],body)
-        if op=='recruit' and self.host.trial is not None:
-            trial.recruit(data,body,self.host.crews)
-            return {}
+        if op in ('recruit','look','cup') and not self.host.trial:
+            raise ValueError('Unknown profile operation.')
+        if op=='recruit':
+            return self.recruit(owner,data,body)
+        if op=='look':
+            return self.look_again(owner,data,body)
+        if op=='cup':
+            return self.cup_enter(owner,data,body)
         if op=='poster':
             return self.redeem(data['captain'],body)
         if op=='order':

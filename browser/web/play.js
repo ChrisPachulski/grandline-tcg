@@ -14,10 +14,10 @@ const rivals=(()=>{
   let offered=false;
   const offer=data=>{
     offered=!!data.admiral;
-    // The early test begins one level lower, for people who have never played.
+    // The early test begins lower, for people who have never played, and climbs in smaller steps.
     if(data.trial&&!levels.deckhand){
       for(const k of keys())delete levels[k];
-      Object.assign(levels,{deckhand:'Deckhand',...ordinary});
+      Object.assign(levels,{deckhand:'Deckhand',sailor:'Sailor',mate:'Mate',fast:'Veteran',full:'Captain'});
     }
   };
   const learned=style=>offered&&!style?{admiral:'Admiral'}:{};
@@ -31,7 +31,10 @@ const rivals=(()=>{
     const rows=harbor.profile?harbor.profile.results:Object.values(localRecords.read('grandline.voyage.v1',{}).receipts||{});
     const won=new Set(rows.filter(r=>r.mode==='bot'&&r.style===style&&!r.brought&&r.earned!==0&&
       (r.result?!r.result.draw&&r.result.winner===r.seat:r.won&&!r.draw)).map(r=>r.level));
-    return won.size?won.add('deckhand'):won;  // whoever beat a harder level has no need of the first
+    // Whoever beat a harder level has no need of the ones below it.
+    const all=['deckhand','sailor','mate',...Object.keys(ordinary)], top=Math.max(...[...won].map(k=>all.indexOf(k)));
+    for(const k of all.slice(0,3))if(all.indexOf(k)<top)won.add(k);
+    return won;
   }
   function nextLevel(s){
     const cleared=wins(s.style);
@@ -52,7 +55,7 @@ const rivals=(()=>{
     const hint=()=>{
       const earned=wins(selected);
       const next=keys().find(k=>!earned.has(k));
-      const details={deckhand:'Attacks, but never blocks or counters. Made for a first match.',rookie:'Looks one move ahead.',fast:'Plans combinations with DON!!.',full:'Tests longer plans against several possible hands.',
+      const details={deckhand:'Attacks, but never blocks or counters. Made for a first match.',sailor:'Blocks, and counters now and then.',mate:'Blocks and counters most of what you send.',rookie:'Looks one move ahead.',fast:'Plans combinations with DON!!.',full:'Tests longer plans against several possible hands.',
         admiral:'Learned by playing itself. Beats Captain about four games in five. Choose Classic AI to face it.'};
       $('.rivalHint').textContent=details[level]+(selected&&level!=='admiral'?' '+(next?'Next star · '+levels[next]:'Every star earned.'):'');
       $('#acceptRival').disabled=!selected||level==='admiral';
@@ -339,7 +342,7 @@ const selection=(()=>{
     $('#pickList').scrollTop=scroll;
   }
   function footer(){
-    if(mode!=='bot'&&['deckhand','rookie'].includes(settings.level))settings.level='fast';
+    if(mode!=='bot'&&['deckhand','sailor','mate','rookie'].includes(settings.level))settings.level='fast';
     const styled=mode==='bot'?settings.style:'', skills={...(mode==='bot'?rivals.levels:{fast:'Fast',full:'Full'}),...rivals.learned(styled)};
     if(mode!=='guided'&&!Object.hasOwn(skills,settings.level))settings.level='full';
     const label=lobby.active()?'Resume battle':'Find match';

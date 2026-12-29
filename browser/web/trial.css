@@ -95,3 +95,5 @@ dialog:has(.recruitSheet){width:min(95vw,980px);max-height:94dvh;padding:clamp(1
  .recruitOffer button{padding:6px;grid-template-columns:54px 1fr}
  .recruitSheet h3{font-size:15px}
 }
+@media(max-width:374px){body[data-trial] #playFoot fieldset span{padding-inline:1px;font-size:11px}}
+.trialTip{color:var(--gold);font-weight:600}

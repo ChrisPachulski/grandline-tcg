@@ -289,7 +289,7 @@ class Store:
         self.table.guest_catalog=encode(dict(json.loads(self.table.guest_catalog),publicHost=True)).encode()
 
     def open_trial(self: 'Store') -> None:
-        """Open only the early test to strangers (trial.py): its decks, the computer and one queue."""
+        """Open the early test to strangers (trial.py): no account, the computer, the crossing and one queue."""
         # Strangers' matches are saved without waiting for the disk each time: a stopped host loses nothing, a power cut the last moves.
         self.db.execute('PRAGMA journal_mode=WAL')
         self.db.execute('PRAGMA synchronous=NORMAL')
@@ -297,7 +297,7 @@ class Store:
         with self.db:
             trial.setup(self.db)
         decks=json.loads(self.table.guest_catalog)['formats']['decks']
-        self.trial=trial.ready(decks)
+        self.trial=True
         self.crews={deck['leader']:dict(deck['cards']) for deck in decks if deck['id'] in trial.DECKS}
         self.table.guest_catalog=trial.catalog(self.table.guest_catalog)
 
@@ -314,8 +314,8 @@ class Store:
             self.db=connect(folder/DB)
             self.table=table
             self.solos={}
-            self.trial: frozenset[str] | None = None    # the decks of the early test, on a host that offers only that
-            self.crews: dict[str, dict[str, int]] = {}  # and the cards in each, by Leader
+            self.trial = False                          # the early test (trial.py)
+            self.crews: dict[str, dict[str, int]] = {}  # the cards in each of its ready-made decks, by Leader
             self.touched: dict[str, float] = {}         # when each captain last played the computer, by the monotonic clock
             self.saved: dict[str, tuple[int, str]] = {}
             self.saved_rooms: set[str] = set()
@@ -809,7 +809,7 @@ class Store:
         manager=self.table.rooms
         now=time.monotonic()
         manager._last_sweep=now
-        if self.trial is not None:
+        if self.trial:
             self.tidy(now)
         expired=list(manager.expired(now))
         if expired:
@@ -958,14 +958,13 @@ class Store:
         solo=self.personal_table(owner)
         if self.draining and (op=='new' or not solo.game) and op!='discard':
             raise ValueError('The host is draining. Finish existing games first.')
-        if self.trial is not None:
+        cup=self.trial and op=='new' and data.get('cup') is True
+        if self.trial:
             self.touched[owner]=time.monotonic()
-            if op=='new':
-                # The page names the crew; which cards are in it is the host's own record.
-                lead=trial.leader(data.get('deck'))
-                if not lead:
-                    raise ValueError(trial.CLOSED)
-                data=dict(data,deck=dict(leader=lead,cards=[list(row) for row in trial.crew(self.profiles.read(owner),lead,self.crews[lead]).items()]))
+            if cup:
+                data=self.profiles.cup_round(owner,data)
+            if op=='takeback' and self.profiles.in_cup(owner,solo.token):
+                raise ValueError('A cup match is played without taking moves back.')
             if not solo.game and op!='new':
                 raise ValueError('That match was closed because nobody was playing it. Start a new one from the main menu.')
             if not solo.game and sum(bool(s.game) for s in self.solos.values())>=trial.MOST_SOLO:
@@ -1023,6 +1022,8 @@ class Store:
                     self.record_result(dict(state=result),dict(players=actors))
                 if taught:
                     self.profiles.learned(owner,'game:'+solo.settings.get('lesson','first'))
+                if cup:
+                    self.profiles.cup_started(owner,solo.token)
                 self.checkpoint(changed)
             self.writes+=1
             self.last_write=time.monotonic()
@@ -1092,6 +1093,7 @@ class Store:
             face=other['face'],before=before,after=entry[track],human=False,brought=True,
             **({'takebacks':state['takebacks']} if state.get('takebacks') else {}),
             **self.profiles.conditions(state,1)))
+        self.profiles.cup_result(player['captain'],entry,state['token'],False)
         self.profiles.save(player['captain'],entry)
 
     def request(self: 'Store', path: str, body: dict[str, Any]) -> dict[str, Any]:
