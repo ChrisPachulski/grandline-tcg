@@ -7,7 +7,7 @@ import secrets
 import time
 from collections import Counter
 from collections.abc import Callable
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any, Literal, cast, overload
 
 if __package__:
@@ -401,7 +401,11 @@ class Profiles:
         """The record as a page reads it: the balance, and what each match paid, read from the ledger."""
         rows=self.db.execute("SELECT source,amount FROM ledger WHERE captain=? AND source LIKE 'match:%'",(owner,)).fetchall()
         paid={source.split(':')[1]:amount for source,amount in rows}
-        week=dict(week=trial.contracts(date.today())[1]) if self.host.trial else {}
+        week: dict[str, Any] = {}
+        if self.host.trial:
+            name,offers=trial.contracts(date.today())
+            monday=datetime.combine(date.today()-timedelta(days=date.today().weekday()),datetime.min.time())
+            week=dict(chest=self.chest(data['results'],monday.timestamp()),week=offers,sweptNow=data.get('swept',{}).get(name,[]))
         return dict(data,**week,captain=dict(data['captain'],berries=self.balance(owner),pearls=self.balance(owner,'pearls'),paid=paid))
 
     def mark_releases(self: 'Profiles') -> None:
@@ -875,14 +879,15 @@ class Profiles:
             self.save(owner,entry)
 
     def share(self: 'Profiles', owner: str, entry: dict[str, Any], state: dict[str, Any]) -> int:
-        """How much of a match's Berries it pays, in halves. On the test a match with a stake pays its own prize and nothing else, and a rival
-        beaten before pays half, so that the way on is worth more than the way back."""
+        """How much of a match's Berries it pays, in halves. On the test a match with a stake pays its own prize and nothing else. A loss and
+        a rival beaten before pay half, so that the way on is worth more than the way back."""
         settings=state['settings']
         if not self.host.trial or settings.get('mode')!='bot':
             return 2
         if self.in_cup(owner,state['token']):
             return 0
-        return 1 if f"{settings.get('style')} {settings.get('level')}" in entry['captain'].get('beaten',{}) else 2
+        seat=state['view'].get('seat',1)
+        return 2 if state['view']['result']['winner']==seat and f"{settings.get('style')} {settings.get('level')}" not in entry['captain'].get('beaten',{}) else 1
 
     def met(self: 'Profiles', settings: dict[str, Any]) -> bool:
         """Whether this match was one of the fifteen meetings: that rival at that level, with the deck that waits there."""
@@ -899,6 +904,11 @@ class Profiles:
         level,style,lead=settings.get('level'),settings.get('style'),entry['results'][-1]['you']
         staked=self.in_cup(owner,state['token'])
         self.cup_result(owner,entry,state['token'],win,state['view'])
+        if staked:
+            entry['results'][-1]['staked']=True
+        run=entry[formats.RUNS[settings['mode']]][state['settings'][settings['mode']]['edition']] if win and settings.get('mode') in formats.RUNS else None
+        if run and list(run['results'].values()).count(True)==len(trial.RIVALS):
+            self.reward(entry,trial.DRAFTED)
         if staked or settings.get('mode')!='bot' or style not in trial.RIVALS or level not in trial.LEVELS:
             return
         c=entry['captain']
@@ -913,14 +923,28 @@ class Profiles:
             step=trial.LEVELS.index(level)+1
             entry['results'][-1]['bounty']=self.credit(owner,f'rival:{owner}:{style}:{level}',50*step)
             if all(f'{rival} {level}' in beaten for rival in trial.RIVALS):
-                rarity=trial.CLEARED[level]
-                posters=c.setdefault('posters',{})
-                posters[rarity]=posters.get(rarity,0)+1
-                entry['results'][-1]['poster']=rarity
+                self.reward(entry,trial.CLEARED[level])
+        learned=entry.setdefault('mastery',{}).setdefault(lead,[])
+        if f'{style} {level}' not in learned:
+            learned.append(f'{style} {level}')
+            if len(learned) in trial.MASTERY:
+                self.reward(entry,trial.MASTERY[len(learned)])
         offers=entry.get('crews',{}).get(lead,{})
         if f'{style} {level}' not in offers:
             seen={number for offer in offers.values() for number in offer['cards']}
             trial.won(entry,lead,style,level,trial.three(self.host.table.library,lead,self.host.crews.get(lead,{}),c['owned'],level,seen))
+
+    def reward(self: 'Profiles', entry: dict[str, Any], rarity: str) -> None:
+        """A poster for this captain, named in the result of the match that brought it."""
+        posters=entry['captain'].setdefault('posters',{})
+        posters[rarity]=posters.get(rarity,0)+1
+        entry['results'][-1].setdefault('posters',[]).append(rarity)
+
+    def chest(self: 'Profiles', results: list[dict[str, Any]], since: float) -> int:
+        """Wins that fill the weekly chest: online, Draft and Sealed, and on the test a rival met with the captain's own cards."""
+        modes=('standard','extra','standard_ranked','extra_ranked',*formats.RUNS)
+        return sum(g['finished']/1000>=since and g['result']['winner']==g['seat'] and g['result']['reason']!='concession' and not g.get('brought')
+                   and (g['mode'] in modes or self.host.trial and g['mode']=='bot' and bool(g.get('style')) and not g.get('open')) for g in results)
 
     def staked(self: 'Profiles', data: dict[str, Any], body: dict[str, Any]) -> tuple[str, Any]:
         """The level and the deck of a cup or a contract, if this captain may start one with them."""
@@ -929,18 +953,37 @@ class Profiles:
         level=body.get('level')
         if level not in trial.LEVELS:
             raise ValueError('Choose a level.')
+        return str(level),self.own_deck(data,body)
+
+    def own_deck(self: 'Profiles', data: dict[str, Any], body: dict[str, Any]) -> Any:
+        """The deck a request names, if it is legal and every card of it is the captain's."""
         deck=self.host.table.deck_spec(body.get('deck'))
         if not formats.verdict(self.host.table,deck,'bot')['legal'] or trial.short(data['captain']['owned'],deck):
             raise ValueError('This takes a whole deck of cards you own.')
-        return str(level),deck
+        return deck
+
+    def refit(self: 'Profiles', owner: str, data: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
+        """Change cards between two matches of a cup. Each new card costs Berries, and the Leader stays."""
+        cup=data.get('cup')
+        if not cup or cup.get('contract') or cup['token'] or not cup['played']:
+            raise ValueError('Cards change between two matches of a cup.')
+        deck=self.own_deck(data,body)
+        old,new=(one if isinstance(one,dict) else self.host.meetings[one] for one in (cup['deck'],deck))
+        if old['leader']!=new['leader']:
+            raise ValueError('The Leader stays for the whole cup.')
+        fresh=(Counter(dict(new['cards']))-Counter(dict(old['cards']))).total()
+        if not fresh:
+            raise ValueError('This is the deck you are playing.')
+        self.credit(owner,f'refit:{owner}:{body["nonce"]}',-fresh*(trial.CUP[cup['level']][0]//trial.REFIT))
+        cup['deck']=deck
+        return {}
 
     def cup_enter(self: 'Profiles', owner: str, data: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
         """Pay for a cup: the three rivals in a row at one level, with one deck of the captain's own cards."""
         level,deck=self.staked(data,body)
         self.credit(owner,f'cup:{owner}:{body["nonce"]}',-trial.CUP[level][0])
-        rng=secrets.SystemRandom()
         data['cup']=dict(id=body['nonce'],level=level,deck=deck,played=[],token=None,
-                         against=[dict(style=style,deck=trial.MEETINGS[f'{style} {rng.choice(trial.LEVELS)}'][0]) for style in trial.RIVALS])
+                         against=[dict(style=style,deck=trial.MEETINGS[f'{style} {level}'][0]) for style in trial.RIVALS])
         return {}
 
     def contract(self: 'Profiles', owner: str, data: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
@@ -1008,7 +1051,7 @@ class Profiles:
         if len(cup['played'])<len(cup['against']):
             return
         del entry['cup']
-        level,task,wins=cup['level'],cup.get('contract'),sum(cup['played'])
+        level,task,wins,again=cup['level'],cup.get('contract'),sum(cup['played']),False
         if task:
             done=bool(win and view and trial.kept(task['rule'],view))
             prize=trial.STAKES[level]*trial.PAYS if done else 0
@@ -1020,8 +1063,15 @@ class Profiles:
                 trial.won(entry,lead,task['id'],level,trial.three(self.host.table.library,lead,self.host.crews.get(lead,{}),entry['captain']['owned'],level,seen))
         else:
             prize=trial.CUP[level][1][wins]
+            week=trial.contracts(date.today())[0]
+            swept=entry.get('swept',{}).get(week,[])
+            again=level in swept
+            if again:
+                prize//=trial.AGAIN
+            elif wins==len(trial.RIVALS):
+                entry['swept']={week:[*swept,level]}
         self.credit(owner,f'prize:{owner}:{cup["id"]}',prize)
-        poster=trial.CLEARED[level] if not task and wins==len(trial.RIVALS) else None
+        poster=trial.CLEARED[level] if not task and not again and wins==len(trial.RIVALS) else None
         if poster:
             posters=entry['captain'].setdefault('posters',{})
             posters[poster]=posters.get(poster,0)+1
@@ -1403,7 +1453,7 @@ class Profiles:
                     return dict(deleted=True)
                 self.db.execute('DELETE FROM devices WHERE captain=? AND proof!=?',(owner,proof))
                 self.db.execute('DELETE FROM recovery WHERE captain=?',(owner,))
-            elif op in ('deck','remove-deck','style','buy','claim','swap','order','poster','course','recruit','look','cup','contract','engrave'):
+            elif op in ('deck','remove-deck','style','buy','claim','swap','order','poster','course','recruit','look','cup','refit','contract','engrave'):
                 nonce=body.get('nonce')
                 if not isinstance(nonce,str) or not re.fullmatch('[0-9a-f]{32}',nonce):
                     raise ValueError('Missing change identifier.')
@@ -1458,7 +1508,7 @@ class Profiles:
             return {}
         if op=='buy':
             return self.buy(owner,data['captain'],body)
-        if op in ('recruit','look','cup','contract','engrave') and not self.host.trial:
+        if op in ('recruit','look','cup','refit','contract','engrave') and not self.host.trial:
             raise ValueError('Unknown profile operation.')
         if op=='recruit':
             return self.recruit(owner,data,body)
@@ -1466,6 +1516,8 @@ class Profiles:
             return self.look_again(owner,data,body)
         if op=='cup':
             return self.cup_enter(owner,data,body)
+        if op=='refit':
+            return self.refit(owner,data,body)
         if op=='contract':
             return self.contract(owner,data,body)
         if op=='engrave':
@@ -1495,7 +1547,6 @@ class Profiles:
 
     def claim(self: 'Profiles', owner: str, data: dict[str, Any], key: Any) -> dict[str, int]:
         """A bounty or a finished set, paid once into the ledger."""
-        from datetime import date, datetime, timedelta
         # Lessons never count toward a bounty, nor results brought in with a library: only games this host recorded.
         games=[g for g in data['results'] if g['mode']!='guided' and not g.get('brought')]
         goals={'First voyage':bool(games),'Draft crew':any(g['mode'] in formats.RUNS for g in games),'Helmsman':sum(g['result']['winner']==g['seat'] for g in games)>=3,
@@ -1507,8 +1558,7 @@ class Profiles:
         daily=[g for d,g in eligible if d==today]
         goals['day-'+today.isoformat()]=[len(daily)>=2,any(g['result']['winner']==g['seat'] for g in daily),
             len({g['you'] for g in daily})>=2][((today-date(1970,1,1)).days+int(data.get('swap')==today.isoformat()))%3]
-        goals['week-'+week.isoformat()]=sum(d>=week and g['result']['winner']==g['seat']
-                and g['mode'] in ('standard','extra','standard_ranked','extra_ranked',*formats.RUNS) for d,g in eligible)>=3
+        goals['week-'+week.isoformat()]=self.chest(games,datetime.combine(week,datetime.min.time()).timestamp())>=3
         goals['month-'+today.isoformat()[:7]]=sum(d.replace(day=1)==today.replace(day=1) for d,_ in eligible)>=10
         c=data['captain']
         if isinstance(key,str) and key.startswith('set:'):

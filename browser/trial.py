@@ -24,7 +24,7 @@ CAPTAINS = (60.0, 1/30)  # new captains by one address: a phone network can put 
 MODES = ('bot', 'guided', 'draft', 'pool', 'standard_ranked', 'extra_ranked', 'standard', 'extra')
 OPS = {'/table': ('state', 'new', 'move', 'advance', 'concede', 'discard', 'takeback', 'check', 'draft', 'pool'),
        '/room': ('available', 'find', 'poll', 'cancel', 'move', 'leave', 'report', 'block', 'create', 'join', 'start', 'rematch', 'friends'),
-       '/profile': ('enable', 'read', 'style', 'blocked', 'unblock', 'recruit', 'look', 'cup', 'contract', 'engrave', 'deck', 'remove-deck', 'buy', 'claim', 'swap', 'orders',
+       '/profile': ('enable', 'read', 'style', 'blocked', 'unblock', 'recruit', 'look', 'cup', 'refit', 'contract', 'engrave', 'deck', 'remove-deck', 'buy', 'claim', 'swap', 'orders',
                     'poster', 'course', 'sign-in', 'set-login', 'sign-out', 'recovery-key', 'recover'),
        '/replay': ('report', 'list', 'record', 'watch', 'hint', 'coach', 'explore', 'practice', 'example'), '/list': (None,)}
 # What each crew can recruit, by its Leader: three cards for each of three jobs. One of each job is offered after the first win over a rival.
@@ -40,8 +40,13 @@ COPIES = 2               # of a recruit that join the captain's cards
 LOOKS = (50, 100, 200)   # Berries for the first, second and every later fresh look at one offer
 CRATE: dict[str, Any] = dict(price=200, slots=(('C', 3), ('UC', 2)), last={'R': .7, 'SR': .25, 'SEC': .05})
 # What the cup and a contract cost at each level, and the cup's prizes for no win, one, two and three. Their matches pay nothing else.
-CUP: dict[str, Any] = {'deckhand': (50, (0, 50, 150, 300)), 'sailor': (100, (0, 100, 250, 500)), 'mate': (150, (0, 150, 350, 700)),
-                       'fast': (250, (0, 250, 550, 1100)), 'full': (400, (0, 400, 900, 1800))}
+CUP: dict[str, Any] = {'deckhand': (50, (0, 25, 60, 150)), 'sailor': (100, (0, 50, 125, 300)), 'mate': (150, (0, 75, 185, 450)),
+                       'fast': (250, (0, 125, 310, 750)), 'full': (400, (0, 200, 500, 1200))}
+# Posters for a Leader who has beaten this many of the fifteen meetings. Beating them again with another Leader is what comes after the last one.
+MASTERY = {5: 'R', 10: 'SR', 15: 'SEC'}
+DRAFTED = 'R'            # the poster for a Draft or Sealed run with three wins
+AGAIN = 2                # a cup level swept before in the same week pays its prize divided by this, and no second poster
+REFIT = 10               # a card changed between two matches of a cup costs the entry divided by this
 STAKES = {'deckhand': 50, 'sailor': 75, 'mate': 100, 'fast': 150, 'full': 200}
 PAYS = 3                 # times the stake, for a contract kept
 RULES = {'events': 'No Events in your deck', 'small': 'Nothing in your deck costs more than 5', 'pairs': 'No more than two copies of any card',
@@ -93,7 +98,7 @@ def refused(path: str, data: dict[str, Any]) -> str | None:
 def catalog(page: bytes) -> bytes:
     """The catalog of the test: everything, with the six decks a newcomer chooses from named first."""
     return json.dumps(dict(json.loads(page), trial=dict(
-        decks=DECKS, looks=LOOKS, cup=CUP, copies=COPIES, crate=CRATE['price'], stakes=STAKES, pays=PAYS, rules=RULES, engrave=ENGRAVE,
+        decks=DECKS, looks=LOOKS, cup=CUP, copies=COPIES, crate=CRATE['price'], stakes=STAKES, pays=PAYS, refit=REFIT, again=AGAIN, mastery=MASTERY, rules=RULES, engrave=ENGRAVE,
         first={lead: [numbers[0] for numbers in jobs] for lead, jobs in RECRUITS.items()},
         meetings={key: dict(deck=deck, title=title, problem=problem, counsel=counsel, bring=bring)
                   for key, (deck, title, problem, counsel, bring) in MEETINGS.items()}))).encode()

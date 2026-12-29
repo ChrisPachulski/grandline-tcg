@@ -1245,7 +1245,7 @@ function inspect(id) {
   const moves=ranked((match.ask.choices||[]).filter(m=>m.card===id || m.cards?.includes(id) || m.target===id));
   const stats=statsOf(c,d).map(k=>k+' '+(c[k]??d[k]));
   show('<section class="inspect">'+image(c)+'<div><small>'+(d.number?d.number+' · ':'')+'#'+id+' · '+esc(d.category)+
-    '</small><h2 id="title">'+title(c)+'</h2><strong>'+stats.join(' · ')+'</strong>'+unable(id)+
+    '</small><h2 id="title">'+title(c)+'</h2><strong>'+stats.join(' · ')+'</strong>'+trial.facts(id)+unable(id)+
     (c.keywords?.length?'<p>'+esc(c.keywords.join(' · '))+'</p>':'')+'<p>'+
     esc(d.effect||'')+'</p><p>'+esc(d.trigger||'')+'</p>'+
     (window.motion && moves.some(m=>m.do==='attack' && m.card===id)

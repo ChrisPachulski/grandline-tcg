@@ -86,7 +86,7 @@ $('#preferences').onclick=()=>{
 // Outside the table the browser only needs the public catalog and local data.
 const hub = (() => {
   const app=$('#app');
-  const screens={home:'Main menu',crossing:'The crossing',arenas:'Arenas',training:'Training',cup:'Harbor Cup',decks:'My decks',collection:'Card collection',history:'Match history',records:'Records',
+  const screens={home:'Main menu',crossing:'The crossing',practice:'Practice',arenas:'Arenas',training:'Training',cup:'Harbor Cup',decks:'My decks',collection:'Card collection',history:'Match history',records:'Records',
     play:'Play',events:'Draft',pool:'Sealed',voyage:'Voyage',health:'Maintenance',audio:'Audio',duel:'Multiplayer table',profile:'Captain profile',style:'Customize',course:'Course',packs:'Packs',store:'Store',orders:'Orders',opening:'Pack opening',lobby:'Multiplayer',friends:'Play a friend',settings:'Settings',guide:'How to play',table:'Table',watch:'Replay'};
   const routes={voyage:'sail',lobby:'people',decks:'stack',collection:'tiles',store:'chest',history:'time',guide:'book',settings:'gear'};
   // The Store link carries the balance of a captain kept on the Mac.
@@ -161,7 +161,7 @@ const hub = (() => {
     write('matches',[{...item,result:view.result,finished:Date.now(),...(state.earned===0?{earned:0}:{}),...(state.takebacks?{takebacks:state.takebacks}:{})},...records].slice(0,100));
   }
   async function start(command){
-    const button=$('#startDuel') || $('#replayMatch') || $('[data-meet]');
+    const button=$('#startDuel') || $('#replayMatch') || $('#practicePlay') || $('[data-meet]');
     button.disabled=true;
     try {
       if(trial.on())await trial.aboard();
@@ -609,6 +609,7 @@ const hub = (() => {
       frame();
       if(['profile','style'].includes(id)) return crew.page(id);
       if(id==='crossing') return crossing.page();
+      if(id==='practice') return crossing.practice();
       if(id==='store') return shop.page();
       if(id==='opening') return shop.opening();
       if(id==='voyage')return voyage.page();

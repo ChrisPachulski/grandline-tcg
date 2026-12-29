@@ -3,7 +3,7 @@
 // hints and the crossing: rivals beaten with cards the captain owns, the recruits they bring, and the cup. The server keeps and checks
 // all of it (trial.py).
 const trial=(()=>{
-  const screens=new Set(['home','crossing','friends','play','lobby','duel','table','decks','collection','store','opening','voyage','history','records','watch','guide','course','events','pool','training','settings','audio','profile','style']);
+  const screens=new Set(['home','crossing','practice','friends','play','lobby','duel','table','decks','collection','store','opening','voyage','history','records','watch','guide','course','events','pool','training','settings','audio','profile','style']);
   const on=()=>document.body.dataset.trial==='on';
   const asked='grandline.trial.named';
   let named=false;
@@ -38,21 +38,30 @@ const trial=(()=>{
     const {lead,offer,cards,looks=0}=next, data=await decks.load(), card=n=>data.cards[n], base=baseDeck(lead,data), [style,level]=offer.split(' '), kept=!rivals.profile({mode:'bot',style});
     const price=data.trial.looks[Math.min(looks,data.trial.looks.length-1)];
     let joins='', leaves='';
+    const quiet=[...Object.values(crews()).flatMap(o=>Object.values(o))].filter(o=>o.card).length<3;
     const next4=upcoming(), foe=rivals.profile({mode:'bot',...next4}), wants=crossing.meeting(next4.style,next4.level);
     const helps=n=>wants&&crossing.kind(card(n))===wants.bring?'<em>Helps against '+foe.name+' next</em>':'';
     // The card that does least: no effect first, then the least power for its cost.
     const least=base?[...base.cards].filter(([n,q])=>q>=COPIES&&card(n).category==='character').sort(([a],[b])=>(card(a).effect?1:0)-(card(b).effect?1:0)||(card(a).power||0)-card(a).cost*1000-((card(b).power||0)-card(b).cost*1000))[0]?.[0]:'';
+    leaves=least;
     show('<section class="recruitSheet"><h2 id="title">Choose a recruit</h2><p>'+(kept?'You kept a contract':'You beat '+rivals.profile({mode:'bot',style}).name)+' at '+rivals.levels[level]+' with '+esc(base?.name||card(lead).name)+
       '. One of these joins your collection, two copies of it.</p>'+
       '<div class="recruitOffer" role="group" aria-label="Who joins">'+cards.map(n=>'<button type="button" data-joins="'+n+'" aria-pressed="false"><img src="/art/'+n+'" alt=""><span><small>'+jobs(card(n))+' · '+stat(card(n)).replace('Event · ','')+
         '</small><b>'+esc(card(n).name)+'</b><i>'+esc(plain(card(n)))+'</i>'+helps(n)+'</span></button>').join('')+'</div>'+
       '<button type="button" id="recruitLook"'+(berries()<price?' disabled':'')+'>'+icon('again')+'Meet three others · '+price+' of your '+berries().toLocaleString()+' Berries</button>'+
-      (base?'<h3>Who leaves '+esc(base.name)+'?</h3><div class="recruitCrew" role="group" aria-label="Who leaves">'+base.cards.filter(([,n])=>n>=COPIES).sort((a,b)=>card(a[0]).cost-card(b[0]).cost).map(([n,count])=>
-        '<button type="button" data-leaves="'+n+'" aria-pressed="false"><img src="/thumb/'+n+'" alt=""><span><b>'+esc(card(n).name)+'</b><small>'+stat(card(n))+' · '+count+' in the crew</small>'+(n===least?'<em>Does the least here</em>':'')+'<i>'+esc(plain(card(n)))+'</i></span></button>').join('')+'</div>':'')+
+      (base?(least?'<p class="leaving"><img src="/thumb/'+least+'" alt=""><span></span></p>':'')+'<details class="crewChange"'+(quiet&&least?'':' open')+'><summary>'+(least?'Choose who leaves yourself':'Who leaves '+esc(base.name)+'?')+'</summary><div class="recruitCrew" role="group" aria-label="Who leaves">'+base.cards.filter(([,n])=>n>=COPIES).sort((a,b)=>card(a[0]).cost-card(b[0]).cost).map(([n,count])=>
+        '<button type="button" data-leaves="'+n+'" aria-pressed="false"><img src="/thumb/'+n+'" alt=""><span><b>'+esc(card(n).name)+'</b><small>'+stat(card(n))+' · '+count+' in the crew</small>'+(n===least?'<em>Does the least here</em>':'')+'<i>'+esc(plain(card(n)))+'</i></span></button>').join('')+'</div></details>':'')+
       '<p class="recruitWords" role="status"></p><footer><button type="button" id="recruitLater">Later</button><button type="button" class="gold" id="recruitDone" disabled>Recruit</button></footer></section>');
     const words=()=>{
       const done=/** @type {HTMLButtonElement} */($('#recruitDone'));
       done.disabled=!joins;
+      const line=$('.leaving');
+      if(line){
+        const c=leaves&&card(leaves);
+        line.querySelector('img').hidden=!c;
+        if(c)line.querySelector('img').src='/thumb/'+leaves;
+        line.querySelector('span').innerHTML=c?'<b>Two '+esc(c.name)+' leave.</b> '+(leaves===least?(c.effect?'They do the least for their cost.':'They have no effect.'):'Your choice.')+(joins?' '+esc(card(joins).name)+' '+(card(joins).category==='event'?'answers an attack or clears the way.':jobs(card(joins))==='Blocker'?'can take a hit for your Leader.':'attacks with '+(card(joins).power||0)+'.'):''):'Your deck stays as it is. The recruit waits in your collection.';
+      }
       done.textContent=!joins?'Choose who joins':leaves?'Swap 2 '+card(leaves).name+' for 2 '+card(joins).name:'Keep '+card(joins).name+' for later';
     };
     if(cards.includes(first)){joins=first;document.querySelector('[data-joins="'+first+'"]').setAttribute('aria-pressed','true');}
@@ -62,7 +71,7 @@ const trial=(()=>{
       if(!button)return;
       if(button.dataset.joins)joins=button.dataset.joins;
       if(button.dataset.leaves)leaves=leaves===button.dataset.leaves?'':button.dataset.leaves;
-      for(const el of document.querySelectorAll('[data-joins],[data-leaves]'))el.setAttribute('aria-pressed',String([joins,leaves].includes(el.getAttribute('data-joins')||el.getAttribute('data-leaves'))));
+      for(const el of document.querySelectorAll('[data-joins],[data-leaves]'))el.setAttribute('aria-pressed',String([joins,leaves].filter(Boolean).includes(el.getAttribute('data-joins')||el.getAttribute('data-leaves'))));
       if(button.id==='recruitLater'){dialog.close();return;}
       if(!['recruitDone','recruitLook'].includes(button.id)){words();return;}
       button.disabled=true;
@@ -94,14 +103,18 @@ const trial=(()=>{
     (await button('#studyReview'))?.click();
     (await button('#studyCoach'))?.click();
   }
-  let again=()=>{}, cupToken='';
-  document.addEventListener('captainsync',()=>{cupToken=cupOf()?.token||cupToken;});
+  let again=()=>{}, cupToken='', drawn='';
+  document.addEventListener('captainsync',()=>{
+    cupToken=cupOf()?.token||cupToken;
+    // The record of a match can come after its last move: the prize and the way on are drawn once more with it.
+    if(on()&&match?.view?.result&&!match.players&&!match.replay&&location.hash==='#table'&&!document.querySelector('dialog[open]')&&drawn!==match.token&&harbor.profile?.results.some(r=>r.token===match.token)){drawn=match.token;render();}
+  });
   // Where a captain stands among the three rivals, from the wins the host keeps: beaten ones ticked, the next one named.
   function voyageNow(){
     const {level}=upcoming(), known=!!(harbor.profile&&harbor.profile.results.length), total=Object.keys(rivals.levels).reduce((n,k)=>n+order.filter(style=>crossing.beaten(style,k)).length,0);
     return '<section class="crossingNow"><h2>'+(total===15?'Every rival beaten':rivals.levels[level]+' rivals')+'</h2><ol>'+order.map(style=>{
       const done=crossing.beaten(style,level), next=upcoming().style===style&&!done, p=rivals.profile({mode:'bot',style});
-      return '<li class="'+(done?'beaten':next?'next':'')+'">'+icon(done?'check':p.icon)+'<b>'+p.name+'</b><small>'+(done?'Beaten':next?'Next':p.role)+'</small></li>';
+      return '<li data-rival="'+style+'" class="'+(done?'beaten':next?'next':'')+'">'+icon(done?'check':p.icon)+'<b>'+p.name+'</b><small>'+(done?'Beaten':next?'Next':p.role)+'</small></li>';
     }).join('')+'</ol>'+(known?'<div class="crossingActs">'+(pending()?recruitButton(false,open().length>1?open().length+' recruits are waiting':'A recruit is waiting'):'')+
       '<a class="button" href="#crossing">'+icon('wave')+'The crossing · '+total+' of 15</a></div>':firstPrize())+'</section>';
   }
@@ -121,14 +134,16 @@ const trial=(()=>{
     const next=upcoming(), known=order.some(style=>rivals.wins(style).size), foe=rivals.profile({mode:'bot',...next});
     app.innerHTML='<div class="landing harborMenu trialMenu"><div class="utilities">'+audioDeck.button()+'</div><section class="titleMenu"><div class="crest">'+icon('helm')+'</div><h1>Grandline</h1>'+
       '<div class="destinations"><div class="sailActions">'+(current?'<a href="#table" class="continue">'+icon('sail')+'<span>Resume match<small>'+words+'</small></span></a>':
-      '<button class="gold" data-solo>'+icon('sail')+(known?'<span>Play '+foe.name+'<small>'+rivals.levels[next.level]+' · '+foe.role+'</small></span>':'<span>Play your first match<small>Against Rin · No sign-up</small></span>')+'</button>')+'</div><div class="harborActions">'+
-      (lobby.active()?'<a href="#lobby">'+icon('people')+'<span>Resume battle</span></a>':'<a href="#lobby" id="meetPlayer">'+icon('people')+'<span>Find a player</span></a><a href="#friends">'+icon('plus')+'<span>Play a friend</span></a>')+
+      '<button class="gold" data-solo>'+icon('sail')+(known?'<span>Play '+foe.name+'<small>'+rivals.levels[next.level]+' · '+foe.role+'</small></span>':'<span>Play your first match<small>Against Rin · No sign-up</small></span>')+'</button>'+(known?'':'<button type="button" data-lesson-first>'+icon('book')+'<span>Learn it move by move</span></button>'))+'</div><div class="harborActions">'+
+      (lobby.active()?'<a href="#lobby">'+icon('people')+'<span>Resume battle</span></a>':'<a href="#lobby" id="meetPlayer">'+icon('people')+'<span>Find a player</span></a><a href="#friends">'+icon('plus')+'<span>Play a friend</span></a>')+'<a href="#practice">'+icon('lamp')+'<span>Practice</span></a>'+
       (current?'<button type="button" data-solo>'+icon('plus')+'New match</button>':'')+'</div><div role="navigation" aria-label="Destinations" class="trialLinks">'+
       [['decks','stack','My decks'],['collection','tiles','Cards'],['store','chest','Store'],['events','cards','Draft'],['voyage','sail','Bounties'],['course','book','Lessons']].map(([id,mark,label])=>'<a href="#'+id+'">'+icon(mark)+'<span>'+label+'</span>'+(id==='store'&&harbor.profile?'<b class="purse">'+berries().toLocaleString()+'</b>':'')+'</a>').join('')+'</div></div></section>'+
       '<section class="trialNote">'+voyageNow()+'<h2>Early test</h2>'+
       '<p>Something broken, or a ruling that looks wrong? Tell us from the match and we get the whole game with it.</p>'+
       '<div><button type="button" id="trialRules">'+icon('book')+'How to play</button><button type="button" data-report>'+icon('lamp')+'Report a problem</button></div>'+
       '<small>Unofficial fan project. Not made or endorsed by the owners of the One Piece Card Game.</small></section></div>';
+    const lesson=/** @type {HTMLElement|null} */($('[data-lesson-first]'));
+    if(lesson)lesson.onclick=()=>selection.begin({course:{mode:'guided',lesson:null}});
     $('#trialRules').onclick=()=>$('#help').click();
   }
   // The first match against the computer needs no question at all.
@@ -228,8 +243,8 @@ const trial=(()=>{
   // How a finished match against the computer goes on: who is next after a win, the same rival again after a loss.
   function onward(won){
     const run=cupOf(), last=harbor.profile?.lastCup, mine=harbor.profile?.results.find(r=>r.token===match.token), paid=harbor.profile?.captain.paid?.[match.token]||0;
-    const staked=last&&last.token===match.token||run&&cupToken===match.token;
-    const gains='<p class="gains">'+[paid&&icon('coin')+'+'+paid+' Berries'+(mine?.bounty?' and '+mine.bounty+' for beating '+rivals.profile(match.settings)?.name:''),mine?.poster&&icon('poster')+words[mine.poster]+' poster: every rival at '+rivals.levels[match.settings.level]+' is beaten',
+    const staked=mine?.staked||last&&last.token===match.token||run&&cupToken===match.token;
+    const gains='<p class="gains">'+[paid&&icon('coin')+'+'+paid+' Berries'+(mine?.bounty?' and '+mine.bounty+' for beating '+rivals.profile(match.settings)?.name:''),...(mine?.posters||[]).map(r=>icon('poster')+words[r]+' poster: choose any '+words[r]+' card'),
       mine?.open&&rivals.profile(match.settings)&&!staked&&'Practice: a rival counts with your own cards, against the deck that waits there.'].filter(Boolean).map(s=>'<span>'+s+'</span>').join('')+'</p>';
     const offer=pending(), prize=offer&&won?'<div class="wonCards"><p>Choose who joins your crew</p><div>'+offer.cards.map(n=>'<button type="button" data-recruit="'+n+'"><img src="/art/'+n+'" alt="'+esc(crossing.nameOf(n))+'"></button>').join('')+'</div></div>':'';
     if(staked)return gains+(run?'<button class="gold" data-cup>Cup: match '+(run.played.length+1)+' of 3</button>':'<p class="ahead"><b>'+crossing.outcome(last)+'</b></p>'+prize+'<a href="#crossing" class="button '+(prize?'':'gold')+'">The crossing</a>');
@@ -239,7 +254,37 @@ const trial=(()=>{
       return gains+prize+'<p class="ahead"><b>Next: '+p.name+' · '+rivals.levels[next.level]+(m?' · '+esc(m.title):'')+'</b> '+esc(m?m.problem:p.plan)+'</p><button class="'+gold+'" data-ahead>Play '+p.name+'</button>'+change;
     }
     const met=crossing.meeting(match.settings.style,match.settings.level);
-    return gains+prize+(!won&&met?'<p class="ahead"><b>'+esc(met.title)+'</b> '+esc(met.counsel)+'</p>':'')+'<button class="'+gold+'" id="rematch">'+(now?'Play '+now.name+' again':'Play again')+'</button>'+change;
+    if(!now)return gains+'<p class="ahead">'+crossing.against(match.view.opponent.leader.number)+'</p><button class="gold" id="rematch">Play this deck again</button><a href="#practice" class="changeCrew">Another tournament deck</a>';
+    const fix=!won&&met&&!mine?.open?crossing.remedy(match.settings.style,match.settings.level):null;
+    return gains+prize+(!won&&met?'<p class="ahead"><b>'+esc(met.title)+'</b> '+esc(met.counsel)+' '+crossing.progress(match.settings.style,match.settings.level)+'</p>'+(fix?'<button type="button" class="remedy" data-remedy><img src="/thumb/'+fix.joins.number+'" alt=""><span><b>Swap 2 '+esc(fix.leaves.name)+' for 2 '+esc(fix.joins.name)+' and play again</b><small>'+esc(fix.why)+'</small></span></button>':'<a href="#store" class="changeCrew">Find a card for this: crew crates</a>'):'')+'<button class="'+gold+'" id="rematch">'+(now?'Play '+now.name+' again':'Play again')+'</button>'+change;
+  }
+  // Takes the card that helps here into the deck that lost, saves that deck, and meets the same rival again.
+  async function repair(button){
+    const {style,level}=match.settings, fix=crossing.remedy(style,level);
+    if(!fix)return;
+    button.disabled=true;
+    try{
+      const count=new Map(fix.base.spec.cards);
+      count.set(fix.leaves.number,count.get(fix.leaves.number)-COPIES);count.set(fix.joins.number,COPIES);
+      const spec={leader:fix.base.spec.leader,cards:[...count].filter(([,n])=>n)}, saved=decks.saved().find(d=>d.id===fix.base.id);
+      const id=saved?saved.id:Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
+      await harbor.change('deck',{entry:{id,name:saved?saved.name:'My '+fix.base.name,deck:spec},version:saved?saved.version:0});
+      try{const last=JSON.parse(localStorage.getItem('grandline.matchup'))||{};localStorage.setItem('grandline.matchup',JSON.stringify({ai:'ST-02',...last,you:id}));}catch{}
+      match.settings.deck=spec;
+      update({op:'new',...match.settings,deck:spec,seed:null});
+    }catch(error){button.querySelector('small').textContent=error.message;button.disabled=false;}
+  }
+  // What a card means in the battle or the turn at hand, said again where the card is read large.
+  function facts(id){
+    if(!on()||!match?.view||match.view.result)return '';
+    const ask=match.ask, c=lookup(id);
+    if(ask&&['block','counter'].includes(ask.kind)){
+      const line=answers(ask).match(/^<p class="stake">.*?<\/p>/)?.[0]||'', m=ask.choices.find(x=>x.card===id&&x.do===ask.kind), battle=match.view.battle, a=battle&&lookup(battle.attacker), t=battle&&lookup(battle.target);
+      const now=m&&a&&t&&(ask.kind==='block'?c.power:t.power+(m.counter||0));
+      return line+(now?'<p class="stake">With this card: '+now+' against '+a.power+(now>a.power?', and it holds.':', not enough on its own.')+'</p>':'');
+    }
+    const foe=match.view.opponent.leader, mine=[match.view.you.leader,...match.view.you.character_area].some(x=>x.id===id);
+    return mine&&c?.power&&foe?.power?'<p class="stake">'+c.power+' against '+esc(info(foe).name)+'’s '+foe.power+': '+(c.power>=foe.power?'an attack hits.':'needs '+Math.ceil((foe.power-c.power)/1000)+' DON!! to hit.')+'</p>':'';
   }
   // Every helpful answer stands in answers() already, unless there are more than it shows.
   const answered=(ask,m)=>['block','counter'].includes(ask.kind)&&m.do===ask.kind&&answers(ask).includes('data-move="'+m.n+'"');
@@ -249,8 +294,12 @@ const trial=(()=>{
     const battle=match.view.battle, a=battle&&lookup(battle.attacker), t=battle&&lookup(battle.target);
     if(!a||!t)return '';
     const leader=t.id===match.view.you.leader.id, lives=match.view.you.life_count, hits=a.power>=t.power, seen=new Set();
-    const list=ask.choices.filter(m=>m.do===ask.kind&&(ask.kind==='block'||m.target===t.id)).sort((x,y)=>(x.counter||0)-(y.counter||0)).filter(m=>{const k=info(lookup(m.card))?.name+m.counter;return !seen.has(k)&&seen.add(k);}).slice(0,3);
-    return '<p class="stake">'+(!hits?'It fails: '+a.power+' against '+t.power+'.':leader?lives?'If it hits: '+lives+' Life becomes '+(lives-1)+', and the card is yours.':'If it hits, the match is lost.':'If it hits: '+title(t)+' is K.O.’d.')+'</p>'+
+    // The cheapest answer that saves the target comes first; when none does, the strongest.
+    const worth=m=>ask.kind==='block'?lookup(m.card).power:m.counter||0, saves=m=>(ask.kind==='block'?worth(m):t.power+worth(m))>a.power?1:0;
+    const list=ask.choices.filter(m=>m.do===ask.kind&&(ask.kind==='block'||m.target===t.id)).sort((x,y)=>(saves(y)-saves(x))||(saves(x)?worth(x)-worth(y):worth(y)-worth(x))).filter(m=>{const k=info(lookup(m.card))?.name+m.counter;return !seen.has(k)&&seen.add(k);}).slice(0,3);
+    // No single counter is enough: name the smallest pair that is, since counters add up.
+    const spare=ask.kind==='counter'&&hits&&!list.some(saves)?ask.choices.filter(m=>m.do==='counter'&&m.target===t.id&&m.counter):[], pair=spare.flatMap((x,i)=>spare.slice(i+1).filter(y=>y.card!==x.card&&t.power+x.counter+y.counter>a.power).map(y=>[x,y])).sort((p,q)=>p[0].counter+p[1].counter-q[0].counter-q[1].counter)[0];
+    return '<p class="stake">'+(!hits?'It fails: '+a.power+' against '+t.power+'.':leader?lives?'If it hits: '+lives+' Life becomes '+(lives-1)+', and the card is yours.':'If it hits, the match is lost.':'If it hits: '+title(t)+' is K.O.’d.')+(pair?' Together '+pair.map(m=>title(lookup(m.card))).join(' and ')+' stop it: '+t.power+' → '+(t.power+pair[0].counter+pair[1].counter)+'.':'')+'</p>'+
       (list.length?'<div class="quick">'+list.map(m=>{
         const c=lookup(m.card), now=ask.kind==='block'?c.power:t.power+m.counter, holds=now>a.power;
         return '<button type="button" data-move="'+m.n+'" data-refs="'+m.card+'" class="move'+(holds?' holds':'')+'"><b>'+title(c)+'</b><span>'+(ask.kind==='block'?holds?'Blocks and lives':'Blocks, is K.O.’d':(holds?t.power+' → '+now+' holds':t.power+' → '+now+', not enough'))+'</span></button>';
@@ -260,6 +309,7 @@ const trial=(()=>{
     const at=/** @type {Element} */(e.target);
     // A lost match opens at its review, which marks the turns that cost most; any of them can be played again from there.
     if(at.closest('.spoils [data-watch]')&&match?.view?.result&&match.view.result.winner!==match.view.seat){turned();return;}
+    if(at.closest('[data-remedy]')){repair(/** @type {HTMLButtonElement} */(at.closest('[data-remedy]')));return;}
     const pick=/** @type {HTMLElement|null} */(at.closest('[data-recruit]'));
     if(pick){enlistCard(pick.dataset.recruit);return;}
     const next=/** @type {Element} */(e.target).closest('[data-ahead]')&&ahead();
@@ -267,5 +317,5 @@ const trial=(()=>{
     try{localStorage.setItem('grandline.rival',JSON.stringify({mode:'bot',...next}));}catch{}
     update({op:'new',...match.settings,opponent:crossing.specFor(next.style,next.level)||match.settings.opponent,seed:null,...next});
   });
-  return {on,screens,home,aboard,asks,upcoming,recruits,owns,redraw,init,answers,answered,tip,noted,theme,onward};
+  return {on,screens,home,aboard,asks,upcoming,recruits,owns,redraw,init,answers,answered,tip,noted,theme,onward,facts};
 })();

@@ -8,8 +8,9 @@ body[data-trial] .boxArt b{bottom:7px;left:8px}
 body[data-trial] #binder.setShelf img{height:auto;aspect-ratio:284/100;object-position:50% 40.2%}
 /* The number that tells two copies apart lies in the corner of the picture, off the name and the printed power. */
 body[data-trial] .table .card .identity{top:45.5%;right:3%;padding:0 3px;line-height:1.25;letter-spacing:0;opacity:.92}
-body[data-trial] .table .card .rest{top:67%}
-@media(orientation:portrait) and (max-width:800px){body[data-trial] .table .card .rest{top:51%}body[data-trial] .board .card .identity{top:27%}}
+/* On the head of the card, where only its number stands: never over the picture, the name or the rules. */
+body[data-trial] .board .card .rest{top:0;transform:translate(-50%,-42%) rotate(-7deg)}
+@media(orientation:portrait) and (max-width:800px){body[data-trial] .board .card .identity{top:27%}}
 .strays{grid-column:1/-1;color:var(--muted);font-size:13px}
 .strays summary{padding:9px 2px;cursor:pointer}
 .strays[open]{display:grid;gap:8px}
@@ -139,7 +140,7 @@ dialog:has(.recruitSheet){width:min(95vw,980px);max-height:94dvh;padding:clamp(1
 .crates article{display:grid;grid-template-columns:86px 1fr;gap:13px;align-items:center;padding:12px}
 .crates img{width:100%;border-radius:5px}
 .crates article div{display:grid;gap:7px;justify-items:start}
-.crates h3{margin:0;font:600 17px/1.15 var(--head);overflow-wrap:normal}
+.crates h3{margin:0;font:600 17px/1.15 var(--head);overflow-wrap:anywhere}
 
 @media(max-width:600px){#app .trialMenu .trialLinks{grid-template-columns:repeat(3,minmax(0,1fr))}}
 
@@ -266,7 +267,7 @@ body[data-trial] .dock .quick .move{min-height:36px}
  body[data-trial]:has(.finish .verdict) .mat>.hand{display:none}
 }
 body[data-trial] .spoils>:is(.rivalMedal,.voyageReceipt,[href="#voyage"]){display:none}
-body[data-trial] .chartGrid .chartSide>section>h2{margin-top:0}
+body[data-trial] #pageBody .chartSide>section>h2{margin-top:0!important;padding-top:0!important}
 .chartGrid h2{letter-spacing:0}
 @media(min-width:801px) and (min-height:621px){
  body[data-trial] .dock>.finish .spoils{grid-template-columns:minmax(0,430px) minmax(230px,300px)}
@@ -284,3 +285,93 @@ body[data-trial] .chartGrid .chartSide>section>h2{margin-top:0}
 .spar caption{padding-bottom:6px;color:var(--muted);text-align:left;font-size:13px}
 .spar :is(th,td){padding:5px 0;border-top:1px solid var(--line);font-weight:500;text-align:left}
 .spar td{text-align:right;font-variant-numeric:tabular-nums}
+
+/* Tournament practice: the lists on the left, the match to play and what the last ones showed on the right. */
+.practiceGrid{margin-top:18px;display:grid;grid-template-columns:minmax(0,1.5fr) minmax(320px,1fr);gap:22px;align-items:start}
+.practiceGrid .lists{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:9px}
+.lists button{display:grid;grid-template-columns:46px 1fr;gap:12px;align-items:center;padding:8px;text-align:left}
+.lists img{width:46px;border-radius:4px}
+.lists b{display:block;font:600 15px/1.2 var(--head)}
+.lists small,.practiceGrid .chartSide small{display:block;color:var(--muted);font:12px/1.35 var(--body);letter-spacing:0;text-transform:none}
+.lists em{display:block;margin-top:3px;color:var(--mint);font:600 12px var(--body)}
+.lists em.behind{color:var(--warn)}
+.lists [aria-pressed=true]{outline:2px solid var(--gold);outline-offset:-2px;background:var(--selected)}
+.practiceGrid .chartSide h2{margin:0 0 10px;padding:0;color:var(--gold);font:500 23px/1.15 var(--head)}
+.setup{display:grid;gap:12px}
+.setup :is(h2,p){margin:0!important}
+.setup label{display:grid;gap:5px;color:var(--muted);font-size:13px}
+.setup select{width:100%;min-width:0}
+.setup a{display:inline-flex;align-items:center;gap:6px;color:var(--gold);font-size:14px}
+.setup a svg{width:14px;height:14px}
+#practicePlay{display:flex;align-items:center;justify-content:center;gap:9px;min-height:52px;font-size:18px}
+#practicePlay svg{width:19px;height:19px}
+/* Each rival sails under a flag of their own colour and cut. */
+[data-rival=pressure]{--flag:#d9583c;--cut:polygon(0 0,100% 0,76% 50%,100% 100%,0 100%)}
+[data-rival=control]{--flag:#8b66cf;--cut:polygon(0 0,100% 50%,0 100%)}
+[data-rival=guard]{--flag:#2c9486;--cut:polygon(0 0,100% 0,100% 72%,50% 100%,0 72%)}
+.chart button[data-rival] i{width:38px;height:32px;border:0;border-radius:0;background:var(--flag);clip-path:var(--cut);color:#fff6e0}
+.chart button[data-rival=control] i{place-items:center start;padding-left:5px}
+.chart button[data-rival=control] svg{width:14px;height:14px}
+.chart .beaten[data-rival] i{background:var(--gold);color:#281908}
+/* What a loss offers: one swap, then the same rival again. */
+.remedy{display:grid;grid-template-columns:40px 1fr;gap:11px;align-items:center;padding:8px 12px 8px 8px;border-color:var(--gold);text-align:left}
+.remedy img{width:40px;border-radius:3px}
+.remedy b{display:block;font-size:14.5px;line-height:1.25}
+.remedy small{display:block;margin-top:3px;color:var(--muted);font:12.5px/1.3 var(--body);letter-spacing:0;text-transform:none}
+.leaving{display:flex;align-items:center;gap:11px;padding:9px 12px;border:1px solid var(--panel-edge);border-radius:8px}
+.recruitSheet>.leaving{color:var(--frost)}
+.recruitSheet .leaving img{width:34px;flex:none}
+.recruitSheet .leaving img[hidden]{display:none}
+.crewChange summary{padding:8px 2px;color:var(--gold);cursor:pointer;font-size:14px}
+.refits{display:grid;gap:7px;padding-top:10px;border-top:1px solid var(--line);font-size:14px}
+.refits button{display:flex;justify-content:space-between;gap:10px;font-size:14px}
+.refits span,.refits p{color:var(--muted);font-weight:400}
+.mastery ul{display:grid;gap:9px;margin:0;padding:0;list-style:none}
+.mastery li{display:grid;grid-template-columns:38px 1fr;gap:11px;align-items:center}
+.mastery img{width:38px;border-radius:3px}
+.mastery span{display:grid;gap:4px}
+.mastery progress{width:100%;height:6px;accent-color:var(--gold)}
+.mastery small{color:var(--muted);font-size:12.5px}
+#app .trialMenu [data-lesson-first]{display:flex;align-items:center;justify-content:center;gap:9px;width:100%;height:auto;min-height:46px;padding:9px;font:600 16px var(--body)}
+#app .trialMenu .sailActions:has([data-lesson-first]){display:grid;grid-template-columns:minmax(0,1fr);gap:9px}
+.crossingNow li[data-rival]{border-left:5px solid var(--flag)}
+#app .trialMenu [data-lesson-first] svg{width:18px;height:18px}
+.tucked:has(.dock>.finish) .identity{display:none}
+@media(orientation:portrait) and (max-width:900px){
+ .practiceGrid{grid-template-columns:minmax(0,1fr)}
+ .practiceGrid .chartSide{order:-1}
+ .practiceGrid .lists{grid-template-columns:1fr 1fr;gap:7px}
+ .lists button{grid-template-columns:36px 1fr;gap:8px}
+ .lists img{width:36px}
+ body[data-trial] .finish .laurel{display:none!important}
+ body[data-trial] .finish{justify-content:safe center;gap:8px;padding-top:6px}
+ body[data-trial] .finish:has(.wonCards) :is(.rivalLine,.changeCrew){display:none}
+ body[data-trial] .finish .wonCards button{flex:0 1 104px}
+ body[data-trial] .finish .wonCards p{margin:0 0 5px;font-size:18px}
+ .recruitSheet .recruitOffer i{display:-webkit-box;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:3}
+ .recruitSheet .recruitOffer [aria-pressed=true] i{-webkit-line-clamp:9}
+ .recruitSheet .leaving{order:1}
+ .recruitSheet #recruitLook{order:2;justify-self:stretch;justify-content:center;padding:8px}
+ .recruitSheet .crewChange{order:3}
+ .recruitSheet .recruitWords{order:4;min-height:0}
+ .recruitSheet footer{order:5}
+ .practiceGrid *{min-width:0}
+ .lists b{overflow-wrap:anywhere}
+}
+@media(orientation:landscape) and (max-height:620px){
+ body[data-trial] .tucked>.mat>.dock:has(.quick){padding:6px 8px 8px;background:#04151ff5!important;border-radius:9px}
+}
+@media(min-width:1001px) and (min-height:621px){
+ /* The end of a match on a wide screen: the table falls back, and the word, the prize and the way on stand in the middle. */
+ body[data-trial][data-view=night] .tucked:has(.dock>.finish)>.mat{position:relative}
+ body[data-trial][data-view=night] .tucked:has(.dock>.finish)>.mat>:is(.side,.divide){opacity:.2;filter:blur(2px);transition:opacity .5s,filter .5s}
+ body[data-trial][data-view=night] .tucked:has(.dock>.finish)>.mat>.dock{position:absolute;grid-area:auto;inset:0;width:auto;margin:0;padding:0;display:grid;place-items:center}
+ body[data-trial] .dock>.finish{grid-template-columns:minmax(0,1fr);justify-items:center;gap:22px;width:min(1000px,90%);margin:0;text-align:center}
+ body[data-trial] .dock>.finish .verdict{grid-template-columns:auto auto;justify-content:center;justify-items:center;column-gap:18px}
+ body[data-trial] .dock .finish h2{font-size:clamp(56px,6.4vw,96px);line-height:1}
+ body[data-trial] .dock>.finish .spoils{grid-template-columns:minmax(0,560px) minmax(250px,320px);justify-content:center;align-content:center;text-align:left;gap:12px 40px}
+ body[data-trial] .dock>.finish .spoils:not(:has(.wonCards)){grid-template-columns:minmax(0,440px);justify-items:center;text-align:center}
+ body[data-trial] .wonCards>div{gap:16px}
+ body[data-trial] .wonCards button{flex:0 1 176px}
+ body[data-trial] .wonCards p{font-size:24px}
+}

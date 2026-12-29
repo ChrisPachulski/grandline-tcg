@@ -43,7 +43,7 @@ ROOKIE = {**FAST, **NO_RUSH, "width": 1, "depth": 1, "children": 10, "plans": 1,
 # they look at their Counter cards at all. Always defending at low Life instead made matches half as long again.
 DECKHAND = {**ROOKIE, "counters": 0, "blocks": 0}
 SAILOR = {**ROOKIE, "counters": 5}
-MATE = {**ROOKIE, "counters": 10}
+MATE = {**ROOKIE, "counters": 7}
 # Veterans bridge power gaps. Captains also budget for enemy counters when planning a DON!! attack.
 VETERAN = {**FAST, **NO_RUSH, "margin": 0}
 STYLES = ("pressure", "control", "guard")

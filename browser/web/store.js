@@ -227,8 +227,8 @@ const shop=(()=>{
     return '<div class="pageTitle storeHead"><h1>Store</h1><div class="purse'+(pearl?' two':'')+'" aria-live="polite">'+
       (pearl?coin('berries'):'')+'<strong>'+balance().toLocaleString()+
       '</strong><span>Berries'+(free?' · '+free+' free pack'+(free===1?'':'s'):'')+'</span>'+pearl+'</div></div>'+
-      '<p class="storeNote">Berries are earned by playing: '+rules().match.completed+' for a finished match, '+rules().match.win+
-      ' more for a win, and bounties.'+(captain()?.last?.picks?.length||captain()?.last?.packs?.length?' <a href="#opening">Your last '+(captain()?.last?.packs?.length?'packs':'pack')+' →</a>':'')+'</p>'+
+      '<p class="storeNote">'+(catalog.trial?'A win pays '+(rules().match.completed+rules().match.win)+' Berries, a loss '+rules().match.completed/2+'. A rival you have beaten before pays half.':'Berries are earned by playing: '+rules().match.completed+' for a finished match, '+rules().match.win+
+      ' more for a win, and bounties.')+(captain()?.last?.picks?.length||captain()?.last?.packs?.length?' <a href="#opening">Your last '+(captain()?.last?.packs?.length?'packs':'pack')+' →</a>':'')+'</p>'+
       (pearls()<0?owed():'')+
       (harbor.payments==='test'?'<p class="testPay">'+icon('chest')+'Test payments: prices in money are for trying the store. No real card is charged.</p>':'');
   }
@@ -269,9 +269,9 @@ const shop=(()=>{
   }
   // A crate holds six cards of one crew's colour that work with its Leader (trial.py). Only the early test sells them.
   function crates(){
-    const leads=[...new Set([...decks.saved().map(d=>d.deck.leader),...catalog.trial.decks.map(id=>catalog.formats.decks.find(d=>d.id===id).leader)])];
+    const leads=[...new Set([...decks.saved().map(d=>d.deck.leader),...Object.keys(harbor.profile?.mastery||{}),...catalog.trial.decks.map(id=>catalog.formats.decks.find(d=>d.id===id).leader)])];
     return '<p class="cratesNote">Six cards that suit one Leader, the last one Rare or better, new ones first. A set pack is cheaper and wider: every colour, and posters now and then.</p><div class="crates">'+leads.map(n=>
-      '<article class="box">'+thumb(n)+'<div><h3>'+esc(catalog.cards[n].name)+'</h3><small>'+decks.colors(catalog.cards[n])+esc(catalog.cards[n].colors.join(' / '))+'</small>'+berryButton('crate:'+n,catalog.trial.crate)+'</div></article>').join('')+'</div>';
+      '<article class="box">'+thumb(n)+'<div><h3>'+esc(catalog.cards[n].name).replace(/(\.|&quot;|&#34;|&#39;)/g,'$1<wbr>')+'</h3><small>'+decks.colors(catalog.cards[n])+esc(catalog.cards[n].colors.join(' / '))+'</small>'+berryButton('crate:'+n,catalog.trial.crate)+'</div></article>').join('')+'</div>';
   }
   function render(){
     const root=$('#pageBody');

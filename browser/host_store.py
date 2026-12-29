@@ -1098,6 +1098,8 @@ class Store:
             face=other['face'],before=before,after=entry[track],human=False,brought=True,
             **({'takebacks':state['takebacks']} if state.get('takebacks') else {}),
             **self.profiles.conditions(state,1)))
+        if self.profiles.in_cup(player['captain'],state['token']):
+            entry['results'][-1]['staked']=True
         self.profiles.cup_result(player['captain'],entry,state['token'],False,None)
         self.profiles.save(player['captain'],entry)
 

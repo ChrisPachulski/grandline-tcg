@@ -211,6 +211,45 @@ def rays(ink: str) -> str:
                                         (-1, 0, -.97, -.26), (-.87, -.5, -.71, -.71), (-.5, -.87, -.26, -.97), (0, -1, .26, -.97), (.5, -.87, .71, -.71), (.87, -.5, .97, -.26)))
 
 
+VIEWS = (('Navy|SWORD|Impel Down|CP\\d|World Government|Marine', 'walls'), ('Land of Wano|Kouzuki|Akazaya|Kurozumi|Mountain', 'peaks'), ('Alabasta|Baroque|Sandstorm', 'dunes'),
+         ('Big Mom|Homies|Charlotte', 'towers'), ('Sky Island|Shandian|Celestial|Egghead', 'clouds'), ('Animal Kingdom|Thriller Bark|Beasts|SMILE|Zou|Minks|Kuja', 'woods'),
+         ('Whitebeard|Blackbeard|Rocks|Red-Haired|Roger|Four Emperors', 'storm'))
+
+
+def view(number: str, record: dict[str, Any], deep: str, light: str) -> str:
+    """The place behind the emblem of a Leader, a Super Rare or a Secret Rare: sky, a low sun or moon, and land or sea in two depths. The crew
+    decides which place it is; the hour, the side and the distance differ from card to card."""
+    types, dice = ' / '.join(record.get('types') or []), random.Random('view '+number)
+    kind = next((name for words, name in VIEWS if re.search(words, types)), 'sea')
+    night, turned, low = dice.random() < .5, dice.random() < .5, dice.randrange(0, 12)
+    glow, far, near = '#fff1cf' if night else '#ffd36e', light, '#06131d'
+    sky = (f'<linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{deep}"/><stop offset="1" stop-color="{light}"/></linearGradient>'
+           '<rect x="8" y="122" width="284" height="102" fill="url(#sky)"/>')
+    if night:
+        sky += ''.join(f'<circle cx="{dice.randrange(14, 288)}" cy="{dice.randrange(126, 176)}" r="{dice.choice((1, 1, 1.6))}" fill="#fff"/>' for _ in range(26))
+    sky += f'<circle cx="150" cy="{170+low}" r="66" fill="{glow}" opacity=".16"/><circle cx="150" cy="{170+low}" r="55" fill="{glow}" opacity=".3"/>'
+    ship = 'l-26 0 -7 -11h9v-30q15 8 18 24h2v-34q19 10 21 34h13z'
+    shapes = {
+        'sea': (f'<path d="M8 206Q40 198 76 206T148 206T220 206T292 206V224H8Z" fill="{far}"/>', f'<path d="M{72+low} 211{ship}M{270-low} 206{ship}"/><path d="M8 214Q30 207 54 214T100 214T146 214T192 214T238 214T292 214V224H8Z"/>'),
+        'walls': (f'<path d="M8 224V178H20V170H32V178H44V170H56V178H68V224ZM232 224V170H244V162H256V170H268V162H280V170H292V224Z" fill="{far}"/>',
+                  '<path d="M8 224V196H18V188H30V196H42V188H54V196H66V188H78V196H222V188H234V196H246V188H258V196H270V188H282V196H292V224ZM24 188V150L34 140L44 150V188ZM252 188V144L262 134L272 144V188Z"/>'),
+        'peaks': (f'<path d="M-20 224L62 140L76 154L88 142L170 224ZM150 224L236 146L250 158L262 148L330 224Z" fill="{far}"/><path d="M44 158L62 140L76 154L88 142L104 158L92 154L82 164L70 154L58 164Z" fill="#fff1cf" opacity=".85"/>',
+                  '<path d="M8 224V206L40 190L74 208L112 198L150 212L196 196L236 210L268 192L292 204V224Z"/><path d="M228 208V172H222V166H270V172H264V208H258V180H234V208Z"/>'),
+        'dunes': (f'<path d="M8 224V200Q60 176 120 200T292 190V224Z" fill="{far}"/><path d="M30 200L62 160L94 200ZM214 196L238 166L262 196Z" fill="{far}"/>',
+                  '<path d="M8 224V212Q70 190 150 212T292 208V224ZM258 210V178Q258 170 264 170T270 178V186H274V178H279V192H270V210Z"/>'),
+        'towers': (f'<path d="M22 224V172Q22 154 36 154T50 172V224ZM58 224V186Q58 172 69 172T80 186V224ZM222 224V180Q222 164 234 164T246 180V224ZM254 224V166Q254 146 268 146T282 166V224Z" fill="{far}"/>',
+                   '<path d="M8 224V208Q22 194 36 208Q50 194 64 208Q78 194 92 208Q106 198 120 210H180Q194 198 208 208Q222 194 236 208Q250 194 264 208Q278 194 292 208V224ZM34 154L36 132L38 154ZM266 146L268 126L270 146Z"/>'),
+        'clouds': ('<path d="M8 196Q14 176 34 182Q46 160 68 176Q88 170 92 192H8ZM208 188Q212 168 232 174Q246 152 266 168Q288 164 292 184V196H208Z" fill="#fff1cf" opacity=".55"/>',
+                   f'<path d="M8 224V206Q24 190 42 204Q60 186 80 204Q104 194 118 212H182Q196 192 220 204Q238 184 258 204Q278 192 292 208V224Z" fill="{far}"/>'),
+        'woods': (f'<path d="M8 224V186L22 150L36 186L48 158L62 188L74 164L90 224ZM210 224L226 160L240 188L252 152L266 186L280 156L292 184V224Z" fill="{far}"/>',
+                  '<path d="M8 224V198L18 172L30 200L44 178L58 206L78 216H222L240 204L254 176L268 202L282 170L292 196V224Z"/>'),
+        'storm': (f'<path d="M8 122H292V146Q276 160 256 148Q236 164 214 148Q196 158 180 144H120Q104 158 86 148Q64 164 44 148Q24 160 8 146Z" fill="{near}" opacity=".75"/><path d="M62 150L48 178H58L46 204L74 172H62L74 150ZM246 150L236 172H245L234 196L258 168H247L258 150Z" fill="#ffd36e"/>',
+                  f'<path d="M8 224V204Q26 188 40 200Q54 212 74 202Q96 190 112 206Q150 216 188 206Q206 190 226 202Q246 212 260 200Q274 188 292 204V224Z"/><path d="M{256-low} 208{ship}"/>')}
+    back, front = shapes[kind]
+    flip = ' transform="translate(300 0) scale(-1 1)"' if turned else ''
+    return sky+f'<g{flip}>{back}<g fill="{near}">{front}</g></g>'
+
+
 def band(number: str, record: dict[str, Any]) -> str:
     """The picture band of a reading face: x 8 to 292, y 122 to 224."""
     glyph, mark = chosen(number, record)
@@ -221,10 +260,15 @@ def band(number: str, record: dict[str, Any]) -> str:
     if len(colors) > 1:
         field += f'<path d="M170 122H292V224H130Z" fill="{FIELDS[colors[1]][0]}"/>'
     kind = random.Random('field '+number).randrange(8)
-    def place(name: str, x: float, scale: float, ink: str, more: str = '') -> str:
+    def place(name: str, x: float, scale: float, ink: str, more: str = '', y: int = 173) -> str:
         """One glyph on the band."""
-        return f'<g transform="translate({x} 173) scale({scale})" fill="{ink}" color="{ink}" {more}>{GLYPHS[name].replace("{c}", deep)}</g>'
-    return (f'<defs>{clip}</defs><g clip-path="url(#band)">{field}{rays("#ffd36e") if record.get("rarity") == "SEC" else pattern(kind, light)}<ellipse cx="150" cy="173" rx="66" ry="54" fill="{deep}" opacity=".72"/>'
+        return f'<g transform="translate({x} {y}) scale({scale})" fill="{ink}" color="{ink}" {more}>{GLYPHS[name].replace("{c}", deep)}</g>'
+    if record.get('rarity') in ('SR', 'SEC', 'L'):
+        shine = f'<g opacity=".55">{rays("#ffd36e")}</g>' if record.get('rarity') == 'SEC' else ''
+        return (f'<defs>{clip}</defs><g clip-path="url(#band)">{view(number, record, deep, light)}{shine}<circle cx="150" cy="173" r="46" fill="{deep}" opacity=".9"/>'
+                + place(mark, 27, .24, '#f1cb86', y=139)+ring(record.get('rarity'))+place(glyph, 150, .86, '#fff1cf')+'</g>'
+                '<path d="M8 122H292M8 224H292" stroke="#f1cb86" stroke-width="2"/>')
+    return (f'<defs>{clip}</defs><g clip-path="url(#band)">{field}{pattern(kind, light)}<ellipse cx="150" cy="173" rx="66" ry="54" fill="{deep}" opacity=".72"/>'
             + place(mark, 45, .46, '#f1cb86', 'opacity=".9"')+place(mark, 255, .46, '#f1cb86', 'opacity=".9"')
-            + ring(record.get('rarity'))+place(glyph, 150, .9 if record.get('rarity') in ('SR', 'SEC', 'L') else 1.04, '#fff1cf')+'</g>'
+            + place(glyph, 150, 1.04, '#fff1cf')+'</g>'
             '<path d="M8 122H292M8 224H292" stroke="#f1cb86" stroke-width="2"/>')

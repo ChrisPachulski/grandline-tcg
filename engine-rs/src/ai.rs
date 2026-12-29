@@ -92,7 +92,7 @@ pub fn level(name: &str) -> Option<Limits> {
         ("deckhand", "guard") => Limits { blocks: true, ..deckhand() },
         ("deckhand", _) => deckhand(),
         ("sailor", _) => Limits { counters: 5, ..rookie() },
-        ("mate", _) => Limits { counters: 10, ..rookie() },
+        ("mate", _) => Limits { counters: 7, ..rookie() },
         ("rookie", _) => rookie(),
         ("full", _) => LIMITS,
         ("fast", "") => no_rush(fast()),

@@ -96,13 +96,13 @@ class EarlyTest(unittest.TestCase):
     def test_a_first_win_pays_offers_three_and_does_so_once(self: 'EarlyTest') -> None:
         device, owner = self.captain()
         self.assertEqual(self.end(owner, winner=2).get('bounty'), None)
-        self.assertEqual((self.berries(owner), self.store.profiles.read(owner).get('crews')), (100, None), 'a loss pays and brings nobody')
+        self.assertEqual((self.berries(owner), self.store.profiles.read(owner).get('crews')), (50, None), 'a loss pays little and brings nobody')
         self.assertEqual(self.end(owner)['bounty'], 50)
-        self.assertEqual(self.berries(owner), 300)
+        self.assertEqual(self.berries(owner), 250)
         offer = self.store.profiles.read(owner)['crews']['ST01-001']['pressure deckhand']['cards']
         self.assertEqual([trial.job(self.table.library[number]) for number in offer], [0, 1, 2])
         self.assertNotIn('bounty', self.end(owner))
-        self.assertEqual(self.berries(owner), 375, 'a rival beaten before pays half')
+        self.assertEqual(self.berries(owner), 325, 'a rival beaten before pays half')
         self.assertEqual(self.store.profiles.read(owner)['crews']['ST01-001'], {'pressure deckhand': dict(cards=offer)})
         for wrong in (dict(leader='ST01-001', offer='pressure deckhand', card='ST01-002'), dict(leader='ST01-001', offer='guard deckhand', card=offer[0]),
                       dict(leader=[1], offer={}, card=offer[0])):
@@ -172,8 +172,49 @@ class EarlyTest(unittest.TestCase):
             self.store.request('/table', dict(op='discard', profileDevice=device, token=state['token']))
         self.assertEqual(styles, [(style, 'sailor', 'ST01-001') for style in trial.RIVALS])
         after = self.store.profiles.read(owner)
-        self.assertEqual((after['lastCup']['played'], after['lastCup']['prize'], 'cup' in after), ([False, True, True], 250, False))
-        self.assertEqual(self.berries(owner)-before, 250, 'a cup pays its prize and nothing else')
+        self.assertEqual((after['lastCup']['played'], after['lastCup']['prize'], 'cup' in after), ([False, True, True], 125, False))
+        self.assertTrue(all(row['staked'] for row in after['results'][-3:]))
+        self.assertEqual(self.berries(owner)-before, 125, 'a cup pays its prize and nothing else')
+
+    def test_a_second_sweep_in_a_week_pays_half_and_cards_change_for_berries(self: 'EarlyTest') -> None:
+        device, owner = self.captain()
+        self.fund(owner)
+        other = dict(leader='ST01-001', cards=[list(row) for row in self.store.meetings['ST-01']['cards']])
+        prizes, posters = [], []
+        for sweep in range(2):
+            self.act(device, 'cup', level='deckhand', deck='ST-01')
+            with self.assertRaisesRegex(ValueError, 'between two matches'):
+                self.act(device, 'refit', deck=other)
+            for turn in range(3):
+                state = self.store.request('/table', dict(op='new', profileDevice=device, cup=True, mode='bot', level='deckhand'))
+                self.end(owner, token=state['token'], style=trial.RIVALS[turn], level='deckhand')
+                self.store.request('/table', dict(op='discard', profileDevice=device, token=state['token']))
+                if not sweep and not turn:
+                    with self.assertRaisesRegex(ValueError, 'deck you are playing'):
+                        self.act(device, 'refit', deck=other)
+                    with self.assertRaisesRegex(ValueError, 'Leader stays'):
+                        self.act(device, 'refit', deck='ST-02')
+                    record = self.store.profiles.read(owner)
+                    record['captain']['owned']['OP01-025'] = 4
+                    with self.store.db:
+                        self.store.profiles.save(owner, record)
+                    changed: dict[str, Any] = dict(other, cards=[[number, int(copies)-(number == 'ST01-006')*2] for number, copies in other['cards']]+[['OP01-025', 2]])
+                    before = self.berries(owner)
+                    self.act(device, 'refit', deck=changed)
+                    self.assertEqual((before-self.berries(owner), self.store.profiles.read(owner)['cup']['deck']), (10, changed))
+            last = self.store.profiles.read(owner)['lastCup']
+            prizes.append(last['prize'])
+            posters.append(last['poster'])
+        self.assertEqual((prizes, posters), ([150, 75], ['UC', None]))
+
+    def test_a_leader_is_mastered_and_the_chest_counts_rivals(self: 'EarlyTest') -> None:
+        _, owner = self.captain()
+        for level in ('deckhand', 'sailor'):
+            for style in trial.RIVALS:
+                self.end(owner, style=style, level=level)
+        record = self.store.profiles.read(owner)
+        self.assertEqual((len(record['mastery']['ST01-001']), record['captain']['posters']), (6, {'UC': 1, 'R': 2}))
+        self.assertEqual(self.store.profiles.shown(owner, record)['chest'], 6)
 
     def test_a_contract_is_judged_by_its_rule_and_pays_once(self: 'EarlyTest') -> None:
         device, owner = self.captain()

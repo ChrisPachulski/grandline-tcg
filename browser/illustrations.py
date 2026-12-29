@@ -110,9 +110,9 @@ def reading(number, record, gold=False):
         image+=label(284,46,record['power'],31,anchor='end')
     title=record.get('name') or number
     name=[title] if len(title)<21 else title.replace('(','\n(',1).split('\n') if '(' in title else textwrap.wrap(title,width=22)[:2]
-    size=min(31,round(440/max(map(len,name))))
+    size=min(31 if len(name)==1 else 25,round(405/max(map(len,name))))
     for i,line in enumerate(name):
-        image+=label(150,96+(i-(len(name)-1)/2)*27,line,size,family='Georgia,serif')
+        image+=label(150,96+(i-(len(name)-1)/2)*25+(len(name)-1)*2,line,size,family='Georgia,serif')
     image+=emblems.band(number,record)
     words=' '.join(part for part in (record.get('effect'),record.get('trigger')) if part)
     lines=textwrap.wrap(words,width=41)
@@ -124,7 +124,7 @@ def reading(number, record, gold=False):
     foot=' / '.join(record.get('types',[]))
     fine=gold or record.get('rarity') in ('SR','SEC','L')  # these frames have worked corners, which the last line leaves free
     foot_x=38 if fine else 18
-    room=(25 if record.get('category')=='character' and record.get('counter') else 40)-6*fine  # letters before the counter begins
+    room=(20 if record.get('category')=='character' and record.get('counter') else 40)-6*fine  # letters before the counter begins
     image+=label(foot_x,391,foot if len(foot)<=room else foot[:room-1].rstrip(' /')+'…',13,'#f1cb86','start','normal')
     if record.get('category')=='character' and record.get('counter'):
         image+=label(262 if fine else 282,391,f"Counter +{record['counter']}",14,'#f1cb86','end')

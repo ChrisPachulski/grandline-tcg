@@ -60,7 +60,7 @@ const voyage=(()=>{
     const idx=(Math.floor(Date.UTC(now.getFullYear(),now.getMonth(),now.getDate())/86400000)+Number(swapped))%tasks.length;
     return [
       ['day-'+day,'Daily bounty',...tasks[idx],!swapped],
-      ['week-'+week,'Weekly chest','Win three Standard, Extra, Draft or Sealed games',weekly.length,3],
+      ['week-'+week,'Weekly chest',trial.on()?'Win three: online, in Draft or Sealed, or against a rival with your own cards':'Win three Standard, Extra, Draft or Sealed games',trial.on()&&harbor.profile?harbor.profile.chest||0:weekly.length,3],
       ['month-'+month,now.toLocaleDateString(undefined,{month:'long'})+' voyage','Finish ten battles',monthly.length,10]
     ];
   }
