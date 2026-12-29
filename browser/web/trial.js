@@ -3,7 +3,7 @@
 // hints and the crossing: rivals beaten with cards the captain owns, the recruits they bring, and the cup. The server keeps and checks
 // all of it (trial.py).
 const trial=(()=>{
-  const screens=new Set(['home','play','lobby','duel','table','decks','collection','store','opening','voyage','history','records','watch','guide','course','settings','audio','profile','style']);
+  const screens=new Set(['home','play','lobby','duel','table','decks','collection','store','opening','voyage','history','records','watch','guide','course','events','pool','training','settings','audio','profile','style']);
   const on=()=>document.body.dataset.trial==='on';
   const asked='grandline.trial.named';
   let named=false;
@@ -114,6 +114,11 @@ const trial=(()=>{
     await update({op:'new',cup:true,mode:'bot',level:run.level});
   }
   const words={C:'Common',UC:'Uncommon',R:'Rare',SR:'Super Rare',SEC:'Secret Rare'};
+  async function turned(){
+    const button=async id=>{for(let i=0;i<60;i++){const b=/** @type {HTMLButtonElement|null} */($(id));if(b&&b.offsetParent&&!b.disabled)return b;await new Promise(done=>setTimeout(done,150));}return null;};
+    (await button('#studyReview'))?.click();
+    (await button('#studyCoach'))?.click();
+  }
   let again=()=>{}, cupToken='';
   document.addEventListener('captainsync',()=>{cupToken=cupOf()?.token||cupToken;});
   // Where a captain stands among the three rivals, from the wins the host keeps: beaten ones ticked, the next one named.
@@ -134,7 +139,7 @@ const trial=(()=>{
       '<button class="gold" data-solo>'+icon('sail')+(known?'<span>Play '+foe.name+'<small>'+rivals.levels[next.level]+' · '+foe.role+'</small></span>':'Play the computer')+'</button>')+'</div><div class="harborActions">'+
       (lobby.active()?'<a href="#lobby">'+icon('people')+'<span>Resume battle</span></a>':'<a href="#lobby" id="meetPlayer">'+icon('people')+'<span>Find a player</span></a>')+
       (current?'<button type="button" data-solo>'+icon('plus')+'New match</button>':'')+'</div><div role="navigation" aria-label="Destinations" class="trialLinks">'+
-      [['decks','stack','My decks'],['collection','tiles','Cards'],['store','chest','Store'],['voyage','sail','Bounties'],['course','book','Lessons']].map(([id,mark,label])=>'<a href="#'+id+'">'+icon(mark)+'<span>'+label+'</span>'+(id==='store'&&harbor.profile?'<b class="purse">'+berries().toLocaleString()+'</b>':'')+'</a>').join('')+'</div></div></section>'+
+      [['decks','stack','My decks'],['collection','tiles','Cards'],['store','chest','Store'],['events','cards','Draft'],['voyage','sail','Bounties'],['course','book','Lessons']].map(([id,mark,label])=>'<a href="#'+id+'">'+icon(mark)+'<span>'+label+'</span>'+(id==='store'&&harbor.profile?'<b class="purse">'+berries().toLocaleString()+'</b>':'')+'</a>').join('')+'</div></div></section>'+
       '<section class="trialNote">'+crossing()+'<h2>Early test</h2><p>Beat rivals with your own cards to win recruits, Berries and wanted posters. Any deck is open against other players.</p>'+
       '<p>Something broken, or a ruling that looks wrong? Tell us from the match and we get the whole game with it.</p>'+
       '<div><button type="button" id="trialRules">'+icon('book')+'How to play</button><button type="button" data-report>'+icon('lamp')+'Report a problem</button></div>'+
@@ -250,6 +255,8 @@ const trial=(()=>{
   }
   document.addEventListener('click',e=>{
     const at=/** @type {Element} */(e.target);
+    // A lost match opens at its review, which marks the turns that cost most; any of them can be played again from there.
+    if(at.closest('.spoils [data-watch]')&&match?.view?.result&&match.view.result.winner!==match.view.seat){turned();return;}
     if(at.closest('[data-recruit]')){enlistCard();return;}
     if(at.closest('[data-cup-play]')){cupPlay();return;}
     if(at.closest('[data-cup]')){cupSheet();return;}

@@ -212,7 +212,7 @@ const study=(()=>{
     if(!on(s)||!button||button.disabled)return;
     const note=$('#studyAssessment .studyMessage');
     button.disabled=true;
-    note.textContent='Admiral is reviewing the match on this device…';
+    note.textContent='Admiral is reviewing the match…';
     try{
       s.report=await s.reply({op:'coach',ticket:s.ticket});
       if(button.isConnected&&on(s)){

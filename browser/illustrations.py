@@ -3,6 +3,8 @@ import html
 import random
 import textwrap
 
+import emblems
+
 SKIES = (
     ('#245487','#ff9d66','#9e5049','#632e41','#15314b'),
     ('#05294b','#61d8ca','#287f8a','#104768','#092339'),
@@ -85,34 +87,13 @@ def face(number, record):
     return (image+'</svg>').encode()
 
 
-# Twelve plain emblems for the reading face, drawn around 0,0 in a box about 110 wide and 90 high.
-EMBLEMS = (
-    '<path d="M-54 22H54L38 42H-38ZM-4 18V-46H4V18ZM8 -42Q44 -14 40 12H8ZM-8 -34Q-38 -8 -36 12H-8Z"/>',
-    '<path d="M-16 42L-9 -22H9L16 42ZM-13 -26H13V-32H-13ZM-9 -34V-46H9V-34ZM16 -44L58 -56V-24L16 -36ZM-16 -44L-58 -56V-24L-16 -36Z"/>',
-    '<path d="M-5 -24H5V28Q26 26 32 8L22 10L38 -10L48 14L40 12Q34 42 0 44Q-34 42 -40 12L-48 14L-38 -10L-22 10L-32 8Q-26 26 -5 28ZM-22 -18H22V-10H-22Z"/><circle cy="-34" r="9" fill="none" stroke="currentColor" stroke-width="6"/>',
-    '<path d="M0 -48L10 -10L48 0L10 10L0 48L-10 10L-48 0L-10 -10Z"/><circle r="30" fill="none" stroke="currentColor" stroke-width="3"/>',
-    '<path d="M-46 38L30 -42L40 -46L38 -34L-38 44ZM46 38L-30 -42L-40 -46L-38 -34L38 44ZM-50 20L-26 44L-32 48L-56 26ZM50 20L26 44L32 48L56 26Z"/>',
-    '<path d="M-60 42Q0 18 60 42ZM-4 32Q-2 0 10 -22L16 -18Q8 4 8 32ZM12 -22Q-14 -44 -34 -18Q-10 -30 12 -20Q34 -50 52 -16Q32 -32 12 -20Q20 4 2 12Q12 -4 12 -20Z"/>',
-    '<path d="M-58 2Q-34 -34 10 -28Q38 -24 42 -2Q56 -4 60 -24Q68 2 46 14Q30 36 -14 32Q-50 28 -58 2Z"/><circle cx="-36" cy="0" r="4" fill="#fff3d2"/><path d="M-20 -34Q-30 -50 -40 -44M-20 -34Q-14 -52 -4 -46" fill="none" stroke="currentColor" stroke-width="4"/>',
-    '<path d="M-30 -38Q0 -48 30 -38Q42 0 30 38Q0 48 -30 38Q-42 0 -30 -38Z"/><path d="M-36 -18H36M-36 18H36" stroke="#fff3d2" stroke-width="5"/>',
-    '<path d="M-56 18L16 -30L26 -14L-46 32ZM20 -36L44 -50L58 -26L32 -12Z"/>',
-    '<path d="M-44 -4A22 22 0 0 1 -16 -32A28 28 0 0 1 34 -26A20 20 0 0 1 44 6H-40ZM4 8L-16 28H-4L-14 48L20 20H6L16 8Z"/>',
-    '<path d="M-32 44V-46H-25V44ZM-22 -42Q0 -54 20 -40T54 -40V6Q36 18 18 6T-22 4Z"/>',
-    '<path d="M-44 -4H44V38H-44ZM-44 -10Q-44 -38 -18 -38H18Q44 -38 44 -10ZM-9 -14H9V10H-9Z"/>',
-)
-
-
 def reading(number, record):
-    """A face made to be read at the size of the board: name, cost and power first, then the effect, over a plain emblem."""
-    r=random.Random(number)
+    """A face made to be read at the size of the board: name, cost and power first, then the effect, over the emblem of the character."""
     colors=[INK.get(color.lower(),'#24516a') for color in record.get('colors',[])] or ['#24516a']
-    high,low,_,mid,_=r.choice(SKIES)
     def label(x,y,value,size:float=16,fill='#fff6e0',anchor='middle',weight='bold',family='system-ui,sans-serif'):
         return (f'<text x="{x}" y="{y}" font-size="{size}" fill="{fill}" font-weight="{weight}" font-family="{family}"'
                 f' text-anchor="{anchor}">{html.escape(str(value))}</text>')
-    top=('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 407"><defs><linearGradient id="sky" x2="0" y2="1">'
-         f'<stop stop-color="{high}"/><stop offset="1" stop-color="{low}"/></linearGradient></defs>'
-         '<rect width="300" height="407" rx="15" fill="#071c2b"/>')
+    top='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 407"><rect width="300" height="407" rx="15" fill="#071c2b"/>'
     edge='<rect x="5" y="5" width="290" height="397" rx="12" fill="none" stroke="#f1cb86" stroke-width="3"/></svg>'
     if number=='DON':
         return (top+'<rect x="8" y="8" width="284" height="391" rx="10" fill="#e8b564"/>'
@@ -128,13 +109,11 @@ def reading(number, record):
     if record.get('power') is not None:
         image+=label(284,46,record['power'],31,anchor='end')
     title=record.get('name') or number
-    name=[title] if len(title)<21 else textwrap.wrap(title,width=22)[:2]
-    size=min(31,round(500/max(map(len,name))))
+    name=[title] if len(title)<21 else title.replace('(','\n(',1).split('\n') if '(' in title else textwrap.wrap(title,width=22)[:2]
+    size=min(31,round(440/max(map(len,name))))
     for i,line in enumerate(name):
         image+=label(150,96+(i-(len(name)-1)/2)*27,line,size,family='Georgia,serif')
-    shade=INK.get((record.get('colors') or [''])[0].lower(),mid)
-    image+=(f'<rect x="8" y="122" width="284" height="102" fill="url(#sky)"/><circle cx="{r.randint(60,240)}" cy="{r.randint(150,190)}" r="{r.randint(26,44)}" fill="#ffefbd" opacity=".55"/>'
-            f'<g transform="translate({r.randint(110,190)} 174) scale({r.choice((1,-1))} 1)" fill="{shade}" color="{shade}" stroke="none">{r.choice(EMBLEMS)}</g>')
+    image+=emblems.band(number,record)
     words=' '.join(part for part in (record.get('effect'),record.get('trigger')) if part)
     lines=textwrap.wrap(words,width=41)
     shown=lines[:8]
@@ -143,7 +122,8 @@ def reading(number, record):
     for i,line in enumerate(shown):
         image+=label(18,246+i*16.5,line,13.2,anchor='start',weight='normal')
     foot=' / '.join(record.get('types',[]))
-    image+=label(18,391,foot if len(foot)<27 else foot[:26]+'…',13,'#f1cb86','start','normal')
+    room=25 if record.get('category')=='character' and record.get('counter') else 40  # letters before the counter begins
+    image+=label(18,391,foot if len(foot)<=room else foot[:room-1].rstrip(' /')+'…',13,'#f1cb86','start','normal')
     if record.get('category')=='character' and record.get('counter'):
         image+=label(282,391,f"Counter +{record['counter']}",14,'#f1cb86','end')
     return (image+edge).encode()

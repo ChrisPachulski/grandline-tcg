@@ -170,8 +170,7 @@ def serve(args,guard):
             server.table.ai=gui.ai_worker.pool(launch)
             if args.trial:
                 gui.ART=args.state/'no-pictures'  # the test shows our own illustrations and never a scanned card
-            else:
-                gui.offer_admiral(server.table,workers,log)
+            gui.offer_admiral(server.table,workers,log)  # on the test it only gives hints and reviews: trial.py has no such level
             store=host_store.Store(args.state,server.table,guard)
             if args.trial:
                 store.open_trial()

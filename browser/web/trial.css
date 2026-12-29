@@ -1,8 +1,20 @@
 /* The early test (trial.js): a main menu and a match setup for people who come for the first time. */
-body[data-trial] :is(#playTabs,#courses,#friendChallenge,.seedField,.toggle:has(#followCoach),#studyBar,.friendTabs){display:none!important}
+body[data-trial] :is(#playTabs [data-group=ranked],.sailPage:has(#playTabs [data-group=play][aria-pressed=true]) #courses,#friendChallenge,.seedField,.toggle:has(#followCoach),.friendTabs){display:none!important}
 /* A round portrait shows the emblem, not the words above it. */
-body[data-trial] :is(.avatar,.headshot,.versus) img{object-position:50% 22%;transform:scale(2.3)}
-body[data-trial] .playStage{grid-template-columns:minmax(0,1fr) clamp(275px,28vw,460px)}
+body[data-trial] :is(.avatar,.headshot,.versus) img{object-position:50% 21.5%;transform:scale(2.15)}
+/* A wide crop shows the picture band of the face and leaves out the words around it. */
+body[data-trial] .boxArt img{object-position:50% 38.7%;transform:scale(1.36)}
+body[data-trial] .boxArt b{bottom:7px;left:8px}
+body[data-trial] #binder.setShelf img{height:auto;aspect-ratio:284/100;object-position:50% 40.2%}
+/* The number that tells two copies apart lies in the corner of the picture, off the name and the printed power. */
+body[data-trial] .table .card .identity{top:45.5%;right:3%;padding:0 3px;line-height:1.25;letter-spacing:0;opacity:.92}
+body[data-trial] .table .card .rest{top:67%}
+@media(orientation:portrait) and (max-width:800px){body[data-trial] .table .card .rest{top:51%}body[data-trial] .board .card .identity{top:27%}}
+.strays{grid-column:1/-1;color:var(--muted);font-size:13px}
+.strays summary{padding:9px 2px;cursor:pointer}
+.strays[open]{display:grid;gap:8px}
+body[data-trial] .recruitCrew button img,body[data-trial] .recruitOffer button img{object-position:50% 0}
+body[data-trial] .sailPage:has(#playTabs [data-group=play][aria-pressed=true]) .playStage{grid-template-columns:minmax(0,1fr) clamp(275px,28vw,460px)}
 #app .trialMenu{padding-bottom:7dvh;align-items:center}
 #app .trialMenu .harborActions button{flex:1;min-width:0;font:600 clamp(15px,1.3vw,21px) var(--body)}
 .trialNote{display:grid;gap:14px;justify-self:center;max-width:500px;padding:26px 28px;background:var(--panel);
@@ -99,8 +111,8 @@ dialog:has(.recruitSheet){width:min(95vw,980px);max-height:94dvh;padding:clamp(1
 
 .crossingActs{display:flex;flex-wrap:wrap;gap:8px}
 .crossingActs button{flex:1;display:flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap}
-#app .trialMenu .trialLinks{position:static;display:grid;grid-auto-rows:62px;height:auto;min-height:0;align-items:start;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;width:100%;padding:0;background:none;border:0}
-#app .trialMenu .trialLinks a{position:relative;display:grid;justify-items:center;gap:4px;align-content:center;min-height:0!important;height:62px;padding:8px 2px;line-height:1.1;font:600 13px var(--body);border:1px solid var(--panel-edge);border-radius:8px;background:var(--panel);text-align:center}
+#app .trialMenu .trialLinks{position:static;display:grid;grid-auto-rows:62px;height:auto;min-height:0;align-items:start;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;width:100%;padding:0;background:none;border:0}
+#app .trialMenu .trialLinks a{position:relative;display:grid;justify-items:center;gap:4px;align-content:center;min-height:0!important;height:62px;padding:8px 2px;line-height:1.1;font:600 clamp(11px,1.1vw,13px) var(--body);border:1px solid var(--panel-edge);border-radius:8px;background:var(--panel);text-align:center}
 #app .trialMenu .trialLinks a:is(:before,:after){display:none}
 #app .trialMenu .trialLinks svg{width:21px;height:21px}
 #app .trialMenu .trialLinks .purse{position:absolute;top:-7px;right:-3px;left:auto;margin:0}
@@ -128,3 +140,5 @@ dialog:has(.recruitSheet){width:min(95vw,980px);max-height:94dvh;padding:clamp(1
 .crates img{width:100%;border-radius:5px}
 .crates article div{display:grid;gap:7px;justify-items:start}
 .crates h3{margin:0;font:600 17px/1.15 var(--head);overflow-wrap:normal}
+
+@media(max-width:600px){#app .trialMenu .trialLinks{grid-template-columns:repeat(3,minmax(0,1fr))}}

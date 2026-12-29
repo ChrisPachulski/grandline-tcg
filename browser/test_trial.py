@@ -68,12 +68,12 @@ class EarlyTest(unittest.TestCase):
     def test_only_what_is_not_ready_is_refused(self: 'EarlyTest') -> None:
         new = dict(op='new', mode='bot', level='fast', deck='ST-01', opponent='ST-02')
         for path, data in [('/table', new), ('/table', dict(new, mode='guided', level=None)), ('/room', dict(op='find', mode='extra')), ('/profile', dict(op='buy')),
-                           ('/replay', dict(op='watch')), ('/list', dict(text='x'))]:
+                           ('/replay', dict(op='watch')), ('/replay', dict(op='coach')), ('/table', dict(new, mode='draft', level=None)), ('/list', dict(text='x'))]:
             self.assertIsNone(trial.refused(path, data), (path, data))
-        for path, data in [('/table', dict(new, level='admiral')), ('/table', dict(new, level='rookie')), ('/table', dict(new, mode='draft')), ('/table', dict(op='pool')),
+        for path, data in [('/table', dict(new, level='admiral')), ('/table', dict(new, level='rookie')), ('/table', dict(new, mode='friendly')), ('/table', dict(op='replay')),
                            ('/table', {}), ('/room', dict(op='create')), ('/room', dict(op='friends')), ('/room', dict(op='find', mode='standard')),
                            ('/room', dict(op=['find'])), ('/profile', dict(op='order')), ('/profile', dict(op='enable', library={})),
-                           ('/replay', dict(op='hint')), ('/replay', dict(op='coach')), ('/other', dict(op='x'))]:
+                           ('/replay', dict(op='cup')), ('/other', dict(op='x'))]:
             with self.subTest(path=path, data=data):
                 self.assertEqual(trial.refused(path, data), trial.CLOSED)
 

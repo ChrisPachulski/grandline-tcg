@@ -307,7 +307,8 @@ function move(m, label, style='') {
     const target=m.target && lookup(m.target);
     // What the ability does: the printed line without the tags before it, which the dialog keeps.
     const ability=m.do==='activate_effect' && m.text ? '<span class="ability">'+esc(m.text.replace(/^(\[[^\]]+\][ /]*)+/,''))+'</span>' : '';
-    const line=target && info(target) ? ' <span class="aimed">→ '+title(target)+' #'+target.id+'</span>' : '';
+    // On the test every counter that helps is for the card under attack, which the line above already names.
+    const line=trial.on() && m.do==='counter' && match.ask.kind==='counter' && !astray(m) ? '' : target && info(target) ? ' <span class="aimed">→ '+title(target)+' #'+target.id+'</span>' : '';
     const aside=noHelp(m);
     label = '<span class="long">'+esc(said(m))+(aside?' · '+aside:'')+'</span><span class="short">'+image(c)+
       '<span><strong>'+short+'</strong><br>'+title(c)+' #'+c.id+line+ability+(aside?'<span class="noHelp">'+aside+'</span>':'')+'</span></span>';
@@ -836,7 +837,7 @@ function actions() {
     // A guided game leads on to the next step of the course; one of the course ends with what it was about.
     const taught=match.settings.mode==='guided'&&r.winner===view.seat;
     return '<div class="verdict"><div class="laurel">'+icon('helm')+'</div><h2'+(!r.draw&&r.winner===view.seat?' class="victory"':'')+'>'+outcomeWord(r,view.seat)+'</h2><p'+(match.course?.end?' class="lessonEnd">'+esc(match.course.end):'>Turn '+view.turn+' · '+
-      esc(resultWords(r,view.seat,playerName(false))))+'</p>'+verdict+'</div><div class="spoils">'+medal+practice+(match.earned?'<a class="earned" href="#store">+'+match.earned+' XP · '+(harbor.profile?(harbor.profile.captain.paid?.[match.token]||0).toLocaleString()+' Berries':'1 pack')+' →</a>':'')+voyage.receipt()+(match.players?'<a class="roomReturn" href="#lobby">'+(match.settings.mode?'Play again':'Back to friends')+'</a>':['draft','pool'].includes(match.settings.mode)?'':taught?course.onward():trial.on()&&!match.players?trial.onward(r.winner===view.seat&&!r.draw):(medal&&next?'<button class="gold" id="nextRival">Play '+rivals.levels[next]+'</button><button id="rematch">Rematch</button>':'<button class="gold" id="rematch">Play again</button>'))+(match.players?'':'<button data-watch="'+esc(match.token)+'">Watch the match</button>')+'</div>';
+      esc(resultWords(r,view.seat,playerName(false))))+'</p>'+verdict+'</div><div class="spoils">'+medal+practice+(match.earned?'<a class="earned" href="#store">+'+match.earned+' XP · '+(harbor.profile?(harbor.profile.captain.paid?.[match.token]||0).toLocaleString()+' Berries':'1 pack')+' →</a>':'')+voyage.receipt()+(match.players?'<a class="roomReturn" href="#lobby">'+(match.settings.mode?'Play again':'Back to friends')+'</a>':['draft','pool'].includes(match.settings.mode)?'':taught?course.onward():trial.on()&&!match.players?trial.onward(r.winner===view.seat&&!r.draw):(medal&&next?'<button class="gold" id="nextRival">Play '+rivals.levels[next]+'</button><button id="rematch">Rematch</button>':'<button class="gold" id="rematch">Play again</button>'))+(match.players?'':'<button data-watch="'+esc(match.token)+'">'+(trial.on()&&!r.draw&&r.winner!==view.seat?'See where it turned':'Watch the match')+'</button>')+'</div>';
   }
   if(ask.kind==='waiting') return '<h2>'+heading(ask)+'</h2><p role="status">'+latest()+'</p>';
   const source = ask.source?.number && info(ask.source) ? chooser.seat(ask.source,card(ask.source,'source'),'source') : '';
@@ -853,7 +854,8 @@ function actions() {
   return '<h2>'+heading(ask)+'</h2><div class="moves">'+source+
     (planned?study.attackButton(planned):detail?'<p>'+detail+'</p>':'')+
     (ask.kind!=='main'&&study.reminder()?'<p>'+esc(study.reminder())+'</p>':'')+
-    custom+choiceGallery(ask)+moves.filter(m=>!closing(m)).map(m=>move(m)).join('')+
+    custom+choiceGallery(ask)+moves.filter(m=>!closing(m)&&!(trial.on()&&astray(m))).map(m=>move(m)).join('')+
+    (trial.on()&&moves.some(astray)?'<details class="strays"><summary>'+moves.filter(astray).length+' more that do not help in this battle</summary>'+moves.filter(astray).map(m=>move(m)).join('')+'</details>':'')+
     '</div>'+ask.choices.filter(closing).map(m=>move(m,null,'gold')).join('');
 }
 
@@ -882,7 +884,7 @@ const tucked=(()=>{
     // The rule text of a decision. A main phase has none, and its hint is for players who are still learning.
     const asked=!ask.choices||ask.kind==='main'?'':(quota(ask)+' '+(source?'<b>'+title(ask.source)+'</b> ':'')+brief(ask,'')).trim();
     // The line an effect starts with is the rule text again: what was logged before it says more.
-    const planned=study.planned(), line=study.reminder()||firstTurn(ask)||match.history.findLast(l=>!asked || !restates(l,ask));
+    const planned=study.planned(), line=study.reminder()||!asked&&firstTurn(ask)||match.history.findLast(l=>!asked || !restates(l,ask));
     return '<section class="dock" aria-label="Your decision"><header><h2>'+(heading(ask)||'')+'</h2><button type="button" data-list="show" aria-expanded="false" aria-controls="moveList">Moves <b>'+
       count+(cutShort(ask)?'+':'')+'</b></button></header>'+(asked?'<p class="asked">'+asked+'</p>':'')+
       (planned?study.attackButton(planned):line?'<p class="newest" title="'+esc(line)+'">'+esc(line)+'</p>':'')+'<div class="answers"></div></section>';
@@ -1184,7 +1186,7 @@ function render() {
     (view.result?view.result.reason==='lesson'?'Lesson complete':'Match complete':battleText())+'</span></div>'+side('you')+
     '<section class="hand"><button class="scrollHand back" aria-label="Previous cards" hidden>‹</button>'+
     '<button class="scrollHand forward" aria-label="Next cards" hidden>›</button><small>Your hand · '+view.you.hand_count+'</small><div style="--cards:'+view.you.hand.length+'">'+
-    (view.you.hand.map(c=>chooser.seat(c,card(c))).join('')||'No cards in hand')+'</div></section>'+(!away?'':over?tucked.outcome():tucked.dock())+'</div>'+
+    (view.you.hand.map(c=>chooser.seat(c,card(c))).join('')||(view.result?'':'No cards in hand'))+'</div></section>'+(!away?'':over?tucked.outcome():tucked.dock())+'</div>'+
     (away?tucked.panel():'<aside>')+(away&&over?'':finish())+'<section class="history"><h3>Battle log</h3><ol>'+
     match.history.slice().reverse().map(line=>'<li>'+esc(line)+'</li>').join('')+'</ol></section></aside></div>';
   chooser.mount();

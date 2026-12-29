@@ -586,6 +586,11 @@ const hub = (() => {
       course.init(catalog);
       shop.init(catalog);
       if(trial.on()&&!trial.screens.has(id)){location.replace('#home');return;}
+      // Every other screen shows what a captain has, so a new visitor gets one here; over the limit the screens stay as for a guest.
+      if(trial.on()&&!harbor.profile&&!['home','guide','settings','audio'].includes(id)){
+        try{await trial.aboard();}catch{}
+        if(route!==id)return;
+      }
       if(id==='packs'){location.replace('#store');return;}
       if(id==='orders'){shop.show('orders');location.replace('#store');return;}
       if(id==='home') return home();

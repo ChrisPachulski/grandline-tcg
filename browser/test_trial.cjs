@@ -76,7 +76,7 @@ async function run(){
     await picture(first,'home');
     const standing=page=>page.evaluate(()=>[document.querySelector('.crossingNow h2').textContent,...[...document.querySelectorAll('.crossingNow li')].map(li=>li.innerText.replace(/\s+/g,' ').trim()),document.querySelector('.sailActions [data-solo]')?.innerText.replace(/\s+/g,' ').trim()]);
     assert.deepEqual(await standing(first),['Deckhand rivals','Rin Next','Mako Hunter','Nori Guardian','Play the computer']);
-    for(const closed of ['training','events','pool','arenas','cup']){
+    for(const closed of ['arenas','cup','health','friends']){
       await first.evaluate(hash=>{location.hash=hash;},closed);
       await first.waitForFunction(()=>location.hash==='#home');
       await first.waitForSelector('.trialMenu');

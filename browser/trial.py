@@ -20,12 +20,12 @@ IDLE = 3600              # seconds after which one that nobody plays is closed
 DONE = 600               # and one that is over
 MOST_PROBLEMS = 2000     # reports kept; the operator clears them
 CAPTAINS = (60.0, 1/30)  # new captains by one address: a phone network can put thousands of people behind one
-MODES = ('bot', 'guided')
-OPS = {'/table': ('state', 'new', 'move', 'advance', 'concede', 'discard', 'takeback', 'check'),
+MODES = ('bot', 'guided', 'draft', 'pool')
+OPS = {'/table': ('state', 'new', 'move', 'advance', 'concede', 'discard', 'takeback', 'check', 'draft', 'pool'),
        '/room': ('available', 'find', 'poll', 'cancel', 'move', 'leave', 'report', 'block'),
        '/profile': ('enable', 'read', 'style', 'blocked', 'unblock', 'recruit', 'look', 'cup', 'deck', 'remove-deck', 'buy', 'claim', 'swap', 'orders',
                     'poster', 'course', 'sign-in', 'set-login', 'sign-out', 'recovery-key', 'recover'),
-       '/replay': ('report', 'list', 'record', 'watch'), '/list': (None,)}
+       '/replay': ('report', 'list', 'record', 'watch', 'hint', 'coach', 'explore', 'practice', 'example'), '/list': (None,)}
 # What each crew can recruit, by its Leader: three cards for each of three jobs. One of each job is offered after the first win over a rival.
 RECRUITS = {
     'ST01-001': (('OP01-019', 'OP02-012', 'OP05-013'), ('OP01-025', 'OP04-010', 'OP04-003'), ('OP01-026', 'OP06-019', 'OP01-029')),
