@@ -1,0 +1,166 @@
+/* The harbor stays in sight between a challenge and a tournament. */
+#openTraining{min-height:42px;background:#082132f2;color:var(--frost);gap:8px}
+#openTraining:hover{border-color:var(--mint);background:var(--control-hover)}
+#openTraining svg{color:var(--mint)}
+@media(min-width:1000px){
+ #islandGallery .portTop{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr)}
+ .portExtras{justify-self:end}
+ #islandGallery .brand{justify-self:start}
+}
+@media(max-width:1160px){.portExtras{gap:7px}.portExtras button{padding-inline:10px}.portTop{gap:8px}}
+@media(max-width:1000px){
+ .portExtras :is(#enterCup,#openTraining){padding:7px 9px;min-height:36px;font-size:13px}
+ .portExtras button svg{display:none}
+ .lensPicker button{padding-inline:10px}
+}
+@media(orientation:landscape) and (max-width:740px){
+ .portExtras :is(#enterCup,#openTraining){padding:5px 7px;font-size:11px;min-height:32px}
+ #islandGallery .lensPicker button{padding-inline:6px;font-size:11px}
+}
+@media(max-width:580px) and (orientation:landscape){
+ #islandGallery .brand{display:none}
+ #islandGallery .portTop{gap:4px}
+ .portExtras{gap:4px}
+}
+body[data-screen=training] #app{background:linear-gradient(111deg,#011628bf,#03172970)}
+#practicePlan{width:min(1160px,95%)}
+#trainingSheet{--gap:clamp(15px,2vw,28px);background:linear-gradient(135deg,#103348f5,#051627f7 72%),url(/chart.svg) center/cover}
+.planHead,.dailyTally,.nextDrill,.goals,.goals>div,.trainingHelp a,.pinDrill,.pinDrill a,.answerRow{display:flex;align-items:center;gap:12px}
+.planHead,.dailyTally,.answerRow{justify-content:space-between}
+.planHead small,.dailyPick small,.planCup>small,.answerRow small{color:var(--gold)}
+.planHead label{font-size:14px;display:flex;gap:10px;align-items:center;color:var(--muted);white-space:nowrap}
+.planHead input{color:var(--frost);font:500 15px var(--body);padding:9px 12px;background:var(--field);border-radius:6px;border:1px solid var(--line)}
+#trainingSheet p{color:#c3d9e4;font-size:15px;line-height:1.46}
+.dailyLayout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);border-block:1px solid var(--line);margin-block:var(--gap);padding-block:var(--gap);gap:var(--gap)}
+.dailyPick,.planCup{display:flex;flex-direction:column;gap:12px}
+.dailyPick{padding-right:var(--gap);border-right:1px solid var(--line)}
+.dailyTally strong,#trainingSheet h2{font:600 clamp(21px,1.9vw,30px)/1.15 var(--head);color:var(--frost)}
+.dailyTally span{font-weight:600;color:var(--mint);font-size:15px}
+.drillMeter{display:flex;gap:6px}
+.drillMeter i{flex:1;height:5px;border-radius:2px;background:#061626aa;border:1px solid #5c8ea984}
+.drillMeter .filled{background:var(--mint);border-color:var(--mint)}
+.nextDrill{gap:20px;flex:1;padding-block:7px}
+.nextDrill img,.goals img,.lessonCards img{display:block;width:clamp(65px,6.5vw,92px);aspect-ratio:737/1000;border-radius:6%;box-shadow:0 6px 10px #0004}
+.nextDrill h2{margin:6px 0}
+.dailyPick>button,.planCup>button{min-height:46px}
+#trainingSheet .dailyPick>p{font-size:14px}
+.goals{flex:1;flex-wrap:wrap;align-content:center;gap:15px 12px;margin-block:4px}
+.goals>div{gap:9px;min-width:0;flex:1 0 122px;}
+.goals img{width:42px}
+.goals small,.goals strong{display:block;font-size:13px;line-height:1.25;overflow-wrap:anywhere}
+.goals small{font-size:12px;color:var(--muted);font-weight:400;text-transform:none;letter-spacing:0;margin-top:4px}
+.drillLibrary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:14px 0 var(--gap)}
+.lessonLine{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:15px;text-align:left;padding:12px}
+.lessonLine strong,.lessonLine span span{display:block;overflow-wrap:anywhere;line-height:1.24}
+.lessonLine strong{font-size:16px}
+.lessonLine span span{font-size:13px;color:var(--muted);font-weight:450;margin-top:4px}
+.lessonLine svg{color:var(--mint)}
+.lessonCards{display:flex;align-items:center;padding:0 0 0 4px}
+.lessonCards img{width:36px}
+.lessonCards img:first-child{transform:rotate(-9deg)}
+.lessonCards img+img{transform:rotate(7deg);margin-left:-12px}
+.trainingHelp a,.pinDrill a{color:var(--gold)!important;gap:5px;text-decoration:none;font-weight:600}
+.trainingHelp a{display:inline-flex;vertical-align:middle;margin-right:8px}
+.pinDrill{justify-content:center;margin:17px 0 0}
+.pinDrill a,.pinDrill button{font-size:14px}
+.pinDrill button{padding:8px}
+#myAnswer{width:100%;margin:8px 0 16px;text-overflow:ellipsis}
+.answerRow{padding:13px 0;border-bottom:1px solid var(--line)}
+.answerRow img{display:block;width:clamp(52px,6vw,82px);flex:none;aspect-ratio:737/1000;border-radius:5%;box-shadow:0 5px 8px #0005}
+.answerRow>div{flex:1;min-width:0}
+.answerRow small{overflow-wrap:anywhere}
+.answerRule{border-left:2px solid var(--mint);padding:8px 10px;background:#05182880;color:var(--frost)!important}
+.answerRow b{font-size:25px;color:var(--mint);font-variant-numeric:tabular-nums}
+#answerPanel>p{margin-top:14px}
+#answerPanel .answerTrade{color:var(--frost);font-size:17px}
+#quizMoves{color:var(--gold);border-color:var(--gold)}
+@media(max-width:980px){
+ .drillLibrary{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .goals{gap:6px}.goals>div{flex-basis:100%}.goals img{width:30px}
+ .goals small,.goals strong{display:inline;margin-right:7px}
+ .dailyPick,.planCup{gap:8px}
+ .nextDrill{gap:12px}
+ #trainingSheet p{font-size:14px}
+}
+@media(max-width:660px){
+ .planHead{align-items:start}
+ .planHead label{flex-direction:column;gap:4px;align-items:end;font-size:12px}
+ .planHead input{font-size:14px;padding:6px;min-width:0;width:133px}
+ .planHead small{font-size:10px}
+ .dailyLayout,.drillLibrary{grid-template-columns:minmax(0,1fr)}
+ .dailyPick{border-right:0;border-bottom:1px solid var(--line);padding:0 0 var(--gap)}
+ .dailyTally span{font-size:13px}
+ #trainingSheet .dailyPick>p{font-size:13px}
+ .nextDrill img{width:55px}
+ .nextDrill small{font-size:10px}
+ #trainingSheet{padding:13px}
+ .lessonLine{gap:12px;padding:9px}
+ .lessonLine strong{font-size:15px}
+ #studyBar #quizControls{gap:5px}
+ body:has(#quizControls:not([hidden]))>header .brand{display:none}
+ .challengeSheet .studyFoot>button{grid-column:1/-1}
+}
+@media(max-width:360px){
+ #openTraining,#enterCup span{font-size:11px}
+ .portExtras :is(#enterCup,#openTraining){padding:6px}
+ #studyBar #quizControls strong{display:none}
+ .pinDrill{gap:7px}
+ .pinDrill button,.pinDrill a{font-size:12px}
+}
+@media(max-height:500px) and (orientation:landscape){
+ #trainingSheet{--gap:10px;padding-block:8px}
+ #practicePlan .cupHeading{padding-block:4px}
+ #trainingSheet p,#trainingSheet .dailyPick>p,.dailyTally span{font-size:12px}
+ .planHead input{font-size:13px;padding:5px 9px}
+ .nextDrill img{width:45px}.goals img{width:25px}
+ .dailyTally strong,#trainingSheet h2{font-size:18px}
+ .dailyPick,.planCup{gap:6px}
+ .dailyPick>button,.planCup>button{min-height:34px;padding:6px 9px}
+ .nextDrill{padding-block:2px}
+ .goals{gap:4px;margin:0}
+}
+.planFields{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px;width:min(57%,520px)}
+.planFields label{min-width:0;display:grid;gap:5px;justify-items:start}
+.planFields :is(input,select){height:42px}
+.planFields select{font-size:15px;color:var(--frost);font-weight:550;background:var(--field);border:1px solid var(--line);text-overflow:ellipsis;width:100%;min-width:0;padding:8px}
+#practiceWeek{margin-top:12px;padding:0}
+#practiceWeek summary{font-weight:600;color:var(--gold);cursor:pointer;padding:5px 0}
+#practiceWeek summary:focus-visible{outline:2px solid var(--gold)}
+#practiceWeek ol{padding:0;list-style:none;margin:6px 0 9px;background:#02162577;border-block:1px solid var(--line)}
+#practiceWeek li{display:grid;grid-template-columns:84px minmax(130px,1fr) minmax(0,1.5fr) auto;gap:14px;align-items:center;padding:10px 12px}
+#practiceWeek li+li{border-top:1px solid var(--line)}
+#practiceWeek time{font-weight:600;color:var(--mint)}
+#practiceWeek small{display:block;margin-top:4px;color:var(--muted);font-size:13px;text-transform:none;letter-spacing:0;font-weight:500}
+#practiceWeek button{font-size:14px;padding:8px 12px}
+@media(max-width:710px) and (orientation:portrait){
+ .planHead{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin-bottom:12px}
+ .planFields{width:100%;gap:8px}
+ .planFields :is(input,select){font-size:13px;height:37px}
+ #practiceWeek li{grid-template-columns:minmax(0,1fr) auto;gap:5px 12px;padding-block:12px}
+ #practiceWeek button{grid-area:1/2/3/3}
+ #practiceWeek p{grid-column:1/-1}
+ #practiceWeek summary{font-size:14px}
+}
+@media(max-width:365px){
+ .planFields input{width:119px;padding-inline:3px}
+ .planFields{gap:6px}
+}
+@media(max-height:500px) and (orientation:landscape){
+ .planFields{width:60%}
+ .planFields :is(input,select){height:31px;font-size:12px;padding:4px}
+ .planFields label{font-size:12px;gap:2px}
+ #practiceWeek{margin:4px 0 0}
+ #practiceWeek summary{font-size:13px;padding-block:2px}
+ #practiceWeek li{grid-template-columns:60px 1fr 1fr auto;gap:8px}
+}
+.scheduleRange{display:flex;align-items:center;gap:12px;margin-block:8px;font-size:14px}
+.scheduleRange select{font-size:14px;min-width:0;padding:6px 9px}
+#saveMarks{color:var(--gold);padding:9px 12px;font-size:14px}
+@media(orientation:landscape) and (max-height:430px){
+ #practicePlan .cupHeading{padding:2px 0}
+ #trainingSheet .dailyLayout{gap:9px;margin:5px 0 12px;padding:7px 0}
+ #trainingSheet .planCup small{font-size:10px}
+ #trainingSheet .goals small{font-size:11px}
+ #trainingSheet .goals img{width:21px}
+ #trainingSheet .dailyPick,#trainingSheet .planCup{gap:5px}
+}

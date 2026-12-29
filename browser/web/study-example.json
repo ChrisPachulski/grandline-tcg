@@ -1,0 +1,684 @@
+{
+ "about": "Practice example. A scripted player against Veteran. The Melbourne and Montréal tournament decks, starting at the attack on turn nine. Decision numbers count from zero.",
+ "step": 67,
+ "record": {
+  "format": "grandline-match",
+  "version": 1,
+  "rules": "cd56c99aabe7b6bc17f0c8d0f78c3b0b3fe50d9be0143126123fa57cf09cb235",
+  "settings": {
+   "deck": {
+    "leader": "OP13-004",
+    "cards": [
+     [
+      "OP01-016",
+      2
+     ],
+     [
+      "OP17-084",
+      2
+     ],
+     [
+      "OP17-086",
+      2
+     ],
+     [
+      "ST01-011",
+      2
+     ],
+     [
+      "OP17-080",
+      4
+     ],
+     [
+      "OP17-082",
+      2
+     ],
+     [
+      "OP17-083",
+      1
+     ],
+     [
+      "OP17-087",
+      4
+     ],
+     [
+      "OP17-095",
+      4
+     ],
+     [
+      "OP18-092",
+      3
+     ],
+     [
+      "EB05-006",
+      1
+     ],
+     [
+      "OP18-086",
+      2
+     ],
+     [
+      "OP17-089",
+      3
+     ],
+     [
+      "EB05-046",
+      2
+     ],
+     [
+      "EB05-047",
+      4
+     ],
+     [
+      "OP15-088",
+      3
+     ],
+     [
+      "OP17-119",
+      1
+     ],
+     [
+      "EB04-007",
+      1
+     ],
+     [
+      "OP17-093",
+      3
+     ],
+     [
+      "OP14-096",
+      1
+     ],
+     [
+      "EB05-009",
+      3
+     ]
+    ]
+   },
+   "opponent": {
+    "leader": "OP09-042",
+    "cards": [
+     [
+      "OP09-056",
+      4
+     ],
+     [
+      "OP18-047",
+      3
+     ],
+     [
+      "OP18-051",
+      3
+     ],
+     [
+      "ST25-002",
+      4
+     ],
+     [
+      "ST25-004",
+      4
+     ],
+     [
+      "ST25-005",
+      4
+     ],
+     [
+      "OP16-056",
+      4
+     ],
+     [
+      "OP09-048",
+      4
+     ],
+     [
+      "OP16-051",
+      2
+     ],
+     [
+      "ST25-003",
+      4
+     ],
+     [
+      "EB05-021",
+      4
+     ],
+     [
+      "OP09-051",
+      3
+     ],
+     [
+      "OP18-059",
+      3
+     ],
+     [
+      "OP09-057",
+      4
+     ]
+    ]
+   },
+   "first": "you",
+   "level": "fast",
+   "seed": 25,
+   "mode": "bot",
+   "sealed": true
+  },
+  "moves": [
+   [
+    1,
+    0
+   ],
+   [
+    2,
+    {
+     "do": "redraw_hand"
+    }
+   ],
+   [
+    1,
+    1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    2,
+    {
+     "do": "play_card",
+     "card": 548,
+     "number": "OP09-056",
+     "category": "character",
+     "cost": 1
+    }
+   ],
+   [
+    2,
+    {
+     "do": "pick_cards",
+     "cards": [
+      389
+     ]
+    }
+   ],
+   [
+    2,
+    {
+     "do": "order",
+     "order": [
+      226,
+      498,
+      328
+     ]
+    }
+   ],
+   [
+    2,
+    {
+     "do": "end_turn"
+    }
+   ],
+   [
+    1,
+    7
+   ],
+   [
+    2,
+    {
+     "do": "no_counter"
+    }
+   ],
+   [
+    1,
+    6
+   ],
+   [
+    1,
+    3
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    2,
+    {
+     "do": "play_card",
+     "card": 217,
+     "number": "OP16-056",
+     "category": "character",
+     "cost": 4
+    }
+   ],
+   [
+    2,
+    {
+     "do": "attack",
+     "card": 619,
+     "target": 621
+    }
+   ],
+   [
+    1,
+    5
+   ],
+   [
+    1,
+    4
+   ],
+   [
+    1,
+    2
+   ],
+   [
+    1,
+    4
+   ],
+   [
+    2,
+    {
+     "do": "end_turn"
+    }
+   ],
+   [
+    1,
+    6
+   ],
+   [
+    2,
+    {
+     "do": "no_counter"
+    }
+   ],
+   [
+    1,
+    5
+   ],
+   [
+    2,
+    {
+     "do": "no_counter"
+    }
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    2
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    3
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    2,
+    {
+     "do": "play_card",
+     "card": 509,
+     "number": "OP09-048",
+     "category": "character",
+     "cost": 6
+    }
+   ],
+   [
+    2,
+    {
+     "do": "pick_cards",
+     "cards": [
+      193
+     ]
+    }
+   ],
+   [
+    2,
+    {
+     "do": "attack",
+     "card": 548,
+     "target": 435
+    }
+   ],
+   [
+    1,
+    2
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    2,
+    {
+     "do": "attack",
+     "card": 619,
+     "target": 621
+    }
+   ],
+   [
+    2,
+    {
+     "do": "attack",
+     "card": 217,
+     "target": 621
+    }
+   ],
+   [
+    1,
+    1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    2,
+    {
+     "do": "end_turn"
+    }
+   ],
+   [
+    1,
+    9
+   ],
+   [
+    2,
+    {
+     "do": "block",
+     "card": 509
+    }
+   ],
+   [
+    2,
+    {
+     "do": "no_counter"
+    }
+   ],
+   [
+    1,
+    9
+   ],
+   [
+    2,
+    {
+     "do": "no_counter"
+    }
+   ],
+   [
+    1,
+    6
+   ],
+   [
+    2,
+    {
+     "do": "no_counter"
+    }
+   ],
+   [
+    1,
+    4
+   ],
+   [
+    1,
+    1
+   ],
+   [
+    1,
+    2
+   ],
+   [
+    1,
+    2
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    3
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    2,
+    {
+     "do": "give_don",
+     "card": 619
+    }
+   ],
+   [
+    2,
+    {
+     "do": "attack",
+     "card": 619,
+     "target": 621
+    }
+   ],
+   [
+    2,
+    {
+     "do": "attack",
+     "card": 217,
+     "target": 621
+    }
+   ],
+   [
+    2,
+    {
+     "do": "play_card",
+     "card": 550,
+     "number": "OP09-048",
+     "category": "character",
+     "cost": 6
+    }
+   ],
+   [
+    2,
+    {
+     "do": "pick_cards",
+     "cards": [
+      318
+     ]
+    }
+   ],
+   [
+    2,
+    {
+     "do": "attack",
+     "card": 509,
+     "target": 621
+    }
+   ],
+   [
+    2,
+    {
+     "do": "play_card",
+     "card": 660,
+     "number": "OP09-056",
+     "category": "character",
+     "cost": 1
+    }
+   ],
+   [
+    2,
+    {
+     "do": "pick_cards",
+     "cards": [
+      563
+     ]
+    }
+   ],
+   [
+    2,
+    {
+     "do": "order",
+     "order": [
+      974,
+      762,
+      883
+     ]
+    }
+   ],
+   [
+    2,
+    {
+     "do": "end_turn"
+    }
+   ],
+   [
+    1,
+    11
+   ],
+   [
+    2,
+    {
+     "do": "no_block"
+    }
+   ],
+   [
+    2,
+    {
+     "do": "no_counter"
+    }
+   ],
+   [
+    1,
+    15
+   ],
+   [
+    2,
+    {
+     "do": "no_block"
+    }
+   ],
+   [
+    2,
+    {
+     "do": "no_counter"
+    }
+   ],
+   [
+    1,
+    11
+   ],
+   [
+    2,
+    {
+     "do": "no_block"
+    }
+   ],
+   [
+    2,
+    {
+     "do": "no_counter"
+    }
+   ],
+   [
+    1,
+    10
+   ],
+   [
+    2,
+    {
+     "do": "no_block"
+    }
+   ],
+   [
+    2,
+    {
+     "do": "no_counter"
+    }
+   ],
+   [
+    1,
+    1
+   ],
+   [
+    1,
+    1
+   ],
+   [
+    1,
+    3
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    4
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    3
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    2,
+    {
+     "do": "give_don",
+     "card": 619
+    }
+   ],
+   [
+    2,
+    {
+     "do": "give_don",
+     "card": 619
+    }
+   ],
+   [
+    2,
+    {
+     "do": "give_don",
+     "card": 619
+    }
+   ],
+   [
+    2,
+    {
+     "do": "attack",
+     "card": 619,
+     "target": 621
+    }
+   ],
+   [
+    1,
+    5
+   ],
+   [
+    1,
+    0
+   ]
+  ],
+  "conceded": false,
+  "proof": "def2e8b2059711a579ce6517b4f56a051d44785f27a25e82926afb186736faeb",
+  "outcome": "410ee6180f11f0316c33cc86848349ba5f62b75843cbcf77b9857f5934c641fe"
+ }
+}

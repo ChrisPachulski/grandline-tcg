@@ -12,6 +12,8 @@ use crate::value::*;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
+pub mod forecast;
+
 const COPIES: u8 = 4;
 const LEADER_WEIGHT: u32 = 8;
 

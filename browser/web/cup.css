@@ -1,0 +1,123 @@
+.portExtras{display:flex;align-items:center;gap:15px}
+#enterCup{background:#092236ee;gap:8px;border-color:#d7b165ad;color:var(--gold);min-height:42px}
+#enterCup:hover{color:var(--frost);background:var(--control-hover)}
+body[data-screen=cup] #app{background:linear-gradient(110deg,#04182ad6,#0925338f)}
+.cupFrame{--gap:clamp(14px,2.45vw,36px);width:min(1100px,94%);margin:auto;padding:0 0 38px}
+.cupHeading,.cupHeading a,.cupFoe,.cupFace,.cupFields,.cupBottom,.cupOppTitle,.cupScore,.cupAssist{display:flex;align-items:center;gap:14px}
+.cupHeading{justify-content:space-between;padding-block:clamp(15px,3.2vh,45px)}
+#app .cupHeading a{color:var(--gold);font-size:19px;text-shadow:0 2px 8px var(--ink)}
+.cupHeading svg{width:31px;height:31px}
+.cupSheet{background:linear-gradient(135deg,#133548ed,#051829fa 72%),url(/chart.svg) center/cover;border:1px solid #ebc87982;
+ border-radius:var(--panel-radius);padding:var(--gap);box-shadow:0 14px 45px #0006}
+.cupSheet>small{color:var(--gold);font-size:13px}
+#app .cupSheet h1{font-size:clamp(34px,4vw,55px);line-height:1.2;margin:4px 0 8px}
+.cupLead{font-size:clamp(14px,1.2vw,18px);color:#c6dbe5}
+.cupColumns{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:var(--gap);margin-block:var(--gap);padding-block:var(--gap);border-block:1px solid var(--line)}
+.cupColumns>section{min-width:0}
+.cupYou{display:flex;flex-direction:column;gap:14px;justify-content:center;padding-right:var(--gap);border-right:1px solid var(--line)}
+.cupFace{gap:21px;margin-bottom:6px}
+.cupFace strong,.cupFoe strong{display:block;font:600 clamp(20px,2vw,28px)/1.18 var(--head);color:var(--gold);overflow-wrap:anywhere}
+.cupFace small{display:block;margin-top:7px}
+.cupFace img,.cupFoe img{width:clamp(84px,8vw,135px);height:auto;aspect-ratio:737/1000;box-shadow:0 6px 11px #00111eb8;border-radius:6%;flex:none}
+.cupColumns label,.cupBottom p,.cupYou p{color:#c4d9e5;font-size:15px;font-weight:500;min-width:0}
+.cupColumns select{display:block;margin-top:6px;font-weight:600;font-size:15px;width:100%;min-height:41px;min-width:0;color:var(--frost);
+ background:var(--field);padding:8px 10px;text-overflow:ellipsis}
+.cupFields>*{flex:1}
+.cupAssist{gap:8px;cursor:pointer}
+.cupAssist input{accent-color:var(--mint);width:18px;height:18px;margin:0}
+.cupOpposition{display:flex;flex-direction:column;gap:13px;justify-content:space-between}
+.cupOppTitle{justify-content:space-between}
+.cupSheet h2{font:600 23px var(--head);color:var(--gold)}
+.cupOppTitle button{padding:8px 12px}
+.cupFoe img{width:clamp(52px,5vw,74px);display:block}
+.cupFoe label,.cupFoe>img+div{flex:1;min-width:0}
+.cupFoe strong{font-size:19px;color:var(--frost);margin:4px 0}
+.cupFoe span{color:var(--muted);font-size:14px}
+.cupBottom{justify-content:space-between}
+.cupBottom p{margin-right:auto;max-width:65ch;font-size:14px;line-height:1.5}
+.cupBottom button{flex:none;min-height:46px}
+.cupScore b{display:grid;place-items:center;border-radius:50%;background:var(--control);border:1px solid var(--control-edge);width:38px;aspect-ratio:1;font-size:17px}
+.cupScore .won{color:var(--mint);border-color:var(--mint)}
+.cupScore{gap:8px}
+#cupMessage:not(:empty){color:var(--gold);margin-top:16px}
+#cupTime,#cupLobbyClock{font-variant-numeric:tabular-nums;color:var(--frost);font-weight:700}
+#cupLobbyClock{font-size:38px}
+#cupTime{font-size:17px;margin:0 7px}
+#cupTime.lastMinute,#cupLobbyClock.lastMinute{color:var(--warn)}
+@media(max-width:920px),(max-height:669px){
+ .cupFrame{--gap:18px}
+ .cupFace img{width:76px}
+ .cupFoe img{width:50px}
+ .cupColumns label,.cupColumns select,.cupBottom p{font-size:13px}
+ .cupYou{gap:10px}.cupFace{gap:13px}
+ .cupFoe{gap:10px}.cupFoe button{padding:7px}
+}
+@media(max-width:680px) and (orientation:portrait){
+ .cupColumns{display:block}.cupFrame{--gap:14px}
+ .cupYou{padding:0 0 18px;border:0;border-bottom:1px solid var(--line);margin-bottom:14px}
+ .cupSheet>small{font-size:11px}
+ .cupFace img{width:56px}.cupFace strong{font-size:19px}
+ .cupFoe img{width:42px}.cupFields{gap:8px}
+ .cupBottom{flex-wrap:wrap;gap:8px}
+ .cupBottom button{padding:9px;flex:auto;font-size:14px}
+ .cupFoe strong{font-size:16px}
+ .cupOpposition{gap:9px}
+ #cupLobbyClock{font-size:28px}
+ .portExtras{gap:5px}
+ #enterCup{padding:8px 9px;min-height:35px}
+ #enterCup span{font-size:12px}
+ #enterCup svg{display:none}
+ #islandGallery .portTop{display:grid;grid-template-columns:auto 1fr;gap:8px}
+ .lensPicker{grid-area:2/1/3/3;justify-self:center}
+ .portExtras{justify-self:end}
+}
+@media(orientation:landscape) and (max-height:590px){
+ .cupFrame{width:97%;--gap:10px}
+ .cupHeading{padding-block:6px}.cupHeading svg{width:24px;height:24px}
+ #app .cupHeading a{font-size:14px}
+ #app .cupSheet h1{font-size:25px;margin:0}
+ .cupSheet>small{font-size:10px}
+ .cupLead{font-size:12px}
+ .cupFoe img,.cupFace img{width:40px}
+ .cupYou,.cupOpposition{gap:6px}
+ .cupColumns label,.cupColumns select,.cupBottom p{font-size:12px}
+ .cupColumns select{min-height:31px;margin-top:2px;padding:4px}
+ .cupFace{margin-bottom:0}.cupFace strong{font-size:17px}
+ .cupSheet h2{font-size:18px}
+ .cupOppTitle button,.cupBottom button{font-size:13px;padding:6px 9px;min-height:32px}
+ .cupFoe strong{font-size:15px}
+ .portExtras{gap:8px}
+ #enterCup{min-height:33px;font-size:12px;padding:6px 8px}
+ #enterCup svg{display:none}
+}
+@media(max-width:650px){
+ #cupControls{gap:5px}#cupTime{font-size:13px;margin-inline:1px}
+ body:has(#cupControls:not([hidden]))>header .brand{display:none}
+ body:has(#cupControls:not([hidden]))>header nav{margin:auto}
+}
+/* Leave the action in the flow and enough room to see every deck while making the choice. */
+@media(max-width:680px) and (orientation:portrait){
+ .cupHeading{padding-block:9px}.cupHeading svg{width:23px;height:23px}
+ .cupFrame{--gap:11px}.cupSheet>small{font-size:10px}
+ #app .cupSheet h1{font-size:28px;margin:1px 0 3px}
+ .cupLead{font-size:13px;line-height:1.35}
+ .cupColumns{margin-block:10px;padding-block:10px}
+ .cupFace{margin:0}.cupFace img{width:42px}
+ .cupYou{gap:8px;padding-bottom:10px;margin-bottom:10px}
+ .cupOpposition{gap:6px}.cupOppTitle button{padding:6px 9px}
+ .cupColumns select{margin-top:3px;min-height:37px;padding-block:5px}
+ .cupBottom p{line-height:1.34}.cupBottom button{min-height:42px}
+}
+@media(orientation:landscape) and (max-height:470px){
+ .cupFrame{--gap:6px}
+ .cupSheet>small{display:none}
+ .cupSheet{padding-inline:12px}
+ #app .cupSheet h1{font-size:21px;line-height:1.1}
+ .cupHeading{padding-block:4px}.cupHeading svg{width:20px;height:20px}
+ .cupFace img,.cupFoe img{width:33px}
+ .cupYou,.cupOpposition,.cupBottom{gap:5px}
+ .cupColumns select{min-height:30px}
+ .cupColumns label,.cupLead,.cupBottom p{line-height:1.2}
+ .cupOppTitle button{min-height:27px;padding-block:2px}
+ .cupFace small{margin-top:3px}.cupFace strong{font-size:16px}
+}

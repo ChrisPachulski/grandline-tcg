@@ -6,10 +6,10 @@ const shortcuts=(()=>{
   // clicked: what has the focus because of the mouse (mouse: it was used last). Enter does not mean that button again.
   let held='', led=false, mouse=false, moving=false, clicked=null;
   const list=[['1 to 9','Make the listed move with that number, while the move list or a card is open'],['Enter or Space','Press the gold button'],
-    ['E','End your turn'],['Z','Take back your last move, in a Bot Match'],['M','Open or close the move list, where it is tucked away'],['Arrow keys','Go from card to card on your side. Enter opens the card with its moves'],
+    ['E','End your turn'],['Z','Undo a practice move or take back a move in a Bot Match'],['M','Open or close the move list, where it is tucked away'],['Arrow keys','Go from card to card on your side. Enter opens the card with its moves'],
     ['Esc','Close what is open, or leave the card'],['Left, Right and Space','In a replay: one step back, one step on, play or pause']];
   const help=()=>'<dl class="keys">'+list.map(([key,does])=>'<div><dt>'+key.split(/( to | or |, | and )/).map((part,i)=>i%2?part:'<kbd>'+part+'</kbd>').join('')+'</dt><dd>'+does+'.</dd></div>').join('')+'</dl>';
-  const table=()=>!!match?.view && !match.replay && ['#table','#duel'].includes(location.hash);
+  const table=()=>!!match?.view && !match.replay && (['#table','#duel'].includes(location.hash) || !!match.practice&&location.hash==='#watch');
   const ready=()=>table() && !(busy&&!pondering) && !$('#game').inert;
   const seen=node=>!!node && node.getClientRects().length>0 && !node.closest('[inert]') && !node.disabled;
   const middle=node=>{const r=node.getBoundingClientRect();return r.left+r.width/2;};
@@ -59,7 +59,7 @@ const shortcuts=(()=>{
       return !!end;
     }
     if(key==='z'){
-      const back=$('#takeback');
+      const back=$(match.practice?'#studyUndo':'#takeback');
       if(!seen(back))return false;
       back.click();
       return true;
