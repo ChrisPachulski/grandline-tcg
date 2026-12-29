@@ -91,14 +91,23 @@ run(async ({view,reach,ready,leave,sent,resize,tidy})=>{
     await ready(page);
     // The keyboard: Moves, then the gold button. Enter opens the list and Escape gives the focus back.
     await page.focus('[data-list=show]');
+    if(night)await page.keyboard.press('Tab');  // the battle log's own button
     await page.keyboard.press('Tab');
     assert(await focused(page,'.dock [data-action=end_turn]'));
     await page.keyboard.press('Shift+Tab');
+    if(night){
+      assert(await focused(page,'.logButton'));
+      await page.keyboard.press('Enter');
+      assert(await page.locator('dialog[open] .history li').count()>0,'the battle log opens when it is asked for');
+      await page.keyboard.press('Escape');
+      await page.waitForSelector('dialog[open]',{state:'detached'});
+      await page.focus('[data-list=show]');
+    }
     await page.keyboard.press('Enter');
     assert(await focused(page,'#moveList')&&await page.isVisible('#moveList'));
     assert.equal(await page.getAttribute('[data-list=show]','aria-expanded'),'true');
     assert.deepEqual(await listed(page),ask.choices.map(c=>c.n),'the list is complete');
-    assert(await page.isVisible('aside .history li'));
+    assert.equal(await page.isVisible('aside .history li'),!night);
     assert(await page.evaluate(()=>$('.dock [data-action=end_turn]').inert&&!$('.you .leader').inert),'only what the list covers is out of reach');
     await page.keyboard.press('Tab');
     assert(await focused(page,'.closeList'));
@@ -135,7 +144,7 @@ run(async ({view,reach,ready,leave,sent,resize,tidy})=>{
     assert.equal(await page.locator('.dock,.tucked,.closeList').count(),0,'the panel is back at once');
     await leave(page);
   }
-  // Decisions no engine seed is needed for: answers without a card stand in the dock while they fit, else the list opens.
+  // Decisions no engine seed is needed for: answers without a card stand on the table beside the card that asks; the list never opens by itself.
   {
     const {page}=await reach('main');
     await tuck(page);
@@ -145,30 +154,24 @@ run(async ({view,reach,ready,leave,sent,resize,tidy})=>{
         choices:labels.map((label,n)=>({n,do:kind,label}))};
       render();
     },[kind,labels]);
-    const inDock=()=>page.locator('.dock [data-move]').allTextContents();
+    const inDock=()=>page.locator('.dock [data-move]').allTextContents(), asked=()=>page.locator('.question [data-move]').allTextContents();
     await pose('yes_no',['Yes','No']);
     for(const [w,h] of [...BESIDE,[667,375]]){
       await resize(page,w,h);
       await tidy(page,'yes or no at '+w+'x'+h,docked);
-      assert.deepEqual(await inDock(),['Yes','No']);
+      assert.deepEqual([await inDock(),await asked()],[[],['Yes','No']]);
+      assert(await page.evaluate(()=>{const q=$('.question').getBoundingClientRect(),m=$('.mat').getBoundingClientRect();return q.top>=m.top&&q.bottom<=m.bottom&&q.left>=m.left&&q.right<=m.right;}),'inside the table at '+w+'x'+h);
     }
     await resize(page,1512,982);
     await pose('pick_number',['0','1','2','3']);
-    assert.deepEqual([await inDock(),await page.isHidden('#moveList')],[['0','1','2','3'],true]);
-    // On a phone four are too many: the list opens by itself, and a larger window puts it away again.
-    await resize(page,844,390);
-    await page.waitForSelector('#moveList:not([hidden])');
-    assert.deepEqual([await inDock(),await listed(page)],[[],[0,1,2,3]]);
+    for(const [w,h] of [[1512,982],[844,390]]){
+      await resize(page,w,h);
+      assert.deepEqual([await asked(),await page.isHidden('#moveList')],[['0','1','2','3'],true]);
+    }
     await resize(page,1512,982);
-    await page.waitForSelector('#moveList',{state:'hidden'});
-    await pose('pick_number',['0','1','2','3','4']);
-    assert.deepEqual([await inDock(),await listed(page),await page.isVisible('#moveList')],[[],[0,1,2,3,4],true]);
-    await page.keyboard.press('Escape');
-    assert(await page.isHidden('#moveList'));
-    await page.evaluate(()=>render());
-    assert(await page.isHidden('#moveList'),'a list the player closed stays closed for that decision');
-    await pose('a_new_kind',['An answer this client has never seen, with a label far too long to stand in the dock'.repeat(9)]);
-    assert.deepEqual([await inDock(),await page.isVisible('#moveList')],[[],true]);
+    const long='An answer this client has never seen, with a label far too long to stand in the dock'.repeat(9);
+    await pose('a_new_kind',[long]);
+    assert.deepEqual([await asked(),await page.isHidden('#moveList')],[[long],true]);
     // A choice about a card that is nowhere on the table has nothing to press but the dock.
     await page.evaluate(()=>{match.ask={kind:'main',decision:match.ask.decision+1,choices:[{n:0,do:'activate_effect',card:9999,label:'Use it'},{n:1,do:'end_turn',label:'End your turn'}]};render();});
     assert.deepEqual([await inDock(),await page.isVisible('#moveList')],[['Use it','End your turn'],false]);
@@ -405,7 +408,7 @@ run(async ({view,reach,ready,leave,sent,resize,tidy})=>{
       await page.keyboard.press('Escape');
     }else{
       assert.equal(await page.locator('.dock,.tucked').count(),0);
-      assert(await page.isVisible('aside #rematch')&&await page.isVisible('aside .history li'));
+      assert(await page.isVisible('aside #rematch')&&await page.isVisible('aside .history summary')&&await page.isHidden('aside .history li'),'beside the table the log is folded');
     }
     await page.evaluate(()=>update({op:'new',mode:'guided'}));
     let steps=0;

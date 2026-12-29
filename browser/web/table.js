@@ -768,7 +768,10 @@ const chooser=(()=>{
     if(reply)update({op:'move',...reply});
   }
   function skip(){if(none(current()))update({op:'move',answer:{do:'pick_cards',cards:[]}});}
-  return {seat,mount,press,reset,send,skip,show,confirms,gives};
+  // The one move that picks this card, where a pick is the whole answer: the card can then be dragged as well as pressed.
+  const only=id=>{const ask=current();return ask.choices&&offers(ask).some(c=>c.id===id)&&!confirms(ask)&&single(ask,id)||null;};
+  const aims=()=>{const ask=current();return ask.choices&&!confirms(ask)?offers(ask).map(c=>[c.id,single(ask,c.id)]).filter(([,m])=>m):[];};
+  return {seat,mount,press,reset,send,skip,show,confirms,gives,only,aims};
 })();
 
 // More DON!! for the card that just got one. Each press sends the engine's own give_don for that card again, and All repeats
@@ -870,6 +873,9 @@ function choiceGallery(ask) {
   return '<div class="choices">'+options.map(c=>chooser.seat(c,card(c,'option'))).join('')+'</div>';
 }
 
+// Beside the table the log is folded until it is asked for; the choice lasts as long as the page.
+let logOpen=false;
+document.addEventListener('toggle',e=>{const node=/** @type {HTMLElement} */(e.target);if(node.matches?.('details.history'))logOpen=/** @type {HTMLDetailsElement} */(node).open;},true);
 // The move list tucked away, a setting of this device for players who no longer need it. The panel's width goes to the cards,
 // a dock beside the hand keeps the phase, the newest log line and the answers no card can give, and the panel itself waits
 // behind Moves. Only where the panel stands beside the mat; the guided game always shows it. A finished match on the night
@@ -877,21 +883,22 @@ function choiceGallery(ask) {
 const tucked=(()=>{
   const beside=matchMedia('(min-width:801px),(orientation:landscape) and (max-height:620px)');
   const low=matchMedia('(orientation:landscape) and (max-height:620px)');
-  let decision='', shown=false, needed=false, dismissed=false, returning=false;
+  let decision='', shown=false, returning=false;
   const chosenHere=()=>document.body.dataset.moves==='tucked';
   const on=()=>chosenHere() && beside.matches && (night() || !match.view.result || !!match.replay) && !match.ask.lesson && match.settings?.mode!=='guided';
   const sheet=()=>/** @type {HTMLElement|null} */($('.tucked>aside'));
   // Compared as play.py writes the line: without the tags before the text or how a DON!! cost is paid.
   const plain=text=>text.replace(/\s+/g,' ').replace(/^(?:\[[^\]]+\][ /]*)+/,'').replace(/\s*\(You may re(?:turn|st) the specified[^)]*\)/g,'').trim().toLowerCase();
   const restates=(line,ask)=>!!ask.text && !makesRoom(ask) && !!plain(ask.text) && line.toLowerCase().endsWith(': '+plain(ask.text));
+  const words=(ask,source)=>!ask.choices||ask.kind==='main'?'':(quota(ask)+' '+(source?'<b>'+title(ask.source)+'</b> ':'')+brief(ask,'')).trim();
   function dock(){
     const {ask}=match, source=!makesRoom(ask) && ask.source?.number && info(ask.source), count=ask.choices?.length||0;
     // The rule text of a decision. A main phase has none, and its hint is for players who are still learning.
-    const asked=!ask.choices||ask.kind==='main'?'':(quota(ask)+' '+(source?'<b>'+title(ask.source)+'</b> ':'')+brief(ask,'')).trim();
+    const asked=words(ask,source);
     // The line an effect starts with is the rule text again: what was logged before it says more.
     const planned=study.planned(), line=study.reminder()||!asked&&firstTurn(ask)||match.history.findLast(l=>!asked || !restates(l,ask));
     return '<section class="dock" aria-label="Your decision"><header><h2>'+(heading(ask)||'')+'</h2><button type="button" data-list="show" aria-expanded="false" aria-controls="moveList">Moves <b>'+
-      count+(cutShort(ask)?'+':'')+'</b></button></header>'+(asked?'<p class="asked">'+asked+'</p>':'')+trial.answers(ask)+
+      count+(cutShort(ask)?'+':'')+'</b></button><button type="button" class="logButton" data-list="log" aria-label="Battle log" title="Battle log">'+icon('time')+'</button></header>'+(asked?'<p class="asked">'+asked+'</p>':'')+trial.answers(ask)+
       (planned?study.attackButton(planned):line?'<p class="newest" title="'+esc(line)+'">'+esc(line)+'</p>':'')+'<div class="answers"></div></section>';
   }
   const outcome=()=>'<section class="dock" aria-label="Result">'+finish()+'</section>';
@@ -929,15 +936,32 @@ const tucked=(()=>{
   const covered=new ResizeObserver(cover);
   // So do the cards of a hand that scrolls beside it. A scroll event does not bubble.
   document.addEventListener('scroll',e=>{if(shown && e.target===$('.hand>div'))cover();},{capture:true,passive:true});
-  // Fills the dock after each drawing. An answer that would be left to the list alone opens the list.
+  // What a card asks stands on the table beside that card, with the answers no other card can give. The list stays shut.
+  function question(rest,last,compose){
+    const {ask}=match, mat=$('.mat'), source=!makesRoom(ask) && ask.source?.number && info(ask.source), text=words(ask,source).replace(/\s*\(You may re(?:turn|st) the specified[^)]*\)/g,'');  // the cards say how a DON!! cost is paid
+    const node=document.createElement('section');
+    node.className='question';
+    node.setAttribute('aria-label',heading(ask)||'Your decision');
+    node.innerHTML='<h2>'+(heading(ask)||'')+'</h2>'+(text?'<p>'+text+'</p>':'')+'<div class="answers">'+(compose?'<button type="button" class="gold" data-compose>'+(ask.kind==='pick_cards'?'Choose the cards':'Choose the order')+'</button>':'')+
+      rest.map(m=>move(m)).join('')+last+'</div>';
+    mat.append(node);
+    const from=source && mat.querySelector('.board [data-card="'+ask.source.id+'"]'), edge=mat.getBoundingClientRect(), w=node.offsetWidth, h=node.offsetHeight;
+    const r=from?.getBoundingClientRect(), gap=14;
+    // Right of its card and clear of your DON!!, else left of it; without a card on the table, in the middle of the sea.
+    const clear=mat.querySelector('.you .resources')?.getBoundingClientRect().left||edge.right;
+    const x=!r?edge.left+(edge.width-w)/2:r.right+gap+w<=clear-2?r.right+gap:Math.max(edge.left+8,r.left-gap-w);
+    const y=!r?edge.top+(edge.height-h)/2:r.top+(r.height-h)/2;
+    Object.assign(node.style,{left:x-edge.left+'px',top:Math.max(8,Math.min(edge.height-h-8,y-edge.top))+'px'});
+  }
+  // Fills the dock after each drawing. An answer that has no card and no room there is asked on the table.
   function mount(resizing=false){
     const node=$('.dock'), {ask}=match, now=match.token+' '+ask.decision;
+    $('.question')?.remove();
     if(now!==decision){
-      if(!decision.startsWith(match.token+' '))shown=needed=returning=false;
+      if(!decision.startsWith(match.token+' '))shown=returning=false;
       decision=now;
-      dismissed=false;
     }
-    if(!node || match.view.result || match.replay){shown=needed=returning=false;resized.disconnect();covered.disconnect();return;}
+    if(!node || match.view.result || match.replay){shown=returning=false;resized.disconnect();covered.disconnect();return;}
     size=measure();
     // A table draw replaces these nodes. Resizing keeps them. Re-observing the same dock from its own
     // resize callback would immediately queue a second layout notification in the same frame.
@@ -956,9 +980,12 @@ const tucked=(()=>{
       box.innerHTML=last;
       alone=true;
     }
-    // A list that opened by itself goes again when the dock grows enough to hold the answers.
-    if(alone && !dismissed && !shown)shown=needed=true;
-    else if(!alone && needed)shown=needed=false;
+    const onTable=alone || rest.length>0 && !!ask.source && !['main','block','counter','mulligan'].includes(ask.kind);
+    node.classList.toggle('elsewhere',onTable);
+    if(onTable){
+      box.innerHTML='';
+      question(rest,last,cutShort(ask)&&!chooser.confirms(ask));
+    }
     paint();
     greet();
   }
@@ -966,7 +993,6 @@ const tucked=(()=>{
     const list=sheet();
     if(!list)return;
     list.hidden=!shown;
-    list.classList.toggle('needed',needed);
     $('[data-list=show]').setAttribute('aria-expanded',String(shown));
     cover();
   }
@@ -981,8 +1007,6 @@ const tucked=(()=>{
   function show(open){
     if(!sheet())return;
     shown=open;
-    needed=false;
-    dismissed=!open;
     paint();
     // On a phone the tray lies over the dock, and Moves with it.
     const moves=/** @type {HTMLElement} */($('[data-list=show]'));
@@ -991,7 +1015,7 @@ const tucked=(()=>{
   // An answer puts the list away, so the cards are seen moving. The computer's own steps leave it open.
   function chosen(data){
     if(data.op!=='move' || !shown)return;
-    shown=needed=false;
+    shown=false;
     // By a key of its own the player needs no button under the focus: Enter goes on with the gold one.
     returning=!shortcuts.led();
     paint();
@@ -1192,8 +1216,8 @@ function render() {
     '<section class="hand"><button class="scrollHand back" aria-label="Previous cards" hidden>‹</button>'+
     '<button class="scrollHand forward" aria-label="Next cards" hidden>›</button><small>Your hand · '+view.you.hand_count+'</small><div style="--cards:'+view.you.hand.length+'">'+
     (view.you.hand.map(c=>chooser.seat(c,card(c))).join('')||(view.result?'':'No cards in hand'))+'</div></section>'+(!away?'':over?tucked.outcome():tucked.dock())+'</div>'+
-    (away?tucked.panel():'<aside>')+(away&&over?'':finish())+'<section class="history"><h3>Battle log</h3><ol>'+
-    match.history.slice().reverse().map(line=>'<li>'+esc(line)+'</li>').join('')+'</ol></section></aside></div>';
+    (away?tucked.panel():'<aside>')+(away&&over?'':finish())+(away?'<section class="history"><h3>Battle log</h3><ol>':'<details class="history"'+(logOpen?' open':'')+'><summary>Battle log</summary><ol>')+
+    match.history.slice().reverse().map(line=>'<li>'+esc(line)+'</li>').join('')+'</ol>'+(away?'</section>':'</details>')+'</aside></div>';
   chooser.mount();
   tucked.mount();
   watcher.mount();
@@ -1393,7 +1417,9 @@ document.addEventListener('click', e=>{
   if (d.picks==='none') chooser.skip();
   if (d.picks==='reset') chooser.reset();
   if (d.tray) chooser.show(d.tray==='show');
-  if (d.list) tucked.show(d.list==='show');
+  if (d.list==='log') $('#log').click();
+  else if (d.list) tucked.show(d.list==='show');
+  if (d.compose!==undefined) $('#composeAnswer')?.click();
   if (d.card) inspect(Number(d.card));
   if (d.seen!==undefined) show('<h2 id="title">Seen in '+playerLabel(false)+'’s hand</h2><p>You saw these cards go there, and they have not left.</p><ul class="seenList">'+
     (match.seen_hand||[]).map(number=>'<li>'+image({number})+'<div><h3>'+title({number})+'</h3><p>'+esc(info({number}).effect||'No effect.')+'</p>'+

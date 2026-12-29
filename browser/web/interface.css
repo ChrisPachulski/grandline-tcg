@@ -1082,9 +1082,9 @@ main .tray .pick>.card{height:auto;min-height:0;align-self:center;width:var(--fa
 .dock:has([data-tray=show]) .asked{--lines:2}
 .dock:has([data-tray=show]) .newest{--lines:1}
 .tucked>aside{position:absolute;inset:0 0 0 auto;z-index:30;width:clamp(290px,24vw,390px);outline:none;background:var(--ink);box-shadow:-12px 0 32px #0008}
-/* One that opens by itself comes up like the tray, once the cards have landed. */
-.tucked>aside.needed{transition:opacity .15s}
-#game[inert] .tucked>aside.needed{opacity:0}
+/* On the night sea the log has a button of its own. In the flat view and on a low screen it stays in the list. */
+@media(min-height:621px){[data-view=night] .tucked>aside .history{display:none}}
+body:not([data-view=night]) .dock .logButton{display:none}
 .tucked>aside .actions h2{padding-right:46px}
 dialog .layoutTitle,dialog .motionTitle{margin-bottom:12px}
 dialog .motionTitle{margin-top:14px}
@@ -1134,7 +1134,7 @@ dialog .motionTitle{margin-top:14px}
  .tucked>.mat:has(.moreDon)>.dock{padding-block:3px}
  .mat:has(.moreDon) .newest{--lines:1}
  .tucked>aside{width:min(74%,560px);display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);grid-template-rows:minmax(0,1fr);gap:12px}
- .tucked>aside .history{display:flex;border-top:0;border-left:1px solid var(--line);padding:2px 0 0 12px}
+ .tucked>aside .history{border-top:0;border-left:1px solid var(--line);padding:2px 0 0 12px}
  .tucked>aside .history h3{font-size:16px}
  .tucked>aside .history ol{max-height:none}
  .tucked>aside .history li{font-size:12px;padding:5px 0}
@@ -1494,3 +1494,18 @@ body.atSea:before{background:linear-gradient(transparent 62%,#03111dcc)}
  /* The arrow of an attack runs behind these numbers. */
  [data-view=night] .mat:has(.battleArrow) :is(.stats>.life,.stats>.held,.resources>strong,.resources>span){border-radius:4px;background:#061522d9;box-shadow:0 0 0 3px #061522d9}
 }
+/* What a card asks stands on the table beside that card (table.js, tucked.question). It comes up once the cards have landed. */
+.question{position:absolute;z-index:6;display:grid;gap:9px;width:min(clamp(226px,17vw,290px),80cqw);max-height:calc(100% - 16px);overflow:auto;padding:13px 15px 15px;
+ background:#061927f2;border:1px solid var(--gold);border-radius:var(--panel-radius);box-shadow:0 12px 34px #000a;transition:opacity .15s}
+#game[inert] .question{opacity:0}
+.question :is(h2,p){margin:0}
+.question h2{color:var(--gold);font:500 21px/1.15 var(--head)}
+.question p{font-size:14px;line-height:1.4}
+.question .answers{display:flex;flex-wrap:wrap;gap:7px}
+.question .answers button{flex:1 1 auto;justify-content:center;min-height:42px;padding-inline:9px;font-size:14px}
+.dock.elsewhere>:is(.asked,.newest,.answers),.dock.elsewhere h2{display:none}
+.dock.elsewhere header{justify-content:flex-end}
+.dock .logButton{flex:none;align-self:center;min-height:0;height:30px;padding:0 6px}
+.dock .logButton svg{width:16px;height:16px}
+details.history summary{padding:4px 0;color:var(--frost);font:600 16px var(--head);cursor:pointer}
+@media(max-height:620px){.dock .logButton{display:none}.question{gap:5px;padding:8px 10px}.question .answers button{min-height:34px}.question h2{font-size:17px}.question p{font-size:12.5px}}

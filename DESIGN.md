@@ -509,6 +509,12 @@ ring of a legal card while a card there can be used. It never asks what kind of 
 choice fails that, the sheet opens by itself, and the player may still close it. A new kind of decision therefore needs no
 work here to stay playable.
 
+**Questions stand on the table** (the owner's decision of 29 December 2026: cards are clicked and dragged, no panel opens by
+itself). An answer that no card can give is asked in a small panel right of the card that asks, clear of the DON!!, or left of
+it when there is no room. A card asked for from the hand can be dragged onto your side or your Trash, and the card that asks can
+be drawn to its target. Every card of yours can be picked up; one without a move goes back and says why. The battle log opens
+from its own button in the dock; beside the table it is folded.
+
 ## Watching a match again
 
 A finished solo match can be watched from its result and from Match history (`#watch`), on the table the player uses,

@@ -51,7 +51,8 @@ run(async ({reach,ready,leave,sent,resize})=>{
   {
     const {page,ask}=await reach('number');
     assert.deepEqual([ask.kind,ask.purpose],['pick_number','don_give']);
-    await both(page,async where=>{
+    await both(page,async place=>{
+      const where=place==='.dock'?'.question':place;  // with the list tucked away it is asked beside its card
       assert.equal(await text(page,where+' h2'),'DON!! to give');
       assert.deepEqual(await page.locator(where+' [data-action=pick_number]').allInnerTexts(),['Give 2 DON!!','Give 1 DON!!']);
     });

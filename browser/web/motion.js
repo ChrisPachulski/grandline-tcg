@@ -412,6 +412,10 @@ const motion = (() => {
         if(m.do==='block') legal.set(element(match.ask.attacker),m);
       }
     }
+    // A card asked for from the hand goes onto your side or your Trash; the card that asks can be drawn to the one it is meant for.
+    const only=node.closest('.hand') && chooser.only(id);
+    if(only) for(const to of [$('.you .board'),$('.you [data-trash]')]) legal.set(to,only);
+    if(node.closest('.board') && match.ask.source?.id===id) for(const [aim,m] of chooser.aims()) if(aim!==id) legal.set(element(aim),m);
     legal.delete(null);
     return legal;
   }
@@ -451,7 +455,7 @@ const motion = (() => {
   function stuck(node){
     const {ask}=match, why=match.unable?.[node.dataset.card];
     return why || (node.id==='don'?'No active DON!! to give now.':ask.lesson?'This lesson waits for the marked move.':ask.kind==='counter'?'This card cannot counter here.':
-      ask.kind==='block'?'Choose a Blocker, or let the attack through.':ask.kind==='main'?'This card has no move right now.':'Answer the question on the right first.');
+      ask.kind==='block'?'Choose a Blocker, or let the attack through.':ask.kind==='main'?'This card has no move right now.':'Answer the question on the table first.');
   }
   function refuse(words){
     $('.refused')?.remove();
