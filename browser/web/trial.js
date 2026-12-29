@@ -361,8 +361,8 @@ const trial=(()=>{
   }
   document.addEventListener('click',e=>{
     const at=/** @type {Element} */(e.target);
-    // A lost match opens at its review, which marks the turns that cost most; any of them can be played again from there.
-    if(at.closest('.spoils [data-watch]')&&match?.view?.result&&match.view.result.winner!==match.view.seat){turned();return;}
+    // This button opens a lost match at its review, which marks the turns that cost most; any of them can be played again from there.
+    if(at.closest('[data-turned]')){turned();return;}
     if(at.closest('[data-remedy]')){repair(/** @type {HTMLButtonElement} */(at.closest('[data-remedy]')));return;}
     const pick=/** @type {HTMLElement|null} */(at.closest('[data-recruit]'));
     if(pick){enlistCard(pick.dataset.recruit);return;}
