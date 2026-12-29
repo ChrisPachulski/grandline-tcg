@@ -20,9 +20,9 @@ const course=(()=>{
         {key:'game:'+g.id,name:g.topic,title:g.title,about:g.about,go:'Go to the lesson',done:learned(g.id),open:()=>selection.begin({course:{mode:'guided',lesson:g.id==='first'?null:g.id}})}))},
       {title:'Rival captains',about:'Your own decisions now. Beat each captain for the star of that level, with any deck.',steps:levels.flatMap(([level,label])=>rivals.captains().map(([style,p])=>(
         {key:'rival:'+style+':'+level,name:label,title:p.name+' · '+p.role,line:p.name+' at '+label,go:'Face '+p.name,done:rivals.wins(style).has(level),open:()=>selection.begin({course:{mode:'bot',style,level}})})))},
-      {title:'Ranked',about:'Best of one, for your Deck Rank, against a person or the computer.',steps:[
+      ...(trial.on()?[]:[{title:'Ranked',about:'Best of one, for your Deck Rank, against a person or the computer.',steps:[
         {key:'ranked',name:'Standard or Extra',title:'Finish a ranked match',line:'a ranked match',go:'Go to Ranked',done:receipts().some(r=>r.mode?.endsWith('_ranked')&&!r.conceded&&!r.brought),
-          open:()=>selection.begin({course:{mode:'standard_ranked',computer:true}})}]}
+          open:()=>selection.begin({course:{mode:'standard_ranked',computer:true}})}]}])
     ];
   }
   const steps=()=>stages().flatMap(s=>s.steps);
