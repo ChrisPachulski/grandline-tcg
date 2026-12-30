@@ -558,3 +558,7 @@ Run `python3 -B -m unittest discover -s browser` and `node browser/test_voyage.c
 | [Release checklist](docs/RELEASE.md) | Building a private Mac app, and what a public one would still need |
 | [WebKit recovery](docs/WEBKIT_RECOVERY.md) | Bringing back a captain from an older app |
 | [AGENTS.md](AGENTS.md) | The rules for anyone, or anything, editing the code |
+
+## License
+
+The code is under the [MIT License](LICENSE). The One Piece Card Game, its card names, card texts and pictures belong to their owners and are not covered by it.
