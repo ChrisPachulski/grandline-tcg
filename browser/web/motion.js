@@ -482,7 +482,8 @@ const motion = (() => {
   document.addEventListener('pointerdown',e=>{
     if(busy || !match || !e.isPrimary || e.button!==0 || dialog.open) return;
     swallow=false;
-    const node=/** @type {Element} */(e.target).closest('.hand .card,.you .board .card,#don');
+    // The Choose label lies over the middle of a card that is asked for: pulling there pulls the card.
+    const at=/** @type {Element} */(e.target), node=at.closest('.hand .card,.you .board .card,#don')||at.closest('.hand .pick')?.querySelector('.card');
     if(!node || selected || (armed && node.id!=='don')) return;
     const legal=targets(node);
     // A finger on a card without a move scrolls the hand instead.

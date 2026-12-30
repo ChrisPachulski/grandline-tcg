@@ -8,7 +8,6 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ChrisPachulski/grandline-game/actions/workflows/ci.yml"><img src="https://github.com/ChrisPachulski/grandline-game/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status"></a>
   <img src="https://img.shields.io/badge/cards-3%2C004-c9962f?style=flat-square" alt="3,004 cards">
   <img src="https://img.shields.io/badge/macOS-app-0b3a4f?style=flat-square" alt="macOS app">
   <img src="https://img.shields.io/badge/python-3.11%2B-0b3a4f?style=flat-square" alt="Python 3.11 or newer">
@@ -16,7 +15,13 @@
 
 Every card night stalls on the same four words: *can they do that?* Somebody reaches for the rulebook. Somebody else squints at a paragraph printed on two square inches of cardboard. The turn goes cold.
 
-Grandline is a private One Piece Card Game client for macOS, phones and the terminal, with the referee built in. Your Mac hosts the table. Nobody signs in to anything.
+Grandline is a One Piece Card Game client for macOS, phones and the terminal, with the referee built in. Your Mac hosts the table. Nobody signs in to anything.
+
+<p align="center">
+  <img src="docs/images/play.webp" width="960" alt="Luffy is dragged onto the rival's Leader and hits, Nico Robin is dragged from the hand onto the sea, and Rin's attack is stopped with two counters">
+</p>
+
+<sub>An unofficial fan project, not made or endorsed by the owners of the One Piece Card Game. Its card pictures are not in this repository: without them the game draws a readable face for every card.</sub>
 
 ## What you get
 
@@ -24,14 +29,17 @@ Grandline is a private One Piece Card Game client for macOS, phones and the term
 - **Cards you can read.** Point at one and it opens large, with its rules text beside it.
 - **3,004 cards, written as data.** The engine reads what each card does from a file. Four of them are strange enough to need code of their own, and even those are never named in the rules.
 - **Company, or none.** Play the AI, find a match on your Wi-Fi, or challenge someone from your friends list or with a code.
+- **A crossing to sail.** In the Mac app, fifteen meetings with three rivals, each with its own deck and its own problem. Beat one with your own cards and a recruit joins your crew. Then there are weekly contracts, the Rivals' Cup and expeditions.
 - **More than one match.** Build decks that are checked as you edit, draft a set against three bots, earn Berries by playing and open set packs, chase a daily bounty.
 - **A game you can walk away from.** The Mac app saves captains, decks and open games on your Mac, and picks up where you left off.
 
 ## Quick start
 
-You need Python 3.11 or newer. That is the whole list. From the folder holding this README:
+You need Python 3.11 or newer. That is the whole list.
 
 ```sh
+git clone https://github.com/ChrisPachulski/grandline-tcg.git
+cd grandline-tcg
 python3 browser/gui.py --port 8787
 ```
 
@@ -51,8 +59,14 @@ Open it, press **Set sail** and choose your crew.
 | No pictures at all | `python3 browser/play.py` |
 
 <p align="center">
-  <img src="docs/images/table.jpg" alt="A solo match on the night sea: the moon behind the rival's Leader, both crews mirrored in the water, the hand below and the phase with the Moves button at the right">
+  <img src="docs/images/table.jpg" alt="The counter step on the night sea: Kid attacks Luffy, 5000 against 5000, and the two counters that hold stand beside the hand with their numbers">
 </p>
+
+| The crossing | The arenas |
+| --- | --- |
+| ![Fifteen meetings on the left, the next rival and this week's contracts on the right](docs/images/crossing.jpg) | ![Beacon Bay, the first of twelve arenas, with a striped lighthouse and two ships](docs/images/arenas.jpg) |
+| **A recruit after a win** | **The deck builder** |
+| ![Three cards are offered after a win, one is chosen and takes the place of the card that does least](docs/images/recruit.webp) | ![A deck of 47 cards: the engine says that it needs exactly 50](docs/images/builder.jpg) |
 
 ## How it works
 
@@ -84,6 +98,12 @@ graph TD
 ```
 
 ## At the table
+
+<p align="center">
+  <img src="docs/images/ask.webp" width="960" alt="Jack is dragged onto the sea, his question appears beside him, a card is dragged from the hand to pay for it and one DON!! is added">
+</p>
+
+What a card asks stands on the table beside that card. A card it asks for can be dragged there. Every card of yours can be picked up; one that has no move goes back and says why. The clock button beside **Moves** opens the battle log.
 
 Keep or redraw the opening hand. Point at a card to read it, or select it to enlarge it; on your turn it also says why a card of yours cannot act, for example because it was played this turn. **Moves** opens the list of your legal moves, and the sliders icon can keep that list beside the table. **End your turn** asks first when you have done nothing that turn and could, and once when an ability of yours can still be used. Cards you saw go into your opponent's hand stay listed beside its Hand count for as long as they are certainly there; select the count to read them. When a choice has too many combinations to list, **Choose a different set** or **Choose a different order** lets you build your own. On phones, rotate sideways for a move panel beside the board or use the controls under the hand in portrait.
 

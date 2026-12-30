@@ -217,9 +217,9 @@ const trial=(()=>{
       return name(b)+' can take the hit instead'+(b.power>a.power?' and survives it.':', but is K.O.’d.')+(leader&&lives>3?' With '+lives+' Life you can also let it through.':'');
     }
     if(!learning('counter'))return '';
-    const need=a.power-t.power+1000, enough=ask.choices.filter(c=>c.do==='counter'&&c.target===t.id&&c.counter>=need).sort((x,y)=>x.counter-y.counter)[0];
-    if(leader&&lives>3)return 'You can take this one: the Life card goes to your hand. '+(enough?'Or trash '+name(lookup(enough.card))+' for +'+enough.counter+' to stop it.':'');
-    if(enough)return 'Trash '+name(lookup(enough.card))+' for +'+enough.counter+': '+(t.power+enough.counter)+' beats '+a.power+'.';
+    const need=a.power-t.power+1000, enough=ask.choices.filter(c=>helps(c,t)&&lift(c)>=need).sort((x,y)=>lift(x)-lift(y))[0], use=enough&&(enough.target==null?'play ':'trash ')+name(lookup(enough.card))+' for +'+lift(enough);
+    if(leader&&lives>3)return 'You can take this one: the Life card goes to your hand. '+(enough?'Or '+use+' to stop it.':'');
+    if(enough)return use[0].toUpperCase()+use.slice(1)+': '+(t.power+lift(enough))+' beats '+a.power+'.';
     return rally(ask,a,t).reaches?'Counters add up: play them one after another.':'';
   }
   // Whether five cards make a start: a Character for two of the first three turns' DON!!.
@@ -328,13 +328,14 @@ const trial=(()=>{
   // is among the answers, since what an Event does is not in its number.
   function rally(ask,a,t){
     if(ask.kind!=='counter')return null;
-    const mine=ask.choices.filter(m=>m.do==='counter'&&m.target===t.id), seen=new Set(), cards=[];
+    const mine=ask.choices.filter(m=>helps(m,t)), seen=new Set(), cards=[], event=m=>m.target==null;
     let power=t.power;
-    for(const m of mine.filter(m=>m.counter&&(m.category||info(lookup(m.card))?.category)==='character').sort((x,y)=>y.counter-x.counter)){
-      if(power>a.power||seen.has(m.card))continue;
-      seen.add(m.card);cards.push(m);power+=m.counter;
+    for(const m of mine.filter(lift).sort((x,y)=>lift(y)-lift(x))){
+      // One Event at most: the DON!! for a second may be missing.
+      if(power>a.power||seen.has(m.card)||event(m)&&cards.some(event))continue;
+      seen.add(m.card);cards.push(m);power+=lift(m);
     }
-    return {cards,power,reaches:power>a.power,sure:mine.every(m=>(m.category||info(lookup(m.card))?.category)==='character')};
+    return {cards,power,reaches:power>a.power,sure:mine.every(m=>!event(m))};
   }
   // An answer to an attack that nothing in hand can stop.
   function hopeless(ask,m){
@@ -343,6 +344,10 @@ const trial=(()=>{
     const all=rally(ask,a,t);
     return all.sure&&!all.reaches;
   }
+  // What a counter adds: the number on a Character, or what the text of a counter Event gives one card. 0 where the text does something else.
+  const lift=m=>m.counter||Number(/\[Counter\] Up to 1 of your Leader or Character cards gains \+(\d+) power during this battle/.exec(info(lookup(m.card))?.effect||'')?.[1])||0;
+  // An Event names no target: which card it helps is asked once it is played.
+  const helps=(m,t)=>m.do==='counter'&&(m.target===t.id||m.target==null);
   // The answers to an attack, small enough to stand beside the hand: what each does, in numbers, and what letting it through costs.
   function answers(ask){
     if(!on()||!['block','counter'].includes(ask.kind)||match.replay)return '';
@@ -350,12 +355,12 @@ const trial=(()=>{
     if(!a||!t)return '';
     const leader=t.id===match.view.you.leader.id, lives=match.view.you.life_count, hits=a.power>=t.power, seen=new Set();
     // The cheapest answer that saves the target comes first; when none does, the strongest.
-    const worth=m=>ask.kind==='block'?lookup(m.card).power:m.counter||0, saves=m=>(ask.kind==='block'?worth(m):t.power+worth(m))>a.power?1:0;
-    const list=ask.choices.filter(m=>m.do===ask.kind&&(ask.kind==='block'||m.target===t.id)).sort((x,y)=>(saves(y)-saves(x))||(saves(x)?worth(x)-worth(y):worth(y)-worth(x))).filter(m=>{const k=info(lookup(m.card))?.name+m.counter;return !seen.has(k)&&seen.add(k);}).slice(0,3);
+    const worth=m=>ask.kind==='block'?lookup(m.card).power:lift(m), saves=m=>(ask.kind==='block'?worth(m):t.power+worth(m))>a.power?1:0;
+    const list=ask.choices.filter(m=>m.do===ask.kind&&(ask.kind==='block'||helps(m,t)&&lift(m))).sort((x,y)=>(saves(y)-saves(x))||(saves(x)?worth(x)-worth(y):worth(y)-worth(x))).filter(m=>{const k=info(lookup(m.card))?.name+lift(m);return !seen.has(k)&&seen.add(k);}).slice(0,3);
     const all=hits&&!list.some(saves)?rally(ask,a,t):null, lost=all&&!all.reaches&&all.sure;
-    return '<p class="stake">'+(!hits?'It fails: '+a.power+' against '+t.power+'.':leader?lives?'If it hits: '+lives+' Life becomes '+(lives-1)+', and the card is yours.':'If it hits, the match is lost.':'If it hits: '+title(t)+' is K.O.’d.')+(!all?'':all.reaches?' Together '+all.cards.map(m=>title(lookup(m.card))).join(', ').replace(/, ([^,]*)$/,' and $1')+' stop it: '+t.power+' → '+all.power+'.':lost?' Nothing in hand stops it'+(all.cards.length?' ('+all.power+' of '+(a.power+1000)+'). Keep your counters.':'.'):all.cards.length?' Your Characters’ counters reach '+all.power+' together. An Event may do more.':'')+'</p>'+
+    return '<p class="stake">'+(!hits?'It fails: '+a.power+' against '+t.power+'.':leader?lives?'If it hits: '+lives+' Life becomes '+(lives-1)+', and the card is yours.':'If it hits, the match is lost.':'If it hits: '+title(t)+' is K.O.’d.')+(!all?'':all.reaches?' Together '+all.cards.map(m=>title(lookup(m.card))).join(', ').replace(/, ([^,]*)$/,' and $1')+' stop it: '+t.power+' → '+all.power+'.':lost?' Nothing in hand stops it'+(all.cards.length?' ('+all.power+' of '+(a.power+1000)+'). Keep your counters.':'.'):all.cards.length?' Your counters reach '+all.power+' together. An Event may do more.':' An Event in your hand may stop it.')+'</p>'+
       (list.length&&!lost?'<div class="quick">'+list.map(m=>{
-        const c=lookup(m.card), now=ask.kind==='block'?c.power:t.power+m.counter, holds=now>a.power;
+        const c=lookup(m.card), now=ask.kind==='block'?c.power:t.power+lift(m), holds=now>a.power;
         return '<button type="button" data-move="'+m.n+'" data-refs="'+m.card+'" class="move'+(holds?' holds':'')+'"><b>'+title(c)+'</b><span>'+(ask.kind==='block'?holds?'Blocks and lives':'Blocks, is K.O.’d':(holds?t.power+' → '+now+' holds':t.power+' → '+now+', not enough'))+'</span></button>';
       }).join('')+'</div>':'');
   }

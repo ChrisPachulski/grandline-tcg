@@ -1548,7 +1548,7 @@ const seaScene=(()=>{
       // A card that is still being dealt shows its back, and one that waits for its deal behind the face-off is not there yet.
       if(has('lifted') || has('dealing') || getComputedStyle(node).visibility==='hidden')continue;
       const img=node.querySelector('img'), r=node.getBoundingClientRect(), wide=flying?r.width:Math.min(r.width,node.offsetWidth), tall=flying?r.height:node.offsetHeight;
-      const key=flying?'':node.dataset.card, born=since.get(key)??now;
+      const key=flying?'':node.dataset.card, born=Math.min(now,since.get(key)??now);  // the still picture has a clock of its own
       if(key)here.set(key,born);
       const c=match && !flying?lookup(Number(key)):null, foot=r.y+r.height/2+tall/2;
       box.set([r.x+r.width/2,foot,wide/2,tall],i*4);

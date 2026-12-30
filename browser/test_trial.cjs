@@ -136,7 +136,8 @@ async function run(){
     }),['Play Rin again','Play Mako','Play Nori','Play Rin','','deckhand,fast,mate,sailor','Play Rin again']);
     // Under attack: what is at stake and the cheapest answer, until the player has countered and blocked alone.
     assert.deepEqual(await first.evaluate(()=>{
-      const kept=match, own=match.view.you.leader, foe=match.view.opponent.leader, hand=match.view.you.hand[0];
+      const kept=match, own=match.view.you.leader, foe=match.view.opponent.leader, hand=match.view.you.hand[0], was=hand.number;
+      const catalogCard={number:'ST01-014',name:'Guard Point',category:'event',cost:1,effect:'[Counter] Up to 1 of your Leader or Character cards gains +3000 power during this battle.'};
       match=structuredClone(match);
       const say=(life,kind,choices,power=5000)=>{
         match.view.you.life_count=life;match.view.battle={attacker:foe.id,target:own.id,step:kind};
@@ -145,12 +146,16 @@ async function run(){
       };
       const card={do:'counter',card:hand.id,number:hand.number,category:'character',counter:2000,target:own.id}, name=info(lookup(hand.id)).name;
       const said=[say(5,'counter',[card]),say(2,'counter',[card]),say(0,'counter',[card],8000)+trial.answers(match.ask).replace(/<[^>]*>/g,''),say(3,'counter',[card],4000)].map(s=>s.replaceAll(name,'CARD'));
+      // A counter Event names no target and carries its number in its text.
+      hand.number=lookup(hand.id).number='ST01-014';match.cards['ST01-014']=catalogCard;
+      said.push((say(2,'counter',[{do:'counter',card:hand.id,number:'ST01-014',category:'event',counter:null}])+'|'+trial.answers(match.ask).replace(/<[^>]*>/g,' ')).replace(/\s+/g,' '));
+      hand.number=was;
       for(let i=0;i<3;i++)trial.noted({do:'counter'});
       said.push(say(2,'counter',[card]));
       localStorage.removeItem('grandline.trial.practiced');match=kept;
       return said;
     }),['You can take this one: the Life card goes to your hand. Or trash CARD for +2000 to stop it.','Trash CARD for +2000: 7000 beats 5000.',
-      'If it hits, the match is lost. Nothing in hand stops it (7000 of 9000). Keep your counters.','This attack fails: 4000 against 5000. You can let it.','']);
+      'If it hits, the match is lost. Nothing in hand stops it (7000 of 9000). Keep your counters.','This attack fails: 4000 against 5000. You can let it.','Play Guard Point for +3000: 8000 beats 5000.| If it hits: 2 Life becomes 1, and the card is yours. Guard Point 5000 → 8000 holds ','']);
     for(let i=0;i<12;i++){await act(first);await first.waitForTimeout(60);}
     await report(first,'The blocker did not block.');
     await first.reload();
